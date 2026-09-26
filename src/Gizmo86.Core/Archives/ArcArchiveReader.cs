@@ -43,17 +43,22 @@ public sealed class ArcArchiveReader
         if (rawCount > int.MaxValue)
             throw new ArcFormatException(tableOffset, $"Entry count {rawCount} does not fit in a 32-bit signed integer.");
 
+        // The records begin after the count, and that sum must be computed in long:
+        // tableOffset is a uint, so adding sizeof(int) to it as uint arithmetic wraps at
+        // 2^32, which both disables the guard below and mis-positions the table parse.
+        long tableStart = (long)tableOffset + sizeof(int);
+
         // Never size an allocation from an untrusted count. Every record needs at least
         // MinimumRecordLength bytes, so a count the archive cannot physically hold is
         // malformed regardless of what the bytes after the count go on to claim.
         long minimumRecordBytes = (long)rawCount * MinimumRecordLength;
-        if (tableOffset + sizeof(int) + minimumRecordBytes > length)
-            throw new ArcFormatException(tableOffset,
-                $"Entry count {rawCount} needs at least {minimumRecordBytes} bytes of record data but only {length - tableOffset - sizeof(int)} remain in the archive.");
+        if (tableStart + minimumRecordBytes > length)
+            throw new ArcFormatException(tableStart,
+                $"Entry count {rawCount} needs at least {minimumRecordBytes} bytes of record data but only {length - tableStart} remain in the archive.");
 
         var entries = new ArcEntry[rawCount];
         var seenNames = new HashSet<string>(StringComparer.Ordinal);
-        long position = tableOffset + sizeof(int);
+        long position = tableStart;
         long previousEnd = HeaderLength;
 
         for (int index = 0; index < entries.Length; index++)
@@ -76,6 +81,12 @@ public sealed class ArcArchiveReader
             int entrySize = (int)rawSize;
 
             string name = ReadName(position, length, index);
+
+            // Validate before the name reaches any message below: ReadName only rejects
+            // bytes above 0x7E, so control bytes (0x1B and friends) would otherwise reach
+            // text the CLI prints to a terminal.
+            ValidateName(name, index, recordStart);
+
             position += name.Length + 1;
 
             if (position + sizeof(long) > length)
@@ -96,8 +107,6 @@ public sealed class ArcArchiveReader
             if (entryOffset < previousEnd)
                 throw new ArcFormatException(recordStart,
                     $"Entry {index} '{name}' offset {entryOffset} overlaps the previous entry, which ends at {previousEnd}.");
-
-            ValidateName(name, index, recordStart);
 
             if (!seenNames.Add(name))
                 throw new ArcDuplicateEntryException(recordStart, name,
