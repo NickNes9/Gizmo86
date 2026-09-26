@@ -1102,7 +1102,7 @@ internal sealed class BoundedReadStream : Stream
             throw new ArgumentOutOfRangeException(nameof(start), start, "Start cannot be negative.");
         if (length < 0)
             throw new ArgumentOutOfRangeException(nameof(length), length, "Length cannot be negative.");
-        if (start + length > inner.Length)
+        if (start > inner.Length - length)
             throw new ArgumentOutOfRangeException(nameof(length), length, "The range extends past the end of the archive.");
 
         _inner = inner;
@@ -1149,8 +1149,8 @@ internal sealed class BoundedReadStream : Stream
         long target = origin switch
         {
             SeekOrigin.Begin => offset,
-            SeekOrigin.Current => _position + offset,
-            SeekOrigin.End => _length + offset,
+            SeekOrigin.Current => SaturatingAdd(_position, offset),
+            SeekOrigin.End => SaturatingAdd(_length, offset),
             _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, "Unknown seek origin.")
         };
 
@@ -1388,7 +1388,10 @@ public class ArcEntryStreamTests
 - [ ] **Step 2: Run the tests**
 
 Run: `dotnet test Gizmo86.sln --filter "FullyQualifiedName~ArcEntryStreamTests"`
-Expected: PASS, 11 tests. They should pass immediately — `BoundedReadStream` was written in Task 2 — which is acceptable because these are the tests that pin the streaming contract for ticket 3.
+Expected: PASS, 13 tests. Most pass immediately because `BoundedReadStream` was written in Task 2, but the two new regressions below are expected to FAIL on the first run and drive the Task 3 fix round:
+
+- `AnEntryWhoseExtentWrapsTheArithmeticIsRefused` — forges `Offset = long.MaxValue - 5, Size = 10`. The constructor guard `start + length > inner.Length` wraps to a negative number, so a forged range is accepted and the view lies about its own `Length`.
+- `SeekingPastTheEndWithAWrappingOffsetIsAllowed` — `Seek(long.MaxValue, SeekOrigin.End)`. `_length + offset` wraps, so a past-end seek is refused with `IOException` even though setting `Position` past the end is allowed.
 
 If `AnEntryReachingPastTheEndOfTheArchiveIsRefused` fails, the reader's range check is comparing against the wrong bound.
 
