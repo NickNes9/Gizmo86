@@ -120,6 +120,24 @@ public class ArcEntryStreamTests
     }
 
     [Fact]
+    public void SeekingPastTheEndWithAWrappingOffsetIsAllowed()
+    {
+        // Seeking past the end is legal, so an offset that would overflow the target
+        // computation has to saturate rather than wrap into a negative position and be
+        // refused as if the caller had asked to seek before the start. The forged offset
+        // is long.MaxValue: a 5-byte entry makes the plain sum wrap past long.MinValue.
+        var reader = ReaderFor(ArchiveWith(("one.txt", "first"u8.ToArray())));
+        var archive = reader.Read();
+
+        using var stream = reader.OpenEntry(archive.Entries[0]);
+        long position = stream.Seek(long.MaxValue, SeekOrigin.End);
+
+        Assert.True(position >= stream.Length, $"Expected a position at or past the {stream.Length}-byte entry but got {position}.");
+        Assert.Equal(position, stream.Position);
+        Assert.Equal(0, stream.Read(new byte[4], 0, 4));
+    }
+
+    [Fact]
     public void SeekingBeforeTheStartIsRefused()
     {
         var reader = ReaderFor(ArchiveWith(("one.txt", "first"u8.ToArray())));
@@ -162,6 +180,20 @@ public class ArcEntryStreamTests
         var reader = ReaderFor(ArchiveWith(("one.txt", "first"u8.ToArray())));
         var archive = reader.Read();
         var forged = archive.Entries[0] with { Offset = archive.Length, Size = 10 };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => reader.OpenEntry(forged));
+    }
+
+    [Fact]
+    public void AnEntryWhoseExtentWrapsTheArithmeticIsRefused()
+    {
+        // The sibling test forges an overrun that adds up honestly, so it never reaches the
+        // arithmetic itself. This one does: start + length is long.MaxValue + 5, which wraps
+        // to long.MinValue + 6, so a "start + length > inner.Length" guard passes it and
+        // hands back a view claiming ten bytes of a 41-byte archive that are not there.
+        var reader = ReaderFor(ArchiveWith(("one.txt", "first"u8.ToArray())));
+        var archive = reader.Read();
+        var forged = archive.Entries[0] with { Offset = long.MaxValue - 5, Size = 10 };
 
         Assert.Throws<ArgumentOutOfRangeException>(() => reader.OpenEntry(forged));
     }

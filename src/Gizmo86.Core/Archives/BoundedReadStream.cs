@@ -14,7 +14,12 @@ internal sealed class BoundedReadStream : Stream
             throw new ArgumentOutOfRangeException(nameof(start), start, "Start cannot be negative.");
         if (length < 0)
             throw new ArgumentOutOfRangeException(nameof(length), length, "Length cannot be negative.");
-        if (start + length > inner.Length)
+        // Compare by subtraction, never by adding the two caller-supplied longs: start + length
+        // overflows for a forged extent near long.MaxValue and wraps negative, which would sail
+        // through the sum and hand back a view claiming bytes the archive does not hold. length is
+        // already known non-negative, so the right-hand side cannot underflow, and a length longer
+        // than the archive makes it negative so every start >= 0 is rejected.
+        if (start > inner.Length - length)
             throw new ArgumentOutOfRangeException(nameof(length), length, "The range extends past the end of the archive.");
 
         _inner = inner;
@@ -61,8 +66,8 @@ internal sealed class BoundedReadStream : Stream
         long target = origin switch
         {
             SeekOrigin.Begin => offset,
-            SeekOrigin.Current => _position + offset,
-            SeekOrigin.End => _length + offset,
+            SeekOrigin.Current => SaturatingAdd(_position, offset),
+            SeekOrigin.End => SaturatingAdd(_length, offset),
             _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, "Unknown seek origin.")
         };
 
@@ -82,4 +87,11 @@ internal sealed class BoundedReadStream : Stream
 
     public override void Write(byte[] buffer, int offset, int count) =>
         throw new NotSupportedException("An archive entry view is read-only.");
+
+    // Seeking past the end of an entry is legal, so a target that overflows has to saturate at
+    // long.MaxValue rather than wrap negative and be refused as a seek before the start. Only the
+    // positive direction can overflow: value is never negative here, so a negative offset cannot
+    // take the sum below long.MinValue.
+    private static long SaturatingAdd(long value, long offset) =>
+        offset > 0 && value > long.MaxValue - offset ? long.MaxValue : value + offset;
 }
