@@ -10,44 +10,63 @@ public sealed class GameFixture
     private const string DefaultFixtureRoot = @"D:\Games\Pitfall - TLE";
     private const string DefaultLooseTree = @"C:\Users\Nick\Downloads\Sort\PITFALL\PC";
 
-    private GameFixture(string? root, string? looseTree, string? skipReason)
+    private GameFixture(string? root, string? looseTree, string? rootSkipReason, string? looseTreeSkipReason)
     {
         Root = root;
         LooseTree = looseTree;
-        SkipReason = skipReason;
+        RootSkipReason = rootSkipReason;
+        LooseTreeSkipReason = looseTreeSkipReason;
     }
 
     public string? Root { get; }
 
     public string? LooseTree { get; }
 
-    public string? SkipReason { get; }
+    public string? RootSkipReason { get; }
 
-    public string ArchivePath(string name) => Path.Combine(Root!, "Game", "data", name);
+    public string? LooseTreeSkipReason { get; }
+
+    public string ArchivePath(string name) => Path.Combine(Require(Root, RootSkipReason), "Game", "data", name);
 
     public Stream OpenArchiveReadOnly(string name) =>
         new FileStream(ArchivePath(name), FileMode.Open, FileAccess.Read, FileShare.Read);
 
+    public static string? FirstSkipReason(params string?[] reasons) =>
+        reasons.FirstOrDefault(reason => reason is not null);
+
     public static GameFixture Discover()
     {
-        var reasons = new List<string>();
+        var rootReasons = new List<string>();
+        var looseTreeReasons = new List<string>();
 
+        // An explicitly configured path is held to the same existence check as a
+        // default one: a stale GIZMO86_FIXTURE_ROOT should skip with a clear reason
+        // rather than fail deep inside a test with a missing-file exception.
         var root = ResolveTree(
             Environment.GetEnvironmentVariable(FixtureRootVariable),
             DefaultFixtureRoot,
             FixtureRootVariable,
             "a PC game folder containing Game\\data",
-            reasons);
+            rootReasons);
 
         var looseTree = ResolveTree(
             Environment.GetEnvironmentVariable(LooseTreeVariable),
             DefaultLooseTree,
             LooseTreeVariable,
             "a folder containing extracted textures\\ and fonts\\",
-            reasons);
+            looseTreeReasons);
 
-        return new GameFixture(root, looseTree, reasons.Count == 0 ? null : string.Join(" ", reasons));
+        return new GameFixture(
+            root,
+            looseTree,
+            Join(rootReasons),
+            Join(looseTreeReasons));
     }
+
+    private static string? Join(List<string> reasons) => reasons.Count == 0 ? null : string.Join(" ", reasons);
+
+    private static string Require(string? path, string? skipReason) =>
+        path ?? throw new InvalidOperationException(skipReason ?? "The game installation is unavailable.");
 
     private static string? ResolveTree(
         string? configured,
@@ -82,8 +101,7 @@ public sealed class GameFactAttribute : FactAttribute
         [CallerLineNumber] int sourceLineNumber = -1)
         : base(sourceFilePath, sourceLineNumber)
     {
-        if (GameFixture.Discover().SkipReason is { } reason)
-            Skip = reason;
+        Skip = GameFixture.Discover().RootSkipReason;
     }
 }
 
@@ -95,7 +113,32 @@ public sealed class GameTheoryAttribute : TheoryAttribute
         [CallerLineNumber] int sourceLineNumber = -1)
         : base(sourceFilePath, sourceLineNumber)
     {
-        if (GameFixture.Discover().SkipReason is { } reason)
-            Skip = reason;
+        Skip = GameFixture.Discover().RootSkipReason;
+    }
+}
+
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class LooseTreeFactAttribute : FactAttribute
+{
+    public LooseTreeFactAttribute(
+        [CallerFilePath] string? sourceFilePath = null,
+        [CallerLineNumber] int sourceLineNumber = -1)
+        : base(sourceFilePath, sourceLineNumber)
+    {
+        var fixture = GameFixture.Discover();
+        Skip = GameFixture.FirstSkipReason(fixture.RootSkipReason, fixture.LooseTreeSkipReason);
+    }
+}
+
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class LooseTreeTheoryAttribute : TheoryAttribute
+{
+    public LooseTreeTheoryAttribute(
+        [CallerFilePath] string? sourceFilePath = null,
+        [CallerLineNumber] int sourceLineNumber = -1)
+        : base(sourceFilePath, sourceLineNumber)
+    {
+        var fixture = GameFixture.Discover();
+        Skip = GameFixture.FirstSkipReason(fixture.RootSkipReason, fixture.LooseTreeSkipReason);
     }
 }

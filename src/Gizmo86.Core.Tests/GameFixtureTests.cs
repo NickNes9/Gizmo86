@@ -25,16 +25,15 @@ public class GameFixtureTests
     {
         var fixture = GameFixture.Discover();
 
-        if (fixture.SkipReason is null)
-        {
-            Assert.NotNull(fixture.Root);
-            Assert.NotNull(fixture.LooseTree);
-            Assert.True(Directory.Exists(fixture.ArchivePath("")));
-        }
+        if (fixture.Root is null)
+            Assert.Contains(GameFixture.FixtureRootVariable, fixture.RootSkipReason);
         else
-        {
-            Assert.Contains(GameFixture.FixtureRootVariable, fixture.SkipReason);
-        }
+            Assert.Null(fixture.RootSkipReason);
+
+        if (fixture.LooseTree is null)
+            Assert.Contains(GameFixture.LooseTreeVariable, fixture.LooseTreeSkipReason);
+        else
+            Assert.Null(fixture.LooseTreeSkipReason);
     }
 
     [GameFact]
@@ -47,5 +46,16 @@ public class GameFixtureTests
         Assert.True(stream.CanRead);
         Assert.False(stream.CanWrite);
         Assert.Equal(18_636, stream.Length);
+    }
+
+    [LooseTreeTheory]
+    [InlineData("fonts")]
+    [InlineData("textures")]
+    public void TheLooseTreeExposesTheSubtreesTheHashTestsNeed(string subtree)
+    {
+        var fixture = GameFixture.Discover();
+
+        Assert.NotNull(fixture.LooseTree);
+        Assert.True(Directory.Exists(Path.Combine(fixture.LooseTree!, subtree)));
     }
 }

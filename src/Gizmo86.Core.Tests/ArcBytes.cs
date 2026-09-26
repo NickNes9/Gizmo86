@@ -40,5 +40,5 @@ internal static class ArcBytes
         return buffer;
     }
 
-    public static byte[] AsciiZ(string value) => Encoding.ASCII.GetBytes(value + "\0");
+    public static byte[] AsciiZ(string value) => Encoding.Latin1.GetBytes(value + "\0");
 }
