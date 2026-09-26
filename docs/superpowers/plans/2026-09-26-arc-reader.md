@@ -473,6 +473,35 @@ public class ArcArchiveReaderTests
     }
 
     [Fact]
+    public void ListsEntriesWithoutReadingAnyPayloadByte()
+    {
+        byte[] bytes = OneEntry();
+        using var source = new NoPayloadReadStream(bytes, ArcBytes.HeaderLength, 9);
+        var archive = new ArcArchiveReader(source).Read("memory");
+
+        Assert.Equal("a.txt", Assert.Single(archive.Entries).Name);
+    }
+
+    [Fact]
+    public void RejectsATableOffsetThatWouldOverflowUIntArithmetic()
+    {
+        // tableOffset + sizeof(int) computed as uint wraps at 2^32. With tableOffset at
+        // 0xFFFFFFFF the wrapped value is 3, which would slip past the record-data guard
+        // and start parsing the table from inside the header. The guard must see the real
+        // sum, 4294967299, and reject.
+        const uint tableOffset = uint.MaxValue;
+        var source = new SparseStream(4L * 1024 * 1024 * 1024 + 3);
+        source.Patch(0, BitConverter.GetBytes(tableOffset));
+        source.Patch(tableOffset, BitConverter.GetBytes(1_000u));
+
+        var error = Assert.Throws<ArcFormatException>(
+            () => new ArcArchiveReader(source).Read("sparse"));
+
+        Assert.Equal(4_294_967_299L, error.Offset);
+        Assert.Contains("entry count", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void PreservesEntryOrderAndNameCaseExactly()
     {
         byte[] archive = ArcBytes.Concat(
@@ -697,6 +726,95 @@ public class ArcArchiveReaderTests
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
+
+    // Throws if anything reads inside the payload region, so a metadata-only listing
+    // cannot silently become a read-through.
+    private sealed class NoPayloadReadStream(byte[] bytes, long regionStart, long regionEnd) : Stream
+    {
+        private int _position;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => bytes.Length;
+        public override long Position { get => _position; set => _position = (int)value; }
+
+        private void Guard(long start, int count)
+        {
+            if (start < regionEnd && start + count > regionStart)
+                throw new InvalidOperationException($"Read [{start}, {start + count}) intersects the payload region [{regionStart}, {regionEnd}).");
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            Guard(_position, count);
+            int read = Math.Min(count, bytes.Length - _position);
+            Array.Copy(bytes, _position, buffer, offset, read);
+            _position += read;
+            return read;
+        }
+
+        public override int ReadByte()
+        {
+            Guard(_position, 1);
+            return bytes[_position++];
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => origin switch
+        {
+            SeekOrigin.Begin => offset,
+            SeekOrigin.Current => _position + offset,
+            _ => bytes.Length + offset,
+        };
+
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    // Reports a fabricated length far beyond its real bytes, so a stream of a few dozen
+    // bytes can stand in for a 4 GiB one. Reads outside a patched window return zero.
+    private sealed class SparseStream(long length) : Stream
+    {
+        private readonly List<(long Offset, byte[] Bytes)> _patches = [];
+        private long _position;
+
+        public void Patch(long offset, byte[] bytes) => _patches.Add((offset, bytes));
+
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => length;
+        public override long Position { get => _position; set => _position = value; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            Array.Clear(buffer, offset, count);
+            int read = (int)Math.Min(count, Math.Max(0, length - _position));
+
+            foreach ((long patchOffset, byte[] bytes) in _patches)
+            {
+                long start = Math.Max(patchOffset, _position);
+                long end = Math.Min(patchOffset + bytes.Length, _position + read);
+                for (long at = start; at < end; at++)
+                    buffer[offset + (at - _position)] = bytes[at - patchOffset];
+            }
+
+            _position += read;
+            return read;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => origin switch
+        {
+            SeekOrigin.Begin => offset,
+            SeekOrigin.Current => _position + offset,
+            _ => length + offset,
+        };
+
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }
 ```
 
@@ -814,17 +932,22 @@ public sealed class ArcArchiveReader
         if (rawCount > int.MaxValue)
             throw new ArcFormatException(tableOffset, $"Entry count {rawCount} does not fit in a 32-bit signed integer.");
 
+        // The records begin after the count, and that sum must be computed in long:
+        // tableOffset is a uint, so adding sizeof(int) to it as uint arithmetic wraps at
+        // 2^32, which both disables the guard below and mis-positions the table parse.
+        long tableStart = (long)tableOffset + sizeof(int);
+
         // Never size an allocation from an untrusted count. Every record needs at least
         // MinimumRecordLength bytes, so a count the archive cannot physically hold is
         // malformed regardless of what the bytes after the count go on to claim.
         long minimumRecordBytes = (long)rawCount * MinimumRecordLength;
-        if (tableOffset + sizeof(int) + minimumRecordBytes > length)
-            throw new ArcFormatException(tableOffset,
-                $"Entry count {rawCount} needs at least {minimumRecordBytes} bytes of record data but only {length - tableOffset - sizeof(int)} remain in the archive.");
+        if (tableStart + minimumRecordBytes > length)
+            throw new ArcFormatException(tableStart,
+                $"Entry count {rawCount} needs at least {minimumRecordBytes} bytes of record data but only {length - tableStart} remain in the archive.");
 
         var entries = new ArcEntry[rawCount];
         var seenNames = new HashSet<string>(StringComparer.Ordinal);
-        long position = tableOffset + sizeof(int);
+        long position = tableStart;
         long previousEnd = HeaderLength;
 
         for (int index = 0; index < entries.Length; index++)
@@ -847,6 +970,7 @@ public sealed class ArcArchiveReader
             int entrySize = (int)rawSize;
 
             string name = ReadName(position, length, index);
+            ValidateName(name, index, recordStart);
             position += name.Length + 1;
 
             if (position + sizeof(long) > length)
@@ -867,8 +991,6 @@ public sealed class ArcArchiveReader
             if (entryOffset < previousEnd)
                 throw new ArcFormatException(recordStart,
                     $"Entry {index} '{name}' offset {entryOffset} overlaps the previous entry, which ends at {previousEnd}.");
-
-            ValidateName(name, index, recordStart);
 
             if (!seenNames.Add(name))
                 throw new ArcDuplicateEntryException(recordStart, name,
@@ -1054,9 +1176,7 @@ internal sealed class BoundedReadStream : Stream
 - [ ] **Step 7: Run the tests to verify they pass**
 
 Run: `dotnet test Gizmo86.sln --filter "FullyQualifiedName~ArcArchiveReaderTests"`
-Expected: PASS, **28** test cases — 16 `[Fact]` methods plus 12 `[InlineData]` rows across 3 theories. The rows are 3 short-header + 4 bad-table-offset + 5 bad-name, so the total is 16 + 3 + 4 + 5 = 28. (Do not count the three `[Theory]` attributes themselves as extra cases; each contributes only its rows.)
-
-A **filtered** run reports 28; an unfiltered `dotnet test Gizmo86.sln` reports **34**, because Task 1's `GameFixtureTests` contributes 6 more. Both are correct — 34 is not a failure and 28 is not the whole suite. State which you ran.
+Expected: PASS, **30** test cases — 18 `[Fact]` methods plus 12 `[InlineData]` rows across 3 theories (16 + 2 after fix round 1 added the 4 GiB sparse-stream regression and the payload-never-read test). A **filtered** run reports 30; an unfiltered `dotnet test Gizmo86.sln` reports **36**, because Task 1's `GameFixtureTests` contributes 6 more. Both are correct — 36 is not a failure and 30 is not the whole suite. State which you ran.
 
 If `RejectsATruncatedArchive` fails, the truncation at 20 bytes is cutting inside the timestamp field, which is the intent — `MinimumRecordLength` bounds the fixed part and the timestamp check catches the rest.
 
