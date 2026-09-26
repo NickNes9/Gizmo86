@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/AvaloniaUI/BuildServices/
+.dotnet/
+.nuget/
+*.user
+*.suo
+artifacts/
+*.TNT
+*.tnt
