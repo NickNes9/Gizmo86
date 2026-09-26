@@ -117,11 +117,6 @@ using System.Text;
 
 namespace Gizmo86.Core.Tests;
 
-/// <summary>
-/// Little-endian primitives for assembling synthetic ARC archives byte by byte.
-/// Tests spell out malformed archives with these rather than mutating a valid
-/// one, so each test states its own corruption explicitly.
-/// </summary>
 internal static class ArcBytes
 {
     public const int HeaderLength = 4;
@@ -159,7 +154,6 @@ internal static class ArcBytes
         return buffer;
     }
 
-    /// <summary>ASCII bytes followed by the NUL terminator the format uses.</summary>
     public static byte[] AsciiZ(string value) => Encoding.ASCII.GetBytes(value + "\0");
 }
 ```
@@ -171,11 +165,6 @@ internal static class ArcBytes
 ```csharp
 namespace Gizmo86.Core.Tests;
 
-/// <summary>
-/// Resolves the read-only game installation and the loose extracted tree.
-/// Both fall back to the paths used during format research, so the suite runs
-/// unchanged on this machine and skips cleanly anywhere else.
-/// </summary>
 public sealed class GameFixture
 {
     public const string FixtureRootVariable = "GIZMO86_FIXTURE_ROOT";
@@ -195,12 +184,10 @@ public sealed class GameFixture
 
     public string? LooseTree { get; }
 
-    /// <summary>Non-null when the live archives cannot be used; explains why.</summary>
     public string? SkipReason { get; }
 
     public string ArchivePath(string name) => Path.Combine(Root!, "Game", "data", name);
 
-    /// <summary>Read-only and share-readable, never writable, per AGENTS.md.</summary>
     public Stream OpenArchiveReadOnly(string name) =>
         new FileStream(ArchivePath(name), FileMode.Open, FileAccess.Read, FileShare.Read);
 
@@ -253,7 +240,6 @@ public sealed class GameFixture
     }
 }
 
-/// <summary>Skips at discovery time when the live game installation is unavailable.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class GameFactAttribute : FactAttribute
 {
@@ -264,7 +250,6 @@ public sealed class GameFactAttribute : FactAttribute
     }
 }
 
-/// <summary>Skips at discovery time when the live game installation is unavailable.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class GameTheoryAttribute : TheoryAttribute
 {
@@ -381,10 +366,6 @@ namespace Gizmo86.Core.Tests;
 
 public class ArcArchiveReaderTests
 {
-    /// <summary>
-    /// Builds a one-entry archive. Overrides let a test corrupt exactly one
-    /// field while everything else stays valid.
-    /// </summary>
     private static byte[] OneEntry(
         string name = "a.txt",
         byte[]? payload = null,
@@ -679,7 +660,6 @@ public class ArcFormatException : Exception
         Offset = offset;
     }
 
-    /// <summary>Byte offset in the archive at which the problem was detected.</summary>
     public long Offset { get; }
 }
 
@@ -702,15 +682,8 @@ public sealed class ArcDuplicateEntryException : ArcFormatException
 ```csharp
 namespace Gizmo86.Core.Archives;
 
-/// <summary>The archive header. A single field is the honest shape; nothing is reserved.</summary>
 public sealed record ArcHeader(uint TableOffset);
 
-/// <summary>
-/// One entry-table record. <paramref name="StoredCrc"/> and
-/// <paramref name="StoredTimestamp"/> are carried verbatim: neither is a
-/// reproducible checksum and neither has an established meaning, but ticket 3
-/// must be able to write them back unchanged.
-/// </summary>
 public sealed record ArcEntry(
     string Name,
     long Offset,
@@ -739,7 +712,6 @@ public sealed class ArcArchiveReader
 {
     public const int HeaderLength = 4;
 
-    /// <summary>12 bytes of fields, a 1-byte name terminator, and an 8-byte timestamp.</summary>
     public const int MinimumRecordLength = 21;
 
     private const int MaximumNameLength = 1024;
@@ -928,11 +900,6 @@ public sealed class ArcArchiveReader
 ```csharp
 namespace Gizmo86.Core.Archives;
 
-/// <summary>
-/// Read-only seekable view over one entry's byte range. Constructed from the
-/// table's own offset and size: four real archives pad payloads, so an offset
-/// computed by summing sizes would be wrong for them.
-/// </summary>
 internal sealed class BoundedReadStream : Stream
 {
     private readonly Stream _inner;
@@ -1563,7 +1530,6 @@ public class LiveArcArchiveTests
 
 internal static class ArcTableMath
 {
-    /// <summary>Byte offset one past the final record, which is the archive length for all 15 real containers.</summary>
     public static long EndOffset(uint tableOffset, IEnumerable<ArcEntry> entries) =>
         tableOffset + 4 + entries.Sum(entry => 21 + Encoding.ASCII.GetByteCount(entry.Name));
 }
@@ -1580,11 +1546,6 @@ namespace Gizmo86.Core.Tests;
 
 public class LiveArcVariantScanTests
 {
-    /// <summary>
-    /// The fifteen real ARC containers, with the entry count each was measured
-    /// at. Entry counts are asserted because they are the cheapest way to catch
-    /// a parse that silently loses or invents a record.
-    /// </summary>
     public static TheoryData<string, int> RealArchives => new()
     {
         { "animatio.arc", 1518 },
