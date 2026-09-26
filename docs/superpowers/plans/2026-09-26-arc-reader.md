@@ -38,7 +38,7 @@
 | `src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj` | xunit v3 test project. |
 | `src/Gizmo86.Core.Tests/GlobalUsings.cs` | `global using Xunit;`. |
 | `src/Gizmo86.Core.Tests/ArcBytes.cs` | Little-endian primitives and concatenation for building test archives. |
-| `src/Gizmo86.Core.Tests/GameFixture.cs` | Fixture discovery plus `[GameFact]` / `[GameTheory]`. |
+| `src/Gizmo86.Core.Tests/GameFixture.cs` | Fixture discovery plus the four skip attributes. |
 | `src/Gizmo86.Core.Tests/ArcArchiveReaderTests.cs` | Synthetic parser and validation tests. |
 | `src/Gizmo86.Core.Tests/ArcEntryStreamTests.cs` | Entry view tests, exercised through `OpenEntry`. |
 | `src/Gizmo86.Core.Tests/LiveArcArchiveTests.cs` | `fonts.arc` and `textures.arc` hash verification. |
@@ -65,8 +65,9 @@ Establishes the test project and the byte-level builder every later task writes 
 - Consumes: nothing from earlier tasks.
 - Produces:
   - `Gizmo86.Core.Tests.ArcBytes` — `Concat(params byte[][]) : byte[]`, `U32(uint) : byte[]`, `I32(int) : byte[]`, `I64(long) : byte[]`, `AsciiZ(string) : byte[]`, `HeaderLength` const = `4`.
-  - `Gizmo86.Core.Tests.GameFixture` — `static GameFixture Discover()`, `string? Root`, `string? LooseTree`, `string? SkipReason`, `string ArchivePath(string name)`, `Stream OpenArchiveReadOnly(string name)`.
-  - `Gizmo86.Core.Tests.GameFactAttribute`, `GameTheoryAttribute`.
+  - `Gizmo86.Core.Tests.GameFixture` — `static GameFixture Discover()`, `static string? FirstSkipReason(params string?[])`, `string? Root`, `string? LooseTree`, `string? RootSkipReason`, `string? LooseTreeSkipReason`, `string ArchivePath(string name)`, `Stream OpenArchiveReadOnly(string name)`.
+  - `Gizmo86.Core.Tests.GameFactAttribute`, `GameTheoryAttribute` — skip when the game installation is unavailable.
+  - `Gizmo86.Core.Tests.LooseTreeFactAttribute`, `LooseTreeTheoryAttribute` — skip when the game installation *or* the loose tree is unavailable. Task 5's two hash-oracle tests use these; every other live test uses `[GameFact]`/`[GameTheory]`.
 
 - [ ] **Step 1: Create the test project file**
 
@@ -154,15 +155,19 @@ internal static class ArcBytes
         return buffer;
     }
 
-    public static byte[] AsciiZ(string value) => Encoding.ASCII.GetBytes(value + "\0");
+    public static byte[] AsciiZ(string value) => Encoding.Latin1.GetBytes(value + "\0");
 }
 ```
+
+`AsciiZ` encodes with `Encoding.Latin1` rather than `Encoding.ASCII` because Latin-1 is byte-exact for 0–255, whereas `Encoding.ASCII` silently substitutes `'?'` for every byte above 127 — a test asking for a non-ASCII name would then build a different archive than the one it believes it built.
 
 - [ ] **Step 5: Create fixture discovery and the skip attributes**
 
 `src/Gizmo86.Core.Tests/GameFixture.cs`:
 
 ```csharp
+using System.Runtime.CompilerServices;
+
 namespace Gizmo86.Core.Tests;
 
 public sealed class GameFixture
@@ -173,27 +178,34 @@ public sealed class GameFixture
     private const string DefaultFixtureRoot = @"D:\Games\Pitfall - TLE";
     private const string DefaultLooseTree = @"C:\Users\Nick\Downloads\Sort\PITFALL\PC";
 
-    private GameFixture(string? root, string? looseTree, string? skipReason)
+    private GameFixture(string? root, string? looseTree, string? rootSkipReason, string? looseTreeSkipReason)
     {
         Root = root;
         LooseTree = looseTree;
-        SkipReason = skipReason;
+        RootSkipReason = rootSkipReason;
+        LooseTreeSkipReason = looseTreeSkipReason;
     }
 
     public string? Root { get; }
 
     public string? LooseTree { get; }
 
-    public string? SkipReason { get; }
+    public string? RootSkipReason { get; }
 
-    public string ArchivePath(string name) => Path.Combine(Root!, "Game", "data", name);
+    public string? LooseTreeSkipReason { get; }
+
+    public string ArchivePath(string name) => Path.Combine(Require(Root, RootSkipReason), "Game", "data", name);
 
     public Stream OpenArchiveReadOnly(string name) =>
         new FileStream(ArchivePath(name), FileMode.Open, FileAccess.Read, FileShare.Read);
 
+    public static string? FirstSkipReason(params string?[] reasons) =>
+        reasons.FirstOrDefault(reason => reason is not null);
+
     public static GameFixture Discover()
     {
-        var reasons = new List<string>();
+        var rootReasons = new List<string>();
+        var looseTreeReasons = new List<string>();
 
         // An explicitly configured path is held to the same existence check as a
         // default one: a stale GIZMO86_FIXTURE_ROOT should skip with a clear reason
@@ -203,17 +215,26 @@ public sealed class GameFixture
             DefaultFixtureRoot,
             FixtureRootVariable,
             "a PC game folder containing Game\\data",
-            reasons);
+            rootReasons);
 
         var looseTree = ResolveTree(
             Environment.GetEnvironmentVariable(LooseTreeVariable),
             DefaultLooseTree,
             LooseTreeVariable,
             "a folder containing extracted textures\\ and fonts\\",
-            reasons);
+            looseTreeReasons);
 
-        return new GameFixture(root, looseTree, reasons.Count == 0 ? null : string.Join(" ", reasons));
+        return new GameFixture(
+            root,
+            looseTree,
+            Join(rootReasons),
+            Join(looseTreeReasons));
     }
+
+    private static string? Join(List<string> reasons) => reasons.Count == 0 ? null : string.Join(" ", reasons);
+
+    private static string Require(string? path, string? skipReason) =>
+        path ?? throw new InvalidOperationException(skipReason ?? "The game installation is unavailable.");
 
     private static string? ResolveTree(
         string? configured,
@@ -243,25 +264,55 @@ public sealed class GameFixture
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class GameFactAttribute : FactAttribute
 {
-    public GameFactAttribute()
+    public GameFactAttribute(
+        [CallerFilePath] string? sourceFilePath = null,
+        [CallerLineNumber] int sourceLineNumber = -1)
+        : base(sourceFilePath, sourceLineNumber)
     {
-        if (GameFixture.Discover().SkipReason is { } reason)
-            Skip = reason;
+        Skip = GameFixture.Discover().RootSkipReason;
     }
 }
 
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class GameTheoryAttribute : TheoryAttribute
 {
-    public GameTheoryAttribute()
+    public GameTheoryAttribute(
+        [CallerFilePath] string? sourceFilePath = null,
+        [CallerLineNumber] int sourceLineNumber = -1)
+        : base(sourceFilePath, sourceLineNumber)
     {
-        if (GameFixture.Discover().SkipReason is { } reason)
-            Skip = reason;
+        Skip = GameFixture.Discover().RootSkipReason;
+    }
+}
+
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class LooseTreeFactAttribute : FactAttribute
+{
+    public LooseTreeFactAttribute(
+        [CallerFilePath] string? sourceFilePath = null,
+        [CallerLineNumber] int sourceLineNumber = -1)
+        : base(sourceFilePath, sourceLineNumber)
+    {
+        var fixture = GameFixture.Discover();
+        Skip = GameFixture.FirstSkipReason(fixture.RootSkipReason, fixture.LooseTreeSkipReason);
+    }
+}
+
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class LooseTreeTheoryAttribute : TheoryAttribute
+{
+    public LooseTreeTheoryAttribute(
+        [CallerFilePath] string? sourceFilePath = null,
+        [CallerLineNumber] int sourceLineNumber = -1)
+        : base(sourceFilePath, sourceLineNumber)
+    {
+        var fixture = GameFixture.Discover();
+        Skip = GameFixture.FirstSkipReason(fixture.RootSkipReason, fixture.LooseTreeSkipReason);
     }
 }
 ```
 
-Setting `Skip` in the attribute constructor is what makes these tests report as *skipped* on a machine without the game, rather than failing. Step 6 proves it compiles and behaves.
+`[GameFact]` and `[GameTheory]` gate on the game installation alone. `[LooseTreeFact]` and `[LooseTreeTheory]` additionally require the loose tree, because the two are independent: a contributor can have the install and no scratch extraction, and a test that only reads `data\*.arc` must still run in that case. Forwarding `[CallerFilePath]`/`[CallerLineNumber]` to the base constructor is required in xunit v3 — the parameterless form does not exist on `FactAttribute` and emits `xUnit3003`. Step 6 proves all four attributes compile and behave.
 
 - [ ] **Step 6: Write the failing test**
 
@@ -295,16 +346,15 @@ public class GameFixtureTests
     {
         var fixture = GameFixture.Discover();
 
-        if (fixture.SkipReason is null)
-        {
-            Assert.NotNull(fixture.Root);
-            Assert.NotNull(fixture.LooseTree);
-            Assert.True(Directory.Exists(fixture.ArchivePath("")));
-        }
+        if (fixture.Root is null)
+            Assert.Contains(GameFixture.FixtureRootVariable, fixture.RootSkipReason);
         else
-        {
-            Assert.Contains(GameFixture.FixtureRootVariable, fixture.SkipReason);
-        }
+            Assert.Null(fixture.RootSkipReason);
+
+        if (fixture.LooseTree is null)
+            Assert.Contains(GameFixture.LooseTreeVariable, fixture.LooseTreeSkipReason);
+        else
+            Assert.Null(fixture.LooseTreeSkipReason);
     }
 
     [GameFact]
@@ -317,6 +367,17 @@ public class GameFixtureTests
         Assert.True(stream.CanRead);
         Assert.False(stream.CanWrite);
         Assert.Equal(18_636, stream.Length);
+    }
+
+    [LooseTreeTheory]
+    [InlineData("fonts")]
+    [InlineData("textures")]
+    public void TheLooseTreeExposesTheSubtreesTheHashTestsNeed(string subtree)
+    {
+        var fixture = GameFixture.Discover();
+
+        Assert.NotNull(fixture.LooseTree);
+        Assert.True(Directory.Exists(Path.Combine(fixture.LooseTree!, subtree)));
     }
 }
 ```
@@ -1434,7 +1495,7 @@ public class LiveArcArchiveTests
         return SHA256.HashData(stream);
     }
 
-    [GameFact]
+    [LooseTreeFact]
     public void FontsArcHasTwoEntriesMatchingTheLooseTreeByteForByte()
     {
         var fixture = GameFixture.Discover();
@@ -1459,7 +1520,7 @@ public class LiveArcArchiveTests
         }
     }
 
-    [GameFact]
+    [LooseTreeFact]
     public void TexturesArcHasSeventeenZeroThreeEntriesAllMatchingTheLooseTree()
     {
         var fixture = GameFixture.Discover();
