@@ -385,7 +385,7 @@ public class GameFixtureTests
 - [ ] **Step 7: Run the tests**
 
 Run: `dotnet test Gizmo86.sln`
-Expected: PASS. `LiveFixtureOpensTheRealFontsArchiveReadOnly` passes because the game is installed here. On a machine without it, that one test reports **skipped** and the other three pass.
+Expected: **6 passed**, 0 skipped, 0 failed — three builder/discovery facts, one live fact, and the two `[InlineData]` rows of the loose-tree theory. On a machine without the game, the live fact and the theory report as **skipped** and the other three pass. Note that xunit counts a theory whose rows all share a skip as a *single* skipped test, not one per row, so a broken configuration totals 5 reported tests rather than 6; the pass/skip *split* is what matters, not the total.
 
 - [ ] **Step 8: Commit**
 

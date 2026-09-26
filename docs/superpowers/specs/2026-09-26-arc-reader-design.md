@@ -192,7 +192,15 @@ Every access to the live install is `new FileStream(path, FileMode.Open, FileAcc
 
 New `src/Gizmo86.Core.Tests/` (xunit v3, `net9.0`), added to `Gizmo86.sln`. The only new dependency.
 
-`GameFixture` resolves a fixture root from `GIZMO86_FIXTURE_ROOT`, falling back to auto-detecting `D:\Games\Pitfall - TLE`, and a loose tree from `GIZMO86_LOOSE_TREE`, falling back to `C:\Users\Nick\Downloads\Sort\PITFALL\PC`. Custom `[GameFact]` and `[GameTheory]` attributes evaluate availability at **discovery** time, so on a machine without the game these tests report as skipped with a message naming the environment variable, rather than failing or hanging.
+`GameFixture` resolves a fixture root from `GIZMO86_FIXTURE_ROOT`, falling back to auto-detecting `D:\Games\Pitfall - TLE`, and a loose tree from `GIZMO86_LOOSE_TREE`, falling back to `C:\Users\Nick\Downloads\Sort\PITFALL\PC`. Each is reported independently, as `RootSkipReason` and `LooseTreeSkipReason`, because the two are independent inputs: the loose tree is a machine-local scratch extraction, so a contributor may hold the install and not the extraction, or configure one without the other. A configured path is held to the same existence check as a default one, so a stale `GIZMO86_FIXTURE_ROOT` skips with a clear reason instead of failing deep inside a test.
+
+Four custom attributes evaluate availability at **discovery** time, so unavailable live tests report as skipped with a message naming the relevant environment variable, rather than failing or hanging:
+
+| Attribute | Skips when |
+| --- | --- |
+| `[GameFact]`, `[GameTheory]` | The fixture root is unavailable. Sufficient for any test that only reads `data\*.arc`. |
+| `[LooseTreeFact]`, `[LooseTreeTheory]` | The fixture root **or** the loose tree is unavailable. Required by the two SHA-256 oracle tests, which compare an archive payload against extracted files and need both. |
+
 
 | Tier | Coverage | Where it runs |
 | --- | --- | --- |
