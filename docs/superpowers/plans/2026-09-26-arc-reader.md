@@ -1170,8 +1170,19 @@ internal sealed class BoundedReadStream : Stream
 
     public override void Write(byte[] buffer, int offset, int count) =>
         throw new NotSupportedException("An archive entry view is read-only.");
+
+    // A seek past the end is legal, so an offset large enough to overflow long must clamp
+    // rather than wrap negative - otherwise the caller's own bound check rejects a
+    // position this class is supposed to allow.
+    private static long SaturatingAdd(long value, long offset) =>
+        offset > 0 && value > long.MaxValue - offset ? long.MaxValue : value + offset;
 }
 ```
+
+Note: `BoundedReadStream` ships in Task 2 with the extent guard and seek arms in their
+**pre-fix** form. Task 3's fix round is where they become wrap-safe; this block shows the
+post-fix shape so a reader does not reintroduce the bug. The Task 2 source block above it
+is left as written in Task 2 and is superseded by this one for those three lines.
 
 - [ ] **Step 7: Run the tests to verify they pass**
 
@@ -1295,6 +1306,29 @@ public class ArcEntryStreamTests
 
         Assert.Equal(500, stream.Position);
         Assert.Equal(0, stream.Read(new byte[4], 0, 4));
+    }
+
+    [Fact]
+    public void SeekingPastTheEndWithAWrappingOffsetIsAllowed()
+    {
+        var reader = ReaderFor(ArchiveWith(("one.txt", "first"u8.ToArray())));
+        var archive = reader.Read();
+
+        using var stream = reader.OpenEntry(archive.Entries[0]);
+        long position = stream.Seek(long.MaxValue, SeekOrigin.End);
+
+        Assert.True(position >= stream.Length);
+        Assert.Equal(0, stream.Read(new byte[4], 0, 4));
+    }
+
+    [Fact]
+    public void AnEntryWhoseExtentWrapsTheArithmeticIsRefused()
+    {
+        var reader = ReaderFor(ArchiveWith(("one.txt", "first"u8.ToArray())));
+        var archive = reader.Read();
+        var forged = archive.Entries[0] with { Offset = long.MaxValue - 5, Size = 10 };
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => reader.OpenEntry(forged));
     }
 
     [Fact]
