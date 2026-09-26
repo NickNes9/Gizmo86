@@ -1049,7 +1049,7 @@ internal sealed class BoundedReadStream : Stream
 - [ ] **Step 7: Run the tests to verify they pass**
 
 Run: `dotnet test Gizmo86.sln --filter "FullyQualifiedName~ArcArchiveReaderTests"`
-Expected: PASS, 29 test cases. The counts: 1 reads-header + 1 order + 1 empty + 3 short-header + 4 bad-table-offset + 1 bad-count + 1 count-too-large + 1 offset-in-header + 1 extent + 1 absurd-size + 1 overlap + 1 truncated + 1 unterminated + 5 bad-name + 1 empty-name + 1 non-ascii-name + 1 duplicate + 1 non-archive + 1 bad-source = 29.
+Expected: PASS, **28** test cases — 16 `[Fact]` methods plus 12 `[InlineData]` rows across 3 theories. The rows are 3 short-header + 4 bad-table-offset + 5 bad-name, so the total is 16 + 3 + 4 + 5 = 28. (Do not count the three `[Theory]` attributes themselves as extra cases; each contributes only its rows.)
 
 If `RejectsATruncatedArchive` fails, the truncation at 20 bytes is cutting inside the timestamp field, which is the intent — `MinimumRecordLength` bounds the fixed part and the timestamp check catches the rest.
 
