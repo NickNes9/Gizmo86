@@ -3,7 +3,7 @@
 **Date:** 2026-09-26
 **Roadmap ticket:** §6 item 2 — "ARC reader fixtures: parse `fonts.arc` and `textures.arc`; verify extracted entry hashes against the known loose tree."
 **Roadmap milestone:** M0 (baseline and reproducible format research), items 1–2.
-**Status:** approved, ready for implementation planning
+**Status:** format research complete; layout settled and hash-verified. Ready for implementation planning.
 
 ## Problem
 
@@ -11,25 +11,64 @@ The app cannot read a single asset until it can read a `.arc` archive. No archiv
 
 This ticket builds the read side and pins the format down in writing. It deliberately stops short of writing: the writer ticket cannot be specified until the layout is documented, and the layout cannot be documented until a reader parses the real archives.
 
+## Settled format
+
+Verified against 15 real archives and, for two of them, against a byte-exact hash oracle. This section supersedes the earlier byte-archaeology notes; the corrected findings are in **Corrections to earlier assumptions**.
+
+```
++--------------------------------------------------+
+| uint32  tableOffset            (little-endian)   |  offset 0
++--------------------------------------------------+
+| payload region                                  |  offset 4
+|   entry payloads, ascending, zero-padded to a    |
+|   per-archive alignment                         |
++--------------------------------------------------+
+| int32   entryCount             (little-endian)   |  offset tableOffset
++--------------------------------------------------+
+| entryCount x record:                            |
+|   uint32  storedCrc            (unresolved)     |
+|   int32   offset               (absolute)       |
+|   int32   size                 (bytes)          |
+|   char[]  name                 (ASCII, NUL-     |
+|                                  terminated)     |
+|   int64   storedTimestamp      (unresolved)     |
++--------------------------------------------------+  end of file
+```
+
+Record wire size is `21 + name.Length` bytes: 12 bytes of `u32`/`i32` fields, the name plus its NUL, and an 8-byte timestamp. Parsing is therefore a single forward pass: read the 4-byte `tableOffset`, seek there, read the count, then read each record in sequence.
+
+### What the bytes establish
+
+- **`tableOffset` is authoritative and payloads are not contiguous.** Eleven archives are byte-tight, but four insert zero-filled padding to a per-archive alignment: `audiostr.arc` to 2048, `datasets.arc` to 4096, `sounds.arc` to 64, `samples.arc` to 4. In all fifteen, the last payload ends exactly at `tableOffset` and entries appear in ascending offset order.
+  - Consequence: offsets are read from the table and never recomputed. The reference extractor's `GetFileOffset()`, which sums sizes from offset 4, is a writer-side assumption that is simply wrong for those four archives — which is a plausible root cause of its broken rebuild.
+- **`storedCrc` is not a checksum we can reproduce.** It is not CRC-32 of the name, of the name plus its NUL, or of the payload, under either the reference tool's reflected formulation or standard CRC-32. Across ~11,000 entries the match count is zero except for a handful of degenerate names. The reference tool computes CRC-32 of the ASCII name only for entries *it* writes; the shipped archives were produced by the game's own build tool using something else. The field is carried verbatim and never validated.
+  - Consequence: the reference tool's `GetFileIndexByCRC()` is unreliable against retail archives. Nothing in this reader depends on it.
+- **`storedTimestamp` is opaque.** Its high dword is nearly constant within an archive (one distinct value in `fonts.arc`, four in `textures.arc`), so it behaves like a build stamp rather than a per-file mtime. The reference tool is internally inconsistent about it — `DateTime.Now.ToFileTime()` when adding, epoch milliseconds when replacing — so it offers no reliable semantics. Carried verbatim.
+- **Names are NUL-terminated with no length prefix.** The reference tool's `ReadString()` is an override with exactly that behaviour; the stock .NET length-prefixed encoding is not in use. Names are ASCII in every archive measured.
+
+### Corrections to earlier assumptions
+
+- **`fonts.arc` has 2 entries, not 3.** The 27-byte `PC\fonts\files.list` is the extractor's own manifest, not a game asset — it is absent from the archive. This dissolves the "archive is two bytes short of the three payload sums" discrepancy that earlier notes could not explain: there were never three game entries to be NUL-terminated.
+- **`textures.arc` has 1,703 entries, not 1,704.** The 1,704th loose file is the same extractor's manifest. All 1,703 entries SHA-256 match the loose tree exactly.
+- **There is no separate directory and no separate trailing region.** The single table at `tableOffset` is both. The earlier two-structure model is withdrawn.
+
 ## Evidence available
 
 | Source | Path | Role |
 | --- | --- | --- |
 | Live install (read-only) | `D:\Games\Pitfall - TLE\Game\data` | 20 `.arc` files, `index.ind`, `Dee`/`Geb`/`smo` directories — ground truth |
-| Loose texture tree | `C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures` | 1,704 files, 39,464,151 bytes — hash oracle for `textures.arc` |
-| Loose font tree | `C:\Users\Nick\Downloads\Sort\PITFALL\PC\fonts` | 3 files — hash oracle for `fonts.arc` |
+| Loose texture tree | `C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures` | 1,703 assets + 1 manifest, 39,464,151 bytes — hash oracle for `textures.arc` |
+| Loose font tree | `C:\Users\Nick\Downloads\Sort\PITFALL\PC\fonts` | 2 assets + 1 manifest — hash oracle for `fonts.arc` |
 | Prior research | `C:\Users\Nick\Downloads\Sort\PITFALL\Pitfall PC Research\README.md` | Records the known writer defect |
 | Reference extractor | `C:\Users\Nick\Downloads\Sort\PITFALL\_PROGRAMS\PitfallARCTool_v1.0\PitfallARCTool\PitfallARCTool.dll` | 26,624 bytes, SHA-256 `40BAC6D3CD055E4B08A5890B12277E29983BB998CFAEFE7FFB446EDBF48BF3CE` — **reference only** |
 
-Measured during design:
+Measured:
 
-- `textures.arc` is 39,496,516 bytes against 39,464,151 bytes of payload — 32,365 bytes of overhead across 1,704 entries, roughly 19 bytes per entry, consistent with names stored inline plus a small trailing table.
-- `fonts.arc` is 18,636 bytes. Its three payloads (`systemfont` 10,000, `pitfall_harry` 8,563, `files.list` 27) sum to 18,590, leaving 46 bytes of structure.
-- `PC\fonts\files.list` is 27 bytes of CRLF text naming exactly `systemfont` and `pitfall_harry`.
-- The final bytes of `fonts.arc` contain records carrying those same two names, plus `u32` values equal to 10,000 and 8,563 — the two payload sizes. Reading those two trailing records under the naive `[u32 size][name+NUL][u32][u32]` shape yields 23 and 26 bytes, totalling 49, against the 46 bytes of total structural overhead. The record shape is therefore **not yet settled**; it is the primary open question this ticket must resolve. This is exactly the ambiguity that makes blind byte archaeology slow.
-- The first four bytes of `fonts.arc` are `87 48 00 00` (0x4887 = 18,567), which is plausibly an offset into the trailing region.
-- `index.ind` is 196,280 bytes and opens with `20 00 00 00` (32) followed by 32 offset/length pairs. Nothing in the archive payload space obviously has 32 slots, so its meaning is **unresolved**.
-- `movies.arc` is 0 bytes and must parse as a defined empty archive, not an error.
+- `textures.arc`: 39,496,516 bytes, 1,703 entries, 39,428,332 bytes of payload, 68,184 bytes of structure. All entries match the loose tree by SHA-256.
+- `fonts.arc`: 18,636 bytes, 2 entries (`systemfont` 10,000, `pitfall_harry` 8,563), 73 bytes of structure. Both entries match the loose tree by SHA-256.
+- **Four of the twenty `.arc` files are not archives at all.** `brush.arc` and `Splash.arc` are Windows BMPs (64×64 and 512×512, 24-bit, with size fields matching their own lengths). `damp.arc` and `fade.arc` are Targa 2.0 images (128×128, uncompressed true-colour, `TRUEVISION-XFILE.` footer). The extension is misleading in all four cases.
+- `movies.arc` is 0 bytes and parses as a defined empty archive, not an error.
+- `index.ind` is 196,280 bytes and opens with `20 00 00 00` (32) followed by 32 offset/length pairs. Its meaning remains **unresolved**; it is not an ARC container and no reader work depends on it.
 - `datasets.arc` is 508,971,491 bytes and `models.arc` is 236,917,119 bytes. Payloads cannot be loaded eagerly.
 
 Toolchain: only the .NET 9.0.310 SDK is installed. The reader therefore targets `net9.0`; the roadmap's .NET 10 LTS move is a release-time concern and does not block this ticket.
@@ -38,9 +77,9 @@ Toolchain: only the .NET 9.0.310 SDK is installed. The reader therefore targets 
 
 Decided: **consult the reference extractor, but derive everything from the real bytes.**
 
-1. Dump type and method names from `PitfallARCTool.dll` via `Assembly.LoadFrom` + `GetTypes()`. This costs nothing and identifies which routine governs the trailing region. If method bodies turn out to be necessary, install `ilspycmd` as a local dotnet tool from nuget.org.
-2. Use those names as a **hypothesis generator only**. Every candidate field is then confirmed or refuted against the 20 real archives and the loose-tree hashes.
-3. Any field the bytes do not confirm stays uninterpreted. It is preserved verbatim but never assigned a meaning.
+1. Dump type and method names from `PitfallARCTool.dll` via `Assembly.LoadFrom` + `GetTypes()`. `ilspycmd` would not install — its NuGet package ships without `DotnetToolSettings.xml` — so `ICSharpCode.Decompiler` 11.1.0.9782 was used directly from a throwaway project outside the repository.
+2. Use those names as a **hypothesis generator only**. Every candidate field was then confirmed or refuted against the real archives and the loose-tree hashes. This is what corrected the entry counts and dissolved the trailing-region ambiguity.
+3. Any field the bytes do not explain stays uninterpreted. It is preserved verbatim but never assigned a meaning and never validated.
 
 The reference extractor's **writer** logic is not consulted and not ported. It is the known-broken component, and ticket 3 owns that work.
 
@@ -50,17 +89,18 @@ Build a read-only ARC reader in `Gizmo86.Core`, verify it against real archives,
 
 ### In scope
 
-- Parse header, directory, and trailing region as **metadata only**; never read payloads during listing.
-- Expose ordered entries with exact name, offset, size, and the format's per-entry `u32` metadata fields held verbatim.
+- Parse the header and entry table as **metadata only**; never read payloads during listing.
+- Expose ordered entries with exact name, offset, size, and both uninterpreted per-entry fields held verbatim.
 - Stream a single entry's bytes on demand through a bounded view.
 - Reject malformed offsets and sizes with a typed error rather than clamping or guessing.
-- Parse all 20 installed archives and classify each as conforming or a documented variant.
+- Parse all 20 installed archives and classify each as conforming, empty, or a documented non-archive.
 - Write the format specification.
 - Add a CLI harness for listing and hash verification.
 
 ### Non-goals
 
 - **Archive writing or rebuilding.** Ticket 3. It depends on this ticket's output.
+- **Distinguishing "not an ARC" from "corrupt ARC"** in the public API. `Read` throws `ArcFormatException` for both; the exception text carries the observed leading bytes so the CLI and the format doc can explain the four misnamed images. A classification helper is deferred until a consumer needs it, rather than speculating now.
 - **`index.ind` interpretation.** Only the observation above is recorded.
 - TXFL texture decode/encode — M1.
 - `.TNT` packaging, the transactional installer, game launching — later tickets.
@@ -73,70 +113,80 @@ New folder `src/Gizmo86.Core/Archives/`. Avalonia-free, no OS-specific APIs, BCL
 
 | File | Responsibility |
 | --- | --- |
-| `ArcEntry.cs` | `ArcEntry` record: `Name`, `Offset`, `Size`, and per-entry metadata fields. Names are never case-folded or normalised. |
-| `ArcArchive.cs` | `ArcArchive` record: source identity, header fields, ordered `Entries`, and trailing-region records as a **separate list** — the trailing region is a distinct structure, not a repeat of the directory. |
-| `ArcArchiveReader.cs` | `ArcArchive Read(Stream source, string? name)`. Parses structure eagerly, payloads never. |
+| `ArcEntry.cs` | `ArcEntry` record. Names are never case-folded or normalised. `StoredCrc` and `StoredTimestamp` are documented as uninterpreted. |
+| `ArcArchive.cs` | `ArcArchive` record: source name, stream length, header, ordered entries. |
+| `ArcArchiveReader.cs` | `ArcArchiveReader(Stream source)`, `Read(string? sourceName)`, `OpenEntry(ArcEntry)`. Parses structure eagerly, payloads never. |
 | `BoundedReadStream.cs` | Read-only seekable view over `[Offset, Offset + Size)`. |
 | `ArcFormatException.cs` | Typed failure carrying the offending byte offset and what was wrong. |
+| `ArcDuplicateEntryException.cs` | `ArcDuplicateEntryException : ArcFormatException`, carrying the offending `DuplicateName`. A distinct type is what lets the caller *decide* what a duplicate means instead of the reader collapsing it silently. |
 
-### Two decisions worth stating
+### Three decisions worth stating
 
-**Metadata-only listing.** `Read` performs no payload reads, so listing 1,704 entries or a 509 MB archive costs the same. M2's requirement for lazy loading then falls out of this design rather than needing a second code path.
+**Metadata-only listing.** `Read` seeks to `tableOffset` and reads the table, so listing 1,703 entries or parsing a 509 MB archive costs the same. M2's requirement for lazy loading falls out of this design rather than needing a second code path.
 
-**Uninterpreted metadata preserved.** Ticket 3 must rebuild archives and cannot do so if this ticket discards the per-entry `u32` fields. Each entry therefore keeps them, named once their existence is confirmed, with meaning left open. This is the only place the design deliberately anticipates the next ticket.
+**Offsets are read, never computed.** The four padded archives prove that summing sizes is wrong. `BoundedReadStream` is constructed from the table's own offset and size, and bounds are validated against the stream length at parse time so a bad table cannot produce a view that reads into its neighbour's bytes or past EOF.
+
+**Uninterpreted fields preserved.** Ticket 3 must rebuild archives and cannot do so if this ticket discards `storedCrc` and `storedTimestamp`. Each entry keeps both. This is the only place the design deliberately anticipates the next ticket, and it is why they are named `Stored*` — the name is a promise not to attach meaning.
 
 ### Public surface
 
 ```csharp
 namespace Gizmo86.Core.Archives;
 
-// Per-entry u32 fields, kept verbatim. Members are named only once the bytes
-// confirm the field exists; no member carries an assumed meaning.
-public sealed record ArcEntryMetadata(uint Field0, uint Field1);
+// The whole header. A single field is the honest shape; nothing is reserved
+// for fields the bytes have not shown.
+public sealed record ArcHeader(uint TableOffset);
 
-// Header fields as read. Leading u32 is a candidate trailing-region offset.
-public sealed record ArcHeader(uint Leading, IReadOnlyList<uint> Values);
-
-// One record from the trailing region, which is a structure distinct from the
-// directory. Kept separate because the two are not interchangeable.
-public sealed record ArcIndexRecord(long Offset, string Name, uint Value0, uint Value1);
-
-public sealed record ArcEntry(string Name, long Offset, long Size, ArcEntryMetadata Metadata);
+public sealed record ArcEntry(
+    string Name,
+    long Offset,            // absolute, as stored — not recomputed
+    long Size,
+    uint StoredCrc,         // uninterpreted; NOT a reproducible checksum
+    long StoredTimestamp);  // uninterpreted
 
 public sealed record ArcArchive(
     string? SourceName,
+    long Length,            // total stream length
     ArcHeader Header,
-    IReadOnlyList<ArcEntry> Entries,
-    IReadOnlyList<ArcIndexRecord> IndexRecords);
+    IReadOnlyList<ArcEntry> Entries);
 
-public static class ArcArchiveReader
+// An instance, not a static class: OpenEntry must hand back a view over the
+// same stream the metadata came from, so the source has to be held. Making
+// the reader own it states that lifetime instead of parking a handle inside a
+// data record. One reader serves one stream and may be Read more than once.
+public sealed class ArcArchiveReader
 {
-    public static ArcArchive Read(Stream source, string? sourceName = null);
-    public static Stream OpenEntry(ArcArchive archive, ArcEntry entry);
+    public ArcArchiveReader(Stream source);
+    public ArcArchive Read(string? sourceName = null);
+    public Stream OpenEntry(ArcEntry entry);
 }
 ```
 
-The concrete member lists of `ArcHeader` and `ArcIndexRecord` are settled by the format research, not chosen up front. They are written here as the shape the code must converge on; a member is added only when a real archive shows it, and a field that stays unconfirmed is simply never named. `Field0`/`Field1` are placeholders for that process, not assertions that exactly two fields exist.
+`Length` is exposed so callers can assert the table-ends-at-EOF conformance property that holds for all fifteen real containers, which is how the writer in ticket 3 will be checked.
 
-`OpenEntry` returns a `Stream`. Callers that want bytes on disk copy them out; the library gains no export API it does not yet need.
+`OpenEntry` returns a `Stream`. Callers that want bytes on disk copy them out; the library gains no export API it does not yet need. Entry views share the underlying stream position, so two views must not be read concurrently.
 
 ## Error handling
 
 `ArcFormatException` carries the byte offset and the reason. The reader rejects, never repairs:
 
-- an entry offset or extent falling outside the file
-- a declared entry count disagreeing with the records actually present
-- a name with no NUL terminator before the record boundary
-- sizes that cannot be represented or that overflow when added to an offset
-- a trailing-region offset that does not fall inside the file
+- a stream shorter than 4 bytes that is not an empty archive
+- a `tableOffset` outside the file, or one that leaves no room for the count
+- a negative or absurd `entryCount`, or a count whose records run past EOF
+- an entry offset or extent falling outside `[4, tableOffset]`
+- an entry whose offset precedes the end of the previous entry (overlap)
+- a name with no NUL terminator before the end of the file
+- sizes that overflow when added to an offset
 
 A 0-byte file is **not** an error; it is an archive with zero entries, which is how `movies.arc` must parse.
 
-Duplicate names are reported rather than silently collapsed, so the caller decides. Name validation rejects path separators and `.`/`..` segments — the game does not use them, and the installer that eventually consumes these names must not inherit a traversal vector.
+A non-ARC file is an error — `ArcFormatException` naming the first four bytes. This is the honest outcome for `brush.arc`, `Splash.arc`, `damp.arc`, and `fade.arc`: the reader is not broken, the file is not what its extension claims.
+
+Duplicate names raise `ArcDuplicateEntryException` rather than being silently collapsed. The entries stay distinct in the sense that nothing is merged or overwritten, and the caller learns the name so it can decide: a reader that swallowed a duplicate would let a writer in ticket 3 drop a file without saying so. Name validation rejects path separators and `.`/`..` segments — the game does not use them, and the installer that eventually consumes these names must not inherit a traversal vector.
 
 ## Safety
 
-Every access to the live install is `new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)`. No test or library path opens the installation for writing. Because `Read` takes a `Stream`, tests supply their own read-only handles and cannot obtain a writable one from the API. Nothing game-derived is written into the repository, per AGENTS.md.
+Every access to the live install is `new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)`. No test or library path opens the installation for writing. Because `ArcArchiveReader` takes a `Stream` in its constructor and exposes no way to obtain a writable handle, tests supply their own read-only streams and cannot reach a writable one through the API. Nothing game-derived is written into the repository, per AGENTS.md.
 
 ## Test strategy
 
@@ -146,24 +196,25 @@ New `src/Gizmo86.Core.Tests/` (xunit v3, `net9.0`), added to `Gizmo86.sln`. The 
 
 | Tier | Coverage | Where it runs |
 | --- | --- | --- |
-| Synthetic | Archives built in-test from the confirmed layout: valid minimal, empty, truncated, offset past EOF, absurd size, unterminated name, duplicate names, count mismatch | Everywhere, always |
-| Live | `fonts.arc` — 3 entries, exact names and case, sizes, per-entry SHA-256 vs `PC\fonts` | Here; skipped elsewhere |
-| Live | `textures.arc` — 1,704 entries, every SHA-256 vs `PC\textures` | Here; skipped elsewhere |
-| Variant scan | All 20 archives classified as conforming or documented variant | Here; skipped elsewhere |
+| Synthetic | Archives built in-test from the confirmed layout: valid minimal, empty, truncated, table offset past EOF, offset past EOF, overlapping entries, absurd size, unterminated name, negative count, path-separator name | Everywhere, always |
+| Live | `fonts.arc` — 2 entries, exact names and case, sizes, per-entry SHA-256 vs `PC\fonts` | Here; skipped elsewhere |
+| Live | `textures.arc` — 1,703 entries, every SHA-256 vs `PC\textures` | Here; skipped elsewhere |
+| Live | The four misnamed images are rejected, and the table-ends-at-EOF property holds for all 15 real containers | Here; skipped elsewhere |
+| Variant scan | All 20 archives classified: 15 conform, 1 empty, 4 rejected as non-archives | Here; skipped elsewhere |
 | Unit | `BoundedReadStream` bounds, seek, EOF, no read past range | Everywhere, always |
 
 Payload hashes are computed in memory by streaming from the live archive. Nothing is extracted to disk during verification.
 
-**The variant scan is a research step first, then a test.** During implementation the scan runs across all 20 archives, the findings are written into the format spec, and the test then asserts all 20 conform to that documented layout. A surprise therefore surfaces as a named failure rather than a silent guess.
+**The variant scan is a test asserting a research result.** The scan already ran: 15 conform, `movies.arc` is empty, 4 are not archives. The tests now assert that outcome, so a future change that breaks the layout surfaces as a named failure rather than a silent guess.
 
 ## Deliverable: `docs/formats/arc.md`
 
 The specification ticket 3 will be written against. Per field it records byte offset, width, meaning, and a confidence marker of `confirmed` or `unresolved`. It contains:
 
 - provenance: which archives, which hashes, the read-only source paths, and the date
-- the layout: header, directory, payload region, trailing region
-- the per-archive variant table across all 20
-- the relationship between the text `files.list` and the binary trailing records
+- the layout above, with the padding and alignment rule
+- `storedCrc` and `storedTimestamp` marked `unresolved`, with the negative results that justify not validating them
+- the per-archive variant table across all 20, including the four misnamed images
 - the `index.ind` observation, marked unresolved
 - how each claim was verified against the hash oracle
 
@@ -178,13 +229,13 @@ gizmo86 arc list <archive>
 gizmo86 arc verify <archive> --against <loose-dir>
 ```
 
-Roughly 40 lines, calling the same core entry points the tests call. Read-only; takes no write path.
+Roughly 40 lines, calling the same core entry points the tests call. Read-only; takes no write path. `list` reports a rejected archive with the reason, which is how the four misnamed images become visible rather than looking like corruption.
 
 ## Definition of done
 
-1. `ArcArchiveReader` parses `fonts.arc` → 3 entries, exact names and case, correct sizes, per-entry SHA-256 matching `PC\fonts`.
-2. Parses `textures.arc` → 1,704 entries, every SHA-256 matching `PC\textures`.
-3. All 20 archives parse; each either conforms to the documented layout or is listed as a documented variant. `movies.arc` parses as an empty archive.
+1. `ArcArchiveReader` parses `fonts.arc` → 2 entries, exact names and case, correct sizes, per-entry SHA-256 matching `PC\fonts`.
+2. Parses `textures.arc` → 1,703 entries, every SHA-256 matching `PC\textures`.
+3. All 20 archives are classified: 15 parse, `movies.arc` parses as an empty archive, and `brush.arc`/`Splash.arc`/`damp.arc`/`fade.arc` are rejected with `ArcFormatException` naming their leading bytes.
 4. Malformed synthetic inputs are rejected with `ArcFormatException`; no input is silently clamped or guessed.
 5. `docs/formats/arc.md` written with a confidence marker per field.
 6. `dotnet build Gizmo86.sln` and `dotnet test` are green; `gizmo86 arc list` runs against `fonts.arc`.
@@ -192,6 +243,7 @@ Roughly 40 lines, calling the same core entry points the tests call. Read-only; 
 
 ## Carried into ticket 3
 
-- Which per-entry `u32` fields the game's loader actually validates, and which are cosmetic. This decides whether a rebuild must reproduce them bit-exactly.
-- Whether the trailing region must be rewritten, and whether `index.ind` must change when an archive's contents or size change. The M0 gate explicitly says to investigate metadata and index requirements before replacement work if the game rejects a no-change rebuild.
-- The reference extractor's writer defect — missing NUL terminators after names, producing an archive two bytes shorter that its own extractor rejects — is a known starting point, not a specification.
+- **Padding and alignment must be reproduced.** Four archives align payloads to 4, 64, 2048, and 4096 bytes with zero fill. A writer that packs payloads tightly will produce a different byte layout from the game's own, and the reference tool's `GetFileOffset()` already shows that failure mode. Whether the game's loader tolerates a tightly packed rebuild is the first thing ticket 3 should test on a disposable copy.
+- **What to write into `storedCrc` and `storedTimestamp`.** They are not reproducible from the name, so a rebuild must either copy the original values for untouched entries or guess. Which the loader accepts is unknown and is only answerable in-game.
+- Whether `index.ind` must change when an archive's contents or size change. The M0 gate explicitly says to investigate metadata and index requirements before replacement work if the game rejects a no-change rebuild.
+- The reference extractor's writer defect — missing NUL terminators after names, producing an archive two bytes shorter that its own extractor rejects — is a known starting point, not a specification. Given that the tool's CRC and offset logic both diverge from the real archives, its output should not be trusted even as a starting layout.
