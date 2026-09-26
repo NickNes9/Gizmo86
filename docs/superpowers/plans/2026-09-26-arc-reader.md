@@ -1502,65 +1502,6 @@ int List(string archivePath)
 
         Console.WriteLine($"{archive.SourceName}: {archive.Entries.Count} entries, {archive.Length} bytes, table at {archive.Header.TableOffset}");
         foreach (var entry in archive.Entries)
-            Console.WriteLine($"  {entry.Offset,12}  {entry.Size,12}  {entry.Name}");
-
-        return 0;
-    }
-    catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException)
-    {
-        Console.Error.WriteLine($"{Path.GetFileName(archivePath)}: {error.Message}");
-        return 1;
-    }
-}
-
-using System.Security.Cryptography;
-using System.Text.Json;
-using Gizmo86.Core;
-using Gizmo86.Core.Archives;
-
-if (args.Length == 2 && string.Equals(args[0], "scan", StringComparison.OrdinalIgnoreCase))
-    return Scan(args[1]);
-
-if (args.Length == 3 && string.Equals(args[0], "arc", StringComparison.OrdinalIgnoreCase) &&
-    string.Equals(args[1], "list", StringComparison.OrdinalIgnoreCase))
-    return List(args[2]);
-
-if (args.Length == 5 && string.Equals(args[0], "arc", StringComparison.OrdinalIgnoreCase) &&
-    string.Equals(args[1], "verify", StringComparison.OrdinalIgnoreCase) &&
-    string.Equals(args[3], "--against", StringComparison.OrdinalIgnoreCase))
-    return Verify(args[2], args[4]);
-
-Console.Error.WriteLine("Usage:");
-Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
-Console.Error.WriteLine("  gizmo86 arc list <archive>");
-Console.Error.WriteLine("  gizmo86 arc verify <archive> --against <loose-dir>");
-return 2;
-
-int Scan(string path)
-{
-    try
-    {
-        var snapshot = GameInstallScanner.Scan(path);
-        Console.WriteLine(JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true }));
-        return 0;
-    }
-    catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
-    {
-        Console.Error.WriteLine(error.Message);
-        return 1;
-    }
-}
-
-int List(string archivePath)
-{
-    try
-    {
-        using var file = File.OpenRead(archivePath);
-        var reader = new ArcArchiveReader(file);
-        var archive = reader.Read(Path.GetFileName(archivePath));
-
-        Console.WriteLine($"{archive.SourceName}: {archive.Entries.Count} entries, {archive.Length} bytes, table at {archive.Header.TableOffset}");
-        foreach (var entry in archive.Entries)
             Console.WriteLine($"  {entry.Offset,12}  {entry.Size,12}  {Quoted(entry.Name)}");
 
         return 0;
