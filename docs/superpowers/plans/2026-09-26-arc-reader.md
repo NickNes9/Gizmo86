@@ -404,6 +404,7 @@ The core reader. Every rejection rule the spec lists gets a synthetic test here,
 - Create: `src/Gizmo86.Core/Archives/ArcFormatException.cs`
 - Create: `src/Gizmo86.Core/Archives/ArcEntry.cs`
 - Create: `src/Gizmo86.Core/Archives/ArcArchiveReader.cs`
+- Create: `src/Gizmo86.Core/Archives/BoundedReadStream.cs` — required by Step 5's `OpenEntry`; Task 3 adds only its tests.
 - Create: `src/Gizmo86.Core.Tests/ArcArchiveReaderTests.cs`
 
 **Interfaces:**
@@ -540,7 +541,11 @@ public class ArcArchiveReaderTests
     [Fact]
     public void RejectsAnEntryOffsetInsideTheHeader()
     {
-        var error = Assert.Throws<ArcFormatException>(() => Read(OneEntry(offset: 0)));
+        // tableOffset must be passed explicitly: the OneEntry default derives it as
+        // entryOffset + payload.Length, which with offset 0 would be 5 and would place
+        // the entry count inside the payload, so the count rule would fire before the
+        // offset-inside-header rule this test exists to pin.
+        var error = Assert.Throws<ArcFormatException>(() => Read(OneEntry(offset: 0, tableOffset: 9)));
 
         Assert.Contains("header", error.Message, StringComparison.OrdinalIgnoreCase);
     }
@@ -590,9 +595,9 @@ public class ArcArchiveReaderTests
     {
         byte[] archive = ArcBytes.Concat(
             ArcBytes.U32(9),
-            "hello"u8,
+            "hello"u8.ToArray(),
             ArcBytes.I32(1),
-            ArcBytes.U32(0), ArcBytes.I32(4), ArcBytes.I32(5), "unterminated"u8);
+            ArcBytes.U32(0), ArcBytes.I32(4), ArcBytes.I32(5), "unterminated"u8.ToArray());
 
         var error = Assert.Throws<ArcFormatException>(() => Read(archive));
 
@@ -625,7 +630,7 @@ public class ArcArchiveReaderTests
         // turn it into '?' and pass a printable-character check, so it has to be refused.
         byte[] archive = ArcBytes.Concat(
             ArcBytes.U32(9),
-            "hello"u8,
+            "hello"u8.ToArray(),
             ArcBytes.I32(1),
             ArcBytes.U32(0), ArcBytes.I32(4), ArcBytes.I32(5),
             new byte[] { 0x63, 0x61, 0x66, 0xE9, 0x00 },
@@ -667,7 +672,7 @@ public class ArcArchiveReaderTests
     {
         Assert.Throws<ArgumentNullException>(() => new ArcArchiveReader(null!));
 
-        using var forwardOnly = new ForwardOnlyStream("hello"u8);
+        using var forwardOnly = new ForwardOnlyStream("hello"u8.ToArray());
         Assert.Throws<ArgumentException>(() => new ArcArchiveReader(forwardOnly));
     }
 
@@ -1050,6 +1055,8 @@ internal sealed class BoundedReadStream : Stream
 
 Run: `dotnet test Gizmo86.sln --filter "FullyQualifiedName~ArcArchiveReaderTests"`
 Expected: PASS, **28** test cases — 16 `[Fact]` methods plus 12 `[InlineData]` rows across 3 theories. The rows are 3 short-header + 4 bad-table-offset + 5 bad-name, so the total is 16 + 3 + 4 + 5 = 28. (Do not count the three `[Theory]` attributes themselves as extra cases; each contributes only its rows.)
+
+A **filtered** run reports 28; an unfiltered `dotnet test Gizmo86.sln` reports **34**, because Task 1's `GameFixtureTests` contributes 6 more. Both are correct — 34 is not a failure and 28 is not the whole suite. State which you ran.
 
 If `RejectsATruncatedArchive` fails, the truncation at 20 bytes is cutting inside the timestamp field, which is the intent — `MinimumRecordLength` bounds the fixed part and the timestamp check catches the rest.
 
