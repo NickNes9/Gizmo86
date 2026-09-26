@@ -6,9 +6,9 @@
 
 **Architecture:** An `ArcArchiveReader` instance wraps a read-only `Stream`, seeks to the table offset named in the 4-byte header, and parses the entry table eagerly while never reading a payload. Listing therefore costs the same for a 12 KB archive and a 509 MB one. `OpenEntry` returns a `BoundedReadStream` view positioned from the table's own offset and size, because four real archives pad payloads and summing sizes is provably wrong.
 
-**Tech Stack:** .NET 9 (`net9.0`), BCL only in `Gizmo86.Core`. xunit v3 for tests (`xunit.v3` 4.0.1, `xunit.runner.visualstudio` 4.0.0, `Microsoft.NET.Test.Sdk` 18.10.1 — all ship `net8.0` assets, compatible with `net9.0`).
+**Tech Stack:** .NET 9 (`net9.0`), BCL only in `Gizmo86.Core`. xunit v3 for tests (`xunit.v3` 4.0.1, `xunit.runner.visualstudio` 4.0.0, `Microsoft.NET.Test.Sdk` 18.10.1 â€” all ship `net8.0` assets, compatible with `net9.0`).
 
-**Spec:** `docs/superpowers/specs/2026-09-26-arc-reader-design.md` — the plan argues from the spec, so the spec travels with it; executors read both.
+**Spec:** `docs/superpowers/specs/2026-09-26-arc-reader-design.md` â€” the plan argues from the spec, so the spec travels with it; executors read both.
 
 ## Global Constraints
 
@@ -20,7 +20,7 @@
 - Entry offsets are read from the table and never recomputed from sizes.
 - `StoredCrc` and `StoredTimestamp` are carried verbatim, never interpreted, never validated. Neither is a reproducible checksum.
 - Entry names are never case-folded or normalised. Comparison is ordinal.
-- Names are rejected if they contain `/`, `\`, `:`, or are exactly `.` or `..`. Rejecting `..` as a *substring* is wrong — no real name contains it (verified across 16,322 entries) and it would reject a legitimate name such as `foo..bar` when ticket 3 rebuilds archives.
+- Names are rejected if they contain `/`, `\`, `:`, or are exactly `.` or `..`. Rejecting `..` as a *substring* is wrong â€” no real name contains it (verified across 16,322 entries) and it would reject a legitimate name such as `foo..bar` when ticket 3 rebuilds archives.
 - Duplicate names throw `ArcDuplicateEntryException`. Entries are never merged or overwritten.
 - A 0-byte file is an empty archive, not an error. `movies.arc` is the case in point.
 - A non-ARC file is an error: `ArcFormatException` whose message names the leading bytes in hex.
@@ -33,7 +33,7 @@
 | --- | --- |
 | `src/Gizmo86.Core/Archives/ArcFormatException.cs` | `ArcFormatException` (offset + reason) and `ArcDuplicateEntryException`. |
 | `src/Gizmo86.Core/Archives/ArcEntry.cs` | `ArcHeader`, `ArcEntry`, `ArcArchive` records. |
-| `src/Gizmo86.Core/Archives/ArcArchiveReader.cs` | `ArcArchiveReader` — table parsing and all validation. |
+| `src/Gizmo86.Core/Archives/ArcArchiveReader.cs` | `ArcArchiveReader` â€” table parsing and all validation. |
 | `src/Gizmo86.Core/Archives/BoundedReadStream.cs` | Internal read-only seekable view over one entry. |
 | `src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj` | xunit v3 test project. |
 | `src/Gizmo86.Core.Tests/GlobalUsings.cs` | `global using Xunit;`. |
@@ -64,10 +64,10 @@ Establishes the test project and the byte-level builder every later task writes 
 **Interfaces:**
 - Consumes: nothing from earlier tasks.
 - Produces:
-  - `Gizmo86.Core.Tests.ArcBytes` — `Concat(params byte[][]) : byte[]`, `U32(uint) : byte[]`, `I32(int) : byte[]`, `I64(long) : byte[]`, `AsciiZ(string) : byte[]`, `HeaderLength` const = `4`.
-  - `Gizmo86.Core.Tests.GameFixture` — `static GameFixture Discover()`, `static string? FirstSkipReason(params string?[])`, `string? Root`, `string? LooseTree`, `string? RootSkipReason`, `string? LooseTreeSkipReason`, `string ArchivePath(string name)`, `Stream OpenArchiveReadOnly(string name)`.
-  - `Gizmo86.Core.Tests.GameFactAttribute`, `GameTheoryAttribute` — skip when the game installation is unavailable.
-  - `Gizmo86.Core.Tests.LooseTreeFactAttribute`, `LooseTreeTheoryAttribute` — skip when the game installation *or* the loose tree is unavailable. Task 5's two hash-oracle tests use these; every other live test uses `[GameFact]`/`[GameTheory]`.
+  - `Gizmo86.Core.Tests.ArcBytes` â€” `Concat(params byte[][]) : byte[]`, `U32(uint) : byte[]`, `I32(int) : byte[]`, `I64(long) : byte[]`, `AsciiZ(string) : byte[]`, `HeaderLength` const = `4`.
+  - `Gizmo86.Core.Tests.GameFixture` â€” `static GameFixture Discover()`, `static string? FirstSkipReason(params string?[])`, `string? Root`, `string? LooseTree`, `string? RootSkipReason`, `string? LooseTreeSkipReason`, `string ArchivePath(string name)`, `Stream OpenArchiveReadOnly(string name)`.
+  - `Gizmo86.Core.Tests.GameFactAttribute`, `GameTheoryAttribute` â€” skip when the game installation is unavailable.
+  - `Gizmo86.Core.Tests.LooseTreeFactAttribute`, `LooseTreeTheoryAttribute` â€” skip when the game installation *or* the loose tree is unavailable. Task 5's two hash-oracle tests use these; every other live test uses `[GameFact]`/`[GameTheory]`.
 
 - [ ] **Step 1: Create the test project file**
 
@@ -159,7 +159,7 @@ internal static class ArcBytes
 }
 ```
 
-`AsciiZ` encodes with `Encoding.Latin1` rather than `Encoding.ASCII` because Latin-1 is byte-exact for 0–255, whereas `Encoding.ASCII` silently substitutes `'?'` for every byte above 127 — a test asking for a non-ASCII name would then build a different archive than the one it believes it built.
+`AsciiZ` encodes with `Encoding.Latin1` rather than `Encoding.ASCII` because Latin-1 is byte-exact for 0â€“255, whereas `Encoding.ASCII` silently substitutes `'?'` for every byte above 127 â€” a test asking for a non-ASCII name would then build a different archive than the one it believes it built.
 
 - [ ] **Step 5: Create fixture discovery and the skip attributes**
 
@@ -312,7 +312,7 @@ public sealed class LooseTreeTheoryAttribute : TheoryAttribute
 }
 ```
 
-`[GameFact]` and `[GameTheory]` gate on the game installation alone. `[LooseTreeFact]` and `[LooseTreeTheory]` additionally require the loose tree, because the two are independent: a contributor can have the install and no scratch extraction, and a test that only reads `data\*.arc` must still run in that case. Forwarding `[CallerFilePath]`/`[CallerLineNumber]` to the base constructor is required in xunit v3 — the parameterless form does not exist on `FactAttribute` and emits `xUnit3003`. Step 6 proves all four attributes compile and behave.
+`[GameFact]` and `[GameTheory]` gate on the game installation alone. `[LooseTreeFact]` and `[LooseTreeTheory]` additionally require the loose tree, because the two are independent: a contributor can have the install and no scratch extraction, and a test that only reads `data\*.arc` must still run in that case. Forwarding `[CallerFilePath]`/`[CallerLineNumber]` to the base constructor is required in xunit v3 â€” the parameterless form does not exist on `FactAttribute` and emits `xUnit3003`. Step 6 proves all four attributes compile and behave.
 
 - [ ] **Step 6: Write the failing test**
 
@@ -385,7 +385,7 @@ public class GameFixtureTests
 - [ ] **Step 7: Run the tests**
 
 Run: `dotnet test Gizmo86.sln`
-Expected: **6 passed**, 0 skipped, 0 failed — three builder/discovery facts, one live fact, and the two `[InlineData]` rows of the loose-tree theory. On a machine without the game, the live fact and the theory report as **skipped** and the other three pass. Note that xunit counts a theory whose rows all share a skip as a *single* skipped test, not one per row, so a broken configuration totals 5 reported tests rather than 6; the pass/skip *split* is what matters, not the total.
+Expected: **6 passed**, 0 skipped, 0 failed â€” three builder/discovery facts, one live fact, and the two `[InlineData]` rows of the loose-tree theory. On a machine without the game, the live fact and the theory report as **skipped** and the other three pass. Note that xunit counts a theory whose rows all share a skip as a *single* skipped test, not one per row, so a broken configuration totals 5 reported tests rather than 6; the pass/skip *split* is what matters, not the total.
 
 - [ ] **Step 8: Commit**
 
@@ -404,7 +404,7 @@ The core reader. Every rejection rule the spec lists gets a synthetic test here,
 - Create: `src/Gizmo86.Core/Archives/ArcFormatException.cs`
 - Create: `src/Gizmo86.Core/Archives/ArcEntry.cs`
 - Create: `src/Gizmo86.Core/Archives/ArcArchiveReader.cs`
-- Create: `src/Gizmo86.Core/Archives/BoundedReadStream.cs` — required by Step 5's `OpenEntry`; Task 3 adds only its tests.
+- Create: `src/Gizmo86.Core/Archives/BoundedReadStream.cs` â€” required by Step 5's `OpenEntry`; Task 3 adds only its tests.
 - Create: `src/Gizmo86.Core.Tests/ArcArchiveReaderTests.cs`
 
 **Interfaces:**
@@ -415,7 +415,7 @@ The core reader. Every rejection rule the spec lists gets a synthetic test here,
   - `Gizmo86.Core.Archives.ArcHeader(uint TableOffset)`.
   - `Gizmo86.Core.Archives.ArcEntry(string Name, long Offset, long Size, uint StoredCrc, long StoredTimestamp)`.
   - `Gizmo86.Core.Archives.ArcArchive(string? SourceName, long Length, ArcHeader Header, IReadOnlyList<ArcEntry> Entries)`.
-  - `Gizmo86.Core.Archives.ArcArchiveReader` — `ArcArchiveReader(Stream source)`, `ArcArchive Read(string? sourceName = null)`, `Stream OpenEntry(ArcEntry entry)`. `public const int HeaderLength = 4;` and `public const int MinimumRecordLength = 21;`.
+  - `Gizmo86.Core.Archives.ArcArchiveReader` â€” `ArcArchiveReader(Stream source)`, `ArcArchive Read(string? sourceName = null)`, `Stream OpenEntry(ArcEntry entry)`. `public const int HeaderLength = 4;` and `public const int MinimumRecordLength = 21;`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -821,7 +821,7 @@ public class ArcArchiveReaderTests
 - [ ] **Step 2: Run the tests to verify they fail**
 
 Run: `dotnet test Gizmo86.sln --filter "FullyQualifiedName~ArcArchiveReaderTests"`
-Expected: FAIL — `CS0246: The type or namespace name 'Gizmo86' could not be found` for `Gizmo86.Core.Archives`.
+Expected: FAIL â€” `CS0246: The type or namespace name 'Gizmo86' could not be found` for `Gizmo86.Core.Archives`.
 
 - [ ] **Step 3: Create the exception types**
 
@@ -1187,9 +1187,9 @@ is left as written in Task 2 and is superseded by this one for those three lines
 - [ ] **Step 7: Run the tests to verify they pass**
 
 Run: `dotnet test Gizmo86.sln --filter "FullyQualifiedName~ArcArchiveReaderTests"`
-Expected: PASS, **30** test cases — 18 `[Fact]` methods plus 12 `[InlineData]` rows across 3 theories (16 + 2 after fix round 1 added the 4 GiB sparse-stream regression and the payload-never-read test). A **filtered** run reports 30; an unfiltered `dotnet test Gizmo86.sln` reports **36**, because Task 1's `GameFixtureTests` contributes 6 more. Both are correct — 36 is not a failure and 30 is not the whole suite. State which you ran.
+Expected: PASS, **30** test cases â€” 18 `[Fact]` methods plus 12 `[InlineData]` rows across 3 theories (16 + 2 after fix round 1 added the 4 GiB sparse-stream regression and the payload-never-read test). A **filtered** run reports 30; an unfiltered `dotnet test Gizmo86.sln` reports **36**, because Task 1's `GameFixtureTests` contributes 6 more. Both are correct â€” 36 is not a failure and 30 is not the whole suite. State which you ran.
 
-If `RejectsATruncatedArchive` fails, the truncation at 20 bytes is cutting inside the timestamp field, which is the intent — `MinimumRecordLength` bounds the fixed part and the timestamp check catches the rest.
+If `RejectsATruncatedArchive` fails, the truncation at 20 bytes is cutting inside the timestamp field, which is the intent â€” `MinimumRecordLength` bounds the fixed part and the timestamp check catches the rest.
 
 - [ ] **Step 8: Commit**
 
@@ -1202,7 +1202,7 @@ git commit -m "Add ARC reader with table parsing and offset validation"
 
 ### Task 3: Entry views
 
-Proves `OpenEntry` returns exactly the entry's bytes and cannot read a neighbour's or past the end — the property that matters most once ticket 3 starts rewriting payloads.
+Proves `OpenEntry` returns exactly the entry's bytes and cannot read a neighbour's or past the end â€” the property that matters most once ticket 3 starts rewriting payloads.
 
 **Files:**
 - Create: `src/Gizmo86.Core.Tests/ArcEntryStreamTests.cs`
@@ -1424,8 +1424,8 @@ public class ArcEntryStreamTests
 Run: `dotnet test Gizmo86.sln --filter "FullyQualifiedName~ArcEntryStreamTests"`
 Expected: PASS, 13 tests. Most pass immediately because `BoundedReadStream` was written in Task 2, but the two new regressions below are expected to FAIL on the first run and drive the Task 3 fix round:
 
-- `AnEntryWhoseExtentWrapsTheArithmeticIsRefused` — forges `Offset = long.MaxValue - 5, Size = 10`. The constructor guard `start + length > inner.Length` wraps to a negative number, so a forged range is accepted and the view lies about its own `Length`.
-- `SeekingPastTheEndWithAWrappingOffsetIsAllowed` — `Seek(long.MaxValue, SeekOrigin.End)`. `_length + offset` wraps, so a past-end seek is refused with `IOException` even though setting `Position` past the end is allowed.
+- `AnEntryWhoseExtentWrapsTheArithmeticIsRefused` â€” forges `Offset = long.MaxValue - 5, Size = 10`. The constructor guard `start + length > inner.Length` wraps to a negative number, so a forged range is accepted and the view lies about its own `Length`.
+- `SeekingPastTheEndWithAWrappingOffsetIsAllowed` â€” `Seek(long.MaxValue, SeekOrigin.End)`. `_length + offset` wraps, so a past-end seek is refused with `IOException` even though setting `Position` past the end is allowed.
 
 If `AnEntryReachingPastTheEndOfTheArchiveIsRefused` fails, the reader's range check is comparing against the wrong bound.
 
@@ -1513,7 +1513,45 @@ int List(string archivePath)
     }
 }
 
-int Verify(string archivePath, string looseDirectory)
+using System.Security.Cryptography;
+using System.Text.Json;
+using Gizmo86.Core;
+using Gizmo86.Core.Archives;
+
+if (args.Length == 2 && string.Equals(args[0], "scan", StringComparison.OrdinalIgnoreCase))
+    return Scan(args[1]);
+
+if (args.Length == 3 && string.Equals(args[0], "arc", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "list", StringComparison.OrdinalIgnoreCase))
+    return List(args[2]);
+
+if (args.Length == 5 && string.Equals(args[0], "arc", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "verify", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[3], "--against", StringComparison.OrdinalIgnoreCase))
+    return Verify(args[2], args[4]);
+
+Console.Error.WriteLine("Usage:");
+Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
+Console.Error.WriteLine("  gizmo86 arc list <archive>");
+Console.Error.WriteLine("  gizmo86 arc verify <archive> --against <loose-dir>");
+return 2;
+
+int Scan(string path)
+{
+    try
+    {
+        var snapshot = GameInstallScanner.Scan(path);
+        Console.WriteLine(JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
+    catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine(error.Message);
+        return 1;
+    }
+}
+
+int List(string archivePath)
 {
     try
     {
@@ -1521,59 +1559,11 @@ int Verify(string archivePath, string looseDirectory)
         var reader = new ArcArchiveReader(file);
         var archive = reader.Read(Path.GetFileName(archivePath));
 
-        var problems = new List<string>();
-        int matched = 0;
-
+        Console.WriteLine($"{archive.SourceName}: {archive.Entries.Count} entries, {archive.Length} bytes, table at {archive.Header.TableOffset}");
         foreach (var entry in archive.Entries)
-        {
-            string loose = Path.Combine(looseDirectory, entry.Name);
-            if (!File.Exists(loose))
-            {
-                problems.Add($"not in the loose tree: {entry.Name}");
-                continue;
-            }
+            Console.WriteLine($"  {entry.Offset,12}  {entry.Size,12}  {Quoted(entry.Name)}");
 
-            if (new FileInfo(loose).Length != entry.Size)
-            {
-                problems.Add($"size differs: {entry.Name} archive={entry.Size} loose={new FileInfo(loose).Length}");
-                continue;
-            }
-
-            byte[] archiveHash;
-            using (var entryStream = reader.OpenEntry(entry))
-                archiveHash = SHA256.HashData(entryStream);
-
-            byte[] looseHash;
-            using (var looseStream = File.OpenRead(loose))
-                looseHash = SHA256.HashData(looseStream);
-
-            if (!archiveHash.AsSpan().SequenceEqual(looseHash))
-            {
-                problems.Add($"hash differs: {entry.Name}");
-                continue;
-            }
-
-            matched++;
-        }
-
-        var archiveNames = archive.Entries.Select(entry => entry.Name).ToHashSet(StringComparer.Ordinal);
-        var extras = Directory.EnumerateFiles(looseDirectory)
-            .Select(Path.GetFileName)
-            .Where(name => name is not null && !archiveNames.Contains(name))
-            .OrderBy(name => name, StringComparer.Ordinal)
-            .ToArray();
-
-        Console.WriteLine($"{archive.SourceName}: {matched} of {archive.Entries.Count} entries match {looseDirectory}");
-        foreach (string problem in problems)
-            Console.WriteLine($"  MISMATCH {problem}");
-
-        if (extras.Length > 0)
-        {
-            Console.WriteLine($"  {extras.Length} file(s) in the loose tree are not archive entries: {string.Join(", ", extras)}");
-            Console.WriteLine("  (a files.list here is the extractor's own manifest, not a game asset)");
-        }
-
-        return problems.Count == 0 ? 0 : 1;
+        return 0;
     }
     catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException)
     {
@@ -1581,28 +1571,204 @@ int Verify(string archivePath, string looseDirectory)
         return 1;
     }
 }
+
+int Verify(string archivePath, string looseDirectory)
+{
+    // Declared outside the try so a failure anywhere below can still report what the
+    // run had already established, and so it can name the side that actually failed
+    // rather than always blaming the archive.
+    var problems = new List<string>();
+    var matchedFiles = new HashSet<string>(StringComparer.Ordinal);
+    var collisions = new List<string>();
+    string subject = Path.GetFileName(archivePath);
+    int matched = 0;
+
+    try
+    {
+        using var file = File.OpenRead(archivePath);
+        var reader = new ArcArchiveReader(file);
+        var archive = reader.Read(Path.GetFileName(archivePath));
+
+        // A zero-entry archive is legal and the data contains a real 0-byte one, so
+        // parsing it as empty is correct. Reporting success for it would not be: the
+        // run checked nothing, and "0 of 0" reads as a clean bill of health.
+        if (archive.Entries.Count == 0)
+        {
+            Console.WriteLine($"{archive.SourceName}: the archive contains no entries, so there was nothing to verify.");
+            return 1;
+        }
+
+        if (!Directory.Exists(looseDirectory))
+        {
+            Console.WriteLine($"loose tree {looseDirectory}: the directory does not exist, so there was nothing to verify.");
+            return 1;
+        }
+
+        foreach (var entry in archive.Entries)
+        {
+            subject = Path.GetFileName(archivePath);
+            string loose = Path.Combine(looseDirectory, entry.Name);
+
+            try
+            {
+                // File.Exists is also false for a name that is a directory or that the
+                // ACL denies, so the wording must not claim the file is absent.
+                if (!File.Exists(loose))
+                {
+                    problems.Add($"MISMATCH missing or unreadable in the loose tree: {Quoted(entry.Name)}");
+                    continue;
+                }
+
+                if (new FileInfo(loose).Length != entry.Size)
+                {
+                    problems.Add($"MISMATCH size differs: {Quoted(entry.Name)} archive={entry.Size} loose={new FileInfo(loose).Length}");
+                    continue;
+                }
+
+                subject = Quoted(entry.Name);
+                byte[] archiveHash;
+                using (var entryStream = reader.OpenEntry(entry))
+                    archiveHash = SHA256.HashData(entryStream);
+
+                subject = loose;
+                byte[] looseHash;
+                using (var looseStream = File.OpenRead(loose))
+                    looseHash = SHA256.HashData(looseStream);
+
+                if (!archiveHash.AsSpan().SequenceEqual(looseHash))
+                {
+                    problems.Add($"MISMATCH hash differs: {Quoted(entry.Name)}");
+                    continue;
+                }
+
+                matched++;
+
+                // Counted per physical loose file, not per entry name string: two
+                // entries that differ only in trailing space or case reach the same
+                // file on Windows, and the raw names would keep them two apart. Only
+                // entries that actually matched are added, so on a platform that
+                // keeps those names distinct the keys cannot collide and the count
+                // still equals the number of files read.
+                matchedFiles.Add(CollisionKey(entry.Name));
+            }
+            catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                // One unreadable loose file must not discard the entries already
+                // checked, so the failure is recorded and the run carries on.
+                problems.Add($"UNREADABLE {subject}: {error.Message}");
+            }
+        }
+
+        subject = looseDirectory;
+        var looseNames = Directory.EnumerateFiles(looseDirectory)
+            .Select(Path.GetFileName)
+            .OfType<string>()
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        var looseNameSet = looseNames.ToHashSet(StringComparer.Ordinal);
+        var archiveNames = archive.Entries.Select(entry => entry.Name).ToHashSet(StringComparer.Ordinal);
+
+        // Win32 strips trailing spaces and dots from a path component and compares
+        // names case-insensitively, so a loose file can be the very same asset under
+        // a name that is not an exact ordinal match - the real data has 18 such
+        // entries. Names here are never trimmed, folded or rewritten: the reader's
+        // contract is to reproduce them byte-for-byte, so normalising would destroy
+        // the property ticket 3 depends on. A non-exact match is reported as a
+        // naming difference against the entry it collides with, never as a data
+        // mismatch and never quietly counted as matched. No OS guard, because this
+        // reports a discrepancy rather than resolving a path, so the same report is
+        // the right one on every platform.
+        var collidable = archive.Entries
+            .Where(entry => !looseNameSet.Contains(entry.Name))
+            .GroupBy(entry => CollisionKey(entry.Name), StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Select(entry => entry.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray(),
+                StringComparer.Ordinal);
+
+        var extras = new List<string>();
+        foreach (string name in looseNames)
+        {
+            if (archiveNames.Contains(name))
+                continue;
+
+            if (collidable.TryGetValue(CollisionKey(name), out var entryNames))
+                collisions.Add($"NAME COLLISION loose {Quoted(name)} is archive entry {Describe(entryNames)} under a different name - a naming difference, not a data mismatch");
+            else
+                extras.Add(name);
+        }
+
+        string summary = $"{archive.SourceName}: {matched} of {archive.Entries.Count} entries match";
+        if (collisions.Count > 0 || matchedFiles.Count != matched)
+            summary += $" ({matched} entries read {matchedFiles.Count} distinct loose file(s))";
+        if (collisions.Count > 0)
+            summary += $"; {collisions.Count} name collision(s) noted below";
+
+        Console.WriteLine($"{summary} {looseDirectory}");
+
+        foreach (string problem in problems)
+            Console.WriteLine($"  {problem}");
+
+        foreach (string collision in collisions)
+            Console.WriteLine($"  {collision}");
+
+        if (extras.Count > 0)
+        {
+            // Names are quoted, so the separator cannot be confused with a space inside
+            // a name, and the list is capped so a whole loose tree cannot become one
+            // unreadable line. Everything cut is accounted for rather than dropped.
+            const int ExtrasShown = 20;
+            string shown = string.Join(", ", extras.Take(ExtrasShown).Select(Quoted));
+            string omitted = extras.Count > ExtrasShown
+                ? $", and {extras.Count - ExtrasShown} more not shown"
+                : string.Empty;
+
+            Console.WriteLine($"  {extras.Count} loose file(s) are not archive entries: {shown}{omitted}");
+
+            // Only worth saying when it is actually on the list, which it is for a tree
+            // this tool extracted but not for an arbitrary directory of loose assets.
+            if (extras.Contains("files.list", StringComparer.Ordinal))
+                Console.WriteLine("  (a files.list here is the extractor's own manifest, not a game asset)");
+        }
+
+        return problems.Count == 0 ? 0 : 1;
+    }
+    catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException)
+    {
+        // A run that dies part way through still shows the problems it had found.
+        foreach (string problem in problems)
+            Console.WriteLine($"  {problem}");
+
+        Console.Error.WriteLine($"{subject}: {error.Message}");
+        return 1;
+    }
+}
+
+// Names are printed inside double quotes everywhere, so a leading or trailing space is
+// visible rather than invisible, and a name reads the same way in `list` and `verify`.
+static string Quoted(string name) => $"\"{name.Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
+
+// The key exists only to find a colliding entry, never to rewrite a name.
+static string CollisionKey(string name) => name.TrimEnd(' ', '.').ToUpperInvariant();
+
+static string Describe(string[] entryNames) => entryNames.Length == 1
+    ? Quoted(entryNames[0])
+    : $"one of {string.Join(", ", entryNames.Select(Quoted))}";
 ```
 
-- [ ] **Step 2: Build the solution**
-
-Run: `dotnet build Gizmo86.sln`
-Expected: build succeeds with no warnings.
-
-- [ ] **Step 3: Run `arc list` against the real font archive**
-
-Run: `dotnet run --project src/Gizmo86.Cli -- arc list 'D:\Games\Pitfall - TLE\Game\data\fonts.arc'`
 Expected exit code `0` and:
 
 ```
 fonts.arc: 2 entries, 18636 bytes, table at 18567
-           4           10000  systemfont
-       10004           8563  pitfall_harry
+           4           10000  "systemfont"
+       10004           8563  "pitfall_harry"
 ```
 
 - [ ] **Step 4: Run `arc list` against a misnamed image**
 
 Run: `dotnet run --project src/Gizmo86.Cli -- arc list 'D:\Games\Pitfall - TLE\Game\data\brush.arc'`
-Expected exit code `1` and a message on stderr containing `424D3630` — the leading bytes that give it away as a BMP.
+Expected exit code `1` and a message on stderr containing `424D3630` â€” the leading bytes that give it away as a BMP.
 
 - [ ] **Step 5: Run `arc verify` against the loose tree**
 
@@ -1612,12 +1778,18 @@ Expected exit code `0`, `2 of 2 entries match`, and one informational line namin
 - [ ] **Step 6: Verify the texture archive end to end**
 
 Run: `dotnet run --project src/Gizmo86.Cli -- arc verify 'D:\Games\Pitfall - TLE\Game\data\textures.arc' --against 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures'`
-Expected exit code `0` and `1703 of 1703 entries match`.
+Expected exit code `0` and `1703 of 1703 entries match`, **plus** a `NAME COLLISION` line for `p_plant_mushroom_02`: the archive stores that name with a trailing `0x20`, Windows strips it when resolving the loose file, and the hash still matches. The collision line is a naming disclosure, not a failure, so the exit code stays `0`.
+
+Do not compare this run's output line-for-line against a captured baseline expecting only the match count — the collision and extras lines are part of correct output, and which ones appear depends on which loose directories happen to be extracted. Assert the match count, the exit code, and the presence of the collision line.
+
+The real data has **18** such entries across all 15 conforming archives: 16 trailing-space and 2 trailing-dot, in `models.arc` (1), `samples.arc` (11), `shaders.arc` (5) and `textures.arc` (1). Only the `textures` one surfaces while the loose tree holds just `fonts` and `textures`. In `shaders.arc` four entries end in a space, and because Windows trims before resolving, one of them resolves to a *different* entry's file — caught on size rather than passing silently. That asymmetry is why names are disclosed rather than normalised.
 
 - [ ] **Step 7: Confirm the pre-existing `scan` command still works**
 
 Run: `dotnet run --project src/Gizmo86.Cli -- scan 'D:\Games\Pitfall - TLE'`
-Expected exit code `0` and the same JSON snapshot as before this change. If it does not match, the dispatch rewrite changed `scan` behaviour.
+Expected exit code `0` and output byte-identical to the pre-change baseline.
+
+Capture the baseline with a byte-exact redirection and **not** with PowerShell's `>` or `Out-File`, which re-encodes native command output to UTF-16LE and adds a BOM, making a byte comparison meaningless. Use `cmd /c "... > out.json"` and compare with `fc /b`, or compare SHA-256 digests of the two captures. "Exit code 0" and "looks the same" are not sufficient — if the dispatch rewrite changed `scan` behaviour, the digest is what will catch it.
 
 - [ ] **Step 8: Commit**
 
@@ -1625,6 +1797,13 @@ Expected exit code `0` and the same JSON snapshot as before this change. If it d
 git add src/Gizmo86.Cli/Program.cs
 git commit -m "Add arc list and arc verify commands to the CLI"
 ```
+
+A follow-up fix round is expected: the first review of this task found that the `verify`
+extras check reported a file as "not an archive entry" when the archive genuinely contains
+that name under a Windows-collidable spelling, and that a zero-entry archive exited `0`
+having verified nothing. The `Verify` body above is the post-fix shape — it discloses name
+collisions instead of normalising names, and a zero-entry archive is reported as nothing
+verified with exit `1`.
 
 ---
 
@@ -1904,7 +2083,7 @@ public class LiveArcVariantScanTests
 - [ ] **Step 3: Run the live tests**
 
 Run: `dotnet test Gizmo86.sln --filter "FullyQualifiedName~Live"`
-Expected: PASS. Roughly 15 parse tests × 3 assertions, 4 padding tests, 4 misnamed-image tests, and the empty-archive test.
+Expected: PASS. Roughly 15 parse tests Ã— 3 assertions, 4 padding tests, 4 misnamed-image tests, and the empty-archive test.
 
 If `TheDataDirectoryHoldsTwentyFilesEndingInArc` fails, the installation changed and the variant table in `docs/formats/arc.md` is out of date.
 
@@ -1944,7 +2123,7 @@ Create `docs/formats/arc.md` with exactly this content:
 Read-only specification of the `.arc` containers shipped with the PC edition of
 *Pitfall: The Lost Expedition*.
 
-**Status:** read side settled and verified. Writing is unspecified — see
+**Status:** read side settled and verified. Writing is unspecified â€” see
 [Roadmap ticket 3](../ROADMAP.md).
 
 Every field below is marked `confirmed` (reproduced from the real bytes) or
@@ -1975,7 +2154,7 @@ end of file
 ```
 
 A record is 12 bytes of fields, the name and its NUL terminator, and an 8-byte
-timestamp — `21 + name.Length` bytes total.
+timestamp â€” `21 + name.Length` bytes total.
 
 | Offset in record | Width | Field | Status |
 | --- | --- | --- | --- |
@@ -1991,7 +2170,7 @@ trailing region: the table at `tableOffset` is the only index.
 
 ## Payload region and alignment
 
-Payloads begin at offset 4. Offsets are **authoritative** — never derive one by
+Payloads begin at offset 4. Offsets are **authoritative** â€” never derive one by
 summing sizes. Eleven of the fifteen containers are byte-tight, but four pad
 each payload start to a fixed alignment with zero bytes:
 
@@ -2016,8 +2195,8 @@ computes CRC-32 of the ASCII name only for entries *it* writes, so its
 through unchanged; do not validate it.
 
 **`storedTimestamp` has no established meaning.** Its high 32 bits are nearly
-constant within an archive — one distinct value across `fonts.arc`, four across
-`textures.arc` — so it behaves like a build stamp rather than a per-file
+constant within an archive â€” one distinct value across `fonts.arc`, four across
+`textures.arc` â€” so it behaves like a build stamp rather than a per-file
 timestamp. The reference tool contradicts itself, using `DateTime.Now.ToFileTime()`
 when adding an entry and epoch milliseconds when replacing one. Carry it through
 unchanged.
@@ -2031,11 +2210,11 @@ Fifteen containers, one empty file, and four files that are not archives at all.
 | `animatio.arc` | 32,860,890 | 1,518 | |
 | `audiostr.arc` | 141,576 | 68 | 2048-byte alignment |
 | `binaries.arc` | 58,103 | 3 | |
-| `brush.arc` | 12,342 | — | **not an archive**: 64x64 24-bit BMP |
+| `brush.arc` | 12,342 | â€” | **not an archive**: 64x64 24-bit BMP |
 | `characte.arc` | 821,871 | 268 | |
 | `datasets.arc` | 508,971,491 | 266 | 4096-byte alignment |
-| `damp.arc` | 16,428 | — | **not an archive**: Targa 2.0, 128x128 |
-| `fade.arc` | 16,428 | — | **not an archive**: Targa 2.0, 128x128 |
+| `damp.arc` | 16,428 | â€” | **not an archive**: Targa 2.0, 128x128 |
+| `fade.arc` | 16,428 | â€” | **not an archive**: Targa 2.0, 128x128 |
 | `fonts.arc` | 18,636 | 2 | `systemfont`, `pitfall_harry` |
 | `levels.arc` | 12,783,280 | 90 | |
 | `models.arc` | 236,917,119 | 1,797 | |
@@ -2046,7 +2225,7 @@ Fifteen containers, one empty file, and four files that are not archives at all.
 | `scripts.arc` | 1,452,829 | 3,584 | |
 | `shaders.arc` | 370,021 | 2,404 | |
 | `sounds.arc` | 402,101 | 1,813 | 64-byte alignment |
-| `Splash.arc` | 786,486 | — | **not an archive**: 512x512 24-bit BMP |
+| `Splash.arc` | 786,486 | â€” | **not an archive**: 512x512 24-bit BMP |
 | `textures.arc` | 39,496,516 | 1,703 | |
 
 Total: 16,322 entries across the fifteen containers, with no duplicate names, no
@@ -2087,7 +2266,7 @@ it. Whether a writer must update it is an open question for ticket 3.
 1. Must a rebuild reproduce the per-archive alignment padding, or does the game
    accept tightly packed payloads? Untested, and the most likely reason a naive
    rebuild would fail.
-2. What may a writer put in `storedCrc` and `storedTimestamp` — copy the
+2. What may a writer put in `storedCrc` and `storedTimestamp` â€” copy the
    original values, or recompute?
 3. Must `index.ind` change when an archive's size or contents change?
 4. Which of these fields, if any, does the game's loader actually check?
@@ -2152,12 +2331,12 @@ git commit -m "Document the ARC format and note the reader in the README"
 ## Self-review
 
 **Spec coverage.** Every spec section maps to a task: settled format and its
-corrections → Task 2 and Task 6; scope in-scope list → Tasks 2–5; non-goals →
-respected by omission; architecture and public surface → Task 2; error handling
-rules → Task 2's rejection tests; safety → the `FileShare.Read` helper in Task 1
-and the read-only view in Task 3; test strategy tiers → Tasks 1–3 synthetic,
-Task 5 live; `docs/formats/arc.md` → Task 6; CLI → Task 4; definition of done
-items 1–7 → Tasks 5, 2, 4, 6.
+corrections â†’ Task 2 and Task 6; scope in-scope list â†’ Tasks 2â€“5; non-goals â†’
+respected by omission; architecture and public surface â†’ Task 2; error handling
+rules â†’ Task 2's rejection tests; safety â†’ the `FileShare.Read` helper in Task 1
+and the read-only view in Task 3; test strategy tiers â†’ Tasks 1â€“3 synthetic,
+Task 5 live; `docs/formats/arc.md` â†’ Task 6; CLI â†’ Task 4; definition of done
+items 1â€“7 â†’ Tasks 5, 2, 4, 6.
 
 **Placeholder scan.** No `TBD`, no "add appropriate error handling", no
 "similar to Task N". Every code step carries its full source. Every path, package
