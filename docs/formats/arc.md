@@ -95,6 +95,20 @@ particular, `samples.arc` pads only to 4, so its entry offsets take every
 multiple-of-4 residue mod 64 (`0, 4, 8, ... 60`) and a writer **must not**
 assume that any entry offset is a multiple of 64.
 
+Placement is exactly one rule, with `previousEnd` seeded at 4 for the first
+payload:
+
+```
+offset(first) = roundUp(4, alignment)
+offset(i)     = roundUp(offset(i-1) + size(i-1), alignment)
+```
+
+So the first payload starts at 4 when the alignment is 1 or 4, and at the
+alignment itself when it is 64, 2048, or 4096 — `sounds.arc` genuinely begins at
+64, not 4. A writer that hardcodes "first payload at 4" produces a wrong file
+for three of the four padded archives. One alignment value per archive
+reproduces all 15 containers exactly.
+
 In all fifteen containers the last payload ends exactly at `tableOffset` and
 entries appear in ascending offset order. Table order therefore coincides with
 payload order today — but that is a property of these fifteen files, not
@@ -247,12 +261,23 @@ it. Whether a writer must update it is an open question for ticket 3.
 
 ## Open questions for the writer
 
-1. Must a rebuild reproduce the per-archive alignment padding, or does the game
-   accept tightly packed payloads? Untested, and the most likely reason a naive
-   rebuild would fail.
+1. ~~Must a rebuild reproduce the per-archive alignment padding?~~ **Resolved for
+   no-change rebuilds: yes, and it is a single rule.** Each payload starts at
+   `roundUp(previousEnd, alignment)`, with `previousEnd` seeded at 4, and the
+   table follows the last payload unpadded. A single alignment value per archive
+   reproduces all 15 containers exactly. The alignment is a writer *input* and
+   must not be inferred: 11 archives are mutually indistinguishable, so inference
+   would guess. See
+   [the writer design](../superpowers/specs/2026-09-27-arc-writer-design.md).
+   Whether the game *requires* this padding for changed content is still untested,
+   and is the first thing a later content-authoring ticket must check in game.
 2. What may a writer put in `storedCrc` and `storedTimestamp` — copy the
-   original values, or recompute?
-3. Must `index.ind` change when an archive's size or contents change?
+   original values, or recompute? `storedCrc` matches a CRC over the entry name
+   for 15 of 16,322 entries, which is a strong signal but not yet a
+   specification. A no-change rebuild carries both verbatim; anything else is
+   blocked on this.
+3. Must `index.ind` change when an archive's size or contents change? Unknown, and
+   unreachable until question 2 is settled.
 4. Which of these fields, if any, does the game's loader actually check?
 5. How should a writer handle the 18 names a filesystem cannot store verbatim:
    preserve them as the archive has them, and reconcile against a lossy
