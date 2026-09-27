@@ -51,14 +51,16 @@ public static class ArcArchiveLayout
 
         long tableOffset = previousEnd;
 
-        // The header field is 32 bits and the reader rejects an offset or size above
-        // int.MaxValue, so a layout that outgrows the format must fail here rather than
-        // wrap silently into a corrupt header.
-        if (tableOffset > uint.MaxValue)
+        // The reader reads each entry's offset and size as a uint32 and then rejects either
+        // above int.MaxValue, so int.MaxValue — not uint.MaxValue — is the limit here. Every
+        // entry offset is below tableOffset, so capping it bounds them all. Guarding at
+        // uint.MaxValue would admit the whole band up to 4 GB and hand back a layout the
+        // reader refuses on the first archive it is given.
+        if (tableOffset > int.MaxValue)
             throw new ArgumentOutOfRangeException(
                 nameof(entries),
                 tableOffset,
-                "The rebuilt table would start past the 4 GB the 32-bit header offset can address.");
+                "The rebuilt table would start past the 2 GB the reader's 32-bit signed entry offsets can address.");
 
         long length = tableOffset + CountBytes;
         foreach (ArcWriteEntry entry in entries)
@@ -78,8 +80,19 @@ public static class ArcArchiveLayout
     // end in one, but control bytes and anything above 0x7E are not.
     private static void ValidateName(string name, int index)
     {
+        ArgumentNullException.ThrowIfNull(name);
+
         if (name.Length == 0)
             throw new ArgumentException($"Entry {index} has an empty name.", nameof(name));
+
+        // ReadName tests for the NUL terminator *inside* its `while (name.Count <
+        // MaximumNameLength)` loop, so a name of exactly MaximumNameLength characters runs
+        // the loop out before its terminator is read and the reader rejects the archive. The
+        // longest name the reader accepts is one shorter than the constant.
+        if (name.Length >= ArcArchiveReader.MaximumNameLength)
+            throw new ArgumentException(
+                $"Entry {index} name is {name.Length} characters, which leaves no room for a NUL terminator within {ArcArchiveReader.MaximumNameLength} bytes.",
+                nameof(name));
 
         foreach (char character in name)
         {

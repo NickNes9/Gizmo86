@@ -30,6 +30,7 @@ public class ArcArchiveLayoutTests
 
         Assert.Equal([64L, 192L], layout.Entries.Select(entry => entry.Offset));
         Assert.Equal(347L, layout.TableOffset);
+        Assert.Equal(395L, layout.Length);
     }
 
     [Fact]
@@ -42,6 +43,7 @@ public class ArcArchiveLayoutTests
 
         Assert.Equal([2048L, 4096L], layout.Entries.Select(entry => entry.Offset));
         Assert.Equal(4100L, layout.TableOffset);
+        Assert.Equal(4148L, layout.Length);
     }
 
     [Fact]
@@ -131,6 +133,46 @@ public class ArcArchiveLayoutTests
         var error = Assert.Throws<ArgumentOutOfRangeException>(
             () => ArcArchiveLayout.Compute([Entry("a", int.MaxValue), Entry("b", int.MaxValue)], blockSize: 1));
 
-        Assert.Contains("4 GB", error.Message, StringComparison.Ordinal);
+        Assert.Contains("2 GB", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATableOffsetInsideTheUnsignedBandIsStillRejected()
+    {
+        // Entry "b" lands at 2147483648 and the table at 2147483649: past the reader's
+        // int.MaxValue limit, yet inside the uint32 the header field holds. A guard at
+        // uint.MaxValue let this through, so it pins the threshold the reader actually uses.
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => ArcArchiveLayout.Compute([Entry("a", int.MaxValue - 3), Entry("b", 1)], blockSize: 1));
+    }
+
+    [Fact]
+    public void ANameTooLongForTheReadersTerminatorCheckIsRejected()
+    {
+        // The longest real name is 32 characters (textures.arc), so nothing in the game
+        // reaches this. The writer still has to refuse it, or it emits an archive its own
+        // reader rejects with "not NUL-terminated within 1024 bytes".
+        var name = new string('a', ArcArchiveReader.MaximumNameLength);
+
+        Assert.Throws<ArgumentException>(() => ArcArchiveLayout.Compute([Entry(name, 1)], blockSize: 1));
+    }
+
+    [Fact]
+    public void TheLongestNameTheReaderAcceptsIsAllowed()
+    {
+        // One shorter than the cap is still legal, so the check cannot be off by one the
+        // other way.
+        var name = new string('a', ArcArchiveReader.MaximumNameLength - 1);
+
+        var layout = ArcArchiveLayout.Compute([Entry(name, 1)], blockSize: 1);
+
+        Assert.Equal(4L, Assert.Single(layout.Entries).Offset);
+    }
+
+    [Fact]
+    public void ANullNameIsRejected()
+    {
+        Assert.Throws<ArgumentNullException>(
+            () => ArcArchiveLayout.Compute([new ArcWriteEntry(null!, 1, 0, 0)], blockSize: 1));
     }
 }

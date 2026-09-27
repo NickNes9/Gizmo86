@@ -9,7 +9,7 @@ public sealed class ArcArchiveReader
 
     public const int MinimumRecordLength = 21;
 
-    private const int MaximumNameLength = 1024;
+    public const int MaximumNameLength = 1024;
 
     private readonly Stream _source;
 
