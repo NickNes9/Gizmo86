@@ -53,13 +53,19 @@ The risky part of this ticket is the arithmetic, and it needs no I/O to test. Ge
   public sealed record ArcWriteEntry(string Name, long Size, uint StoredCrc, long StoredTimestamp);
 
   public sealed record ArcLayoutEntry(long Offset, long Size);
-  public sealed record ArcArchiveLayout(IReadOnlyList<ArcLayoutEntry> Entries, long TableOffset, long Length);
+  public sealed record ArcLayout(IReadOnlyList<ArcLayoutEntry> Entries, long TableOffset, long Length);
 
   public static class ArcArchiveLayout
   {
-      public static ArcArchiveLayout Compute(IReadOnlyList<ArcWriteEntry> entries, int blockSize);
+      public static ArcLayout Compute(IReadOnlyList<ArcWriteEntry> entries, int blockSize);
   }
   ```
+
+  The result record is `ArcLayout` and the rule is the static class `ArcArchiveLayout`, following
+  the data-versus-behaviour split the codebase already uses in `ArcEntry` (read model) and
+  `ArcArchiveReader` (behaviour). The class name is the one the task title, the file name, and
+  every call site use, and the tests bind the result with `var`, so the record is the cheaper
+  name to change. Declaring both as `ArcArchiveLayout` in one file is `CS0101`.
 
 - [ ] **Step 1: Write the failing tests for the block-size rule**
 
@@ -161,7 +167,7 @@ namespace Gizmo86.Core.Archives;
 
 public sealed record ArcLayoutEntry(long Offset, long Size);
 
-public sealed record ArcArchiveLayout(
+public sealed record ArcLayout(
     IReadOnlyList<ArcLayoutEntry> Entries,
     long TableOffset,
     long Length);
@@ -171,7 +177,7 @@ public static class ArcArchiveLayout
     private const int FixedRecordBytes = 21;
     private const int CountBytes = 4;
 
-    public static ArcArchiveLayout Compute(IReadOnlyList<ArcWriteEntry> entries, int blockSize)
+    public static ArcLayout Compute(IReadOnlyList<ArcWriteEntry> entries, int blockSize)
     {
         ArgumentNullException.ThrowIfNull(entries);
         if (blockSize < 1)
@@ -180,7 +186,7 @@ public static class ArcArchiveLayout
         // An empty archive is 0 bytes, matching movies.arc, so there is no header to
         // write and nothing to align against.
         if (entries.Count == 0)
-            return new ArcArchiveLayout(Array.Empty<ArcLayoutEntry>(), 0, 0);
+            return new ArcLayout(Array.Empty<ArcLayoutEntry>(), 0, 0);
 
         var placements = new ArcLayoutEntry[entries.Count];
         var seenNames = new HashSet<string>(StringComparer.Ordinal);
@@ -221,7 +227,7 @@ public static class ArcArchiveLayout
         foreach (ArcWriteEntry entry in entries)
             length += FixedRecordBytes + Encoding.ASCII.GetByteCount(entry.Name);
 
-        return new ArcArchiveLayout(placements, tableOffset, length);
+        return new ArcLayout(placements, tableOffset, length);
     }
 
     private static long RoundUp(long value, int blockSize)
@@ -387,7 +393,7 @@ git commit -m "Add the ARC payload placement rule as a pure function"
   ```csharp
   public static class ArcArchiveWriter
   {
-      public static ArcArchiveLayout Write(
+      public static ArcLayout Write(
           Stream destination,
           IReadOnlyList<ArcWriteEntry> entries,
           int blockSize,
@@ -469,7 +475,7 @@ namespace Gizmo86.Core.Archives;
 
 public static class ArcArchiveWriter
 {
-    public static ArcArchiveLayout Write(
+    public static ArcLayout Write(
         Stream destination,
         IReadOnlyList<ArcWriteEntry> entries,
         int blockSize,
@@ -483,7 +489,7 @@ public static class ArcArchiveWriter
 
         // Validated and laid out before a single byte is written, so bad input cannot
         // leave a half-written archive behind.
-        ArcArchiveLayout layout = ArcArchiveLayout.Compute(entries, blockSize);
+        ArcLayout layout = ArcArchiveLayout.Compute(entries, blockSize);
         if (entries.Count == 0)
             return layout;
 
@@ -519,7 +525,7 @@ public static class ArcArchiveWriter
         return layout;
     }
 
-    private static void WriteTable(Stream destination, IReadOnlyList<ArcWriteEntry> entries, ArcArchiveLayout layout)
+    private static void WriteTable(Stream destination, IReadOnlyList<ArcWriteEntry> entries, ArcLayout layout)
     {
         WriteUInt32(destination, (uint)entries.Count);
 
