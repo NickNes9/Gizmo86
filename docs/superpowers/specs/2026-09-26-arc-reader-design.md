@@ -35,7 +35,7 @@ Verified against 15 real archives and, for two of them, against a byte-exact has
 +--------------------------------------------------+  end of file
 ```
 
-Record wire size is `21 + name.Length` bytes: 12 bytes of `u32`/`i32` fields, the name plus its NUL, and an 8-byte timestamp. Parsing is therefore a single forward pass: read the 4-byte `tableOffset`, seek there, read the count, then read each record in sequence.
+Record wire size is `21 + name.Length` bytes: 12 bytes of three `u32` fields (`storedCrc`, `offset`, `size`), the name plus its NUL, and an 8-byte timestamp. Parsing is therefore a single forward pass: read the 4-byte `tableOffset`, seek there, read the count, then read each record in sequence.
 
 ### What the bytes establish
 
@@ -221,7 +221,7 @@ The specification ticket 3 will be written against. Per field it records byte of
 
 - provenance: which archives, which hashes, the read-only source paths, and the date
 - the layout above, with the padding and alignment rule
-- `storedCrc` and `storedTimestamp` marked `unresolved`, with the evidence that justifies not validating them. Note the two are not equally strong: `storedTimestamp` has no candidate at all, while the `storedCrc` CRC candidates are rejected on an anomalous residual (15 name matches in 16,322, 12 of them clustered in `shaders.arc` on short names — a rate near 2⁻²⁰, not the 3.8 × 10⁻⁶ chance predicts). Both are still "do not validate, carry through unchanged".
+- `storedCrc` and `storedTimestamp` marked `unresolved`, with the evidence that justifies not validating them. Note the two are not equally strong: `storedTimestamp` has no candidate at all, while the `storedCrc` CRC candidates are rejected on an anomalous residual (15 name matches in 16,322 entries, 12 of them clustered in `shaders.arc` on short names — about 2²² times the 3.8 × 10⁻⁶ a 32-bit collision rate would predict). Both are still "do not validate, carry through unchanged".
 - the per-archive variant table across all 20, including the four misnamed images
 - the `index.ind` observation, marked unresolved
 - how each claim was verified against the hash oracle
