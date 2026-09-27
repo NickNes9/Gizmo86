@@ -33,7 +33,10 @@ These are constraints on the implementation, kept here so the reasoning survives
 2. **Writer input errors throw the `ArgumentException` family, not `ArcFormatException`.**
    `ArcFormatException` requires a byte `Offset`, and a writer validating its own inputs has no file
    position to report. `Program.cs` already catches `ArgumentException`, so this needs no new
-   exception type and no change to any catch clause.
+   exception type and no change to any catch clause. A payload stream whose length disagrees with
+   its entry's table size is such an input error, so `CopyPayload` throws `ArgumentException` as
+   well: `InvalidOperationException` is the intuitive choice, but Task 4's catch filter does not
+   list it, where it would surface as an unhandled stack trace instead of a message.
 
 ---
 
@@ -618,8 +621,9 @@ public static class ArcArchiveWriter
             int wanted = (int)Math.Min(buffer.Length, entry.Size - copied);
             int read = source.Read(buffer, 0, wanted);
             if (read <= 0)
-                throw new InvalidOperationException(
-                    $"openPayload returned {copied} byte(s) for entry '{entry.Name}', but its table size is {entry.Size}.");
+                throw new ArgumentException(
+                    $"openPayload returned {copied} byte(s) for entry '{entry.Name}', but its table size is {entry.Size}.",
+                    nameof(openPayload));
 
             destination.Write(buffer, 0, read);
             copied += read;
@@ -628,8 +632,9 @@ public static class ArcArchiveWriter
         // One byte of lookahead: without it a payload longer than the table says is
         // silently truncated instead of reported.
         if (source.Read(buffer, 0, 1) > 0)
-            throw new InvalidOperationException(
-                $"openPayload returned more than {entry.Size} byte(s) for entry '{entry.Name}'.");
+            throw new ArgumentException(
+                $"openPayload returned more than {entry.Size} byte(s) for entry '{entry.Name}'.",
+                nameof(openPayload));
     }
 
     private static void WriteZeros(Stream destination, long count)
@@ -753,7 +758,7 @@ Append to `ArcArchiveWriterTests.cs`:
     {
         // The layout reserved five bytes for 'blob'. A three-byte payload would leave the
         // table pointing at bytes that belong to the next entry.
-        var error = Assert.Throws<InvalidOperationException>(
+        var error = Assert.Throws<ArgumentException>(
             () => ArcArchiveWriter.Write(
                 new MemoryStream(),
                 [new ArcWriteEntry("blob", 5, 0, 0)],
@@ -766,7 +771,7 @@ Append to `ArcArchiveWriterTests.cs`:
     [Fact]
     public void APayloadLongerThanItsTableSizeIsRejectedRatherThanTruncated()
     {
-        var error = Assert.Throws<InvalidOperationException>(
+        var error = Assert.Throws<ArgumentException>(
             () => ArcArchiveWriter.Write(
                 new MemoryStream(),
                 [new ArcWriteEntry("blob", 2, 0, 0)],
@@ -807,7 +812,7 @@ Append to `ArcArchiveWriterTests.cs`:
 
 Run: `dotnet test src\Gizmo86.Core.Tests --filter "FullyQualifiedName~ArcArchiveWriterTests"`
 
-Expected: PASS, 1 + 5 + 1 + 1 + 4 + 1 + 3 = 16 tests.
+Expected: PASS, 17 tests — 8 `[Fact]` plus 9 `[Theory]` cases (5 + 4).
 
 - [ ] **Step 7: Build and commit**
 
