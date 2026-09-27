@@ -16,7 +16,7 @@ public class LiveArcVariantScanTests
         ("datasets.arc", 266),
         ("fonts.arc", 2),
         ("levels.arc", 90),
-        ("models.arc", 1797),
+        ("models.arc", 1_797),
         ("particle.arc", 650),
         ("quickdat.arc", 72),
         ("samples.arc", 2084),
@@ -112,7 +112,9 @@ public class LiveArcVariantScanTests
         // Asserting the gaps are non-empty is the "not contiguous" claim; a contiguous
         // archive is empty here and fails by name.
         var padding = ArcPadding.Regions(archive).ToArray();
-        Assert.NotEmpty(padding);
+        Assert.True(
+            padding.Length > 0,
+            $"{name} was expected to be non-contiguous but has no padding at all");
 
         // ...and that the gaps are zero-filled is what makes them padding rather than a
         // hole an offset error left behind, which would hold real payload bytes.

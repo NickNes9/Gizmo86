@@ -91,12 +91,15 @@ public class LiveArcArchiveTests
             archive.Entries[1].Offset);
     }
 
-    // Win32 refuses these outright, and it refuses a name that resolves to a device
-    // character, which is a far quieter failure than a rejected write.
+    // Win32 rejects these outright, so a name containing one cannot be written at all.
     private static readonly char[] WindowsIllegalFileNameCharacters = ['*', '?', '"', '<', '>', '|'];
 
-    // Win32 also resolves CON, PRN, AUX, NUL, COM1-COM9 and LPT1-LPT9 to devices no
-    // matter what follows the first dot, so NUL.txt is still NUL.
+    // A *bare* reserved name resolves to a device on Win32, which is a far quieter
+    // failure than a rejected write. Note the rule is deliberately stricter than Win32:
+    // NUL.txt, com1.foo and con.tar.gz are creatable real files on Windows (verified by
+    // CreateFileW), but we still reject the stem before the first dot. Over-rejecting
+    // costs nothing here — all 16,322 real entry names are clear of the set — whereas
+    // under-rejecting would hand ticket 3's writer a name that behaves as a device.
     private static readonly HashSet<string> ReservedDeviceNames = new(
         ["CON", "PRN", "AUX", "NUL",
          "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
@@ -139,7 +142,8 @@ public class LiveArcArchiveTests
 internal static class ArcPadding
 {
     // Every byte no entry claims: the gap between the end of one payload and the start
-    // of the next, with the 4-byte header standing in for the first previous payload.
+    // of the next, then the tail from the last payload to the entry table, with the
+    // 4-byte header standing in for the first previous payload.
     public static IEnumerable<(long Start, long Length)> Regions(ArcArchive archive)
     {
         long previousEnd = ArcArchiveReader.HeaderLength;
@@ -151,6 +155,9 @@ internal static class ArcPadding
 
             previousEnd = entry.Offset + entry.Size;
         }
+
+        if (archive.Header.TableOffset > previousEnd)
+            yield return (previousEnd, archive.Header.TableOffset - previousEnd);
     }
 
     // A hole an offset error left behind holds the payload bytes that belong in it, so
