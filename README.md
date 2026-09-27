@@ -28,6 +28,36 @@ documented in [docs/formats/arc.md](docs/formats/arc.md).
 
 On macOS or Linux, supply the path to a copied PC installation when running the CLI or desktop app. The editor's platform support is separate from the Windows game's ability to launch on those systems.
 
+### Publishing a single-file executable
+
+The desktop app cannot be copied out of `bin\` on its own: Avalonia needs about
+35 managed assemblies plus native Skia libraries under `runtimes\`. To get one
+portable file, run the publish script:
+
+```powershell
+.\scripts\publish.ps1                 # both targets
+.\scripts\publish.ps1 -Target Desktop # or Cli
+```
+
+It writes to `artifacts\publish\<target>\<runtime-identifier>\` and reports the
+executable path and size. Verified on this machine: the CLI is one 0.19 MB file
+and the desktop app is one 26.93 MB file, each of which runs on its own.
+
+Both are **framework-dependent**, so the target machine needs the .NET 9
+runtime installed. To publish without that requirement, add `--self-contained`
+to the arguments in `scripts/publish.ps1`; the executable grows by roughly
+100 MB. The script prunes the SkiaSharp and HarfBuzz native `.pdb` symbol
+files, which are never loaded at runtime and are larger than the executable.
+
+The equivalent command on macOS or Linux, where PowerShell may not be
+installed:
+
+```bash
+dotnet publish src/Gizmo86.Desktop -c Release -r osx-arm64 \
+  --self-contained false -p:PublishSingleFile=true \
+  -p:IncludeNativeLibrariesForSelfExtract=true
+```
+
 ## Safety and scope
 
 - The scanner is read-only.
