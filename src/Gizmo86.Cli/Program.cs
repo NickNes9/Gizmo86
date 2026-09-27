@@ -63,8 +63,8 @@ int Verify(string archivePath, string looseDirectory)
     // run had already established, and so it can name the side that actually failed
     // rather than always blaming the archive.
     var problems = new List<string>();
-    var matchedFiles = new HashSet<string>(StringComparer.Ordinal);
-    var collisions = new List<string>();
+    var matchedLooseNames = new HashSet<string>(StringComparer.Ordinal);
+    var nameDifferences = new List<string>();
     string subject = Path.GetFileName(archivePath);
     int matched = 0;
 
@@ -89,6 +89,18 @@ int Verify(string archivePath, string looseDirectory)
             return 1;
         }
 
+        // Enumerated before the entries are read, because the distinct-file count is
+        // kept in terms of the names this directory actually lists rather than the
+        // names the archive stores. The listing is the only observation of the loose
+        // side that does not depend on guessing how the filesystem resolves a name.
+        var looseNames = Directory.EnumerateFiles(looseDirectory)
+            .Select(Path.GetFileName)
+            .OfType<string>()
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+
+        var looseNameSet = looseNames.ToHashSet(StringComparer.Ordinal);
+
         foreach (var entry in archive.Entries)
         {
             subject = Path.GetFileName(archivePath);
@@ -110,7 +122,9 @@ int Verify(string archivePath, string looseDirectory)
                     continue;
                 }
 
-                subject = Quoted(entry.Name);
+                // The archive stays in the label: this is a read of the *archive's* copy
+                // of the entry, and the entry name alone would not say which file failed.
+                subject = $"{archive.SourceName} entry {Quoted(entry.Name)}";
                 byte[] archiveHash;
                 using (var entryStream = reader.OpenEntry(entry))
                     archiveHash = SHA256.HashData(entryStream);
@@ -128,13 +142,13 @@ int Verify(string archivePath, string looseDirectory)
 
                 matched++;
 
-                // Counted per physical loose file, not per entry name string: two
-                // entries that differ only in trailing space or case reach the same
-                // file on Windows, and the raw names would keep them two apart. Only
-                // entries that actually matched are added, so on a platform that
-                // keeps those names distinct the keys cannot collide and the count
-                // still equals the number of files read.
-                matchedFiles.Add(CollisionKey(entry.Name));
+                // Counted from the loose side: the set holds the names this directory
+                // lists, not the names the archive stores. Two entries that reach one
+                // listed name therefore count once, and two entries that reach two
+                // listed names count twice, with nothing assumed about the filesystem.
+                string? resolved = ResolvedLooseName(entry.Name, looseNameSet, looseNames);
+                if (resolved != null)
+                    matchedLooseNames.Add(resolved);
             }
             catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException)
             {
@@ -145,71 +159,90 @@ int Verify(string archivePath, string looseDirectory)
         }
 
         subject = looseDirectory;
-        var looseNames = Directory.EnumerateFiles(looseDirectory)
-            .Select(Path.GetFileName)
-            .OfType<string>()
-            .OrderBy(name => name, StringComparer.Ordinal)
-            .ToArray();
-
-        var looseNameSet = looseNames.ToHashSet(StringComparer.Ordinal);
         var archiveNames = archive.Entries.Select(entry => entry.Name).ToHashSet(StringComparer.Ordinal);
 
-        // Win32 strips trailing spaces and dots from a path component and compares
-        // names case-insensitively, so a loose file can be the very same asset under
-        // a name that is not an exact ordinal match - the real data has 18 such
-        // entries. Names here are never trimmed, folded or rewritten: the reader's
-        // contract is to reproduce them byte-for-byte, so normalising would destroy
-        // the property ticket 3 depends on. A non-exact match is reported as a
-        // naming difference against the entry it collides with, never as a data
-        // mismatch and never quietly counted as matched. No OS guard, because this
-        // reports a discrepancy rather than resolving a path, so the same report is
-        // the right one on every platform.
-        var collidable = archive.Entries
+        // Which archive entries a loose name could be a variant of. Grouped by a fold
+        // of case and trailing punctuation, which is a question about the two name
+        // strings and not a claim about the directory: a case-sensitive tree can hold
+        // "Foo" and "foo" as two files, and this grouping says nothing either way. It
+        // only decides which entry names are worth pointing at, and every name the
+        // grouping touches is still reported in full below.
+        //
+        // Names are never trimmed, folded or rewritten on the way in or out: the
+        // reader's contract is to reproduce them byte-for-byte, so normalising would
+        // destroy the property ticket 3 depends on.
+        var variants = archive.Entries
             .Where(entry => !looseNameSet.Contains(entry.Name))
-            .GroupBy(entry => CollisionKey(entry.Name), StringComparer.Ordinal)
+            .GroupBy(entry => NameVariantKey(entry.Name), StringComparer.Ordinal)
             .ToDictionary(
                 group => group.Key,
                 group => group.Select(entry => entry.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray(),
                 StringComparer.Ordinal);
 
+        // Not an either/or: a loose file with no exact archive-name match is always
+        // listed, and is annotated as well when some entry name resembles it. The
+        // exclusive form dropped the file from the reported set whenever it was
+        // annotated, so a file the tree had renamed was reported under one label
+        // instead of two, and the annotation's claim to have classified it away from
+        // the extras list is exactly the kind of unobserved filesystem assertion this
+        // section avoids.
         var extras = new List<string>();
         foreach (string name in looseNames)
         {
             if (archiveNames.Contains(name))
                 continue;
 
-            if (collidable.TryGetValue(CollisionKey(name), out var entryNames))
-                collisions.Add($"NAME COLLISION loose {Quoted(name)} is archive entry {Describe(entryNames)} under a different name - a naming difference, not a data mismatch");
-            else
-                extras.Add(name);
+            extras.Add(name);
+
+            if (variants.TryGetValue(NameVariantKey(name), out var entryNames))
+                nameDifferences.Add($"NAME DIFFERS loose {Quoted(name)} and archive entry {Describe(entryNames)} differ only by case or trailing punctuation, which Windows resolves to a single file - neither name is an exact match for the other");
         }
 
+        // Printed only when it says something: when the two numbers are equal the
+        // parenthetical restates the summary, so it is shown only when the entries
+        // read fewer distinct listed names than there were entries.
         string summary = $"{archive.SourceName}: {matched} of {archive.Entries.Count} entries match";
-        if (collisions.Count > 0 || matchedFiles.Count != matched)
-            summary += $" ({matched} entries read {matchedFiles.Count} distinct loose file(s))";
-        if (collisions.Count > 0)
-            summary += $"; {collisions.Count} name collision(s) noted below";
+        if (matchedLooseNames.Count != matched)
+            summary += $" ({matched} entries read {matchedLooseNames.Count} distinct loose file(s))";
+        if (nameDifferences.Count > 0)
+            summary += $"; {nameDifferences.Count} loose/archive name difference(s) noted below";
 
         Console.WriteLine($"{summary} {looseDirectory}");
+
+        // One cap for both name listings so the annotations cannot outgrow the extras
+        // list they sit beside.
+        const int ListedNamesShown = 20;
 
         foreach (string problem in problems)
             Console.WriteLine($"  {problem}");
 
-        foreach (string collision in collisions)
-            Console.WriteLine($"  {collision}");
+        // Capped for the same reason as the extras list: a tree extracted with altered
+        // casing yields one annotation per file, and the count of what was cut is stated
+        // so nothing is silently dropped. The summary above still reports every one of
+        // them, so the cap only bounds the listing.
+        foreach (string difference in nameDifferences.Take(ListedNamesShown))
+            Console.WriteLine($"  {difference}");
+
+        int differencesOmitted = nameDifferences.Count - ListedNamesShown;
+        if (differencesOmitted > 0)
+            Console.WriteLine($"  and {differencesOmitted} more name difference(s) not shown");
 
         if (extras.Count > 0)
         {
             // Names are quoted, so the separator cannot be confused with a space inside
             // a name, and the list is capped so a whole loose tree cannot become one
             // unreadable line. Everything cut is accounted for rather than dropped.
-            const int ExtrasShown = 20;
-            string shown = string.Join(", ", extras.Take(ExtrasShown).Select(Quoted));
-            string omitted = extras.Count > ExtrasShown
-                ? $", and {extras.Count - ExtrasShown} more not shown"
+            string shown = string.Join(", ", extras.Take(ListedNamesShown).Select(Quoted));
+            string omitted = extras.Count > ListedNamesShown
+                ? $", and {extras.Count - ListedNamesShown} more not shown"
                 : string.Empty;
 
-            Console.WriteLine($"  {extras.Count} loose file(s) are not archive entries: {shown}{omitted}");
+            // "No exact archive-name match" is the fact that was actually computed, and
+            // it is true on every filesystem. "Not an archive entry" was the stronger
+            // claim, and it was wrong for a file the tree had to store under a trimmed
+            // name: that file is a verified asset, so calling it not an entry read as a
+            // missing-asset problem when nothing was missing.
+            Console.WriteLine($"  {extras.Count} loose file(s) have no exact archive-name match: {shown}{omitted}");
 
             // Only worth saying when it is actually on the list, which it is for a tree
             // this tool extracted but not for an arbitrary directory of loose assets.
@@ -234,8 +267,32 @@ int Verify(string archivePath, string looseDirectory)
 // visible rather than invisible, and a name reads the same way in `list` and `verify`.
 static string Quoted(string name) => $"\"{name.Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
 
-// The key exists only to find a colliding entry, never to rewrite a name.
-static string CollisionKey(string name) => name.TrimEnd(' ', '.').ToUpperInvariant();
+// Folds case and trailing spaces/dots so that two names differing only in those ways
+// land on one key. This is arithmetic on two strings and nothing more: it identifies
+// names that differ only by case or trailing punctuation, and it deliberately says
+// nothing about how any filesystem resolves them. Whether such a pair is one file or
+// two is a property of the loose directory, which the tool does not detect and must
+// not report on, so every message built on this key claims a difference and not a
+// resolution.
+static string NameVariantKey(string name) => name.TrimEnd(' ', '.').ToUpperInvariant();
+
+// The listed loose name a matched entry read. Normally that is the entry's own name,
+// and the listing settles it. It differs only when the tree cannot store the name
+// verbatim - the Win32 trailing space/dot case, where the entry's name is absent from
+// the listing because the filesystem trimmed it on the way in - and then the match is
+// attributed to the one listed name it varies from. That fallback is reached only
+// when the entry's own name is not listed, which means the tree did rewrite it, and a
+// tree that rewrote a name cannot also hold two listed names sharing its fold: Win32
+// strips trailing punctuation outright and compares case-insensitively, so at most one
+// of them can exist. Returning null means the read file is not in the listing under
+// any spelling, and it is left out of the count rather than guessed at.
+static string? ResolvedLooseName(string entryName, HashSet<string> looseNameSet, string[] looseNames)
+{
+    if (looseNameSet.Contains(entryName))
+        return entryName;
+
+    return looseNames.FirstOrDefault(name => NameVariantKey(name) == NameVariantKey(entryName));
+}
 
 static string Describe(string[] entryNames) => entryNames.Length == 1
     ? Quoted(entryNames[0])
