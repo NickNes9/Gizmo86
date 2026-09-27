@@ -98,8 +98,13 @@ public static class ArcArchiveWriter
     // Copies exactly the declared size and refuses a payload that is longer or shorter.
     // The layout has already reserved this many bytes, so a mismatch would push every
     // following offset out of step with the table and the parity gate would report a
-    // difference hundreds of megabytes from its cause. `buffer` is owned by Write and
-    // shared, so this method must never retain it.
+    // difference hundreds of megabytes from its cause.
+    //
+    // `buffer` is owned by Write and shared across entries, which is safe only because
+    // Stream.Write is synchronous: the bytes are consumed before this method returns, so
+    // nothing can read the buffer again. Write's per-entry loop must therefore stay
+    // sequential -- parallelising it, or switching to CopyToAsync or a pooled rental, puts
+    // two callers on one buffer and corrupts the output nondeterministically.
     private static void CopyPayload(Stream source, Stream destination, ArcWriteEntry entry, byte[] buffer)
     {
         long copied = 0;
@@ -110,8 +115,8 @@ public static class ArcArchiveWriter
             int read = source.Read(buffer, 0, wanted);
             if (read <= 0)
                 // A literal, not nameof: CopyPayload has no openPayload parameter to bind
-                // to, and the message above already names it, so this adds no drift risk
-                // that the message text does not already carry.
+                // to. It names the real parameter of Write, so a reader can correlate it
+                // with the call site even though the messages above do not repeat it.
                 throw new ArgumentException(
                     $"Entry '{entry.Name}' declares {entry.Size} byte(s) but its payload ended after {copied}.",
                     "openPayload");

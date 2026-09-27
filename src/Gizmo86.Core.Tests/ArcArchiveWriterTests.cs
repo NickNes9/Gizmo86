@@ -8,7 +8,8 @@ public class ArcArchiveWriterTests
         IReadOnlyList<(string Name, byte[] Payload)> items,
         int blockSize,
         uint crc = 0,
-        long timestamp = 0)
+        long timestamp = 0,
+        int maxReadSize = 0)
     {
         var entries = items
             .Select(item => new ArcWriteEntry(item.Name, item.Payload.Length, crc, timestamp))
@@ -20,9 +21,43 @@ public class ArcArchiveWriterTests
             destination,
             entries,
             blockSize,
-            name => new MemoryStream(payloads[name], writable: false));
+            name => maxReadSize > 0
+                ? new ChunkedStream(new MemoryStream(payloads[name], writable: false), maxReadSize)
+                : new MemoryStream(payloads[name], writable: false));
 
         return destination.ToArray();
+    }
+
+    // Returns at most maxReadSize bytes per Read.
+    //
+    // This exists because MemoryStream.Read returns exactly min(count, remaining), so on a
+    // plain MemoryStream `read` and `wanted` are the same value on every iteration. A writer
+    // that wrote `wanted` bytes instead of `read`, or advanced `copied` by `wanted`, is then
+    // indistinguishable from a correct one -- no payload size exposes it. The parity harness
+    // feeds the writer reader-backed substream views, which do return short reads, so the
+    // tests exercising the copy loop have to supply them too or they test nothing.
+    private sealed class ChunkedStream(Stream inner, int maxReadSize) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            inner.Read(buffer, offset, Math.Min(count, maxReadSize));
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     [Fact]
@@ -101,12 +136,14 @@ public class ArcArchiveWriterTests
         // every other test in this file runs that loop exactly once, leaving the
         // Math.Min clamp, the `copied` accumulation, and the lookahead re-reading the
         // shared buffer entirely uncovered. 200,000 bytes spans three full 64 KiB passes
-        // plus a partial one, and is not a multiple of the buffer size, so a clamp that
-        // over-reads or an accumulator that double-counts cannot pass this.
+        // plus a partial one, and maxReadSize forces a short read on every iteration --
+        // without it read == wanted always and a writer using the wrong one of the two
+        // still passes. Verified: Write(buffer, 0, wanted), copied += wanted, and
+        // dropping the clamp are each caught with this source, and none are without it.
         byte[] payload = new byte[200_000];
         Random.Shared.NextBytes(payload);
 
-        byte[] bytes = Rebuild([("big", payload)], blockSize: 4096);
+        byte[] bytes = Rebuild([("big", payload)], blockSize: 4096, maxReadSize: 1021);
 
         var archive = new ArcArchiveReader(new MemoryStream(bytes)).Read("memory");
         Assert.Equal(payload, ReadPayload(bytes, archive.Entries[0]));
@@ -118,16 +155,20 @@ public class ArcArchiveWriterTests
         // The copy buffer is shared across the whole archive, so one large entry is not the
         // real shape -- an archive with several is. The two sizes differ, both exceed 64 KiB,
         // and neither is a multiple of the buffer size, so bytes written under the wrong
-        // entry, or a buffer reused out of order, cannot pass. Note that retention of the
-        // shared buffer cannot corrupt anything: each entry's bytes reach the destination
-        // before the next entry's first read. What this covers is reuse across entries, on
-        // the shape the 509 MB of real game data actually has.
+        // entry, or a buffer reused out of order, cannot pass.
+        //
+        // Note that CopyPayload retaining the buffer cannot corrupt anything: each entry's
+        // bytes reach the destination before the next entry's first read, and only a
+        // destination that retains the buffer past Write's return could observe a stale
+        // one. That invariant is structural, so no test can express it. What this covers is
+        // cross-entry reuse, which a single-entry test cannot: with one entry there is
+        // nothing for the buffer to be out of step with.
         byte[] first = new byte[70_000];
         byte[] second = new byte[150_000];
         Random.Shared.NextBytes(first);
         Random.Shared.NextBytes(second);
 
-        byte[] bytes = Rebuild([("a", first), ("b", second)], blockSize: 4096);
+        byte[] bytes = Rebuild([("a", first), ("b", second)], blockSize: 4096, maxReadSize: 1021);
 
         var archive = new ArcArchiveReader(new MemoryStream(bytes)).Read("memory");
         Assert.Equal(["a", "b"], archive.Entries.Select(entry => entry.Name));
@@ -146,6 +187,23 @@ public class ArcArchiveWriterTests
         ArcEntry entry = Assert.Single(archive.Entries);
         Assert.Equal(0, entry.Size);
         Assert.Empty(ReadPayload(bytes, entry));
+    }
+
+    [Fact]
+    public void AZeroSizeEntryWithANonEmptyPayloadIsRejected()
+    {
+        // Pins the lookahead for the size-0 case specifically. Skipping the copy loop
+        // entirely when Size is 0 looks like a free micro-optimisation, and it would
+        // silently drop this validation: nothing else in the suite objects, because every
+        // other zero-size path has an empty payload to begin with.
+        var error = Assert.Throws<ArgumentException>(
+            () => ArcArchiveWriter.Write(
+                new MemoryStream(),
+                [new ArcWriteEntry("empty", 0, 0, 0)],
+                blockSize: 1,
+                openPayload: _ => new MemoryStream([1, 2, 3])));
+
+        Assert.Contains("declares 0 byte(s)", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
