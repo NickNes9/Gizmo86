@@ -113,12 +113,13 @@ New folder `src/Gizmo86.Core/Archives/`. Avalonia-free, no OS-specific APIs, BCL
 
 | File | Responsibility |
 | --- | --- |
-| `ArcEntry.cs` | `ArcEntry` record. Names are never case-folded or normalised. `StoredCrc` and `StoredTimestamp` are documented as uninterpreted. |
-| `ArcArchive.cs` | `ArcArchive` record: source name, stream length, header, ordered entries. |
+| `ArcEntry.cs` | `ArcEntry`, `ArcArchive`, and `ArcHeader` records. Names are never case-folded or normalised; the reader's duplicate check is `StringComparer.Ordinal`. `StoredCrc` and `StoredTimestamp` are documented as uninterpreted. |
 | `ArcArchiveReader.cs` | `ArcArchiveReader(Stream source)`, `Read(string? sourceName)`, `OpenEntry(ArcEntry)`. Parses structure eagerly, payloads never. |
 | `BoundedReadStream.cs` | Read-only seekable view over `[Offset, Offset + Size)`. |
-| `ArcFormatException.cs` | Typed failure carrying the offending byte offset and what was wrong. |
-| `ArcDuplicateEntryException.cs` | `ArcDuplicateEntryException : ArcFormatException`, carrying the offending `DuplicateName`. A distinct type is what lets the caller *decide* what a duplicate means instead of the reader collapsing it silently. |
+| `ArcFormatException.cs` | `ArcFormatException`, carrying the offending byte offset and what was wrong, plus `ArcDuplicateEntryException : ArcFormatException` carrying the offending `DuplicateName`. A distinct type is what lets the caller *decide* what a duplicate means instead of the reader collapsing it silently. |
+
+Only four files exist here — the code does not follow one-type-per-file, so look
+for a type by name rather than by the filename you expect.
 
 ### Three decisions worth stating
 

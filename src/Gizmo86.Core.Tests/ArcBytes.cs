@@ -26,6 +26,10 @@ internal static class ArcBytes
         return buffer;
     }
 
+    // Signed so a test can express an out-of-range count, e.g. I32(-1) is the wire
+    // form of a uint32 field holding 0xFFFFFFFF. offset and size are uint32 on the
+    // wire and must be built with U32: a builder that only offers a signed overload
+    // cannot produce the very archives the reader is required to reject.
     public static byte[] I32(int value)
     {
         var buffer = new byte[4];

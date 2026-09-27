@@ -37,8 +37,15 @@ is the authority and this document is the bug. The layout figures are stated
 here, in the design spec, and in the reader; only the first two are prose. The
 third is pinned independently of both by `ArcTableMath` in the test suite, which
 rebuilds each archive's geometry from the documented field widths rather than
-from reader internals and asserts the table ends exactly at EOF. If you change
-one, change all three.
+from reader internals and asserts the table ends exactly at EOF.
+
+The coupling is wider than the three documents, so do not assume you have found
+every site: the 4-byte header width is declared here, in the spec, in the reader,
+and again in the test helper `ArcBytes`, and `ArcTableMath` hardcodes both `4`
+and the `21 + name.Length` record size as bare literals. `ArcBytes` lives in the
+test project, a different assembly from the reader, which is exactly why a
+one-sided search misses it. If you change a width, change every site and let the
+suite fail until you have.
 
 ## Layout
 
@@ -154,8 +161,13 @@ Fifteen containers, one empty file, and four files that are not archives at all.
 
 Total: 16,322 entries across the fifteen containers, with no duplicate names
 *within* any one archive, no path separators, and no non-printable bytes in any
-name. Names run 2 to 60 characters. Names do repeat *across* archives — 13,492
-of the 16,322 are distinct — so a name is only an identity within its archive.
+name. Names run 2 to 60 characters. Names do repeat *across* archives — 14,123 of
+the 16,322 are distinct case-sensitively, and 13,492 case-insensitively, spread
+over 623 groups of names differing only in case (`pusca` and `Pusca` are one such
+pair) — so a name is only an identity within its archive. Pick your comparison
+rule deliberately: the reader's duplicate check is `StringComparer.Ordinal`, so a
+case-only pair is two legal entries here, while a Windows-side lookup collapses
+them into one.
 
 ## `files.list` is the extractor's manifest, not a game asset
 
