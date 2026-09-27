@@ -113,6 +113,29 @@ public class ArcArchiveWriterTests
     }
 
     [Fact]
+    public void SeveralPayloadsLargerThanTheCopyBufferEachRoundTrip()
+    {
+        // The copy buffer is shared across the whole archive, so one large entry is not the
+        // real shape -- an archive with several is. The two sizes differ, both exceed 64 KiB,
+        // and neither is a multiple of the buffer size, so bytes written under the wrong
+        // entry, or a buffer reused out of order, cannot pass. Note that retention of the
+        // shared buffer cannot corrupt anything: each entry's bytes reach the destination
+        // before the next entry's first read. What this covers is reuse across entries, on
+        // the shape the 509 MB of real game data actually has.
+        byte[] first = new byte[70_000];
+        byte[] second = new byte[150_000];
+        Random.Shared.NextBytes(first);
+        Random.Shared.NextBytes(second);
+
+        byte[] bytes = Rebuild([("a", first), ("b", second)], blockSize: 4096);
+
+        var archive = new ArcArchiveReader(new MemoryStream(bytes)).Read("memory");
+        Assert.Equal(["a", "b"], archive.Entries.Select(entry => entry.Name));
+        Assert.Equal(first, ReadPayload(bytes, archive.Entries[0]));
+        Assert.Equal(second, ReadPayload(bytes, archive.Entries[1]));
+    }
+
+    [Fact]
     public void AZeroSizeEntryIsWrittenAndReadsBack()
     {
         // A size of 0 is legal in the format: offset and size both read back as 0 and the
