@@ -126,16 +126,26 @@ with the existing `Archives` namespace.
 Static, stream-oriented. Takes entries plus a `blockSize` and writes to a caller-supplied `Stream`:
 
 ```csharp
-ArcArchiveWriter.Write(Stream destination, IReadOnlyList<ArcWriteEntry> entries, int blockSize)
+ArcArchiveWriter.Write(Stream destination, IReadOnlyList<ArcWriteEntry> entries, int blockSize,
+                       Func<string, Stream> openPayload)
 ```
 
-- `ArcWriteEntry` carries `Name`, payload content, `StoredCrc`, and `StoredTimestamp`. It is a write
-  model, distinct from `ArcEntry` (which is the read model and whose `Offset` the writer computes
-  rather than trusts).
+- `ArcWriteEntry` carries `Name`, `Size`, `StoredCrc`, and `StoredTimestamp`. It is a write model,
+  distinct from `ArcEntry` (which is the read model and whose `Offset` the writer computes rather
+  than trusts). It deliberately holds no payload bytes.
+- Payload bytes arrive through `openPayload`, called once per entry in table order. That is what
+  keeps the writer streaming: `datasets.arc` is 509 MB and `models.arc` 237 MB, so entries
+  carrying their own content would mean holding a whole archive in memory. The writer does not
+  dispose the streams it is handed — the caller owns them — and it copies exactly `Size` bytes,
+  refusing a payload that is longer or shorter so a mismatch cannot push every later offset out of
+  step with the table.
 - Computes every offset itself from `blockSize` and the running `previousEnd`.
-- Zero-fills padding to each block boundary.
-- Rejects, with `ArcFormatException`: `blockSize` < 1, out-of-order or duplicate names
-  (`StringComparer.Ordinal`, matching the reader), and empty or non-ASCII names. Failing early
+- Zero-fills padding to each block boundary. The destination need not be seekable, because the
+  table offset is known from the sizes alone and is written first.
+- Rejects, with the `ArgumentException` family: `blockSize` < 1, a layout whose table offset would
+  exceed `uint32`, duplicate names (`StringComparer.Ordinal`, matching the reader), and names that
+  are empty, non-ASCII, or contain a path separator. `ArcFormatException` is deliberately not used:
+  it requires a file byte offset, and a writer validating its own input has none. Failing early
   means a caller cannot produce an archive the reader would reject.
 - Carries `StoredCrc` and `StoredTimestamp` through verbatim. This is what makes no-change parity
   possible while their semantics stay unknown.
@@ -149,15 +159,18 @@ computes one, which keeps the unresolved question out of this ticket's code.
 The milestone gate, and a real API rather than a test helper:
 
 ```csharp
-ArcRebuildParity.Verify(Stream original)   // -> ArcRebuildResult { IsIdentical, FirstDifference, Length, Entries }
+ArcRebuildParity.Verify(Stream original, int blockSize)   // -> ArcRebuildResult { IsIdentical, OriginalLength, RebuiltLength, EntryCount, BlockSize, FirstDifference }
 ```
 
 Reads an archive with `ArcArchiveReader`, replays every entry through `ArcArchiveWriter` using the
 supplied `blockSize`, and compares byte-for-byte. On mismatch it reports the first differing offset
-and length, because a bare "not equal" is useless when the difference is one byte at 509 MB.
+and length, because a bare "not equal" is useless when the difference is one byte at 509 MB. The
+shared prefix is compared even when the two sides differ in length, so a wrong `blockSize` reports
+offset 0 — the header — rather than a length boundary hundreds of megabytes away from the cause.
 
 Comparison is a streaming walk, not a whole-file buffer: `datasets.arc` is 509 MB and
-`models.arc` is 237 MB, so buffering both sides would be a ~750 MB allocation.
+`models.arc` is 237 MB, so buffering both sides would be a ~750 MB allocation. The rebuild goes to
+a temp file that is deleted however the method exits, including on a mismatch.
 
 ### CLI: `gizmo86 arc rebuild`
 
@@ -182,8 +195,8 @@ Synthetic round trips, which carry the regression weight in CI because they need
   block boundary and so needs no padding.
 - Name-length boundaries: 1, 20, 21, 22 characters, to pin the `21 + name.Length` record size.
 - A name containing characters that make the record size and the block arithmetic disagree.
-- Byte-torture: payloads containing `0x00`, and names that differ only by case, proving ordinal
-  duplicate detection.
+- Byte-torture: payloads containing `0x00`, and names that differ only by case, proving the
+  comparison is `Ordinal` — `File` and `file` are distinct entries, not a duplicate.
 - Writer output re-parsed by `ArcArchiveReader` with no exception, and its entries compared to the
   input's.
 
