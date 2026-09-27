@@ -93,6 +93,67 @@ public class ArcArchiveWriterTests
         Assert.Empty(Rebuild([], blockSize: 1));
     }
 
+    [Fact]
+    public void APayloadLargerThanTheCopyBufferIsCopiedIntact()
+    {
+        // The copy loop is the one piece of nontrivial streaming logic in the writer, and
+        // it is the path 509 MB of real game data takes. With payloads of at most 22 bytes
+        // every other test in this file runs that loop exactly once, leaving the
+        // Math.Min clamp, the `copied` accumulation, and the lookahead re-reading the
+        // shared buffer entirely uncovered. 200,000 bytes spans three full 64 KiB passes
+        // plus a partial one, and is not a multiple of the buffer size, so a clamp that
+        // over-reads or an accumulator that double-counts cannot pass this.
+        byte[] payload = new byte[200_000];
+        Random.Shared.NextBytes(payload);
+
+        byte[] bytes = Rebuild([("big", payload)], blockSize: 4096);
+
+        var archive = new ArcArchiveReader(new MemoryStream(bytes)).Read("memory");
+        Assert.Equal(payload, ReadPayload(bytes, archive.Entries[0]));
+    }
+
+    [Fact]
+    public void AZeroSizeEntryIsWrittenAndReadsBack()
+    {
+        // A size of 0 is legal in the format: offset and size both read back as 0 and the
+        // entry still occupies a table record.
+        byte[] bytes = Rebuild([("empty", [])], blockSize: 1);
+
+        var archive = new ArcArchiveReader(new MemoryStream(bytes)).Read("memory");
+        ArcEntry entry = Assert.Single(archive.Entries);
+        Assert.Equal(0, entry.Size);
+        Assert.Empty(ReadPayload(bytes, entry));
+    }
+
+    [Fact]
+    public void AnUnreadablePayloadStreamIsRejected()
+    {
+        // Without an explicit guard this surfaces NotSupportedException from Stream.Read,
+        // which is absent from Program.cs's catch filter, so it would escape `arc rebuild`
+        // as an unhandled stack trace instead of the message the CLI exists to print. A
+        // write-only FileStream is the realistic shape: MemoryStream cannot be made
+        // unreadable because its CanRead is get-only.
+        string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            using var writeOnly = new FileStream(path, FileMode.Create, FileAccess.Write);
+            using var destination = new MemoryStream();
+
+            var error = Assert.Throws<ArgumentException>(
+                () => ArcArchiveWriter.Write(
+                    destination,
+                    [new ArcWriteEntry("blob", 3, 0, 0)],
+                    blockSize: 1,
+                    openPayload: _ => writeOnly));
+
+            Assert.Contains("unreadable stream", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(20)]
@@ -131,7 +192,8 @@ public class ArcArchiveWriterTests
                 blockSize: 1,
                 openPayload: _ => new MemoryStream([1, 2, 3])));
 
-        Assert.Contains("table size is 5", error.Message, StringComparison.Ordinal);
+        Assert.Contains("declares 5 byte(s)", error.Message, StringComparison.Ordinal);
+        Assert.Contains("ended after 3", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -144,7 +206,8 @@ public class ArcArchiveWriterTests
                 blockSize: 1,
                 openPayload: _ => new MemoryStream([1, 2, 3, 4])));
 
-        Assert.Contains("more than 2", error.Message, StringComparison.Ordinal);
+        Assert.Contains("declares 2 byte(s)", error.Message, StringComparison.Ordinal);
+        Assert.Contains("longer", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
