@@ -45,6 +45,9 @@ The risky part of this ticket is the arithmetic, and it needs no I/O to test. Ge
 - Create: `src/Gizmo86.Core/Archives/ArcWriteEntry.cs`
 - Create: `src/Gizmo86.Core/Archives/ArcArchiveLayout.cs`
 - Create: `src/Gizmo86.Core.Tests/ArcArchiveLayoutTests.cs`
+- Modify: `src/Gizmo86.Core/Archives/ArcArchiveReader.cs` — promote `MaximumNameLength` from
+  `private` to `public`, so the writer's name-length cap and the reader's actual limit cannot
+  drift apart. `HeaderLength` and `MinimumRecordLength` are already public for the same reason.
 
 **Interfaces:**
 - Consumes: nothing. Standalone.
@@ -104,6 +107,7 @@ public class ArcArchiveLayoutTests
 
         Assert.Equal([64L, 192L], layout.Entries.Select(entry => entry.Offset));
         Assert.Equal(347L, layout.TableOffset);
+        Assert.Equal(395L, layout.Length);
     }
 
     [Fact]
@@ -116,6 +120,7 @@ public class ArcArchiveLayoutTests
 
         Assert.Equal([2048L, 4096L], layout.Entries.Select(entry => entry.Offset));
         Assert.Equal(4100L, layout.TableOffset);
+        Assert.Equal(4148L, layout.Length);
     }
 
     [Fact]
@@ -214,14 +219,16 @@ public static class ArcArchiveLayout
 
         long tableOffset = previousEnd;
 
-        // The header field is 32 bits and the reader rejects an offset or size above
-        // int.MaxValue, so a layout that outgrows the format must fail here rather than
-        // wrap silently into a corrupt header.
-        if (tableOffset > uint.MaxValue)
+        // The reader reads each entry's offset and size as a uint32 and then rejects either
+        // above int.MaxValue, so int.MaxValue — not uint.MaxValue — is the limit here. Every
+        // entry offset is below tableOffset, so capping it bounds them all. Guarding at
+        // uint.MaxValue would admit the whole band up to 4 GB and hand back a layout the
+        // reader refuses on the first archive it is given.
+        if (tableOffset > int.MaxValue)
             throw new ArgumentOutOfRangeException(
                 nameof(entries),
                 tableOffset,
-                "The rebuilt table would start past the 4 GB the 32-bit header offset can address.");
+                "The rebuilt table would start past the 2 GB the reader's 32-bit signed entry offsets can address.");
 
         long length = tableOffset + CountBytes;
         foreach (ArcWriteEntry entry in entries)
@@ -241,8 +248,19 @@ public static class ArcArchiveLayout
     // end in one, but control bytes and anything above 0x7E are not.
     private static void ValidateName(string name, int index)
     {
+        ArgumentNullException.ThrowIfNull(name);
+
         if (name.Length == 0)
             throw new ArgumentException($"Entry {index} has an empty name.", nameof(name));
+
+        // ReadName tests for the NUL terminator *inside* its `while (name.Count <
+        // MaximumNameLength)` loop, so a name of exactly MaximumNameLength characters runs
+        // the loop out before its terminator is read and the reader rejects the archive. The
+        // longest name the reader accepts is one shorter than the constant.
+        if (name.Length >= ArcArchiveReader.MaximumNameLength)
+            throw new ArgumentException(
+                $"Entry {index} name is {name.Length} characters, which leaves no room for a NUL terminator within {ArcArchiveReader.MaximumNameLength} bytes.",
+                nameof(name));
 
         foreach (char character in name)
         {
@@ -358,7 +376,47 @@ Append to `ArcArchiveLayoutTests.cs`:
         var error = Assert.Throws<ArgumentOutOfRangeException>(
             () => ArcArchiveLayout.Compute([Entry("a", int.MaxValue), Entry("b", int.MaxValue)], blockSize: 1));
 
-        Assert.Contains("4 GB", error.Message, StringComparison.Ordinal);
+        Assert.Contains("2 GB", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATableOffsetInsideTheUnsignedBandIsStillRejected()
+    {
+        // Entry "b" lands at 2147483648 and the table at 2147483649: past the reader's
+        // int.MaxValue limit, yet inside the uint32 the header field holds. A guard at
+        // uint.MaxValue let this through, so it pins the threshold the reader actually uses.
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => ArcArchiveLayout.Compute([Entry("a", int.MaxValue - 3), Entry("b", 1)], blockSize: 1));
+    }
+
+    [Fact]
+    public void ANameTooLongForTheReadersTerminatorCheckIsRejected()
+    {
+        // The longest real name is 32 characters (textures.arc), so nothing in the game
+        // reaches this. The writer still has to refuse it, or it emits an archive its own
+        // reader rejects with "not NUL-terminated within 1024 bytes".
+        var name = new string('a', ArcArchiveReader.MaximumNameLength);
+
+        Assert.Throws<ArgumentException>(() => ArcArchiveLayout.Compute([Entry(name, 1)], blockSize: 1));
+    }
+
+    [Fact]
+    public void TheLongestNameTheReaderAcceptsIsAllowed()
+    {
+        // One shorter than the cap is still legal, so the check cannot be off by one the
+        // other way.
+        var name = new string('a', ArcArchiveReader.MaximumNameLength - 1);
+
+        var layout = ArcArchiveLayout.Compute([Entry(name, 1)], blockSize: 1);
+
+        Assert.Equal(4L, Assert.Single(layout.Entries).Offset);
+    }
+
+    [Fact]
+    public void ANullNameIsRejected()
+    {
+        Assert.Throws<ArgumentNullException>(
+            () => ArcArchiveLayout.Compute([new ArcWriteEntry(null!, 1, 0, 0)], blockSize: 1));
     }
 ```
 
@@ -366,7 +424,7 @@ Append to `ArcArchiveLayoutTests.cs`:
 
 Run: `dotnet test src\Gizmo86.Core.Tests --filter "FullyQualifiedName~ArcArchiveLayoutTests"`
 
-Expected: PASS, 4 + 2 + 1 + 1 + 3 + 5 + 1 + 1 + 1 = 19 tests.
+Expected: PASS, 23 tests.
 
 - [ ] **Step 8: Build and commit**
 
@@ -375,7 +433,7 @@ Run: `dotnet build Gizmo86.sln --nologo`
 Expected: `Build succeeded.` with `0 Warning(s)` and `0 Error(s)`.
 
 ```bash
-git add src/Gizmo86.Core/Archives/ArcWriteEntry.cs src/Gizmo86.Core/Archives/ArcArchiveLayout.cs src/Gizmo86.Core.Tests/ArcArchiveLayoutTests.cs
+git add src/Gizmo86.Core/Archives/ArcWriteEntry.cs src/Gizmo86.Core/Archives/ArcArchiveLayout.cs src/Gizmo86.Core/Archives/ArcArchiveReader.cs src/Gizmo86.Core.Tests/ArcArchiveLayoutTests.cs
 git commit -m "Add the ARC payload placement rule as a pure function"
 ```
 
