@@ -32,12 +32,18 @@ archives. It also stamps entry timestamps from more than one source across its
 own code paths, and the tool's timestamp values were not reproduced during this
 work. Nothing in the tool should be read as a specification.
 
+Where a constant in this document disagrees with the shipped reader, the reader
+is the authority and this document is the bug. The layout figures are stated
+here, in the design spec, and in `ArcArchiveReader` / `ArcBytes`; only the first
+two are prose, and the test suite pins the third independently of both. If you
+change one, change all three.
+
 ## Layout
 
 ```
 offset 0        uint32  tableOffset        confirmed, little-endian
 offset 4        ...    payload region     confirmed
-offset T        int32   entryCount         confirmed, little-endian
+offset T        uint32  entryCount         confirmed, little-endian
 offset T+4      entryCount x record       confirmed
 end of file
 ```
@@ -81,20 +87,31 @@ multiple-of-4 residue mod 64 (`0, 4, 8, ... 60`) and a writer **must not**
 assume that any entry offset is a multiple of 64.
 
 In all fifteen containers the last payload ends exactly at `tableOffset` and
-entries appear in ascending offset order. Table order therefore happens to
-coincide with payload order today, but it is a property of these fifteen files,
-not something the reader checks.
+entries appear in ascending offset order. Table order therefore coincides with
+payload order today — but that is a property of these fifteen files, not
+something a writer may rely on. The reader rejects any record whose offset is
+below the running end of the payload region, so it refuses both descending and
+overlapping entries outright. A writer must therefore **emit** records in
+ascending offset order; the reader will not reorder or repair them for you.
 
 ## Unresolved fields
 
 **`storedCrc` is not a reproducible checksum.** It is not CRC-32 of the name, of
 the name plus its NUL, or of the payload, under standard reflected CRC-32. Over
 all 16,322 entries: the name matches on 15 (1 in `characte.arc`, 2 in
-`models.arc`, 12 in `shaders.arc` — 0.09%, and none of them also matches
-name-plus-NUL, so they read as coincidental collisions rather than the
-algorithm); name-plus-NUL matches on 0; the payload matches on 0. A writer that
-tests `storedCrc == CRC32(name)` will therefore find a handful of apparent hits
-and be misled. Carry the field through unchanged; do not validate it.
+`models.arc`, 12 in `shaders.arc` — 0.09%); name-plus-NUL matches on 0; the
+payload matches on 0. A writer that tests `storedCrc == CRC32(name)` will
+therefore find a handful of apparent hits and be misled. Carry the field through
+unchanged; do not validate it.
+
+The 15 hits are not chance at 32 bits — 16,322 entries at a 2⁻³² collision rate
+predicts 3.8 × 10⁻⁶ hits, and 15 were observed, a rate near 2⁻²⁰. Nor are they
+random: 12 of the 15 sit in `shaders.arc` on short authored names such as `A28`,
+`C07`, `TNT1`, and `HEROIC`, which is the expected shape if the field is a CRC
+of *something else* that shares structure with short names. So the name-CRC
+hypothesis is refuted, but the reason is the anomalous rate and the clustering,
+**not** that the hits are coincidences to be dismissed. Treat the field as
+unknown rather than as a known-wrong checksum.
 
 **`storedTimestamp` has no established meaning.** Its high 32 bits are nearly
 constant within an archive — one distinct value across `fonts.arc`, four across
@@ -199,9 +216,11 @@ it. Whether a writer must update it is an open question for ticket 3.
 - Payload bytes were confirmed by streaming every entry of `fonts.arc` (2) and
   `textures.arc` (1,703) and comparing SHA-256 against the loose tree. All
   matched.
-- The `unresolved` verdicts are negative results. The CRC candidates were
-  implemented and rejected against all 16,322 entries on re-check; the
-  timestamp field has no candidate that explains it at all.
+- The `unresolved` verdicts are not all the same kind of negative. The CRC
+  candidates were implemented and rejected against all 16,322 entries on
+  re-check — with the caveat that the surviving 15 name matches are anomalous
+  rather than clean, as above. The timestamp field has no candidate that
+  explains it at all, which is the stronger of the two results.
 - Padding and alignment were measured per archive by ordering entries by offset
   and summing the gaps, then confirming each gap is all zero bytes.
 - The four non-archives were identified from their own headers, not their

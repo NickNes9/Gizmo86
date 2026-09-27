@@ -23,7 +23,7 @@ Verified against 15 real archives and, for two of them, against a byte-exact has
 |   entry payloads, ascending, zero-padded to a    |
 |   per-archive alignment                         |
 +--------------------------------------------------+
-| int32   entryCount             (little-endian)   |  offset tableOffset
+| uint32  entryCount             (little-endian)   |  offset tableOffset
 +--------------------------------------------------+
 | entryCount x record:                            |
 |   uint32  storedCrc            (unresolved)     |
@@ -66,7 +66,7 @@ Measured:
 
 - `textures.arc`: 39,496,516 bytes, 1,703 entries, 39,428,332 bytes of payload, 68,184 bytes of structure. All entries match the loose tree by SHA-256.
 - `fonts.arc`: 18,636 bytes, 2 entries (`systemfont` 10,000, `pitfall_harry` 8,563), 73 bytes of structure. Both entries match the loose tree by SHA-256.
-- **Four of the twenty `.arc` files are not archives at all.** `brush.arc` and `Splash.arc` are Windows BMPs (64×64 and 512×512, 24-bit, with size fields matching their own lengths). `damp.arc` and `fade.arc` are Targa 2.0 images (128×128, uncompressed true-colour, `TRUEVISION-XFILE.` footer). The extension is misleading in all four cases.
+- **Four of the twenty `.arc` files are not archives at all.** `brush.arc` and `Splash.arc` are Windows BMPs (64×64 and 512×512, 24-bit, with size fields matching their own lengths). `damp.arc` and `fade.arc` are Targa 2.0 images (128×128, uncompressed colour-mapped 8-bit — image type 3, not true-colour — with a `TRUEVISION-XFILE.` footer). The extension is misleading in all four cases.
 - `movies.arc` is 0 bytes and parses as a defined empty archive, not an error.
 - `index.ind` is 196,280 bytes and opens with `20 00 00 00` (32) followed by 32 offset/length pairs. Its meaning remains **unresolved**; it is not an ARC container and no reader work depends on it.
 - `datasets.arc` is 508,971,491 bytes and `models.arc` is 236,917,119 bytes. Payloads cannot be loaded eagerly.
@@ -221,7 +221,7 @@ The specification ticket 3 will be written against. Per field it records byte of
 
 - provenance: which archives, which hashes, the read-only source paths, and the date
 - the layout above, with the padding and alignment rule
-- `storedCrc` and `storedTimestamp` marked `unresolved`, with the negative results that justify not validating them
+- `storedCrc` and `storedTimestamp` marked `unresolved`, with the evidence that justifies not validating them. Note the two are not equally strong: `storedTimestamp` has no candidate at all, while the `storedCrc` CRC candidates are rejected on an anomalous residual (15 name matches in 16,322, 12 of them clustered in `shaders.arc` on short names — a rate near 2⁻²⁰, not the 3.8 × 10⁻⁶ chance predicts). Both are still "do not validate, carry through unchanged".
 - the per-archive variant table across all 20, including the four misnamed images
 - the `index.ind` observation, marked unresolved
 - how each claim was verified against the hash oracle
