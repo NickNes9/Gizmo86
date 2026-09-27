@@ -2133,7 +2133,8 @@ If `TheDataDirectoryHoldsTwentyFilesEndingInArc` fails, the installation changed
 
 Two live-data facts that will mislead a future "improvement" here:
 
-- The loose `textures` tree holds **1 704** files against **1 703** entries. The extra is `___null`, which the extractor emits but the archive does not store. The comparison is therefore deliberately one-directional — every archive entry must exist in the tree, not the reverse. Do not "improve" it into a bidirectional check; that fails against a correct tree.
+- The loose `textures` tree holds **1 704** files against **1 703** entries. The extra is `files.list` (35 819 B), the extractor's own manifest, which the archive does not store. (`___null` *is* a real stored entry — 96 B — and matches.) The comparison is therefore deliberately one-directional — every archive entry must exist in the tree, not the reverse. Do not "improve" it into a bidirectional check; that fails against a correct tree. The same applies to `fonts` (3 loose files vs 2 entries).
+- **The hash tests depend on Win32 semantics, and that is not portable.** `textures.arc` stores `p_plant_mushroom_02 ` with a trailing space; the extracted file on disk is `p_plant_mushroom_02`, because Win32 strips trailing spaces and dots from path components. The test resolves the loose file by trimmed name and therefore passes here, but on a case-sensitive filesystem that keeps the name verbatim it would miss. Keep that dependency explicit and commented — it is the concrete reason the writer in ticket 3 must reconcile names rather than round-trip them blindly.
 - `RealArchiveTable` must stay a single table projected two ways. `xUnit1038` is an error, not a warning, and rejects a two-column `TheoryData` bound to a one-parameter method.
 
 - [ ] **Step 4: Run the whole suite**
@@ -2285,8 +2286,10 @@ characters.
 
 `PC\fonts\files.list` and `PC\textures\files.list` list entry names as CRLF text
 but are **not** entries of the corresponding archive. `fonts.arc` holds 2
-entries against 3 loose files; `textures.arc` holds 1,703 against 1,704. Each
-manifest is 27 bytes naming exactly the archive's entries.
+entries against 3 loose files; `textures.arc` holds 1,703 against 1,704. The
+`fonts` manifest is 27 bytes; the `textures` manifest is 35,819 bytes. Each
+names exactly its archive's entries. (`___null` *is* a real `textures.arc`
+entry at 96 bytes and matches — it is not the extra file.)
 
 This resolves an earlier discrepancy: a rebuild that appeared to be two bytes
 short was being compared against three payloads when only two game entries ever
