@@ -1965,24 +1965,51 @@ namespace Gizmo86.Core.Tests;
 
 public class LiveArcVariantScanTests
 {
-    public static TheoryData<string, int> RealArchives => new()
+    // One table, two projections. xUnit1038 is an *error*, not a warning, and refuses to
+    // bind a two-column TheoryData to a one-parameter method — so the theories that only
+    // need the archive name read a name-only projection of the same table. Deriving both
+    // from one source also means a name dropped here silently narrows the coverage these
+    // tests exist to provide, so keep them together.
+    private static readonly (string Name, int Entries)[] RealArchiveTable =
+    [
+        ("animatio.arc", 1518),
+        ("audiostr.arc", 68),
+        ("binaries.arc", 3),
+        ("characte.arc", 268),
+        ("datasets.arc", 266),
+        ("fonts.arc", 2),
+        ("levels.arc", 90),
+        ("models.arc", 1797),
+        ("particle.arc", 650),
+        ("quickdat.arc", 72),
+        ("samples.arc", 2084),
+        ("scripts.arc", 3584),
+        ("shaders.arc", 2404),
+        ("sounds.arc", 1813),
+        ("textures.arc", 1703),
+    ];
+
+    public static TheoryData<string, int> RealArchives
     {
-        { "animatio.arc", 1518 },
-        { "audiostr.arc", 68 },
-        { "binaries.arc", 3 },
-        { "characte.arc", 268 },
-        { "datasets.arc", 266 },
-        { "fonts.arc", 2 },
-        { "levels.arc", 90 },
-        { "models.arc", 1797 },
-        { "particle.arc", 650 },
-        { "quickdat.arc", 72 },
-        { "samples.arc", 2084 },
-        { "scripts.arc", 3584 },
-        { "shaders.arc", 2404 },
-        { "sounds.arc", 1813 },
-        { "textures.arc", 1703 },
-    };
+        get
+        {
+            var data = new TheoryData<string, int>();
+            foreach (var (name, entries) in RealArchiveTable)
+                data.Add(name, entries);
+            return data;
+        }
+    }
+
+    public static TheoryData<string> RealArchiveNames
+    {
+        get
+        {
+            var data = new TheoryData<string>();
+            foreach (var (name, _) in RealArchiveTable)
+                data.Add(name);
+            return data;
+        }
+    }
 
     public static TheoryData<string> PaddedArchives => new()
     {
@@ -2009,7 +2036,7 @@ public class LiveArcVariantScanTests
     }
 
     [GameTheory]
-    [MemberData(nameof(RealArchives))]
+    [MemberData(nameof(RealArchiveNames))]
     public void TheEntryTableEndsExactlyAtEndOfFile(string name)
     {
         var fixture = GameFixture.Discover();
@@ -2021,7 +2048,7 @@ public class LiveArcVariantScanTests
     }
 
     [GameTheory]
-    [MemberData(nameof(RealArchives))]
+    [MemberData(nameof(RealArchiveNames))]
     public void EntryNamesAreUniqueOrdinalComparisons(string name)
     {
         var fixture = GameFixture.Discover();
@@ -2098,9 +2125,16 @@ public class LiveArcVariantScanTests
 - [ ] **Step 3: Run the live tests**
 
 Run: `dotnet test Gizmo86.sln --filter "FullyQualifiedName~Live"`
-Expected: PASS. Roughly 15 parse tests Ã— 3 assertions, 4 padding tests, 4 misnamed-image tests, and the empty-archive test.
+Expected: **59 passed** from these two files — 4 in `LiveArcArchiveTests` (2 `[LooseTreeFact]`, 2 `[GameFact]`) and 55 in `LiveArcVariantScanTests` (three 15-row theories over `RealArchiveTable`, a 4-row padding theory, a 4-row misnamed-image theory, and 2 facts).
+
+The filtered run reports **60**, not 59: `~Live` also substring-matches the pre-existing Task 1 test `GameFixtureTests.LiveFixtureOpensTheRealFontsArchiveReadOnly`. That is expected, not a duplicate. If you need Task 5's own count, filter by class.
 
 If `TheDataDirectoryHoldsTwentyFilesEndingInArc` fails, the installation changed and the variant table in `docs/formats/arc.md` is out of date.
+
+Two live-data facts that will mislead a future "improvement" here:
+
+- The loose `textures` tree holds **1 704** files against **1 703** entries. The extra is `___null`, which the extractor emits but the archive does not store. The comparison is therefore deliberately one-directional — every archive entry must exist in the tree, not the reverse. Do not "improve" it into a bidirectional check; that fails against a correct tree.
+- `RealArchiveTable` must stay a single table projected two ways. `xUnit1038` is an error, not a warning, and rejects a two-column `TheoryData` bound to a one-parameter method.
 
 - [ ] **Step 4: Run the whole suite**
 
