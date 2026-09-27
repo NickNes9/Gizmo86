@@ -536,6 +536,15 @@ namespace Gizmo86.Core.Archives;
 
 public static class ArcArchiveWriter
 {
+    // Contract for openPayload: the stream it returns must contain exactly Size bytes of
+    // that entry's payload, and nothing else. Both halves of that are the caller's to
+    // guarantee -- a stream positioned mid-buffer, or one carrying the next entry's bytes
+    // behind the payload, fails the length check or trips the over-long lookahead.
+    //
+    // Contract for destination: it must be positioned at 0. Write is streaming and never
+    // reads the destination's position, so it cannot check this, and appending to a
+    // non-empty stream produces a corrupt file with no error. Write to a fresh file, or
+    // truncate first.
     public static ArcLayout Write(
         Stream destination,
         IReadOnlyList<ArcWriteEntry> entries,
@@ -548,11 +557,19 @@ public static class ArcArchiveWriter
         if (!destination.CanWrite)
             throw new ArgumentException("The destination stream must be writable.", nameof(destination));
 
-        // Validated and laid out before a single byte is written, so bad input cannot
-        // leave a half-written archive behind.
+        // Validated and laid out before a single byte is written, so invalid metadata cannot
+        // leave a half-written archive behind. A payload that disagrees with its own table
+        // size is a different case and is only detectable mid-copy, so it can: the
+        // destination holds a header and a partial payload with no table, which the reader
+        // rejects rather than misreads. Writing over an existing .arc is Task 4's problem.
         ArcLayout layout = ArcArchiveLayout.Compute(entries, blockSize);
         if (entries.Count == 0)
             return layout;
+
+        // One copy buffer for the whole archive. Allocated per entry it is 64 KiB zeroed
+        // once per entry, which is 233 MiB of Gen0 traffic to move 3.5 MiB of payload in a
+        // 3,584-entry container like scripts.arc.
+        byte[] buffer = new byte[64 * 1024];
 
         // The table offset is known from the sizes alone, so the header is written first
         // and the destination is never required to be seekable. `position` is tracked
@@ -575,8 +592,10 @@ public static class ArcArchiveWriter
             Stream? payload = openPayload(entry.Name);
             if (payload is null)
                 throw new ArgumentException($"openPayload returned null for entry '{entry.Name}'.", nameof(openPayload));
+            if (!payload.CanRead)
+                throw new ArgumentException($"openPayload returned an unreadable stream for entry '{entry.Name}'.", nameof(openPayload));
 
-            CopyPayload(payload, destination, entry);
+            CopyPayload(payload, destination, entry, buffer);
             position += entry.Size;
         }
 
@@ -610,10 +629,10 @@ public static class ArcArchiveWriter
     // Copies exactly the declared size and refuses a payload that is longer or shorter.
     // The layout has already reserved this many bytes, so a mismatch would push every
     // following offset out of step with the table and the parity gate would report a
-    // difference hundreds of megabytes from its cause.
-    private static void CopyPayload(Stream source, Stream destination, ArcWriteEntry entry)
+    // difference hundreds of megabytes from its cause. `buffer` is owned by Write and
+    // shared, so this method must never retain it.
+    private static void CopyPayload(Stream source, Stream destination, ArcWriteEntry entry, byte[] buffer)
     {
-        byte[] buffer = new byte[64 * 1024];
         long copied = 0;
 
         while (copied < entry.Size)
@@ -625,7 +644,7 @@ public static class ArcArchiveWriter
                 // to, and the message above already names it, so this adds no drift risk
                 // that the message text does not already carry.
                 throw new ArgumentException(
-                    $"openPayload returned {copied} byte(s) for entry '{entry.Name}', but its table size is {entry.Size}.",
+                    $"Entry '{entry.Name}' declares {entry.Size} byte(s) but its payload ended after {copied}.",
                     "openPayload");
 
             destination.Write(buffer, 0, read);
@@ -633,10 +652,13 @@ public static class ArcArchiveWriter
         }
 
         // One byte of lookahead: without it a payload longer than the table says is
-        // silently truncated instead of reported.
+        // silently truncated instead of reported. This reads from whatever the caller
+        // returned, so it is only meaningful when that stream's remaining length is
+        // exactly Size -- which is what Write's contract requires. Against a stream with
+        // trailing bytes it fails closed rather than writing a wrong archive.
         if (source.Read(buffer, 0, 1) > 0)
             throw new ArgumentException(
-                $"openPayload returned more than {entry.Size} byte(s) for entry '{entry.Name}'.",
+                $"Entry '{entry.Name}' declares {entry.Size} byte(s) but its payload is longer.",
                 "openPayload");
     }
 
@@ -730,6 +752,67 @@ Append to `ArcArchiveWriterTests.cs`:
         Assert.Empty(Rebuild([], blockSize: 1));
     }
 
+    [Fact]
+    public void APayloadLargerThanTheCopyBufferIsCopiedIntact()
+    {
+        // The copy loop is the one piece of nontrivial streaming logic in the writer, and
+        // it is the path 509 MB of real game data takes. With payloads of at most 22 bytes
+        // every other test in this file runs that loop exactly once, leaving the
+        // Math.Min clamp, the `copied` accumulation, and the lookahead re-reading the
+        // shared buffer entirely uncovered. 200,000 bytes spans three full 64 KiB passes
+        // plus a partial one, and is not a multiple of the buffer size, so a clamp that
+        // over-reads or an accumulator that double-counts cannot pass this.
+        byte[] payload = new byte[200_000];
+        Random.Shared.NextBytes(payload);
+
+        byte[] bytes = Rebuild([("big", payload)], blockSize: 4096);
+
+        var archive = new ArcArchiveReader(new MemoryStream(bytes)).Read("memory");
+        Assert.Equal(payload, ReadPayload(bytes, archive.Entries[0]));
+    }
+
+    [Fact]
+    public void AZeroSizeEntryIsWrittenAndReadsBack()
+    {
+        // A size of 0 is legal in the format: offset and size both read back as 0 and the
+        // entry still occupies a table record.
+        byte[] bytes = Rebuild([("empty", [])], blockSize: 1);
+
+        var archive = new ArcArchiveReader(new MemoryStream(bytes)).Read("memory");
+        ArcEntry entry = Assert.Single(archive.Entries);
+        Assert.Equal(0, entry.Size);
+        Assert.Empty(ReadPayload(bytes, entry));
+    }
+
+    [Fact]
+    public void AnUnreadablePayloadStreamIsRejected()
+    {
+        // Without an explicit guard this surfaces NotSupportedException from Stream.Read,
+        // which is absent from Program.cs's catch filter, so it would escape `arc rebuild`
+        // as an unhandled stack trace instead of the message the CLI exists to print. A
+        // write-only FileStream is the realistic shape: MemoryStream cannot be made
+        // unreadable because its CanRead is get-only.
+        string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            using var writeOnly = new FileStream(path, FileMode.Create, FileAccess.Write);
+            using var destination = new MemoryStream();
+
+            var error = Assert.Throws<ArgumentException>(
+                () => ArcArchiveWriter.Write(
+                    destination,
+                    [new ArcWriteEntry("blob", 3, 0, 0)],
+                    blockSize: 1,
+                    openPayload: _ => writeOnly));
+
+            Assert.Contains("unreadable stream", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(20)]
@@ -768,7 +851,8 @@ Append to `ArcArchiveWriterTests.cs`:
                 blockSize: 1,
                 openPayload: _ => new MemoryStream([1, 2, 3])));
 
-        Assert.Contains("table size is 5", error.Message, StringComparison.Ordinal);
+        Assert.Contains("declares 5 byte(s)", error.Message, StringComparison.Ordinal);
+        Assert.Contains("ended after 3", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -781,7 +865,8 @@ Append to `ArcArchiveWriterTests.cs`:
                 blockSize: 1,
                 openPayload: _ => new MemoryStream([1, 2, 3, 4])));
 
-        Assert.Contains("more than 2", error.Message, StringComparison.Ordinal);
+        Assert.Contains("declares 2 byte(s)", error.Message, StringComparison.Ordinal);
+        Assert.Contains("longer", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -815,7 +900,7 @@ Append to `ArcArchiveWriterTests.cs`:
 
 Run: `dotnet test src\Gizmo86.Core.Tests --filter "FullyQualifiedName~ArcArchiveWriterTests"`
 
-Expected: PASS, 17 tests — 8 `[Fact]` plus 9 `[Theory]` cases (5 + 4).
+Expected: PASS, 20 tests — 11 `[Fact]` plus 9 `[Theory]` cases (5 + 4).
 
 - [ ] **Step 7: Build and commit**
 
