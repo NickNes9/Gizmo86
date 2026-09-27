@@ -106,7 +106,7 @@ public sealed class ArcArchiveReader
                     $"Entry {index} '{name}' occupies [{entryOffset}, {(long)entryOffset + entrySize}) which leaves the payload region [{HeaderLength}, {tableOffset}).");
             if (entryOffset < previousEnd)
                 throw new ArcFormatException(recordStart,
-                    $"Entry {index} '{name}' offset {entryOffset} overlaps the previous entry, which ends at {previousEnd}.");
+                    $"Entry {index} '{name}' offset {entryOffset} is out of order: the previous entry ends at {previousEnd}, so this record overlaps it or sits before it.");
 
             if (!seenNames.Add(name))
                 throw new ArcDuplicateEntryException(recordStart, name,

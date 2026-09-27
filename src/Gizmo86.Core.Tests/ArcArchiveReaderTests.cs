@@ -195,6 +195,25 @@ public class ArcArchiveReaderTests
     }
 
     [Fact]
+    public void RejectsDisjointEntriesWhoseOffsetsDescend()
+    {
+        // [4,8) then [10,14) share no bytes, so "overlaps" would be false here. The reader
+        // requires ascending order regardless, because a writer that emitted this would have
+        // no way to recover the intended layout, and a reader that silently accepted it would
+        // disagree with every real archive.
+        byte[] archive = ArcBytes.Concat(
+            ArcBytes.U32(14),
+            new byte[] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
+            ArcBytes.I32(2),
+            ArcBytes.U32(0), ArcBytes.I32(10), ArcBytes.I32(4), ArcBytes.AsciiZ("first"), ArcBytes.I64(0),
+            ArcBytes.U32(0), ArcBytes.I32(4), ArcBytes.I32(4), ArcBytes.AsciiZ("second"), ArcBytes.I64(0));
+
+        var error = Assert.Throws<ArcFormatException>(() => Read(archive));
+
+        Assert.Contains("out of order", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void RejectsATruncatedArchive()
     {
         byte[] complete = OneEntry();

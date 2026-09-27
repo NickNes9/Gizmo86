@@ -27,8 +27,8 @@ Verified against 15 real archives and, for two of them, against a byte-exact has
 +--------------------------------------------------+
 | entryCount x record:                            |
 |   uint32  storedCrc            (unresolved)     |
-|   int32   offset               (absolute)       |
-|   int32   size                 (bytes)          |
+|   uint32  offset               (absolute)       |
+|   uint32  size                 (bytes)          |
 |   char[]  name                 (ASCII, NUL-     |
 |                                  terminated)     |
 |   int64   storedTimestamp      (unresolved)     |
@@ -41,7 +41,7 @@ Record wire size is `21 + name.Length` bytes: 12 bytes of `u32`/`i32` fields, th
 
 - **`tableOffset` is authoritative and payloads are not contiguous.** Eleven archives are byte-tight, but four insert zero-filled padding to a per-archive alignment: `audiostr.arc` to 2048, `datasets.arc` to 4096, `sounds.arc` to 64, `samples.arc` to 4. In all fifteen, the last payload ends exactly at `tableOffset` and entries appear in ascending offset order.
   - Consequence: offsets are read from the table and never recomputed. The reference extractor's `GetFileOffset()`, which sums sizes from offset 4, is a writer-side assumption that is simply wrong for those four archives — which is a plausible root cause of its broken rebuild.
-- **`storedCrc` is not a checksum we can reproduce.** It is not CRC-32 of the name, of the name plus its NUL, or of the payload, under either the reference tool's reflected formulation or standard CRC-32. Across ~11,000 entries the match count is zero except for a handful of degenerate names. The reference tool computes CRC-32 of the ASCII name only for entries *it* writes; the shipped archives were produced by the game's own build tool using something else. The field is carried verbatim and never validated.
+- **`storedCrc` is not a checksum we can reproduce.** It is not CRC-32 of the name, of the name plus its NUL, or of the payload, under either the reference tool's reflected formulation or standard CRC-32. Across all 16,322 entries the match counts are 15 for the name (1 in `characte.arc`, 2 in `models.arc`, 12 in `shaders.arc`), 0 for name-plus-NUL, and 0 for the payload. The 15 name matches are *not* chance — a 32-bit CRC predicts 16,322 / 2³² ≈ 3.8 × 10⁻⁶ collisions across that many entries, so 15 is about 2²² times the expectation — and 12 of them cluster in `shaders.arc` on short authored names. So the field is not a CRC-32 of the name, but neither is the residual something to write off as coincidence; it remains unknown. The reference tool computes CRC-32 of the ASCII name only for entries *it* writes; the shipped archives were produced by the game's own build tool using something else. The field is carried verbatim and never validated.
   - Consequence: the reference tool's `GetFileIndexByCRC()` is unreliable against retail archives. Nothing in this reader depends on it.
 - **`storedTimestamp` is opaque.** Its high dword is nearly constant within an archive (one distinct value in `fonts.arc`, four in `textures.arc`), so it behaves like a build stamp rather than a per-file mtime. The reference tool is internally inconsistent about it — `DateTime.Now.ToFileTime()` when adding, epoch milliseconds when replacing — so it offers no reliable semantics. Carried verbatim.
 - **Names are NUL-terminated with no length prefix.** The reference tool's `ReadString()` is an override with exactly that behaviour; the stock .NET length-prefixed encoding is not in use. Names are ASCII in every archive measured.
@@ -174,7 +174,7 @@ public sealed class ArcArchiveReader
 - a `tableOffset` outside the file, or one that leaves no room for the count
 - a negative or absurd `entryCount`, or a count whose records run past EOF
 - an entry offset or extent falling outside `[4, tableOffset]`
-- an entry whose offset precedes the end of the previous entry (overlap)
+- an entry whose offset precedes the end of the previous entry — which rejects both overlapping entries and a table that is merely out of order
 - a name with no NUL terminator before the end of the file
 - sizes that overflow when added to an offset
 
@@ -204,7 +204,7 @@ Four custom attributes evaluate availability at **discovery** time, so unavailab
 
 | Tier | Coverage | Where it runs |
 | --- | --- | --- |
-| Synthetic | Archives built in-test from the confirmed layout: valid minimal, empty, truncated, table offset past EOF, offset past EOF, overlapping entries, absurd size, unterminated name, negative count, path-separator name | Everywhere, always |
+| Synthetic | Archives built in-test from the confirmed layout: valid minimal, empty, truncated, table offset past EOF, offset past EOF, overlapping entries, descending disjoint entries, absurd size, unterminated name, negative count, path-separator name | Everywhere, always |
 | Live | `fonts.arc` — 2 entries, exact names and case, sizes, per-entry SHA-256 vs `PC\fonts` | Here; skipped elsewhere |
 | Live | `textures.arc` — 1,703 entries, every SHA-256 vs `PC\textures` | Here; skipped elsewhere |
 | Live | The four misnamed images are rejected, and the table-ends-at-EOF property holds for all 15 real containers | Here; skipped elsewhere |

@@ -34,9 +34,11 @@ work. Nothing in the tool should be read as a specification.
 
 Where a constant in this document disagrees with the shipped reader, the reader
 is the authority and this document is the bug. The layout figures are stated
-here, in the design spec, and in `ArcArchiveReader` / `ArcBytes`; only the first
-two are prose, and the test suite pins the third independently of both. If you
-change one, change all three.
+here, in the design spec, and in the reader; only the first two are prose. The
+third is pinned independently of both by `ArcTableMath` in the test suite, which
+rebuilds each archive's geometry from the documented field widths rather than
+from reader internals and asserts the table ends exactly at EOF. If you change
+one, change all three.
 
 ## Layout
 
@@ -104,13 +106,16 @@ payload matches on 0. A writer that tests `storedCrc == CRC32(name)` will
 therefore find a handful of apparent hits and be misled. Carry the field through
 unchanged; do not validate it.
 
-The 15 hits are not chance at 32 bits — 16,322 entries at a 2⁻³² collision rate
-predicts 3.8 × 10⁻⁶ hits, and 15 were observed, a rate near 2⁻²⁰. Nor are they
-random: 12 of the 15 sit in `shaders.arc` on short authored names such as `A28`,
-`C07`, `TNT1`, and `HEROIC`, which is the expected shape if the field is a CRC
-of *something else* that shares structure with short names. So the name-CRC
-hypothesis is refuted, but the reason is the anomalous rate and the clustering,
-**not** that the hits are coincidences to be dismissed. Treat the field as
+The 15 hits are far too many to be chance. A 32-bit CRC would be expected to
+collide by chance 16,322 / 2³² ≈ 3.8 × 10⁻⁶ times across that many entries, so
+observing 15 is roughly 2²² — about four million — times the expectation. Nor
+are they scattered: 12 of the 15 sit in `shaders.arc` on short authored names
+(`A28`, `C07`, `HEROIC`, `A31` and eight others), and the remaining three are
+`TNT` and `TNT1` in `models.arc` and `HARRYMODEL_ORIGINAL` in `characte.arc`.
+That is the expected shape if the field is a CRC of *something else* that shares
+structure with short names. So the name-CRC hypothesis is refuted, but the
+reason is the anomalous count and the clustering, **not** that the hits are
+coincidences to be dismissed. Treat the field as
 unknown rather than as a known-wrong checksum.
 
 **`storedTimestamp` has no established meaning.** Its high 32 bits are nearly
