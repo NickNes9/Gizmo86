@@ -109,14 +109,14 @@ public class LiveArcVariantScanTests
 
         var archive = new ArcArchiveReader(file).Read(name);
 
-        for (int i = 1; i < archive.Entries.Count; i++)
-        {
-            long previousEnd = archive.Entries[i - 1].Offset + archive.Entries[i - 1].Size;
-            if (archive.Entries[i].Offset > previousEnd)
-                return; // Found a gap, which is the point of this test.
-        }
+        // Asserting the gaps are non-empty is the "not contiguous" claim; a contiguous
+        // archive is empty here and fails by name.
+        var padding = ArcPadding.Regions(archive).ToArray();
+        Assert.NotEmpty(padding);
 
-        Assert.Fail($"{name} was expected to contain alignment padding but every payload is contiguous.");
+        // ...and that the gaps are zero-filled is what makes them padding rather than a
+        // hole an offset error left behind, which would hold real payload bytes.
+        Assert.Empty(ArcPadding.NonZeroRegions(file, padding).ToArray());
     }
 
     [GameFact]
@@ -153,8 +153,20 @@ public class LiveArcVariantScanTests
 
         var archives = Directory.EnumerateFiles(fixture.ArchivePath(""))
             .Where(path => string.Equals(Path.GetExtension(path), ".arc", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
+            .Select(Path.GetFileName)
+            .OrderBy(name => name, StringComparer.Ordinal);
 
-        Assert.Equal(20, archives.Length);
+        // Not a count: swapping a real archive for another .arc file would keep 20 green
+        // while silently dropping it from the three 15-row theories. The 15 are derived
+        // from RealArchiveTable so the two cannot drift; the other 5 are the empty
+        // movies.arc and the four misnamed images, Splash.arc capitalised as on disk.
+        string[] expected =
+        [
+            .. RealArchiveTable.Select(row => row.Name)
+                .Concat(["movies.arc", "brush.arc", "damp.arc", "fade.arc", "Splash.arc"])
+                .OrderBy(name => name, StringComparer.Ordinal)
+        ];
+
+        Assert.Equal(expected, archives);
     }
 }

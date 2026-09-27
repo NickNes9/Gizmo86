@@ -52,6 +52,9 @@ public class LiveArcArchiveTests
         var problems = new List<string>();
         foreach (var entry in archive.Entries)
         {
+            // textures.arc stores 'p_plant_mushroom_02 ' with a trailing space, which the
+            // loose tree cannot hold, so this only resolves because Win32 strips a
+            // trailing space from the final path component. Do not "fix" the lookup.
             string loose = Path.Combine(fixture.LooseTree!, "textures", entry.Name);
             if (!File.Exists(loose))
             {
@@ -74,7 +77,7 @@ public class LiveArcArchiveTests
     }
 
     [GameFact]
-    public void PaddedArchivesKeepTheirGaps()
+    public void SoundsArchiveHasAGapAfterItsFirstEntry()
     {
         var fixture = GameFixture.Discover();
         using var file = fixture.OpenArchiveReadOnly("sounds.arc");
@@ -88,12 +91,28 @@ public class LiveArcArchiveTests
             archive.Entries[1].Offset);
     }
 
+    // Win32 refuses these outright, and it refuses a name that resolves to a device
+    // character, which is a far quieter failure than a rejected write.
+    private static readonly char[] WindowsIllegalFileNameCharacters = ['*', '?', '"', '<', '>', '|'];
+
+    // Win32 also resolves CON, PRN, AUX, NUL, COM1-COM9 and LPT1-LPT9 to devices no
+    // matter what follows the first dot, so NUL.txt is still NUL.
+    private static readonly HashSet<string> ReservedDeviceNames = new(
+        ["CON", "PRN", "AUX", "NUL",
+         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"],
+        StringComparer.OrdinalIgnoreCase);
+
     [GameFact]
-    public void EveryRealEntryNameIsUsableAsAFileName()
+    public void NoModelEntryNameContainsACharacterThatCannotSurviveAFileSystem()
     {
         var fixture = GameFixture.Discover();
         using var file = fixture.OpenArchiveReadOnly("models.arc");
         var archive = new ArcArchiveReader(file).Read("models.arc");
+
+        // Without this anchor Assert.All below is satisfied by an empty entry list, so
+        // a test that stopped reading models.arc would pass having checked nothing.
+        Assert.Equal(1_797, archive.Entries.Count);
 
         Assert.All(archive.Entries, entry =>
         {
@@ -102,7 +121,71 @@ public class LiveArcArchiveTests
             Assert.All(entry.Name, character => Assert.InRange(character, ' ', '~'));
             Assert.NotEqual(".", entry.Name);
             Assert.NotEqual("..", entry.Name);
+
+            foreach (char character in WindowsIllegalFileNameCharacters)
+                Assert.DoesNotContain(character, entry.Name);
+
+            int dot = entry.Name.IndexOf('.');
+            string device = dot >= 0 ? entry.Name[..dot] : entry.Name;
+            Assert.DoesNotContain(device.TrimEnd(' ', '.'), ReservedDeviceNames);
+
+            // A trailing space or dot is deliberately NOT rejected: Win32 strips it
+            // before the name reaches the filesystem, so the archive may store what it
+            // likes. Colliding such a name is the writer's problem, not the reader's.
         });
+    }
+}
+
+internal static class ArcPadding
+{
+    // Every byte no entry claims: the gap between the end of one payload and the start
+    // of the next, with the 4-byte header standing in for the first previous payload.
+    public static IEnumerable<(long Start, long Length)> Regions(ArcArchive archive)
+    {
+        long previousEnd = ArcArchiveReader.HeaderLength;
+
+        foreach (var entry in archive.Entries)
+        {
+            if (entry.Offset > previousEnd)
+                yield return (previousEnd, entry.Offset - previousEnd);
+
+            previousEnd = entry.Offset + entry.Size;
+        }
+    }
+
+    // A hole an offset error left behind holds the payload bytes that belong in it, so
+    // only zero-filled gaps can be alignment padding.
+    public static IEnumerable<string> NonZeroRegions(Stream source, IEnumerable<(long Start, long Length)> regions)
+    {
+        var buffer = new byte[64 * 1024];
+
+        foreach ((long start, long length) in regions)
+        {
+            if (!AllZero(source, start, length, buffer))
+                yield return $"[{start}, {start + length}) is not zero-filled";
+        }
+    }
+
+    private static bool AllZero(Stream source, long start, long length, byte[] buffer)
+    {
+        source.Position = start;
+
+        for (long remaining = length; remaining > 0;)
+        {
+            int read = source.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+            if (read == 0)
+                return false;
+
+            for (int i = 0; i < read; i++)
+            {
+                if (buffer[i] != 0)
+                    return false;
+            }
+
+            remaining -= read;
+        }
+
+        return true;
     }
 }
 
