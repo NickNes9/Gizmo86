@@ -801,9 +801,12 @@ Append to `ArcArchiveWriterTests.cs`:
         // Math.Min clamp, the `copied` accumulation, and the lookahead re-reading the
         // shared buffer entirely uncovered. 200,000 bytes spans three full 64 KiB passes
         // plus a partial one, and maxReadSize forces a short read on every iteration --
-        // without it read == wanted always and a writer using the wrong one of the two
-        // still passes. Verified: Write(buffer, 0, wanted), copied += wanted, and
-        // dropping the clamp are each caught with this source, and none are without it.
+        // without it read == wanted always, and a writer that writes `wanted` bytes
+        // instead of `read` then passes every other test in this file. That one mutation
+        // is what maxReadSize exists to catch. Two more it also exposes, `copied += wanted`
+        // and a dropped clamp, were already caught before it existed, by the short- and
+        // long-payload tests: they call Write directly and assert a throw, and each
+        // mutation stops one of them throwing. Only the first needed this fix.
         byte[] payload = new byte[200_000];
         Random.Shared.NextBytes(payload);
 
