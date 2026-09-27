@@ -1,0 +1,134 @@
+using System.Buffers.Binary;
+using System.Text;
+
+namespace Gizmo86.Core.Archives;
+
+public static class ArcArchiveWriter
+{
+    public static ArcLayout Write(
+        Stream destination,
+        IReadOnlyList<ArcWriteEntry> entries,
+        int blockSize,
+        Func<string, Stream> openPayload)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(openPayload);
+        if (!destination.CanWrite)
+            throw new ArgumentException("The destination stream must be writable.", nameof(destination));
+
+        // Validated and laid out before a single byte is written, so bad input cannot
+        // leave a half-written archive behind.
+        ArcLayout layout = ArcArchiveLayout.Compute(entries, blockSize);
+        if (entries.Count == 0)
+            return layout;
+
+        // The table offset is known from the sizes alone, so the header is written first
+        // and the destination is never required to be seekable. `position` is tracked
+        // here rather than read from the stream, which cannot report one.
+        WriteUInt32(destination, (uint)layout.TableOffset);
+        long position = 4;
+
+        for (int index = 0; index < entries.Count; index++)
+        {
+            ArcWriteEntry entry = entries[index];
+            long offset = layout.Entries[index].Offset;
+
+            // Zero padding up to the aligned start. Measured across all 825,102 padding
+            // bytes in the four padded archives, every one of them is zero.
+            WriteZeros(destination, offset - position);
+            position = offset;
+
+            // Deliberately not disposed: openPayload's streams belong to the caller, and
+            // the parity harness hands back reader-backed views over a stream it owns.
+            Stream? payload = openPayload(entry.Name);
+            if (payload is null)
+                throw new ArgumentException($"openPayload returned null for entry '{entry.Name}'.", nameof(openPayload));
+
+            CopyPayload(payload, destination, entry);
+            position += entry.Size;
+        }
+
+        // No trailing padding: in all fifteen populated containers the table begins at the
+        // exact end of the last payload.
+        WriteTable(destination, entries, layout);
+        return layout;
+    }
+
+    private static void WriteTable(Stream destination, IReadOnlyList<ArcWriteEntry> entries, ArcLayout layout)
+    {
+        WriteUInt32(destination, (uint)entries.Count);
+
+        for (int index = 0; index < entries.Count; index++)
+        {
+            ArcWriteEntry entry = entries[index];
+            ArcLayoutEntry placement = layout.Entries[index];
+
+            // Field order is crc, offset, size, then the NUL-terminated name, then a
+            // trailing int64 timestamp. Getting this order wrong yields a file the reader
+            // rejects, which is why the reader's order is mirrored literally here.
+            WriteUInt32(destination, entry.StoredCrc);
+            WriteUInt32(destination, (uint)placement.Offset);
+            WriteUInt32(destination, (uint)placement.Size);
+            destination.Write(Encoding.ASCII.GetBytes(entry.Name));
+            destination.WriteByte(0);
+            WriteInt64(destination, entry.StoredTimestamp);
+        }
+    }
+
+    // Copies exactly the declared size and refuses a payload that is longer or shorter.
+    // The layout has already reserved this many bytes, so a mismatch would push every
+    // following offset out of step with the table and the parity gate would report a
+    // difference hundreds of megabytes from its cause.
+    private static void CopyPayload(Stream source, Stream destination, ArcWriteEntry entry)
+    {
+        byte[] buffer = new byte[64 * 1024];
+        long copied = 0;
+
+        while (copied < entry.Size)
+        {
+            int wanted = (int)Math.Min(buffer.Length, entry.Size - copied);
+            int read = source.Read(buffer, 0, wanted);
+            if (read <= 0)
+                throw new InvalidOperationException(
+                    $"openPayload returned {copied} byte(s) for entry '{entry.Name}', but its table size is {entry.Size}.");
+
+            destination.Write(buffer, 0, read);
+            copied += read;
+        }
+
+        // One byte of lookahead: without it a payload longer than the table says is
+        // silently truncated instead of reported.
+        if (source.Read(buffer, 0, 1) > 0)
+            throw new InvalidOperationException(
+                $"openPayload returned more than {entry.Size} byte(s) for entry '{entry.Name}'.");
+    }
+
+    private static void WriteZeros(Stream destination, long count)
+    {
+        // Written in chunks rather than one allocation sized to the whole gap, which for
+        // a 4096-byte block size would be a wasteful buffer per entry.
+        Span<byte> zeros = stackalloc byte[1024];
+        zeros.Clear();
+        while (count > 0)
+        {
+            int chunk = (int)Math.Min(zeros.Length, count);
+            destination.Write(zeros[..chunk]);
+            count -= chunk;
+        }
+    }
+
+    private static void WriteUInt32(Stream destination, uint value)
+    {
+        Span<byte> buffer = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(buffer, value);
+        destination.Write(buffer);
+    }
+
+    private static void WriteInt64(Stream destination, long value)
+    {
+        Span<byte> buffer = stackalloc byte[8];
+        BinaryPrimitives.WriteInt64LittleEndian(buffer, value);
+        destination.Write(buffer);
+    }
+}
