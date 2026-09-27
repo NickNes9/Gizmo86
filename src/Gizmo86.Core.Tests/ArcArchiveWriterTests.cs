@@ -124,7 +124,7 @@ public class ArcArchiveWriterTests
     {
         // The layout reserved five bytes for 'blob'. A three-byte payload would leave the
         // table pointing at bytes that belong to the next entry.
-        var error = Assert.Throws<InvalidOperationException>(
+        var error = Assert.Throws<ArgumentException>(
             () => ArcArchiveWriter.Write(
                 new MemoryStream(),
                 [new ArcWriteEntry("blob", 5, 0, 0)],
@@ -137,7 +137,7 @@ public class ArcArchiveWriterTests
     [Fact]
     public void APayloadLongerThanItsTableSizeIsRejectedRatherThanTruncated()
     {
-        var error = Assert.Throws<InvalidOperationException>(
+        var error = Assert.Throws<ArgumentException>(
             () => ArcArchiveWriter.Write(
                 new MemoryStream(),
                 [new ArcWriteEntry("blob", 2, 0, 0)],

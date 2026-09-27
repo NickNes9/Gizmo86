@@ -90,8 +90,12 @@ public static class ArcArchiveWriter
             int wanted = (int)Math.Min(buffer.Length, entry.Size - copied);
             int read = source.Read(buffer, 0, wanted);
             if (read <= 0)
-                throw new InvalidOperationException(
-                    $"openPayload returned {copied} byte(s) for entry '{entry.Name}', but its table size is {entry.Size}.");
+                // A literal, not nameof: CopyPayload has no openPayload parameter to bind
+                // to, and the message above already names it, so this adds no drift risk
+                // that the message text does not already carry.
+                throw new ArgumentException(
+                    $"openPayload returned {copied} byte(s) for entry '{entry.Name}', but its table size is {entry.Size}.",
+                    "openPayload");
 
             destination.Write(buffer, 0, read);
             copied += read;
@@ -100,8 +104,9 @@ public static class ArcArchiveWriter
         // One byte of lookahead: without it a payload longer than the table says is
         // silently truncated instead of reported.
         if (source.Read(buffer, 0, 1) > 0)
-            throw new InvalidOperationException(
-                $"openPayload returned more than {entry.Size} byte(s) for entry '{entry.Name}'.");
+            throw new ArgumentException(
+                $"openPayload returned more than {entry.Size} byte(s) for entry '{entry.Name}'.",
+                "openPayload");
     }
 
     private static void WriteZeros(Stream destination, long count)
