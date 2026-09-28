@@ -51,7 +51,7 @@ public sealed class TxflHeader
             throw new TxflException(0, "This file starts \"LFXT\", the GameCube TXFL magic. The PC edition is \"TXFL\"; this codec handles the PC format only.");
         if (magic != MagicTxfl)
         {
-            string text = Encoding.Latin1.GetString(source.Slice(0, 4));
+            string text = System.Text.Encoding.Latin1.GetString(source.Slice(0, 4));
             throw new TxflException(0, $"Expected a \"TXFL\" magic but the file starts the bytes {Convert.ToHexString(source.Slice(0, 4))}{(IsPrintable(text) ? $" ('{text}')" : "")}.");
         }
         position += 4;
@@ -71,7 +71,7 @@ public sealed class TxflHeader
             if (source[position + i] > 0x7E)
                 throw new TxflException(position, $"The texture name contains a non-ASCII byte 0x{source[position + i]:X2}.");
         }
-        string name = Encoding.Latin1.GetString(source.Slice(position, nameLength));
+        string name = System.Text.Encoding.Latin1.GetString(source.Slice(position, nameLength));
         position += nameLength + 1;
 
         if (source.Length - position < 20)
@@ -114,7 +114,7 @@ public sealed class TxflHeader
         int position = 0;
         BinaryPrimitives.WriteUInt32LittleEndian(result, MagicTxfl);
         position += 4;
-        Encoding.Latin1.GetBytes(name, result.AsSpan(position, name.Length));
+        System.Text.Encoding.Latin1.GetBytes(name, result.AsSpan(position, name.Length));
         position += name.Length;
         result[position++] = 0;
         BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(position), (ushort)Format);
