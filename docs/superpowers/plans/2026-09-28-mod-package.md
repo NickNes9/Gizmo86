@@ -1927,7 +1927,8 @@ what to write instead of guessing.
   - `public sealed record ModBuildRecipe(string Title, string Author, string Version, IReadOnlyList<ModBuildRecipeAsset> Assets);`
   - `public static class ModBuildRecipeJson` with `public static ModBuildRecipe Load(string path)`.
   - `public sealed class GameArchiveLookup : IDisposable` with a constructor taking
-    `IReadOnlyList<ArchiveSnapshot>` and `public byte[] ReadOriginal(string category, string name)`.
+    `IReadOnlyList<(string Name, string Path)>` - **not** `ArchiveSnapshot`, which carries no path -
+    and `public byte[] ReadOriginal(string category, string name)`.
   - CLI: `gizmo86 package build <out.TNT> --game <dir> --recipe <path>` (7 tokens) and
     `gizmo86 package inspect <file.TNT>` (3 tokens). Exit `0` / `1` handled error / `2` usage.
 
@@ -2262,7 +2263,9 @@ public class GameArchiveLookupTests : IDisposable
         return path;
     }
 
-    private static uint Crc32(byte[] bytes) => (uint)System.IO.Hashing.Crc32.Hash(bytes);
+    // No CRC helper: the reader never verifies CRCs, so a literal 0 is what the writer
+    // records and ArcArchiveWriterTests already does the same. System.IO.Hashing is a NuGet
+    // package, not BCL, and the plan adds no PackageReference.
 }
 ```
 
@@ -2272,11 +2275,18 @@ and carries no path, so it cannot reach the file on disk; the CLI projects the s
 and path pairs where it already knows the `data` directory. The snapshot's hash is irrelevant to a
 lookup and must not influence the design.
 
-**One thing to verify rather than assume, and report what you find:** the test's `Crc32` helper uses
-`System.IO.Hashing.Crc32`, which is a BCL type but is **not** referenced by `Gizmo86.Core.Tests`
-today, and this plan adds no `PackageReference`. Check how `ArcArchiveWriterTests` obtains a CRC for
-its own fixtures and use exactly that. If it turns out no BCL-only CRC is available without a new
-reference, stop and report - do not add the package, because a global constraint outranks a test.
+**Two facts about the block size and the CRC, both established by opening the real archives rather
+than by reasoning, and both now settled so no one re-derives them wrongly:**
+
+- **`blockSize` is `1`, not `2048`.** `2048` is `audiostr.arc`'s value. The eleven byte-tight
+  containers including `textures.arc` carry no padding at all; only `audiostr` (2048), `datasets`
+  (4096), `samples` (4) and `sounds` (64) are padded. A wrong block size still round-trips through
+  the test's own writer, so a passing fact could not have caught it - the value was only knowable
+  from the archives themselves.
+- **No CRC is needed, and `System.IO.Hashing` is not available anyway.** It is a NuGet package,
+  absent from the .NET 9 reference pack, so it is not BCL and this plan adds no `PackageReference`
+  for it. The reader never verifies CRCs, so a literal `0` is correct, and it is what
+  `ArcArchiveWriterTests` already records.
 Modify `src/Gizmo86.Cli/Program.cs`. Add two usings to its using block:
 
 ```csharp
@@ -2377,8 +2387,9 @@ int PackageInspect(string packagePath)
 ```
 
 Note that `GameArchiveLookup` replaces the first draft's `ReadOriginal` local function entirely: do
-not add that function back. The `using Gizmo86.Core.Archives;` in `Program.cs` is not needed, because
-all archive handling moved into `GameArchiveLookup` in `Core`.
+not add that function back. **Correction: the existing `using Gizmo86.Core.Archives;` in `Program.cs`
+must stay** - the pre-existing `arc` handlers use `ArcArchiveReader` and `ArcFormatException`, so
+removing it does not compile.
 
 **`ModPackageException`'s comment is now imprecise, and Task 5 is where that becomes visible.** The
 first draft of the reader's read-phase guard translates an `IOException` into a
@@ -2388,10 +2399,12 @@ every guard, so a missing or unreadable file surfaces as `FileNotFoundException`
 is caught by these handlers' own `IOException` arm, giving exit 1 with the real reason. The reader's
 `IOException` arm is therefore unreachable from the shipped verbs. **Ruling: correct the comment** to
 say that a package read *by stream* wraps an `IOException` as `InnerException` because a truncated or
-faulting read is a damaged package, and add a fact pinning the CLI's exit codes for four cases -
-valid package (0), missing file (1), not a ZIP (1), and a wrong argument count (2) - so the mapping is
-tested rather than assumed. Report what you observe for each; if the wrong-argument-count case does
-not already exit 2, stop and report rather than changing the dispatch arity.
+faulting read is a damaged package, and record the CLI's exit codes for four cases - valid package
+(0), missing file (1), not a ZIP (1), wrong argument count (2) - so the mapping is observed rather
+than assumed. Report what you observe for each; if the wrong-argument-count case does not already
+exit 2, stop and report rather than changing the dispatch arity. **A fact pinning the exit codes is
+deferred to Task 8**, not written here: it is a process-level test and belongs with the other
+coverage work rather than in a task whose file list is already at five paths.
 
 - [ ] **Step 4: Run the tests and hand-verify the verbs**
 
