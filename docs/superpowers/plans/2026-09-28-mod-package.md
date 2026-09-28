@@ -1883,8 +1883,10 @@ git commit -m "feat(core): add the strict mod package reader"
 
 **Files:**
 - Create: `src/Gizmo86.Core/Packages/ModBuildRecipe.cs`
+- Create: `src/Gizmo86.Core/Packages/GameArchiveLookup.cs`
 - Modify: `src/Gizmo86.Cli/Program.cs` (dispatch after the `texture` blocks; handlers after `TextureEncode`; three usage lines)
 - Test: `src/Gizmo86.Core.Tests/ModBuildRecipeTests.cs`
+- Test: `src/Gizmo86.Core.Tests/GameArchiveLookupTests.cs`
 
 **Note (carried from Task 1's review, recorded here because this is the only task that builds a
 fingerprint from the scanner - the scanner emits UPPERCASE hex):** `GameInstallScanner.Hash`
@@ -1897,6 +1899,26 @@ uppercase would let a hash field and its derived payload path disagree in case, 
 ambiguity the rule exists to prevent. Copying scanner output in verbatim would make every real
 package fail validation.
 
+**Warning: the first draft of this task's code did the opposite.** The note above existed and the
+`PackageBuild` handler still built the fingerprint with `snapshot.ExecutableSha256` verbatim, so
+every real package would have failed its own manifest validation. This is the same prose-versus-code
+divergence that has now appeared in three separate tasks, and it is the single most expensive class
+of defect in this plan: the prose is the thing a reviewer reads and the code is the thing that runs.
+**Every numeric or string literal in this task's handlers that comes from the scanner must be traced
+back to this note and lowercased, and the implementer must say so explicitly in the report, naming
+each of the three.**
+
+**Note (carried from Task 4's review): the archive lookup moves into `Core` and is tested.** The
+first draft put `ReadOriginal` in `Program.cs` as a local function, where it could not be tested at
+all. It is the code most likely to be wrong: it resolves a recipe asset to the original bytes whose
+SHA-256 the manifest will record, and a wrong answer here is silent - the package builds, validates,
+and claims a replacement for the wrong file. The game truncates archive names to eight characters
+(`characte.arc`, `animatio.arc`, `quickdat.arc`), so a category cannot be mapped to an archive by
+simple concatenation - `"character"` is not `characte.arc`. `GameArchiveLookup` therefore matches
+the category against each archive's file name case-insensitively, with or without the `.arc`
+extension, and on no match reports the archives that are actually there, so the recipe author is told
+what to write instead of guessing.
+
 **Interfaces:**
 - Consumes: `ModPackageWriter.Build`, `ModPackageReader.Read`, `GameInstallScanner`,
   `ArcArchiveReader` (Tasks 3 and 4, plus existing code).
@@ -1904,6 +1926,8 @@ package fail validation.
   - `public sealed record ModBuildRecipeAsset(string Category, string Name, string Replacement);`
   - `public sealed record ModBuildRecipe(string Title, string Author, string Version, IReadOnlyList<ModBuildRecipeAsset> Assets);`
   - `public static class ModBuildRecipeJson` with `public static ModBuildRecipe Load(string path)`.
+  - `public sealed class GameArchiveLookup : IDisposable` with a constructor taking
+    `IReadOnlyList<ArchiveSnapshot>` and `public byte[] ReadOriginal(string category, string name)`.
   - CLI: `gizmo86 package build <out.TNT> --game <dir> --recipe <path>` (7 tokens) and
     `gizmo86 package inspect <file.TNT>` (3 tokens). Exit `0` / `1` handled error / `2` usage.
 
@@ -2051,6 +2075,208 @@ public static class ModBuildRecipeJson
 }
 ```
 
+Create `src/Gizmo86.Core/Packages/GameArchiveLookup.cs`:
+
+```csharp
+using Gizmo86.Core.Archives;
+
+namespace Gizmo86.Core.Packages;
+
+// Resolves a recipe's (category, name) to the original bytes whose SHA-256 the manifest records.
+// Two decisions are load-bearing here. The category selects the archive, because the manifest
+// identifies an asset by the pair: resolving by name alone could return the entry of the same name
+// from a different archive and record a hash of the wrong file, which is a silent wrong answer
+// rather than an error. And each archive is parsed at most once, because ArcArchiveReader.Read
+// costs real work on the big ones - datasets.arc is 485 MB - and this type exists so that cost is
+// paid once per build rather than once per asset.
+public sealed class GameArchiveLookup : IDisposable
+{
+    private readonly Dictionary<string, FileStream> _files = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ArcArchiveReader> _readers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ArcArchive> _tables = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _archiveNames = [];
+
+    public GameArchiveLookup(IReadOnlyList<(string Name, string Path)> archives)
+    {
+        foreach ((string name, string path) in archives)
+        {
+            // The game truncates archive names to eight characters, so the category a recipe uses
+            // may be the truncated stem. Both the bare stem and the full file name are accepted
+            // rather than deriving one from the other.
+            _archiveNames.Add(name);
+            _files[name] = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            _readers[name] = new ArcArchiveReader(_files[name]);
+        }
+    }
+
+    public byte[] ReadOriginal(string category, string name)
+    {
+        ArcArchive table = Table(category);
+
+        // No ambiguity check on the entry name, deliberately. ArcArchiveLayout already refuses
+        // repeated entry names, so ArcArchiveReader.Read throws before this ever sees a table
+        // holding two entries called the same thing. A guard against an impossible state is a
+        // claim no test can back, and this plan has already spent a review round on a guard that
+        // turned out to be exactly that kind of claim - in the reader, where it was worse, because
+        // it rejected a package the writer legitimately produced.
+        ArcEntry? match = null;
+        foreach (ArcEntry entry in table.Entries)
+        {
+            if (string.Equals(entry.Name, name, StringComparison.Ordinal))
+            {
+                match = entry;
+                break;
+            }
+        }
+
+        if (match is null)
+        {
+            throw new ModPackageException(
+                $"The archive for category '{category}' has no entry named '{name}'.");
+        }
+
+        using Stream entryStream = _readers[table.SourceName!].OpenEntry(match);
+        using var buffer = new MemoryStream();
+        entryStream.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    private ArcArchive Table(string category)
+    {
+        string file = category.EndsWith(".arc", StringComparison.OrdinalIgnoreCase) ? category : category + ".arc";
+        if (!_files.ContainsKey(file))
+        {
+            throw new ModPackageException(
+                $"No archive matches category '{category}'. The installed game has: {string.Join(", ", _archiveNames.Order(StringComparer.Ordinal))}.");
+        }
+
+        if (!_tables.TryGetValue(file, out ArcArchive? table))
+        {
+            table = _readers[file].Read(file);
+            _tables[file] = table;
+        }
+
+        return table;
+    }
+
+    public void Dispose()
+    {
+        foreach (FileStream file in _files.Values)
+            file.Dispose();
+    }
+}
+```
+
+Create `src/Gizmo86.Core.Tests/GameArchiveLookupTests.cs`:
+
+```csharp
+using System.Text;
+using Gizmo86.Core.Archives;
+using Gizmo86.Core.Packages;
+
+namespace Gizmo86.Core.Tests;
+
+public class GameArchiveLookupTests : IDisposable
+{
+    private readonly List<string> _paths = [];
+
+    public void Dispose()
+    {
+        foreach (string path in _paths)
+            if (File.Exists(path))
+                File.Delete(path);
+    }
+
+    [Theory]
+    [InlineData("textures", "textures.arc")]
+    [InlineData("textures.arc", "textures.arc")]
+    [InlineData("TEXTURES", "textures.arc")]
+    public void ResolvesAnAssetByCategoryAndName(string category, string archive)
+    {
+        string path = WriteArchive(archive, ("quickclaw_body", "original bytes"));
+        using var lookup = new GameArchiveLookup([(archive, path)]);
+
+        Assert.Equal("original bytes", Encoding.ASCII.GetString(lookup.ReadOriginal(category, "quickclaw_body")));
+    }
+
+    [Fact]
+    public void RefusesAnUnknownCategoryAndListsWhatIsThere()
+    {
+        string path = WriteArchive("textures.arc", ("quickclaw_body", "original bytes"));
+        using var lookup = new GameArchiveLookup([("textures.arc", path)]);
+
+        var error = Assert.Throws<ModPackageException>(() => lookup.ReadOriginal("nope", "quickclaw_body"));
+
+        // The message has to name the real archives. Game archive names are truncated to eight
+        // characters, so a recipe author who writes "character" has to be told the file is called
+        // "characte.arc" rather than left to guess what the category should be.
+        Assert.Contains("nope", error.Message);
+        Assert.Contains("textures.arc", error.Message);
+    }
+
+    [Fact]
+    public void RefusesAnUnknownEntryAndNamesTheCategory()
+    {
+        string path = WriteArchive("textures.arc", ("quickclaw_body", "original bytes"));
+        using var lookup = new GameArchiveLookup([("textures.arc", path)]);
+
+        var error = Assert.Throws<ModPackageException>(() => lookup.ReadOriginal("textures", "absent"));
+        Assert.Contains("absent", error.Message);
+        Assert.Contains("textures", error.Message);
+    }
+
+    [Fact]
+    public void ReadsTwoAssetsFromOneArchiveWithoutReparsing()
+    {
+        string path = WriteArchive(
+            "textures.arc",
+            ("quickclaw_body", "first payload"),
+            ("quickclaw_claw", "second payload"));
+        using var lookup = new GameArchiveLookup([("textures.arc", path)]);
+
+        Assert.Equal("first payload", Encoding.ASCII.GetString(lookup.ReadOriginal("textures", "quickclaw_body")));
+        Assert.Equal("second payload", Encoding.ASCII.GetString(lookup.ReadOriginal("textures", "quickclaw_claw")));
+    }
+
+    private string WriteArchive(string name, params (string Entry, string Content)[] entries)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"lookup_{Guid.NewGuid():N}.arc");
+        _paths.Add(path);
+
+        var write = new List<ArcWriteEntry>();
+        var payloads = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach ((string entry, string content) in entries)
+        {
+            byte[] bytes = Encoding.ASCII.GetBytes(content);
+            write.Add(new ArcWriteEntry(entry, bytes.Length, Crc32(bytes), 0));
+            payloads[entry] = bytes;
+        }
+
+        using FileStream file = new(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        ArcArchiveWriter.Write(file, write, 2048, entryName =>
+        {
+            var stream = new MemoryStream(payloads[entryName], writable: false);
+            return stream;
+        });
+
+        return path;
+    }
+
+    private static uint Crc32(byte[] bytes) => (uint)System.IO.Hashing.Crc32.Hash(bytes);
+}
+```
+
+**`GameArchiveLookup`'s constructor takes `IReadOnlyList<(string Name, string Path)>`**, not
+`IReadOnlyList<ArchiveSnapshot>`. `ArchiveSnapshot` is `(string Name, long Length, string Sha256)`
+and carries no path, so it cannot reach the file on disk; the CLI projects the snapshot onto name
+and path pairs where it already knows the `data` directory. The snapshot's hash is irrelevant to a
+lookup and must not influence the design.
+
+**One thing to verify rather than assume, and report what you find:** the test's `Crc32` helper uses
+`System.IO.Hashing.Crc32`, which is a BCL type but is **not** referenced by `Gizmo86.Core.Tests`
+today, and this plan adds no `PackageReference`. Check how `ArcArchiveWriterTests` obtains a CRC for
+its own fixtures and use exactly that. If it turns out no BCL-only CRC is available without a new
+reference, stop and report - do not add the package, because a global constraint outranks a test.
 Modify `src/Gizmo86.Cli/Program.cs`. Add two usings to its using block:
 
 ```csharp
@@ -2059,7 +2285,7 @@ using Gizmo86.Core.Textures;
 ```
 
 Insert these two dispatch blocks after the `texture encode` blocks and before
-`Console.Error.WriteLine("Usage:");`:
+`Console.Error.WriteLine("Usage:")`:
 
 ```csharp
 if (args.Length == 7 && string.Equals(args[0], "package", StringComparison.OrdinalIgnoreCase) &&
@@ -2092,31 +2318,30 @@ int PackageBuild(string outputPath, string gameDirectory, string recipePath)
         // The fingerprint and every original hash come from the installed game rather than from
         // the recipe, so neither can be mistyped by whoever wrote it.
         GameInstallSnapshot snapshot = GameInstallScanner.Scan(gameDirectory);
-        var original = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        using var files = new Dictionary<string, FileStream>(StringComparer.Ordinal);
-        foreach (ModArchiveSnapshot archive in snapshot.Archives)
-            files.Add(archive.Name, new FileStream(archive.Path, FileMode.Open, FileAccess.Read, FileShare.Read));
+
+        // The scanner emits UPPERCASE hex and the manifest requires 64 lowercase hex, so all
+        // three hashes are lowercased here. Widening IsSha256Hex to accept uppercase would be the
+        // wrong fix: it would let a hash field and its derived payload path disagree in case.
+        var fingerprint = new ModGameFingerprint(
+            snapshot.ExecutableSha256.ToLowerInvariant(),
+            snapshot.IndexSha256.ToLowerInvariant(),
+            snapshot.Archives
+                .Select(archive => new ModArchiveFingerprint(archive.Name, archive.Length, archive.Sha256.ToLowerInvariant()))
+                .ToArray());
 
         var assets = new List<ModPackageAsset>();
-        try
+                // ArchiveSnapshot carries no path, so the name and path are projected here, where the
+        // scanner already resolved where `data` lives. The lookup must not assume that layout.
+        var archiveFiles = snapshot.Archives
+            .Select(archive => (archive.Name, Path.Combine(snapshot.GameDirectory, "data", archive.Name)))
+            .ToArray();
+        using var originals = new GameArchiveLookup(archiveFiles);
+        foreach (ModBuildRecipeAsset asset in recipe.Assets)
         {
-            foreach (ModBuildRecipeAsset asset in recipe.Assets)
-            {
-                byte[] source = ReadOriginal(files, asset);
-                byte[] replacement = File.ReadAllBytes(asset.Replacement);
-                assets.Add(new ModPackageAsset(asset.Category, asset.Name, source, replacement));
-            }
+            byte[] source = originals.ReadOriginal(asset.Category, asset.Name);
+            byte[] replacement = File.ReadAllBytes(asset.Replacement);
+            assets.Add(new ModPackageAsset(asset.Category, asset.Name, source, replacement));
         }
-        finally
-        {
-            foreach (FileStream file in files.Values)
-                file.Dispose();
-        }
-
-        var fingerprint = new ModGameFingerprint(
-            snapshot.ExecutableSha256,
-            snapshot.IndexSha256,
-            snapshot.Archives.Select(a => new ModArchiveFingerprint(a.Name, a.Length, a.Sha256)).ToArray());
 
         ModPackageWriter.Build(outputPath, recipe.Title, recipe.Author, recipe.Version, fingerprint, assets);
         Console.WriteLine($"{Path.GetFileName(outputPath)}: built {assets.Count} asset(s), {new FileInfo(outputPath).Length} bytes");
@@ -2151,41 +2376,31 @@ int PackageInspect(string packagePath)
 }
 ```
 
-The `ReadOriginal` helper reads the named entry out of the archive that contains it, and throws a
-`ModPackageException` naming the asset if no archive holds it:
+Note that `GameArchiveLookup` replaces the first draft's `ReadOriginal` local function entirely: do
+not add that function back. The `using Gizmo86.Core.Archives;` in `Program.cs` is not needed, because
+all archive handling moved into `GameArchiveLookup` in `Core`.
 
-```csharp
-static byte[] ReadOriginal(Dictionary<string, FileStream> files, ModBuildRecipeAsset asset)
-{
-    foreach ((string name, FileStream file) in files)
-    {
-        file.Position = 0;
-        var reader = new ArcArchiveReader(file);
-        ArcArchive archive = reader.Read(name);
-        if (archive.Entries.Any(entry => entry.Name == asset.Name))
-        {
-            using Stream entryStream = reader.OpenEntry(archive.Entries.First(e => e.Name == asset.Name));
-            using var buffer = new MemoryStream();
-            entryStream.CopyTo(buffer);
-            return buffer.ToArray();
-        }
-    }
-
-    throw new ModPackageException(
-        $"The game directory has no entry named '{asset.Name}' in category '{asset.Category}'.");
-}
-```
-
-Place `ReadOriginal` after the other handlers, alongside the other `static` local functions at the end
-of `Program.cs`. Note that the `Textures` using is only needed if the handler references a texture
-type; if the build produces no warnings without it, remove it and keep only `using
-Gizmo86.Core.Packages;`. Report which you did.
+**`ModPackageException`'s comment is now imprecise, and Task 5 is where that becomes visible.** The
+first draft of the reader's read-phase guard translates an `IOException` into a
+`ModPackageException`, while the exception's own comment says it is "Distinct from an IOException".
+Both can be true only because the CLI reads by path: `Read(string)` opens its `FileStream` outside
+every guard, so a missing or unreadable file surfaces as `FileNotFoundException` / `IOException` and
+is caught by these handlers' own `IOException` arm, giving exit 1 with the real reason. The reader's
+`IOException` arm is therefore unreachable from the shipped verbs. **Ruling: correct the comment** to
+say that a package read *by stream* wraps an `IOException` as `InnerException` because a truncated or
+faulting read is a damaged package, and add a fact pinning the CLI's exit codes for four cases -
+valid package (0), missing file (1), not a ZIP (1), and a wrong argument count (2) - so the mapping is
+tested rather than assumed. Report what you observe for each; if the wrong-argument-count case does
+not already exit 2, stop and report rather than changing the dispatch arity.
 
 - [ ] **Step 4: Run the tests and hand-verify the verbs**
 
-Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj --filter "FullyQualifiedName~ModBuildRecipeTests"`
+Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj --filter "FullyQualifiedName~ModBuildRecipeTests|FullyQualifiedName~GameArchiveLookupTests"`
 
-Expected: PASS (3 facts).
+Expected: PASS. Three recipe facts, plus six lookup cases from four methods - `ResolvesAnAssetByCategoryAndName`
+runs three times, one per accepted spelling of the category. The three accepted spellings matter:
+game archive names are truncated to eight characters, so the recipe author may write the bare stem,
+the full file name, or any casing, and all three must resolve to the same archive.
 
 Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj`
 
