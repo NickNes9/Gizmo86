@@ -15,10 +15,30 @@ if (args.Length == 5 && string.Equals(args[0], "arc", StringComparison.OrdinalIg
     string.Equals(args[3], "--against", StringComparison.OrdinalIgnoreCase))
     return Verify(args[2], args[4]);
 
+if (args.Length == 3 && string.Equals(args[0], "arc", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "rebuild", StringComparison.OrdinalIgnoreCase))
+    return Rebuild(args[2]);
+
+if (args.Length == 5 && string.Equals(args[0], "arc", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "rebuild", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[3], "--block-size", StringComparison.OrdinalIgnoreCase))
+{
+    // Parsed here rather than inside Rebuild so a typo reports a usage error instead of
+    // surfacing as an unhandled FormatException from the top-level statement.
+    if (!int.TryParse(args[4], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int requested))
+    {
+        Console.Error.WriteLine($"--block-size expects an integer but got '{args[4]}'.");
+        return 2;
+    }
+
+    return Rebuild(args[2], requested);
+}
+
 Console.Error.WriteLine("Usage:");
 Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
 Console.Error.WriteLine("  gizmo86 arc list <archive>");
 Console.Error.WriteLine("  gizmo86 arc verify <archive> --against <loose-dir>");
+Console.Error.WriteLine("  gizmo86 arc rebuild <archive> [--block-size <n>]");
 return 2;
 
 int Scan(string path)
@@ -259,6 +279,84 @@ int Verify(string archivePath, string looseDirectory)
             Console.WriteLine($"  {problem}");
 
         Console.Error.WriteLine($"{subject}: {error.Message}");
+        return 1;
+    }
+}
+
+// A directory is swept with the known-good block sizes; a single archive uses the value
+// given, or 1 when none is. The sweep is the hand-runnable form of the live parity test,
+// and it reports any archive whose real layout disagrees with the table below, which is
+// what keeps that table honest. Declared as a local function rather than a field because
+// this file is top-level statements, where fields do not exist.
+static int KnownBlockSizeFor(string name) => name.ToLowerInvariant() switch
+{
+    "audiostr.arc" => 2048,
+    "datasets.arc" => 4096,
+    "samples.arc" => 4,
+    "sounds.arc" => 64,
+    _ => 1,
+};
+
+int Rebuild(string target, int? blockSize = null)
+{
+    try
+    {
+        if (Directory.Exists(target))
+        {
+            var failures = new List<string>();
+            int checkedCount = 0;
+
+            foreach (string path in Directory.EnumerateFiles(target, "*.arc").OrderBy(path => path, StringComparer.Ordinal))
+            {
+                string name = Path.GetFileName(path)!;
+                int size = blockSize ?? KnownBlockSizeFor(name);
+                using var file = File.OpenRead(path);
+
+                ArcRebuildResult result;
+                try
+                {
+                    result = ArcRebuildParity.Verify(file, size);
+                }
+                catch (ArcFormatException error)
+                {
+                    // The four image files behind an .arc extension land here. Reporting
+                    // them as skips rather than failures keeps the sweep's exit code about
+                    // rebuilds, which is the only thing it can actually judge.
+                    Console.WriteLine($"SKIP {name}: {error.Message}");
+                    continue;
+                }
+
+                checkedCount++;
+                if (result.IsIdentical)
+                {
+                    Console.WriteLine($"OK   {name}: {result.EntryCount} entries, {result.OriginalLength} bytes, block size {result.BlockSize}");
+                }
+                else
+                {
+                    failures.Add(name);
+                    Console.WriteLine($"FAIL {name}: differs at offset {result.FirstDifference} (original {result.OriginalLength} bytes, rebuild {result.RebuiltLength} bytes, block size {result.BlockSize})");
+                }
+            }
+
+            Console.WriteLine($"{checkedCount - failures.Count} of {checkedCount} archive(s) rebuild byte-for-byte in {target}");
+            return failures.Count == 0 ? 0 : 1;
+        }
+
+        using var archiveFile = File.OpenRead(target);
+        ArcRebuildResult single = ArcRebuildParity.Verify(archiveFile, blockSize ?? 1);
+
+        if (single.IsIdentical)
+        {
+            Console.WriteLine($"{Path.GetFileName(target)}: {single.EntryCount} entries, {single.OriginalLength} bytes, rebuild is byte-for-byte identical (block size {single.BlockSize})");
+            return 0;
+        }
+
+        Console.WriteLine($"{Path.GetFileName(target)}: rebuild differs at offset {single.FirstDifference} (original {single.OriginalLength} bytes, rebuild {single.RebuiltLength} bytes, block size {single.BlockSize})");
+        return 1;
+    }
+    catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException or OverflowException)
+    {
+        Console.Error.WriteLine($"{target}: {error.Message}");
         return 1;
     }
 }

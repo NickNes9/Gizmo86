@@ -17,6 +17,7 @@ dotnet build Gizmo86.sln
 dotnet run --project src/Gizmo86.Cli -- scan 'D:\Games\Pitfall - TLE'
 dotnet run --project src/Gizmo86.Cli -- arc list 'D:\Games\Pitfall - TLE\Game\data\fonts.arc'
 dotnet run --project src/Gizmo86.Cli -- arc verify 'D:\Games\Pitfall - TLE\Game\data\textures.arc' --against 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures'
+dotnet run --project src/Gizmo86.Cli -- arc rebuild 'D:\Games\Pitfall - TLE\Game\data'
 dotnet run --project src/Gizmo86.Desktop
 dotnet test Gizmo86.sln
 ```
