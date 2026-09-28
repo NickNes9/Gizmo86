@@ -2671,11 +2671,16 @@ likely, and where it does the most damage, because a documented falsehood is bel
 
 **Files:**
 - Modify: `src/Gizmo86.Core.Tests/ModManifestTests.cs`
+- Modify: `src/Gizmo86.Core.Tests/ModManifestJsonTests.cs`
+- Modify: `src/Gizmo86.Core.Tests/ModBuildRecipeTests.cs`
+- Modify: `src/Gizmo86.Core.Tests/ModPackageReaderTests.cs`
 - Modify: `src/Gizmo86.Core/Packages/ModManifest.cs`
 
 **Interfaces:**
-- Consumes: `ModManifest`, `ModManifestValidator` (Task 1).
-- Produces: no new API. This task only closes a coverage gap Task 1's review found.
+- Consumes: `ModManifest`, `ModManifestValidator`, `ModManifestJson` (Tasks 1 and 2), plus the
+  guards of `ModBuildRecipeJson` and `ModPackageReader` added in Tasks 5 and 4.
+- Produces: no new API. This task only closes coverage gaps the reviews of Tasks 1, 2, 4, 5 and 7
+  found.
 
 **Why this task exists.** Task 1's brief prescribed exactly seven facts, so it passed spec
 compliance while leaving seven of the validator's guards with no test at all: deleting any of them
@@ -2683,7 +2688,15 @@ leaves all ten facts green. The gap was a defect in the plan, not in the impleme
 not be closed inside Task 1 without failing that task's spec compliance. The validator is the
 manifest's trust boundary, so the gap is closed here.
 
-- [ ] **Step 1: Add a fact per uncovered guard**
+**The list below is verified, not remembered.** Task 7's review independently re-derived it from the
+test sources rather than trusting either this plan or the format doc, and found **eight** untested
+guards rather than seven - the extra one is a `ModManifestJson` guard, not a `ModManifest` one, which
+is why the file list grew. The eighth is in Step 1b. The format doc's per-case table names, for each
+of the eight, what *does* currently exercise the guard - in every case a neighbouring field check, not
+a fact aimed at it. That is the honest description of the gap: these guards fire in real malformed
+input, but no fact isolates them, so deleting any one would not turn the suite red.
+
+- [ ] **Step 1: Add a fact per uncovered validator guard**
 
 Add to `ModManifestTests.cs`, one fact each, every assertion identifying the guard it exercises:
 
@@ -2701,6 +2714,21 @@ The shape-guard facts must keep every other field valid, so the throw is provabl
 test rather than a neighbouring one. Reuse the existing `Hash` / `OtherHash` constants and the
 existing `Manifest(...)` helper rather than adding new fixtures.
 
+- [ ] **Step 1b: Add the eighth fact, for the JSON null-manifest guard**
+
+Add to `ModManifestJsonTests.cs`. A JSON document of literal `null` deserialises to a null
+`ModManifest`, and Task 2 added a guard for it whose message is asserted nowhere. The fact writes
+`null` to a file, loads it, and asserts the exception and its message. Check the guard's exact
+current message rather than paraphrasing it, and check whether it names the path - if it does, the
+fact should assert that too, because a user who wrote the wrong file needs to be told which.
+
+- [ ] **Step 1c: Add the missing-replacement-file fact**
+
+Add to `ModBuildRecipeTests.cs`. `ModBuildRecipeJson.Load` guards a replacement path that does not
+exist, and Task 5's review recorded that no fact exercises it - the report admitted the gap. The fact
+names a path that does not exist and asserts the message names *that path*, since "the file is
+missing" is useless when twenty assets are listed.
+
 - [ ] **Step 2: Add facts pinning the spec's positive permissions**
 
 The spec permits several things, and nothing currently stops a later change from tightening them into
@@ -2713,7 +2741,10 @@ rejections. Add one fact covering all three:
 
 The last one is the one that matters most: the real texture tree contains names like
 `b_kg_dirt overlay`, `a_aj_trench_edge.no_alpha` and `objects, dirigible, balloon`, and a future
-character whitelist on `name` would break every real package.
+character whitelist on `name` would break every real package. **Take those names from the real loose
+tree, or use a name you have verified exists.** Task 7's review caught the format doc citing a
+plausible but non-existent name, which is the characteristic failure of a documentation task: a made-up
+example is indistinguishable from a real one to every later reader. The same rule applies here.
 
 - [ ] **Step 3: Name the offending archive in its hash message**
 
@@ -2723,11 +2754,34 @@ archives, `[].sha256` does not say which one is malformed. Change the label to
 `supportedGame.archives['{archive.Name}'].sha256` so both guards name the archive. Check no test
 asserts the old label; if one does, update it in this task, and say so in your report.
 
+- [ ] **Step 3b: Tighten the reader's one loose assertion, and add its missing control fact**
+
+Two findings from Task 4's reviews, both small and both about the same file.
+
+**`RejectsSomethingThatIsNotAZip` asserts `Assert.Contains("ZIP", ...)`, which the read-phase guard's
+message also contains** ("...its ZIP structure is damaged"). It is the only reader fact that does not
+identify its own guard by message. It is unreachable today - a text file cannot reach the read phase -
+so this is a precision fix rather than a bug fix. Assert the constructor guard's own wording instead,
+and confirm the fact is still red with the constructor catch removed.
+
+**`RejectsAPackageWhoseEntryDataIsDamaged` has no permanent control.** Its attribution rests entirely
+on the payload being read *before* the unreferenced sweep, and the control that would catch a
+regression - the same package reads cleanly when the corruption is absent - exists only in a
+throwaway file the implementer wrote and deleted. If the read order ever changed, the fact would
+still pass while its reason evaporated. Add the control as a permanent fact: build the same package by
+the writer, do not corrupt it, assert it reads back. Two facts together pin the order, which no
+current fact pins.
+
 - [ ] **Step 4: Run the tests**
 
-Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj --filter "FullyQualifiedName~ModManifestTests"`
+Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj --filter "FullyQualifiedName~ModManifestTests|FullyQualifiedName~ModManifestJsonTests|FullyQualifiedName~ModBuildRecipeTests|FullyQualifiedName~ModPackageReaderTests"`
 
-Expected: PASS with 8 more facts than Task 1 left behind.
+Expected: PASS. **Prove each new fact is load-bearing rather than reporting that the suite is
+green.** Removing the guard each fact targets must turn *that fact* red and leave the others green -
+with a control run before and after, and with `LastWriteTime` forced to now on every file you
+mutate, because a stale DLL has invalidated four mutation campaigns in this plan. A fact that cannot
+be shown red is a fact that proves nothing, and the entire purpose of this task is that these eight
+guards can be shown to matter.
 
 Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj`
 
@@ -2736,7 +2790,7 @@ Expected: all pass, 0 warnings.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/Gizmo86.Core.Tests/ModManifestTests.cs src/Gizmo86.Core/Packages/ModManifest.cs
+git add src/Gizmo86.Core.Tests/ModManifestTests.cs src/Gizmo86.Core.Tests/ModManifestJsonTests.cs src/Gizmo86.Core.Tests/ModBuildRecipeTests.cs src/Gizmo86.Core.Tests/ModPackageReaderTests.cs src/Gizmo86.Core/Packages/ModManifest.cs
 git commit -m "test(core): cover every manifest validation guard"
 ```
 
