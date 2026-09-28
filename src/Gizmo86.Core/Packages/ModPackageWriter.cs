@@ -84,6 +84,10 @@ public static class ModPackageWriter
         foreach (string path in payloadBytes.Keys.OrderBy(key => key, StringComparer.Ordinal))
             WriteEntry(archive, ModPackage.PayloadEntryName(path), payloadBytes[path]);
 
+        // After the archive is finalised, so the archive itself never has to be reopened.
+        archive.Dispose();
+        NormaliseVersionMadeBy(outputPath);
+
         return manifest;
     }
 
@@ -97,4 +101,46 @@ public static class ModPackageWriter
 
     private static string Hash(byte[] bytes) =>
         Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    // The ZIP central directory records the writing platform in the high byte of each entry's
+    // "version made by" field, and ZipArchive writes the HOST's value unconditionally: 0 on
+    // Windows, 3 on Unix, with no way to override it through the public API. Left alone, that one
+    // byte per entry would make a package built on Windows differ from the same package built on
+    // Linux or macOS, which breaks the promise that a package is a byte-for-byte function of its
+    // inputs. It is normalised after the archive is written, by rewriting that byte in every
+    // central-directory entry to 0 - the value Windows already produces, so a Windows build's bytes
+    // are unchanged and only a Unix build's are corrected. Nothing else in the file is touched: the
+    // walk reads each entry's three length fields to find the next one and moves past them.
+    private static void NormaliseVersionMadeBy(string path)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        int end = FindEndOfCentralDirectory(bytes);
+
+        int entryCount = BitConverter.ToUInt16(bytes, end + 10);
+        int offset = (int)BitConverter.ToUInt32(bytes, end + 16);
+
+        for (int entry = 0; entry < entryCount; entry++)
+        {
+            bytes[offset + 5] = 0;
+
+            int nameLength = BitConverter.ToUInt16(bytes, offset + 28);
+            int extraLength = BitConverter.ToUInt16(bytes, offset + 30);
+            int commentLength = BitConverter.ToUInt16(bytes, offset + 32);
+            offset += 46 + nameLength + extraLength + commentLength;
+        }
+
+        File.WriteAllBytes(path, bytes);
+    }
+
+    private static int FindEndOfCentralDirectory(byte[] bytes)
+    {
+        for (int position = bytes.Length - 22; position >= 0; position--)
+        {
+            if (bytes[position] == 0x50 && bytes[position + 1] == 0x4B &&
+                bytes[position + 2] == 0x05 && bytes[position + 3] == 0x06)
+                return position;
+        }
+
+        throw new ModPackageException("The written package has no ZIP end-of-central-directory record.");
+    }
 }

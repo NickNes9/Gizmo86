@@ -83,8 +83,8 @@ public class ModPackageWriterTests : IDisposable
     {
         var assets = new[]
         {
-            new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8)),
             new ModPackageAsset("textures", "two", Bytes(3, 8), Bytes(4, 8)),
+            new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8)),
         };
 
         ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(), assets);
@@ -128,6 +128,71 @@ public class ModPackageWriterTests : IDisposable
     }
 
     [Fact]
+    public void SortsDependenciesAndConflicts()
+    {
+        // The other two manifest arrays. Every other fact in this file calls Build's six-parameter
+        // overload, so nothing else reaches these parameters at all - without this fact the two
+        // sorts could be deleted and every test would still pass.
+        ModManifest manifest = ModPackageWriter.Build(
+            _path, "A mod", "Someone", "1.0.0", Game(), [],
+            suppliedDependencies: ["zeta", "alpha", "mu"],
+            suppliedConflicts: ["gamma", "beta"]);
+
+        Assert.Equal(["alpha", "mu", "zeta"], manifest.Dependencies);
+        Assert.Equal(["beta", "gamma"], manifest.Conflicts);
+    }
+
+    [Fact]
+    public void NormalisesThePlatformByteInEveryCentralDirectoryEntry()
+    {
+        // The ZIP central directory records the writing platform in the high byte of "version made
+        // by": Windows writes 0, Unix writes 3, and the API gives no way to override it. The
+        // writer normalises it after the archive is closed, so the same inputs produce the same
+        // bytes on any host.
+        //
+        // The test forces the byte to 3 first, because on a Windows host the value is already 0
+        // and an assertion alone would pass whether or not the normaliser exists. Building the
+        // hostile input and repairing it is what makes this fact meaningful on every machine.
+        ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(),
+            [new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8))]);
+
+        byte[] bytes = [.. File.ReadAllBytes(_path)];
+        int end = FindEndOfCentralDirectory(bytes);
+        int entryCount = BitConverter.ToUInt16(bytes, end + 10);
+        int first = (int)BitConverter.ToUInt32(bytes, end + 16);
+        Assert.True(entryCount >= 2, "Expected a manifest entry and at least one payload entry.");
+
+        // Walk every entry and set the platform byte to the Unix value.
+        int offset = first;
+        for (int entry = 0; entry < entryCount; entry++)
+        {
+            bytes[offset + 5] = 3;
+            offset += 46
+                + BitConverter.ToUInt16(bytes, offset + 28)
+                + BitConverter.ToUInt16(bytes, offset + 30)
+                + BitConverter.ToUInt16(bytes, offset + 32);
+        }
+        File.WriteAllBytes(_path, bytes);
+
+        // A second build repairs it, and the repair must be complete: every entry back to 0.
+        ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(),
+            [new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8))]);
+
+        byte[] repaired = [.. File.ReadAllBytes(_path)];
+        int repairedEnd = FindEndOfCentralDirectory(repaired);
+        int repairedCount = BitConverter.ToUInt16(repaired, repairedEnd + 10);
+        int cursor = (int)BitConverter.ToUInt32(repaired, repairedEnd + 16);
+        for (int entry = 0; entry < repairedCount; entry++)
+        {
+            Assert.Equal(0, repaired[cursor + 5]);
+            cursor += 46
+                + BitConverter.ToUInt16(repaired, cursor + 28)
+                + BitConverter.ToUInt16(repaired, cursor + 30)
+                + BitConverter.ToUInt16(repaired, cursor + 32);
+        }
+    }
+
+    [Fact]
     public void RecordsRealHashesAndResolvesThePayloadPath()
     {
         byte[] original = Bytes(7, 12);
@@ -144,5 +209,17 @@ public class ModPackageWriterTests : IDisposable
         // The manifest the writer returns is the one it validated, so it must survive the full
         // validator rather than only the shape checks.
         ModManifestValidator.Validate(manifest);
+    }
+
+    private static int FindEndOfCentralDirectory(byte[] bytes)
+    {
+        for (int position = bytes.Length - 22; position >= 0; position--)
+        {
+            if (bytes[position] == 0x50 && bytes[position + 1] == 0x4B &&
+                bytes[position + 2] == 0x05 && bytes[position + 3] == 0x06)
+                return position;
+        }
+
+        throw new InvalidOperationException("No end-of-central-directory record in the test archive.");
     }
 }
