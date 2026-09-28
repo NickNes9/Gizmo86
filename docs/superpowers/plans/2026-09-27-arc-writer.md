@@ -1198,13 +1198,14 @@ public static class ArcRebuildParity
         }
 
         // The writer's accessor is keyed by name but the reader's OpenEntry takes the
-        // parsed entry, so the mapping is built once. The reader does NOT reject duplicate
-        // names -- it will happily open either of two entries called `aaaa`. Uniqueness
-        // here is empirical, measured across the fifteen containers at
+        // parsed entry, so the mapping is built once. It cannot lose an entry to a
+        // collision: the reader rejects a repeated name with ArcDuplicateEntryException
+        // while parsing, so the table it hands back holds each name exactly once, and
+        // ArcArchiveLayout enforces the same rule on the write side. First-wins would
+        // still be the wrong choice if either side ever stopped checking, so the reader's
+        // guarantee is what this map rests on, not the fifteen-container survey at
         // docs/formats/arc.md:176 (16,322 entries, no duplicate name within any one
-        // archive), and the writer independently enforces it in ArcArchiveLayout. So
-        // first-wins cannot pick the wrong entry for real data, but the guarantee rests on
-        // that survey rather than on a check either side performs.
+        // archive).
         var byName = new Dictionary<string, ArcEntry>(StringComparer.Ordinal);
         foreach (ArcEntry entry in archive.Entries)
             byName.TryAdd(entry.Name, entry);
