@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Gizmo86.Core;
 using Gizmo86.Core.Archives;
+using Gizmo86.Core.Textures;
+using Gizmo86.Core.Textures.Encoding;
 
 if (args.Length == 2 && string.Equals(args[0], "scan", StringComparison.OrdinalIgnoreCase))
     return Scan(args[1]);
@@ -34,11 +36,37 @@ if (args.Length == 5 && string.Equals(args[0], "arc", StringComparison.OrdinalIg
     return Rebuild(args[2], requested);
 }
 
+if (args.Length >= 3 && args.Length <= 4 && string.Equals(args[0], "texture", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "info", StringComparison.OrdinalIgnoreCase))
+    return TextureInfo(args[2]);
+
+if (args.Length >= 4 && args.Length <= 5 && string.Equals(args[0], "texture", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "decode", StringComparison.OrdinalIgnoreCase))
+    return TextureDecode(args[2], args[3], args.Length == 5 ? args[4] : null);
+
+if (args.Length == 11 && string.Equals(args[0], "texture", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "encode", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[4], "--name", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[6], "--width", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[8], "--height", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[10], "--no-alpha", StringComparison.OrdinalIgnoreCase))
+    return TextureEncode(args[2], args[3], args[5], args[7], args[9], writeAlpha: false);
+
+if (args.Length == 10 && string.Equals(args[0], "texture", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "encode", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[4], "--name", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[6], "--width", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[8], "--height", StringComparison.OrdinalIgnoreCase))
+    return TextureEncode(args[2], args[3], args[5], args[7], args[9], writeAlpha: true);
+
 Console.Error.WriteLine("Usage:");
 Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
 Console.Error.WriteLine("  gizmo86 arc list <archive>");
 Console.Error.WriteLine("  gizmo86 arc verify <archive> --against <loose-dir>");
 Console.Error.WriteLine("  gizmo86 arc rebuild <archive> [--block-size <n>]");
+Console.Error.WriteLine("  gizmo86 texture info <file>");
+Console.Error.WriteLine("  gizmo86 texture decode <file> <out.rgba> [<out.ppm>]");
+Console.Error.WriteLine("  gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> [--no-alpha]");
 return 2;
 
 int Scan(string path)
@@ -408,3 +436,69 @@ static string? ResolvedLooseName(string entryName, HashSet<string> looseNameSet,
 static string Describe(string[] entryNames) => entryNames.Length == 1
     ? Quoted(entryNames[0])
     : $"one of {string.Join(", ", entryNames.Select(Quoted))}";
+
+int TextureInfo(string texturePath)
+{
+    try
+    {
+        using var file = File.OpenRead(texturePath);
+        var bytes = new byte[file.Length];
+        file.ReadExactly(bytes);
+        var texture = TxflCodec.Decode(bytes);
+
+        Console.WriteLine($"{Path.GetFileName(texturePath)}: {texture.Header.Width}x{texture.Header.Height}, format 0x{(ushort)texture.Header.Format:X4} ({texture.Header.Format}), subFormat {texture.Header.SubFormat}, flags 0x{texture.Header.Flags:X4}{(texture.Header.HasMipmaps ? " (mipmapped)" : "")}, {texture.Header.Mipmaps} mip entrie(s), {texture.Rgba32.Length} decoded RGBA bytes");
+        return 0;
+    }
+    catch (Exception error) when (error is TxflException or ArgumentException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"{Path.GetFileName(texturePath)}: {error.Message}");
+        return 1;
+    }
+}
+
+int TextureDecode(string texturePath, string outRgba, string? outPpm)
+{
+    try
+    {
+        using var file = File.OpenRead(texturePath);
+        var bytes = new byte[file.Length];
+        file.ReadExactly(bytes);
+        var texture = TxflCodec.Decode(bytes);
+
+        File.WriteAllBytes(outRgba, texture.Rgba32);
+        if (outPpm is not null)
+            PpmWriter.WritePpm(outPpm, texture.Header.Width, texture.Header.Height, texture.Rgba32);
+
+        Console.WriteLine($"{Path.GetFileName(texturePath)}: decoded {texture.Header.Width}x{texture.Header.Height} -> {outRgba}{(outPpm is null ? "" : $" + {outPpm}")}");
+        return 0;
+    }
+    catch (Exception error) when (error is TxflException or ArgumentException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"{Path.GetFileName(texturePath)}: {error.Message}");
+        return 1;
+    }
+}
+
+int TextureEncode(string inRgba, string outTxfl, string name, string widthArg, string heightArg, bool writeAlpha)
+{
+    try
+    {
+        if (!int.TryParse(widthArg, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int width) ||
+            !int.TryParse(heightArg, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int height))
+        {
+            Console.Error.WriteLine($"--width and --height expect integers but got '{widthArg}' and '{heightArg}'.");
+            return 2;
+        }
+
+        var rgba = File.ReadAllBytes(inRgba);
+        byte[] encoded = TxflCodec.EncodeDxt1(rgba, width, height, name, writeAlpha);
+        File.WriteAllBytes(outTxfl, encoded);
+        Console.WriteLine($"{outTxfl}: encoded {width}x{height}");
+        return 0;
+    }
+    catch (Exception error) when (error is TxflException or ArgumentException or ArgumentOutOfRangeException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"{error.Message}");
+        return 1;
+    }
+}

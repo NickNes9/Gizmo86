@@ -31,4 +31,15 @@ public class PpmWriterTests : IDisposable
         string text = File.ReadAllText(_path);
         Assert.True(text.IndexOf("1 0 0", StringComparison.Ordinal) < text.IndexOf("2 0 0", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void PpmWriterRejectsLengthMismatch()
+    {
+        // The pixel loop reads four bytes per pixel, so a buffer that does not match
+        // width*height*4 is either truncated or over-long. A mismatch must be refused
+        // before the file is written rather than throwing mid-serialisation.
+        Assert.Throws<ArgumentException>(() => PpmWriter.WritePpm(_path, 4, 4, new byte[4 * 4 * 4 - 1]));
+        Assert.Throws<ArgumentException>(() => PpmWriter.WritePpm(_path, 4, 4, new byte[4 * 4 * 4 + 4]));
+        Assert.False(File.Exists(_path));
+    }
 }

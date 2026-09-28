@@ -78,4 +78,15 @@ public class TxflCodecRoundTripTests
         var longName = new string('a', TxflHeader.MaximumNameLength + 1); // 1025 > max 1024
         Assert.Throws<ArgumentOutOfRangeException>(() => TxflCodec.EncodeDxt1(new byte[4 * 4 * 4], 4, 4, longName));
     }
+
+    [Fact]
+    public void EncodeRejectsNonPrintableName()
+    {
+        // EncodeRejectsBadInput pins the length and dimension guards; this pins the
+        // per-character scan they all short-circuit, which is what keeps a name writable
+        // into the fixed-width header field without a raw byte in the file.
+        Assert.Throws<ArgumentException>(() => TxflCodec.EncodeDxt1(new byte[4 * 4 * 4], 4, 4, "bad\tname"));
+        Assert.Throws<ArgumentException>(() => TxflCodec.EncodeDxt1(new byte[4 * 4 * 4], 4, 4, "bad\x7Fname"));
+        Assert.Throws<ArgumentException>(() => TxflCodec.EncodeDxt1(new byte[4 * 4 * 4], 4, 4, "bad\xEFname")); // U+00EF, above ASCII
+    }
 }
