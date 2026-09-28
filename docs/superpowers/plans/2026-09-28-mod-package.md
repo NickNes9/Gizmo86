@@ -566,15 +566,35 @@ public class ModManifestJsonTests
         Assert.Empty(fromNullAssets.Assets);
         ModManifestValidator.Validate(fromNullAssets);
 
-        // A null required string is normalised to empty, which the validator then rejects by name
-        // rather than by a NullReferenceException. Asserting the exact exception type is the
-        // point: NullReferenceException here would be the defect this fact exists to prevent.
+        // A null required string is normalised to empty. Deserialize does not validate fields -
+        // that is the validator's job - so the fact pins the normalisation, then hands the
+        // manifest to the validator and asserts the guard reports it by name. Asserting the exact
+        // exception type is the point: NullReferenceException here would be the defect this fact
+        // exists to prevent.
         const string nullTitle =
             "{\"schemaVersion\":1,\"title\":null,\"author\":\"B\",\"version\":\"1\"," +
             "\"supportedGame\":{\"executableSha256\":\"" + Hash + "\",\"indexSha256\":\"" + Hash + "\",\"archives\":[]}," +
             "\"assets\":[],\"dependencies\":[],\"conflicts\":[]}";
-        var error = Assert.Throws<ModPackageException>(() => ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullTitle)));
+        ModManifest fromNullTitle = ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullTitle));
+        Assert.Equal(string.Empty, fromNullTitle.Title);
+        var error = Assert.Throws<ModPackageException>(() => ModManifestValidator.Validate(fromNullTitle));
         Assert.Contains("title", error.Message);
+    }
+
+    [Fact]
+    public void NormalisesANullSupportedGameObject()
+    {
+        // "supportedGame": null is a null OBJECT, not a null member of one, and normalising only
+        // the members would dereference it and throw NullReferenceException - the exact
+        // stack-trace-on-hostile-input outcome the normalisation exists to prevent, and a .TNT is
+        // a file a user can hand the app. It becomes an empty fingerprint, so the existing hash
+        // guard rejects it by name.
+        const string nullGame =
+            "{\"schemaVersion\":1,\"title\":\"A\",\"author\":\"B\",\"version\":\"1\"," +
+            "\"supportedGame\":null,\"assets\":[],\"dependencies\":[],\"conflicts\":[]}";
+        ModManifest fromNullGame = ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullGame));
+        var error = Assert.Throws<ModPackageException>(() => ModManifestValidator.Validate(fromNullGame));
+        Assert.Contains("executableSha256", error.Message);
     }
 }
 ```
@@ -637,20 +657,27 @@ public static class ModManifestJson
                 $"The manifest declares schemaVersion {manifest.SchemaVersion}, but this build requires {ModPackage.SchemaVersion}.");
         }
 
+        // A JSON manifest can say "assets": null even though the record's parameters are
+        // non-nullable, and the validator has no null guards because the compiler says the
+        // contract is established. Repairing it here rather than widening every signature
+        // means the downstream guards see a well-formed value and throw
+        // ModPackageException naming the field, which is what the spec promises. An empty
+        // string for a null required string is deliberately the same shape as an empty
+        // string, so the existing "required and cannot be blank" guard reports it.
+        //
+        // supportedGame is handled as an object in its own right, not only member by member: a
+        // manifest can carry "supportedGame": null, and normalising the members of a null object
+        // would dereference it. It becomes an empty fingerprint, so the existing hash guard
+        // rejects it by name.
+        ModGameFingerprint game = manifest.SupportedGame ?? new ModGameFingerprint(string.Empty, string.Empty, []);
+
         return manifest with
         {
-            // A JSON manifest can say "assets": null even though the record's parameters are
-            // non-nullable, and the validator has no null guards because the compiler says the
-            // contract is established. Repairing it here rather than widening every signature
-            // means the downstream guards see a well-formed value and throw
-            // ModPackageException naming the field, which is what the spec promises. An empty
-            // string for a null required string is deliberately the same shape as an empty
-            // string, so the existing "required and cannot be blank" guard reports it.
-            SupportedGame = manifest.SupportedGame with
+            SupportedGame = game with
             {
-                ExecutableSha256 = manifest.SupportedGame.ExecutableSha256 ?? string.Empty,
-                IndexSha256 = manifest.SupportedGame.IndexSha256 ?? string.Empty,
-                Archives = manifest.SupportedGame.Archives ?? [],
+                ExecutableSha256 = game.ExecutableSha256 ?? string.Empty,
+                IndexSha256 = game.IndexSha256 ?? string.Empty,
+                Archives = game.Archives ?? [],
             },
             Title = manifest.Title ?? string.Empty,
             Author = manifest.Author ?? string.Empty,
