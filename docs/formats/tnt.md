@@ -434,9 +434,9 @@ every payload, so it exits `1` on a damaged package.
   compares the manifest as *serialised bytes* rather than as records — a record
   holding `IReadOnlyList` members does not compare equal across instances, so
   record equality would fail for a reason unrelated to the reader.
-- **Where a rejection is tested, it is asserted on the *message***, not merely on
-  the exception type, so the right guard produced the failure. The gaps are
-  listed in the *Rejection rules* section above, not here. Five entry paths are
+- **Every rejection is asserted on the *message***, not merely on the exception
+  type, so the right guard produced the failure; see *Rejection rules* for what
+  each one says. Five entry paths are
   tested as a `[Theory]` — `../evil.txt`, `payloads/nothex`, `payloads/`,
   `manifest.json.bak` and `other/thing.bin`. The damaged-ZIP case is built by
   inflating one entry's claimed compressed size in the central directory, so the
@@ -488,7 +488,7 @@ every payload, so it exits `1` on a damaged package.
    comparing hashes, and that has not been run.
 7. ~~**Eight rejection guards have no committed test.**~~ **Closed.** All eight
    now have a fact asserting which message each one produces, and each was
-   mutation-proven: removing its guard turns that fact red and leaves the rest of
+   mutation-proven: removing its guard turns that fact red and leaves the other new
    the suite green. With them, all 27 rejections in the table above are
    message-asserted. Listed here rather than deleted, because the shape of the
    gap is worth remembering: all eight guards threw correct messages the whole

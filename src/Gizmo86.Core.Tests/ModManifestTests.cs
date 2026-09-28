@@ -10,7 +10,7 @@ public class ModManifestTests
     private static ModAssetEntry Asset(string category = "textures", string name = "quickclaw_body") =>
         new(category, name, Hash, OtherHash, ModPackage.PayloadEntryName(OtherHash));
 
-    // The three optional parameters below exist so a fact aimed at one guard can vary exactly that
+    // The optional parameters below exist so a fact aimed at one guard can vary exactly that
     // field. A fixture malformed in two ways at once cannot prove which guard fired, so every
     // shape fact supplies a good value for everything it is not about.
     private static ModManifest Manifest(

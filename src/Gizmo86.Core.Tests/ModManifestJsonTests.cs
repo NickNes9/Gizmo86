@@ -89,7 +89,12 @@ public class ModManifestJsonTests
     {
         var error = Assert.Throws<ModPackageException>(
             () => ModManifestJson.Deserialize(Encoding.UTF8.GetBytes("{ not json")));
-        Assert.Contains("manifest", error.Message);
+
+        // "not valid JSON", not merely "manifest": that word appears in three sibling
+        // Deserialize messages, so an assertion on it alone would be satisfied by the wrong guard -
+        // which is the whole reason the format doc can claim every rejection is asserted on its
+        // message rather than on its type.
+        Assert.Contains("not valid JSON", error.Message);
     }
 
     [Fact]
