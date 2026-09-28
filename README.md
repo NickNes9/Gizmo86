@@ -6,7 +6,7 @@ Cross-platform desktop project for exploring and eventually modding the PC editi
 
 ## Current state
 
-The scanner fingerprints a selected PC game installation and lists its `.arc` files without changing them. A read-only archive reader parses the entry table of a `.arc` container, streams single entries, and extracts whole archives (`arc extract`); it is verified against the installed game and an extracted reference tree. A `TXFL` texture codec decodes all four PC formats, exports each one to an 8-bit RGBA PNG (`texture export`, BCL-only, no image library) or an ASCII P3 PPM, and is verified against the loose texture tree's 1,703 `TXFL` files and pixel-parity against the reference converter's PNG. DXT1 encode is verified for round-trip stability and header identity. A CLI and Avalonia desktop shell use the same core library. `.TNT` is an app-managed mod package: the container, its manifest, a deterministic build and a strict validating reader are implemented, but nothing installs a package, no mod has been applied to a game yet, and the game is not known to read `.TNT` at all. Texture replacement is not accepted yet because the repeatable in-game check on a disposable copy has not run. This project's current focus is reading and exporting the game's assets, not repacking them.
+The scanner fingerprints a selected PC game installation and lists its `.arc` files without changing them. A read-only archive reader parses the entry table of a `.arc` container, streams single entries, and extracts whole archives (`arc extract`); it is verified against the installed game and an extracted reference tree. A `TXFL` texture codec decodes all four PC formats, exports each one to an 8-bit RGBA PNG (`texture export`, BCL-only, no image library) or an ASCII P3 PPM, and is verified against the loose texture tree's 1,703 `TXFL` files and pixel-parity against the reference converter's PNG. DXT1 encode is verified for round-trip stability and header identity. A CLI and an Avalonia desktop browser use the same core library: pick any folder, browse a recursive file tree, and open an `.arc` to list every entry with its actual name, size, offset, CRC, and a content-sniffed format (TXFL, PNG, or data). The browser is read-only; the game install is not required to browse. `.TNT` is an app-managed mod package: the container, its manifest, a deterministic build and a strict validating reader are implemented, but nothing installs a package, no mod has been applied to a game yet, and the game is not known to read `.TNT` at all. Texture replacement is not accepted yet because the repeatable in-game check on a disposable copy has not run. This project's current focus is reading and exporting the game's assets, not repacking them.
 
 The installed game used for initial research is `D:\Games\Pitfall - TLE`. Game assets are not stored in this repository.
 
@@ -14,7 +14,7 @@ The installed game used for initial research is `D:\Games\Pitfall - TLE`. Game a
 
 The solution targets .NET 10 (SDK 10.0.401; `global.json` pins the SDK and enables
 the Microsoft.Testing.Platform runner that `dotnet test` uses on .NET 10).
-Avalonia 12.1.3 is used for the desktop shell.
+Avalonia 12.1.3 is used for the desktop browser.
 
 ```powershell
 dotnet build Gizmo86.sln
