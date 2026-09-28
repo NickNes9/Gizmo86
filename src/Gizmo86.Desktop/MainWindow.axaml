@@ -42,7 +42,7 @@
         <Button Content="Browse…" DockPanel.Dock="Right" x:Name="BrowseButton" />
         <TextBlock Text="{Binding SelectedFolderLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
       </DockPanel>
-      <TextBlock Text="PC archive baseline  ·  mod package format: .TNT (not yet installable)" Foreground="Gray" TextTrimming="CharacterEllipsis" />
+      <TextBlock x:Name="SubtitleLine" Text="{Binding Subtitle}" Foreground="Gray" TextTrimming="CharacterEllipsis" />
     </StackPanel>
 
     <Grid Grid.Row="1" ColumnDefinitions="*,340">

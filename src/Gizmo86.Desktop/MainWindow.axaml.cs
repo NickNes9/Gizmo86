@@ -52,7 +52,10 @@ public partial class MainWindow : Window
         {
             await _model.LoadFolderAsync(folders[0].Path.LocalPath);
         }
-        catch (Exception error) when (error is DirectoryNotFoundException or UnauthorizedAccessException)
+        // ArgumentException covers a null/empty Path.LocalPath from a non-file-backed picker
+        // (Path.GetFullPath throws), matching the CLI's filter set so nothing escapes the
+        // async void Click handler into the unhandled-exception path.
+        catch (Exception error) when (error is ArgumentException or DirectoryNotFoundException or UnauthorizedAccessException)
         {
             _model.Status = error.Message;
         }

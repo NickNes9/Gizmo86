@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Assets;
+using Gizmo86.Core.Packages;
 
 namespace Gizmo86.Desktop;
 
@@ -15,6 +16,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string _selectedFolderLabel = "No folder selected";
     private string _status = "Choose a folder to browse. Nothing will be changed.";
     private int _selectionGeneration;
+
+    // Derived from Core so the extension stays a single source of truth; the browser never
+    // installs packages, so the honest claim is that the format is reserved but not installable.
+    public string Subtitle => $"PC archive baseline  ·  mod package format: {ModPackage.Extension} (not yet installable)";
 
     public string SelectedFolderLabel
     {
