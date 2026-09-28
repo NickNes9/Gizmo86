@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Gizmo86.Core;
 using Gizmo86.Core.Archives;
+using Gizmo86.Core.Packages;
 using Gizmo86.Core.Textures;
 using Gizmo86.Core.Textures.Encoding;
 
@@ -59,6 +60,16 @@ if (args.Length == 10 && string.Equals(args[0], "texture", StringComparison.Ordi
     string.Equals(args[8], "--height", StringComparison.OrdinalIgnoreCase))
     return TextureEncode(args[2], args[3], args[5], args[7], args[9], writeAlpha: true);
 
+if (args.Length == 7 && string.Equals(args[0], "package", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "build", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[3], "--game", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[5], "--recipe", StringComparison.OrdinalIgnoreCase))
+    return PackageBuild(args[2], args[4], args[6]);
+
+if (args.Length == 3 && string.Equals(args[0], "package", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "inspect", StringComparison.OrdinalIgnoreCase))
+    return PackageInspect(args[2]);
+
 Console.Error.WriteLine("Usage:");
 Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
 Console.Error.WriteLine("  gizmo86 arc list <archive>");
@@ -67,6 +78,8 @@ Console.Error.WriteLine("  gizmo86 arc rebuild <archive> [--block-size <n>]");
 Console.Error.WriteLine("  gizmo86 texture info <file>");
 Console.Error.WriteLine("  gizmo86 texture decode <file> <out.rgba> [<out.ppm>]");
 Console.Error.WriteLine("  gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> [--no-alpha]");
+Console.Error.WriteLine("  gizmo86 package build <out.TNT> --game <dir> --recipe <path>");
+Console.Error.WriteLine("  gizmo86 package inspect <file.TNT>");
 return 2;
 
 int Scan(string path)
@@ -499,6 +512,72 @@ int TextureEncode(string inRgba, string outTxfl, string name, string widthArg, s
     catch (Exception error) when (error is TxflException or ArgumentException or ArgumentOutOfRangeException or IOException or UnauthorizedAccessException)
     {
         Console.Error.WriteLine($"{error.Message}");
+        return 1;
+    }
+}
+
+int PackageBuild(string outputPath, string gameDirectory, string recipePath)
+{
+    try
+    {
+        ModBuildRecipe recipe = ModBuildRecipeJson.Load(recipePath);
+
+        // The fingerprint and every original hash come from the installed game rather than from
+        // the recipe, so neither can be mistyped by whoever wrote it.
+        GameInstallSnapshot snapshot = GameInstallScanner.Scan(gameDirectory);
+
+        // The scanner emits UPPERCASE hex and the manifest requires 64 lowercase hex, so all
+        // three hashes are lowercased here. Widening IsSha256Hex to accept uppercase would be the
+        // wrong fix: it would let a hash field and its derived payload path disagree in case.
+        var fingerprint = new ModGameFingerprint(
+            snapshot.ExecutableSha256.ToLowerInvariant(),
+            snapshot.IndexSha256.ToLowerInvariant(),
+            snapshot.Archives
+                .Select(archive => new ModArchiveFingerprint(archive.Name, archive.Length, archive.Sha256.ToLowerInvariant()))
+                .ToArray());
+
+        var assets = new List<ModPackageAsset>();
+        // ArchiveSnapshot carries no path, so the name and path are projected here, where the
+        // scanner already resolved where `data` lives. The lookup must not assume that layout.
+        var archiveFiles = snapshot.Archives
+            .Select(archive => (archive.Name, Path.Combine(snapshot.GameDirectory, "data", archive.Name)))
+            .ToArray();
+        using var originals = new GameArchiveLookup(archiveFiles);
+        foreach (ModBuildRecipeAsset asset in recipe.Assets)
+        {
+            byte[] source = originals.ReadOriginal(asset.Category, asset.Name);
+            byte[] replacement = File.ReadAllBytes(asset.Replacement);
+            assets.Add(new ModPackageAsset(asset.Category, asset.Name, source, replacement));
+        }
+
+        ModPackageWriter.Build(outputPath, recipe.Title, recipe.Author, recipe.Version, fingerprint, assets);
+        Console.WriteLine($"{Path.GetFileName(outputPath)}: built {assets.Count} asset(s), {new FileInfo(outputPath).Length} bytes");
+        return 0;
+    }
+    catch (Exception error) when (error is ModPackageException or IOException or UnauthorizedAccessException or ArgumentException)
+    {
+        Console.Error.WriteLine(error.Message);
+        return 1;
+    }
+}
+
+int PackageInspect(string packagePath)
+{
+    try
+    {
+        ModPackageContents contents = ModPackageReader.Read(packagePath);
+        ModManifest manifest = contents.Manifest;
+
+        Console.WriteLine($"{Path.GetFileName(packagePath)}: {manifest.Title} {manifest.Version} by {manifest.Author}");
+        Console.WriteLine($"  schema version {manifest.SchemaVersion}; {manifest.Assets.Count} asset(s); {contents.Payloads.Count} verified payload(s)");
+        foreach (ModAssetEntry asset in manifest.Assets)
+            Console.WriteLine($"  {asset.Category}/{asset.Name}  {contents.PayloadFor(asset).Length} bytes  {asset.ReplacementSha256}");
+
+        return 0;
+    }
+    catch (Exception error) when (error is ModPackageException or IOException or UnauthorizedAccessException or ArgumentException)
+    {
+        Console.Error.WriteLine($"{Path.GetFileName(packagePath)}: {error.Message}");
         return 1;
     }
 }

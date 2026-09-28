@@ -1,0 +1,98 @@
+using System.Text;
+using Gizmo86.Core.Archives;
+using Gizmo86.Core.Packages;
+
+namespace Gizmo86.Core.Tests;
+
+public class GameArchiveLookupTests : IDisposable
+{
+    private readonly List<string> _paths = [];
+
+    public void Dispose()
+    {
+        foreach (string path in _paths)
+            if (File.Exists(path))
+                File.Delete(path);
+    }
+
+    [Theory]
+    [InlineData("textures", "textures.arc")]
+    [InlineData("textures.arc", "textures.arc")]
+    [InlineData("TEXTURES", "textures.arc")]
+    public void ResolvesAnAssetByCategoryAndName(string category, string archive)
+    {
+        string path = WriteArchive(archive, ("quickclaw_body", "original bytes"));
+        using var lookup = new GameArchiveLookup([(archive, path)]);
+
+        Assert.Equal("original bytes", Encoding.ASCII.GetString(lookup.ReadOriginal(category, "quickclaw_body")));
+    }
+
+    [Fact]
+    public void RefusesAnUnknownCategoryAndListsWhatIsThere()
+    {
+        string path = WriteArchive("textures.arc", ("quickclaw_body", "original bytes"));
+        using var lookup = new GameArchiveLookup([("textures.arc", path)]);
+
+        var error = Assert.Throws<ModPackageException>(() => lookup.ReadOriginal("nope", "quickclaw_body"));
+
+        // The message has to name the real archives. Game archive names are truncated to eight
+        // characters, so a recipe author who writes "character" has to be told the file is called
+        // "characte.arc" rather than left to guess what the category should be.
+        Assert.Contains("nope", error.Message);
+        Assert.Contains("textures.arc", error.Message);
+    }
+
+    [Fact]
+    public void RefusesAnUnknownEntryAndNamesTheCategory()
+    {
+        string path = WriteArchive("textures.arc", ("quickclaw_body", "original bytes"));
+        using var lookup = new GameArchiveLookup([("textures.arc", path)]);
+
+        var error = Assert.Throws<ModPackageException>(() => lookup.ReadOriginal("textures", "absent"));
+        Assert.Contains("absent", error.Message);
+        Assert.Contains("textures", error.Message);
+    }
+
+    [Fact]
+    public void ReadsTwoAssetsFromOneArchiveWithoutReparsing()
+    {
+        string path = WriteArchive(
+            "textures.arc",
+            ("quickclaw_body", "first payload"),
+            ("quickclaw_claw", "second payload"));
+        using var lookup = new GameArchiveLookup([("textures.arc", path)]);
+
+        Assert.Equal("first payload", Encoding.ASCII.GetString(lookup.ReadOriginal("textures", "quickclaw_body")));
+        Assert.Equal("second payload", Encoding.ASCII.GetString(lookup.ReadOriginal("textures", "quickclaw_claw")));
+    }
+
+    // Block size 1, because that is what textures.arc uses: the eleven byte-tight containers
+    // carry no padding at all, and only audiostr (2048), datasets (4096), samples (4) and
+    // sounds (64) are padded. 2048 is audiostr's value, so writing a textures.arc fixture
+    // with it would produce a layout no real container has. Nothing in the lookup depends on
+    // the value - the entry table is what is read - but a fixture that claims to be a
+    // textures.arc should be laid out like one.
+    private string WriteArchive(string name, params (string Entry, string Content)[] entries)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"lookup_{Guid.NewGuid():N}.arc");
+        _paths.Add(path);
+
+        var write = new List<ArcWriteEntry>();
+        var payloads = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach ((string entry, string content) in entries)
+        {
+            byte[] bytes = Encoding.ASCII.GetBytes(content);
+            write.Add(new ArcWriteEntry(entry, bytes.Length, 0, 0));
+            payloads[entry] = bytes;
+        }
+
+        using FileStream file = new(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        ArcArchiveWriter.Write(file, write, 1, entryName =>
+        {
+            var stream = new MemoryStream(payloads[entryName], writable: false);
+            return stream;
+        });
+
+        return path;
+    }
+}
