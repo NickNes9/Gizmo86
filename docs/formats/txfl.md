@@ -206,7 +206,7 @@ shipped file has such a shape: all 1,703 decode.
   reproduces the stored bits with nothing discarded. The truncating divisions are
   all in the interpolated entries: `(2*c0 + c1) / 3` and `(c0 + 2*c1) / 3` in the
   four-colour mode, plus the midpoint `(c0 + c1) / 2` that fills entry 2 in the
-  three-colour mode - all in 8-bit space. The encoder reproduces that expansion
+  three-colour mode — all in 8-bit space. The encoder reproduces that expansion
   and those divisions exactly, which is what makes it a fixed point of its own
   decode.
 - **DXT3 carries explicit 4-bit alpha** in the leading 8 bytes of each block,
