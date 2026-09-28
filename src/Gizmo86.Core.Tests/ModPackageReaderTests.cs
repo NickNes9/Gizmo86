@@ -76,7 +76,13 @@ public class ModPackageReaderTests : IDisposable
         File.WriteAllText(path, "this is not a zip archive at all");
 
         var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(path));
-        Assert.Contains("ZIP", error.Message);
+
+        // The constructor guard's own wording, not the word "ZIP": the read-phase guard's message
+        // also says ZIP ("...its ZIP structure is damaged"), so a loose substring would be
+        // satisfied by a guard that this fact is not about. This fixture is a text file and
+        // cannot reach the read phase, so the two are never both live - which is exactly why the
+        // assertion has to name its own guard rather than rely on the fixture to.
+        Assert.Contains("not a readable ZIP archive", error.Message);
     }
 
     [Fact]
@@ -216,6 +222,26 @@ public class ModPackageReaderTests : IDisposable
         // changed underneath it. If this ever fails on a different type, the framework moved and
         // the guard's `when` filter needs re-checking - that is the fact doing its job.
         Assert.IsType<InvalidDataException>(error.InnerException);
+    }
+
+    [Fact]
+    public void ReadsBackAPackageWhoseEntryDataIsIntact()
+    {
+        // The permanent control for RejectsAPackageWhoseEntryDataIsDamaged. Deleting that fact's
+        // corruption call makes it fail with "No exception was thrown" while this one stays
+        // green, so the corruption is the sole and sufficient cause - and until now that pairing
+        // existed only in a throwaway file. What it does NOT pin is the reader's check order:
+        // moving the unreferenced sweep ahead of the payload reads leaves both facts green,
+        // because this package's payload is referenced and the sweep is a no-op either way.
+        // Pinning the order needs a package damaged two ways at once, which no fact builds.
+        var assets = new[] { new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 16)) };
+        ModManifest written = ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(), assets);
+
+        ModPackageContents contents = ModPackageReader.Read(_path);
+
+        // Serialised bytes rather than records, for the reason given in ReadsBackWhatWasBuilt.
+        Assert.Equal(ModManifestJson.Serialize(written), ModManifestJson.Serialize(contents.Manifest));
+        Assert.Equal(Bytes(2, 16), contents.PayloadFor(Assert.Single(contents.Manifest.Assets)));
     }
 
     [Fact]

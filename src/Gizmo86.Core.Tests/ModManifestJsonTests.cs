@@ -196,4 +196,21 @@ public class ModManifestJsonTests
         var error = Assert.Throws<ModPackageException>(() => ModManifestValidator.Validate(manifest));
         Assert.Contains("originalSha256", error.Message);
     }
+
+    [Fact]
+    public void RejectsAManifestThatIsJsonNull()
+    {
+        // A document of literal null deserialises to a null ModManifest, which is not a manifest
+        // at all. Asserting the whole message rather than the word "manifest", which the
+        // malformed-JSON guard's message also contains, so this fact cannot pass because some
+        // other guard fired.
+        var error = Assert.Throws<ModPackageException>(
+            () => ModManifestJson.Deserialize(Encoding.UTF8.GetBytes("null")));
+        Assert.Contains("The manifest is empty", error.Message);
+        Assert.Contains("needs a manifest object", error.Message);
+
+        // The message names no file, and cannot: this boundary takes a byte span, so it has no
+        // path to name. A user who points `package inspect` at the wrong file is told which by
+        // the reader, which is the layer that has the path.
+    }
 }

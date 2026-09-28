@@ -15,9 +15,14 @@ public class ModBuildRecipeTests : IDisposable
     private readonly string _replacementOne = Path.Combine(Path.GetTempPath(), $"replacement_{Guid.NewGuid():N}.txfl");
     private readonly string _replacementTwo = Path.Combine(Path.GetTempPath(), $"replacement_{Guid.NewGuid():N}.txfl");
 
+    // Never written by anything, which is the whole point: this is the path the missing-file
+    // guard is about. The name is unique per instance, so it cannot be absent for any other
+    // reason than its own absence.
+    private readonly string _absent = Path.Combine(Path.GetTempPath(), $"absent_{Guid.NewGuid():N}.txfl");
+
     public void Dispose()
     {
-        foreach (string path in new[] { _path, _replacementOne, _replacementTwo })
+        foreach (string path in new[] { _path, _replacementOne, _replacementTwo, _absent })
         {
             if (File.Exists(path))
                 File.Delete(path);
@@ -75,6 +80,31 @@ public class ModBuildRecipeTests : IDisposable
         // loose passes whichever of the two fires and pins neither. This half pins the blank-path
         // guard, which is the one this fact is about.
         Assert.Contains("has no replacement path", error.Message);
+    }
+
+    [Fact]
+    public void RejectsAnAssetWhoseReplacementFileIsMissing()
+    {
+        // A replacement path that is present in the recipe but absent from disk is a different
+        // user error from a blank path, with a different fix, so it gets its own guard and its
+        // own fact rather than sharing the one above.
+        string replacement = JsonSerializer.Serialize(_absent);
+        File.WriteAllText(_path, $$"""
+            {
+              "title": "A", "author": "B", "version": "1",
+              "assets": [ { "category": "textures", "name": "quickclaw_body", "replacement": {{replacement}} } ]
+            }
+            """);
+
+        var error = Assert.Throws<ModPackageException>(() => ModBuildRecipeJson.Load(_path));
+
+        // "does not exist", not "replacement": the blank-path guard's message contains that word
+        // too, so a loose substring would pass whichever of the two fired and pin neither. The
+        // path is asserted because "the file is missing" is useless to an author with twenty
+        // assets listed, and the asset identity says which line to look at.
+        Assert.Contains("does not exist", error.Message);
+        Assert.Contains(_absent, error.Message);
+        Assert.Contains("textures/quickclaw_body", error.Message);
     }
 
     [Fact]
