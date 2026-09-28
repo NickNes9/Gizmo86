@@ -6,7 +6,7 @@ Cross-platform desktop project for exploring and eventually modding the PC editi
 
 ## Current state
 
-This is the first setup. The scanner fingerprints a selected PC game installation and lists its `.arc` files without changing them. A read-only archive reader parses the entry table of a `.arc` container, streams a single entry, and is verified against the installed game and an extracted reference tree. A `TXFL` texture codec decodes all four PC formats and is verified against the loose texture tree's 1,703 `TXFL` files; DXT1 encode is verified for round-trip stability, header identity, and pixel parity against the reference converter. A CLI and Avalonia desktop shell use the same core library. `.TNT` is reserved for app-managed mod packages; package creation, archive writing, and game launch are not implemented yet, and texture replacement is not accepted yet because the repeatable in-game check on a disposable copy has not run.
+This is the first setup. The scanner fingerprints a selected PC game installation and lists its `.arc` files without changing them. A read-only archive reader parses the entry table of a `.arc` container, streams a single entry, and is verified against the installed game and an extracted reference tree. A `TXFL` texture codec decodes all four PC formats and is verified against the loose texture tree's 1,703 `TXFL` files; DXT1 encode is verified for round-trip stability, header identity, and pixel parity against the reference converter. A CLI and Avalonia desktop shell use the same core library. `.TNT` is an app-managed mod package: the container, its manifest, a deterministic build and a strict validating reader are implemented, but nothing installs a package, no mod has been applied to a game yet, and the game is not known to read `.TNT` at all. Texture replacement is not accepted yet because the repeatable in-game check on a disposable copy has not run.
 
 The installed game used for initial research is `D:\Games\Pitfall - TLE`. Game assets are not stored in this repository.
 
@@ -23,6 +23,8 @@ dotnet run --project src/Gizmo86.Cli -- arc rebuild 'D:\Games\Pitfall - TLE\Game
 dotnet run --project src/Gizmo86.Cli -- texture info 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures\quickclaw_body'
 dotnet run --project src/Gizmo86.Cli -- texture decode 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures\quickclaw_body' 'quickclaw_body.rgba' 'quickclaw_body.ppm'
 dotnet run --project src/Gizmo86.Cli -- texture encode 'quickclaw_body.rgba' 'quickclaw_body.txfl' --name quickclaw_body --width 256 --height 256
+dotnet run --project src/Gizmo86.Cli -- package inspect 'C:\path\to\mod.TNT'
+dotnet run --project src/Gizmo86.Cli -- package build 'C:\out\mod.TNT' --game 'D:\Games\Pitfall - TLE' --recipe 'C:\path\to\recipe.json'
 dotnet run --project src/Gizmo86.Desktop
 dotnet test Gizmo86.sln
 ```
@@ -30,8 +32,10 @@ dotnet test Gizmo86.sln
 The live tests read the game installation and the extracted tree. They skip
 automatically when either is missing; point `GIZMO86_FIXTURE_ROOT` and
 `GIZMO86_LOOSE_TREE` elsewhere to use a different copy. The archive format is
-documented in [docs/formats/arc.md](docs/formats/arc.md) and the texture format
-in [docs/formats/txfl.md](docs/formats/txfl.md).
+documented in [docs/formats/arc.md](docs/formats/arc.md), the texture format in
+[docs/formats/txfl.md](docs/formats/txfl.md), and the mod package format in
+[docs/formats/tnt.md](docs/formats/tnt.md). `package build` writes a file; it
+does not apply it to the game.
 
 On macOS or Linux, supply the path to a copied PC installation when running the CLI or desktop app. The editor's platform support is separate from the Windows game's ability to launch on those systems.
 
@@ -70,6 +74,6 @@ dotnet publish src/Gizmo86.Desktop -c Release -r osx-arm64 \
 - The scanner is read-only.
 - The archive reader is read-only.
 - Never write experiments into the user's only installed game copy.
-- A `.TNT` file will be an app-managed package. The game is not known to load `.TNT` directly.
+- A `.TNT` file is an app-managed package. The game is not known to load `.TNT` directly, and building one applies nothing.
 - See [ROADMAP.md](docs/ROADMAP.md) for the complete staged plan and acceptance gates.
 
