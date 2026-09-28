@@ -32,8 +32,9 @@ These apply to every task. Copy them verbatim into each task dispatch.
 - LF line endings in the index, no BOM, trailing newline. Policy is `.gitattributes` as
   `* text=auto eol=lf`.
 - No XML doc comments. Explain intent in ordinary `//` comments where a comment earns its place.
-- No LINQ in `Gizmo86.Core` production code unless an existing neighbouring file already uses it.
-  (`Gizmo86.Cli/Program.cs` does use LINQ, so CLI code may.)
+- `System.Linq` may be used in the new `Gizmo86.Core.Packages` namespace and in
+  `Gizmo86.Cli`, which is collection-oriented and BCL-only. The existing hot decode paths
+  (`Textures/**`) stay span-and-loop based and are not touched by this work.
 - Stage files by explicit path. Never `git add -A`.
 - Commit messages are lowercase, imperative, and follow the existing pattern
   (`feat(core): ...`, `fix(core): ...`, `docs: ...`).
@@ -168,10 +169,13 @@ public class ModManifestTests
     [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg")]  // not hex
     public void RejectsMalformedHashes(string malformed)
     {
+        // The malformed value goes INTO the manifest, so the throw comes from the guard under
+        // test. Building a manifest of valid hashes and asserting a throw would fail for the
+        // wrong reason.
         var error = Assert.Throws<ModPackageException>(() => ModManifestValidator.Validate(
-            Manifest(assets: [new ModAssetEntry("textures", "quickclaw_body", Hash, OtherHash, ModPackage.PayloadEntryName(OtherHash))])));
+            Manifest(assets: [new ModAssetEntry("textures", "quickclaw_body", malformed, OtherHash, ModPackage.PayloadEntryName(OtherHash))])));
         Assert.Contains("originalSha256", error.Message);
-        Assert.IsType<ModPackageException>(error);
+        Assert.Contains(malformed, error.Message);
 
         // And directly against the shared predicate, which every guard uses.
         Assert.False(ModManifestValidator.IsSha256Hex(malformed));
@@ -723,8 +727,8 @@ public class ModPackageWriterTests : IDisposable
         using ZipArchive archive = ZipFile.OpenRead(_path);
         List<ZipArchiveEntry> entries = archive.Entries.ToList();
 
-        Assert.Equal(ModPackage.ManifestEntryName, entries[0].FullName);
-        Assert.Equal(entries.Count, entries.Count);
+        // The manifest first, then exactly the payloads for the two assets.
+        Assert.Equal(3, entries.Count);
         Assert.Equal("manifest.json", entries[0].FullName);
 
         string[] names = entries.Select(e => e.FullName).ToArray();
@@ -751,8 +755,11 @@ public class ModPackageWriterTests : IDisposable
 
         ModManifest manifest = ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(), assets);
 
+        // Sorted regardless of the order the caller supplied. The determinism proof is the
+        // byte-identical facts above, not this one: records holding IReadOnlyList members do not
+        // compare equal across instances, so manifest equality is not the right assertion here.
         Assert.Equal(["textures/apple", "textures/zebra"], manifest.Assets.Select(a => a.Category + "/" + a.Name).ToArray());
-        Assert.Equal(manifest, ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(), assets));
+        Assert.Equal(["textures.arc"], manifest.SupportedGame.Archives.Select(a => a.Name).ToArray());
     }
 
     [Fact]
@@ -999,7 +1006,10 @@ public class ModPackageReaderTests : IDisposable
 
         ModPackageContents contents = ModPackageReader.Read(_path);
 
-        Assert.Equal(written, contents.Manifest);
+        // Compared as serialised bytes, not as records: a record holding IReadOnlyList members
+        // does not compare equal across instances, so record equality would fail for a reason
+        // that has nothing to do with the reader.
+        Assert.Equal(ModManifestJson.Serialize(written), ModManifestJson.Serialize(contents.Manifest));
         Assert.Equal(Bytes(2, 16), contents.PayloadFor(written.Assets[0]));
         Assert.Equal(Bytes(4, 24), contents.PayloadFor(written.Assets[1]));
     }
@@ -1260,7 +1270,6 @@ public static class ModPackageReader
             {
                 if (entry.FullName == ModPackage.ManifestEntryName)
                     continue;
-                string name = entry.FullName.Substring(ModPackage.PayloadDirectory.Length);
                 if (!referenced.Contains(entry.FullName))
                     throw new ModPackageException($"The package contains '{entry.FullName}', which the manifest does not reference.");
             }
