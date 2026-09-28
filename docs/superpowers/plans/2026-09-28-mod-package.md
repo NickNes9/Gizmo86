@@ -324,7 +324,7 @@ public static class ModManifestValidator
             RequireText(archive.Name, "supportedGame.archives[].name");
             if (archive.Length < 0)
                 throw new ModPackageException($"The archive '{archive.Name}' has a negative length {archive.Length}.");
-            RequireHash(archive.Sha256, $"supportedGame.archives['{archive.Name}'].sha256");
+            RequireHash(archive.Sha256, $"supportedGame.archives[].sha256");
         }
 
         foreach (ModAssetEntry asset in manifest.Assets)
@@ -404,15 +404,42 @@ git commit -m "feat(core): add the mod package manifest and its field validation
 - Create: `src/Gizmo86.Core/Packages/ModManifestJson.cs`
 - Test: `src/Gizmo86.Core.Tests/ModManifestJsonTests.cs`
 
+**Note (carried from Task 1's review - the scanner emits UPPERCASE hex):** `GameInstallScanner.Hash`
+(`src/Gizmo86.Core/GameInstallScanner.cs:41`) returns `Convert.ToHexString(...)`, which is
+uppercase, and `GameInstallSnapshot.ExecutableSha256` / `IndexSha256` / `ArchiveSnapshot.Sha256` carry
+that casing. The manifest requires 64 **lowercase** hex, so fingerprint data must be lowercased where
+it enters the package - in Task 5's `PackageBuild`, and in any test that builds a fingerprint from the
+scanner. The lowercase rule itself is the format's contract and does not change: widening
+`IsSha256Hex` to accept uppercase would let a hash field and its derived payload path disagree in
+case, which is the ambiguity the rule exists to prevent. Copying scanner output in verbatim would make
+every real package fail validation.
+
 **Interfaces:**
-- Consumes: `ModManifest`, `ModPackage.SchemaVersion` (Task 1).
+- Consumes: `ModManifestJson`, `ModPackage.SchemaVersion` (Task 1).
 - Produces:
   - `public static class ModManifestJson` with
     `public static byte[] Serialize(ModManifest manifest)` returning UTF-8 compact bytes, and
     `public static ModManifest Deserialize(ReadOnlySpan<byte> json)` throwing
-    `ModPackageException` on malformed JSON or an unsupported `schemaVersion`.
+    `ModPackageException` on malformed JSON, on an unsupported `schemaVersion`, **or on any null
+    where a collection or string is required** (see the null ruling below).
   - `public static JsonSerializerOptions Options` - camelCase, not indented, no escaping of
     non-ASCII. Internal callers only, exposed for tests that assert the exact byte layout.
+
+**Null handling (ruled during Task 1's review, binding on this task):** `ModManifestValidator`
+dereferences `Assets` and `Archives`, and `IsSha256Hex` reads `value.Length`, with no null guards,
+because their parameters are non-nullable under `<Nullable>enable</Nullable>`. A JSON manifest can
+still say `"assets": null`. The spec promises every rejection is a `ModPackageException` and that no
+case is a generic failure, and an unhandled `NullReferenceException` on hostile input would break that
+and surface to a user as a stack trace. So `Deserialize` is where the boundary is repaired, and it is
+repaired by **normalising, not by widening signatures**: a null `assets`, `dependencies`, `conflicts`
+or `archives` becomes an empty collection, and a null `title`, `author`, `version` or hash becomes an
+empty string, so every downstream guard sees a well-formed value and throws `ModPackageException`
+naming the field. `IsSha256Hex` keeps its non-nullable signature - making it nullable would conflate
+"field absent" with "field malformed" and change a signature six tasks are written against.
+
+Add a fact proving it: a manifest with `"assets": null` and one with `"title": null` must each throw
+`ModPackageException`, not `NullReferenceException`. Assert the type, since that distinction is the
+whole point.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -524,6 +551,31 @@ public class ModManifestJsonTests
         var error = Assert.Throws<ModPackageException>(() => ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(json)));
         Assert.Contains("schemaVersion 99", error.Message);
     }
+
+    [Fact]
+    public void NormalisesNullCollectionsAndStringsInsteadOfThrowingNullReference()
+    {
+        // A JSON manifest can say "assets": null even though the record's parameters are
+        // non-nullable. The boundary repairs that so every downstream guard sees a well-formed
+        // value, and the spec's promise that every rejection is a ModPackageException holds.
+        const string nullAssets =
+            "{\"schemaVersion\":1,\"title\":\"A\",\"author\":\"B\",\"version\":\"1\"," +
+            "\"supportedGame\":{\"executableSha256\":\"" + Hash + "\",\"indexSha256\":\"" + Hash + "\",\"archives\":[]}," +
+            "\"assets\":null,\"dependencies\":[],\"conflicts\":[]}";
+        ModManifest fromNullAssets = ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullAssets));
+        Assert.Empty(fromNullAssets.Assets);
+        ModManifestValidator.Validate(fromNullAssets);
+
+        // A null required string is normalised to empty, which the validator then rejects by name
+        // rather than by a NullReferenceException. Asserting the exact exception type is the
+        // point: NullReferenceException here would be the defect this fact exists to prevent.
+        const string nullTitle =
+            "{\"schemaVersion\":1,\"title\":null,\"author\":\"B\",\"version\":\"1\"," +
+            "\"supportedGame\":{\"executableSha256\":\"" + Hash + "\",\"indexSha256\":\"" + Hash + "\",\"archives\":[]}," +
+            "\"assets\":[],\"dependencies\":[],\"conflicts\":[]}";
+        var error = Assert.Throws<ModPackageException>(() => ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullTitle)));
+        Assert.Contains("title", error.Message);
+    }
 }
 ```
 
@@ -585,7 +637,28 @@ public static class ModManifestJson
                 $"The manifest declares schemaVersion {manifest.SchemaVersion}, but this build requires {ModPackage.SchemaVersion}.");
         }
 
-        return manifest;
+        return manifest with
+        {
+            // A JSON manifest can say "assets": null even though the record's parameters are
+            // non-nullable, and the validator has no null guards because the compiler says the
+            // contract is established. Repairing it here rather than widening every signature
+            // means the downstream guards see a well-formed value and throw
+            // ModPackageException naming the field, which is what the spec promises. An empty
+            // string for a null required string is deliberately the same shape as an empty
+            // string, so the existing "required and cannot be blank" guard reports it.
+            SupportedGame = manifest.SupportedGame with
+            {
+                ExecutableSha256 = manifest.SupportedGame.ExecutableSha256 ?? string.Empty,
+                IndexSha256 = manifest.SupportedGame.IndexSha256 ?? string.Empty,
+                Archives = manifest.SupportedGame.Archives ?? [],
+            },
+            Title = manifest.Title ?? string.Empty,
+            Author = manifest.Author ?? string.Empty,
+            Version = manifest.Version ?? string.Empty,
+            Assets = manifest.Assets ?? [],
+            Dependencies = manifest.Dependencies ?? [],
+            Conflicts = manifest.Conflicts ?? [],
+        };
     }
 }
 ```
@@ -1800,7 +1873,80 @@ git commit -m "docs: record the mod package format and its current status"
 
 ---
 
-## Self-Review
+### Task 8: Validator coverage follow-up
+
+**Files:**
+- Modify: `src/Gizmo86.Core.Tests/ModManifestTests.cs`
+- Modify: `src/Gizmo86.Core/Packages/ModManifest.cs`
+
+**Interfaces:**
+- Consumes: `ModManifest`, `ModManifestValidator` (Task 1).
+- Produces: no new API. This task only closes a coverage gap Task 1's review found.
+
+**Why this task exists.** Task 1's brief prescribed exactly seven facts, so it passed spec
+compliance while leaving seven of the validator's guards with no test at all: deleting any of them
+leaves all ten facts green. The gap was a defect in the plan, not in the implementation, and it could
+not be closed inside Task 1 without failing that task's spec compliance. The validator is the
+manifest's trust boundary, so the gap is closed here.
+
+- [ ] **Step 1: Add a fact per uncovered guard**
+
+Add to `ModManifestTests.cs`, one fact each, every assertion identifying the guard it exercises:
+
+| Guard | Input that must be rejected | Assert message contains |
+| --- | --- | --- |
+| `supportedGame.executableSha256` shape | `ExecutableSha256 = "abc"` | `executableSha256` |
+| `supportedGame.indexSha256` shape | `IndexSha256 = "abc"` | `indexSha256` |
+| `supportedGame.archives[].name` blank | one archive with `Name = " "` | `archives` |
+| negative archive length | one archive with `Length = -1` | `negative length` |
+| `supportedGame.archives[].sha256` shape | one archive with `Sha256 = "abc"` | `sha256` |
+| `assets[].replacementSha256` shape | asset with `ReplacementSha256 = "abc"` | `replacementSha256` |
+| blank `dependencies[]` / `conflicts[]` entry | manifest with `Dependencies = [" "]` | `dependencies` |
+
+The shape-guard facts must keep every other field valid, so the throw is provably from the guard under
+test rather than a neighbouring one. Reuse the existing `Hash` / `OtherHash` constants and the
+existing `Manifest(...)` helper rather than adding new fixtures.
+
+- [ ] **Step 2: Add facts pinning the spec's positive permissions**
+
+The spec permits several things, and nothing currently stops a later change from tightening them into
+rejections. Add one fact covering all three:
+
+- a manifest with **no assets** validates cleanly
+- a manifest with **no archives** validates cleanly
+- an asset whose `name` contains a space, a dot, a comma and an ampersand validates cleanly, and
+  survives a serialise/deserialise round trip byte for byte
+
+The last one is the one that matters most: the real texture tree contains names like
+`b_kg_dirt overlay`, `a_aj_trench_edge.no_alpha` and `objects, dirigible, balloon`, and a future
+character whitelist on `name` would break every real package.
+
+- [ ] **Step 3: Name the offending archive in its hash message**
+
+`ModManifest.cs` currently labels the archive hash guard `supportedGame.archives[].sha256`, while the
+blank-name guard two lines above already interpolates the archive's name. When there are twenty
+archives, `[].sha256` does not say which one is malformed. Change the label to
+`supportedGame.archives['{archive.Name}'].sha256` so both guards name the archive. Check no test
+asserts the old label; if one does, update it in this task, and say so in your report.
+
+- [ ] **Step 4: Run the tests**
+
+Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj --filter "FullyQualifiedName~ModManifestTests"`
+
+Expected: PASS with 8 more facts than Task 1 left behind.
+
+Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj`
+
+Expected: all pass, 0 warnings.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/Gizmo86.Core.Tests/ModManifestTests.cs src/Gizmo86.Core/Packages/ModManifest.cs
+git commit -m "test(core): cover every manifest validation guard"
+```
+
+---
 
 **Spec coverage.** Every section of the spec maps to a task: decisions table is realised in Tasks 1,
 3 and 5; architecture and the dependency rule in Task 1; layout and `PayloadEntryName` in Task 1 and
