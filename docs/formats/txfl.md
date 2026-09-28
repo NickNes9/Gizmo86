@@ -203,10 +203,12 @@ shipped file has such a shape: all 1,703 decode.
   three-colour mode whose fourth entry, index 3, is fully transparent (alpha 0).
   Endpoints are RGB565 expanded by exact bit replication — `(v << 3) | (v >> 2)`
   for each 5-bit channel, `(v << 2) | (v >> 4)` for the 6-bit green — which
-  reproduces the stored bits with nothing discarded. The only truncating division
-  is in the two interpolated entries, `(2*c0 + c1) / 3` and `(c0 + 2*c1) / 3` in
-  8-bit space. The encoder reproduces that expansion and those divisions exactly,
-  which is what makes it a fixed point of its own decode.
+  reproduces the stored bits with nothing discarded. The truncating divisions are
+  all in the interpolated entries: `(2*c0 + c1) / 3` and `(c0 + 2*c1) / 3` in the
+  four-colour mode, plus the midpoint `(c0 + c1) / 2` that fills entry 2 in the
+  three-colour mode - all in 8-bit space. The encoder reproduces that expansion
+  and those divisions exactly, which is what makes it a fixed point of its own
+  decode.
 - **DXT3 carries explicit 4-bit alpha** in the leading 8 bytes of each block,
   LSB-first: even-numbered pixels take the low nibble of `byte[i/2]`, odd ones
   the high nibble. A nibble is expanded to 8 bits by `nibble * 17`. The trailing
