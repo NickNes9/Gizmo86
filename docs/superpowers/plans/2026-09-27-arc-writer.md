@@ -1048,9 +1048,15 @@ public class ArcRebuildParityTests
     [Fact]
     public void AHandBuiltArchiveRebuildsIdentically()
     {
+        // A hand-built archive that must rebuild byte-identically has to be exactly what
+        // the writer produces at blockSize 2048. The writer lays alpha at roundUp(4, 2048)
+        // = 2048, beta at roundUp(2053, 2048) = 4096, and the table at 4100. The header is
+        // the byte offset of the table, not of the first payload: earlier drafts put
+        // U32(4096) here with a 4092 pad, pointing the reader at "alpha" itself, which
+        // decodes as an entry count of 1,752,198,241 and is rejected before parity runs.
         byte[] original = ArcBytes.Concat(
-            ArcBytes.U32(4096),
-            new byte[4092],                       // padding to blockSize 2048
+            ArcBytes.U32(4100),
+            new byte[2044],                       // padding to blockSize 2048, alpha at 2048
             "alpha"u8.ToArray(),
             new byte[2043],                       // padding to the second payload
             "beta"u8.ToArray(),
@@ -1088,8 +1094,12 @@ public class ArcRebuildParityTests
     public void TheWrongBlockSizeIsReportedAsADifference()
     {
         // The point of the gate: a writer fed the wrong block size must not pass silently.
+        // The original is a valid blockSize-64 archive: alpha at roundUp(4, 64) = 64, table
+        // at 69, and the header names the table offset (69), never the payload offset. The
+        // same header-field slip as the ident test would point the reader at "alpha" and
+        // decode it as a billion-entry table instead of exercising the gate.
         byte[] original = ArcBytes.Concat(
-            ArcBytes.U32(64),
+            ArcBytes.U32(69),
             new byte[60],
             "alpha"u8.ToArray(),
             ArcBytes.I32(1),
