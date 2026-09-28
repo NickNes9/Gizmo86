@@ -32,7 +32,7 @@ A pure function in `Gizmo86.Core` that classifies the leading bytes of a file or
   - **TXFL texture**: bytes start `"TXFL"` (0x4C465854 LE). Reuse `TxflHeader.Parse` so dimension/format/interior-name detail matches the codec exactly. A TXFL-magic payload that fails `TxflHeader.Parse` still reports `Kind=Texture, Name="TXFL texture"` with the parse error as `Detail`, so a damaged texture is never mislabeled as generic data.
   - **PNG image**: bytes start the 8-byte PNG signature (`89 50 4E 47 0D 0A 1A 0A`).
   - Everything else: `Kind=Unknown, Name="data"`.
-- The detector gives a **probe length** of 32 bytes (4 + name byte + 20 + slack for a full TXFL header parse). It never reads a whole file; callers pass a bounded lead-buffer they already read.
+- The detector gives a **probe length** of 256 bytes (the TXFL header layout is magic + NUL-terminated name + 20 fixed bytes; 256 covers names up to 231 bytes, comfortably beyond the game's real ~14–19 byte names, while still being a bounded probe). It never reads a whole file; callers pass a bounded lead-buffer they already read.
 
 ### Desktop — light MVVM (new structure, no new packages)
 
