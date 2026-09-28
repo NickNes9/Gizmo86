@@ -18,14 +18,29 @@ public sealed class GameArchiveLookup : IDisposable
 
     public GameArchiveLookup(IReadOnlyList<(string Name, string Path)> archives)
     {
-        foreach ((string name, string path) in archives)
+        try
         {
-            // The game truncates archive names to eight characters, so the category a recipe uses
-            // may be the truncated stem. Both the bare stem and the full file name are accepted
-            // rather than deriving one from the other.
-            _archiveNames.Add(name);
-            _files[name] = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            _readers[name] = new ArcArchiveReader(_files[name]);
+            foreach ((string name, string path) in archives)
+            {
+                // The game truncates archive names to eight characters, so the category a recipe
+                // uses may be the truncated stem. Both the bare stem and the full file name are
+                // accepted rather than deriving one from the other.
+                _archiveNames.Add(name);
+                _files[name] = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                _readers[name] = new ArcArchiveReader(_files[name]);
+            }
+        }
+        catch
+        {
+            // A partially-constructed object is never handed to a caller, so Dispose is
+            // unreachable on the failure path and IDisposable's promise - no handle outlives
+            // the object - would hold only when construction succeeded. That is not a corner
+            // case here: the CLI opens every archive the game has from one call, so a single
+            // missing or unreadable .arc would strand nineteen handles for the life of the
+            // process. Closing what was opened and letting the original exception out is the
+            // only thing a caller can be told, because there is no reference to dispose with.
+            Dispose();
+            throw;
         }
     }
 

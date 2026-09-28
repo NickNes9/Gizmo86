@@ -142,20 +142,31 @@ public class ModPackageWriterTests : IDisposable
         // The other sorted array. Every fact in this file uses a one-archive fingerprint, so with
         // a single archive this sort could be deleted outright and the suite would still be green
         // - which is why it gets its own fact rather than a line in the one above.
+        //
+        // "Splash.arc" is in the fixture to pin the COMPARER and not just the ordering. All three
+        // original names began with a lowercase letter, so Ordinal and OrdinalIgnoreCase produced
+        // the same array and the fact could not tell them apart. This is the one place the
+        // scanner's order and the writer's order can disagree: GameInstallScanner enumerates the
+        // data directory with OrdinalIgnoreCase and this writer sorts with Ordinal, so on a real
+        // install - which has Splash.arc among otherwise-lowercase names - the two produce
+        // different arrays and the difference has to be absorbed by this sort rather than by
+        // which comparer somebody happened to pick. It is red if the comparer becomes
+        // OrdinalIgnoreCase, which is what makes the fixture's capital S load-bearing.
         var fingerprint = new ModGameFingerprint(
             Hash,
             Hash,
             [
                 new ModArchiveFingerprint("textures.arc", 10, Hash),
                 new ModArchiveFingerprint("animatio.arc", 20, Hash),
-                new ModArchiveFingerprint("characte.arc", 30, Hash),
+                new ModArchiveFingerprint("Splash.arc", 30, Hash),
+                new ModArchiveFingerprint("characte.arc", 40, Hash),
             ]);
 
         var assets = new[] { new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8)) };
         ModManifest manifest = ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", fingerprint, assets);
 
         Assert.Equal(
-            ["animatio.arc", "characte.arc", "textures.arc"],
+            ["Splash.arc", "animatio.arc", "characte.arc", "textures.arc"],
             manifest.SupportedGame.Archives.Select(a => a.Name).ToArray());
     }
 

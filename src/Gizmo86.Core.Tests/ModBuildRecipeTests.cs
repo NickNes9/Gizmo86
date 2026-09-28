@@ -24,8 +24,6 @@ public class ModBuildRecipeTests : IDisposable
         }
     }
 
-    private const string Hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
     [Fact]
     public void LoadsARecipe()
     {
@@ -83,6 +81,111 @@ public class ModBuildRecipeTests : IDisposable
     public void RejectsARecipeWithNoAssets()
     {
         File.WriteAllText(_path, """{ "title": "A", "author": "B", "version": "1", "assets": [] }""");
-        Assert.Throws<ModPackageException>(() => ModBuildRecipeJson.Load(_path));
+
+        var error = Assert.Throws<ModPackageException>(() => ModBuildRecipeJson.Load(_path));
+
+        Assert.Contains("lists no assets", error.Message);
+    }
+
+    [Fact]
+    public void RejectsARecipeWhoseAssetsArrayIsNull()
+    {
+        File.WriteAllText(_path, """{ "title": "A", "author": "B", "version": "1", "assets": null }""");
+
+        var error = Assert.Throws<ModPackageException>(() => ModBuildRecipeJson.Load(_path));
+
+        // "assets": null is leniency, not an error: System.Text.Json hands the record's positional
+        // constructor a null, and the boundary normalises it to an empty collection exactly as
+        // ModManifestJson.Deserialize does for a manifest. The empty-collection guard then reports
+        // it. What this fact pins is that the shape is a ModPackageException naming the field
+        // rather than a NullReferenceException, which is what recipe.Assets.Count threw before.
+        Assert.Contains("lists no assets", error.Message);
+    }
+
+    [Fact]
+    public void RejectsARecipeWithANullAssetEntry()
+    {
+        File.WriteAllText(_path, """{ "title": "A", "author": "B", "version": "1", "assets": [null] }""");
+
+        var error = Assert.Throws<ModPackageException>(() => ModBuildRecipeJson.Load(_path));
+
+        // A null ELEMENT is a different statement from a null collection and is refused rather
+        // than normalised, because substituting an empty record would report a blank category for
+        // an asset the author never wrote. Both halves are asserted: "null entry" is what
+        // distinguishes this from the leniency above, and the index is what tells the author
+        // which entry to delete.
+        Assert.Contains("null entry at index 0", error.Message);
+    }
+
+    [Fact]
+    public void RejectsAnUnknownAssetProperty()
+    {
+        File.WriteAllText(_replacementOne, "not a real txfl");
+        string replacement = JsonSerializer.Serialize(_replacementOne);
+
+        File.WriteAllText(_path, $$"""
+            {
+              "title": "A", "author": "B", "version": "1",
+              "assets": [ { "category": "textures", "name": "x", "replacements": {{replacement}} } ]
+            }
+            """);
+
+        var error = Assert.Throws<ModPackageException>(() => ModBuildRecipeJson.Load(_path));
+
+        // The typo is "replacements", which differs from "replacement" by more than case, so no
+        // amount of case-insensitive matching can make this property a known one - the fact is
+        // not satisfiable by the case-insensitivity the neighbouring fact pins. Naming the
+        // property is the whole content of the message: unrecognised, this recipe loaded
+        // cleanly and produced a package with no assets in it.
+        Assert.Contains("replacements", error.Message);
+    }
+
+    [Fact]
+    public void RejectsAnUnknownRecipeProperty()
+    {
+        File.WriteAllText(_replacementOne, "not a real txfl");
+        string replacement = JsonSerializer.Serialize(_replacementOne);
+
+        File.WriteAllText(_path, $$"""
+            {
+              "title": "A", "author": "B", "version": "1",
+              "assets": [ { "category": "textures", "name": "x", "replacement": {{replacement}} } ],
+              "notes": "a comment I forgot to delete"
+            }
+            """);
+
+        var error = Assert.Throws<ModPackageException>(() => ModBuildRecipeJson.Load(_path));
+
+        // The same rule at the outer object, which is a different type in the framework's mapper
+        // and so a separate path through the same option. The rest of the recipe is valid on
+        // purpose: with the rejection removed this loads successfully and the fact fails on no
+        // exception at all, rather than passing against some other guard's message by accident.
+        Assert.Contains("notes", error.Message);
+    }
+
+    [Fact]
+    public void AcceptsRecipePropertiesInAnyCasing()
+    {
+        File.WriteAllText(_replacementOne, "not a real txfl");
+        string replacement = JsonSerializer.Serialize(_replacementOne);
+
+        File.WriteAllText(_path, $$"""
+            {
+              "Title": "A mod", "AUTHOR": "Someone", "Version": "1.0.0",
+              "Assets": [ { "Category": "textures", "Name": "x", "Replacement": {{replacement}} } ]
+            }
+            """);
+
+        ModBuildRecipe recipe = ModBuildRecipeJson.Load(_path);
+
+        // The deliberate half of the unknown-property decision. A recipe is a local file the
+        // modder just typed, so "Title" for "title" is a person being consistent with themselves
+        // rather than a hazard, and refusing it would buy nothing. Together with the two facts
+        // above this pins both halves: unknown names are refused, differently-cased known names
+        // are not.
+        Assert.Equal("A mod", recipe.Title);
+        Assert.Equal("Someone", recipe.Author);
+        Assert.Equal("1.0.0", recipe.Version);
+        Assert.Equal(_replacementOne, Assert.Single(recipe.Assets).Replacement);
     }
 }

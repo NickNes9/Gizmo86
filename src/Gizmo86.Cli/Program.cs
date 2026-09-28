@@ -538,7 +538,8 @@ int PackageBuild(string outputPath, string gameDirectory, string recipePath)
 
         var assets = new List<ModPackageAsset>();
         // ArchiveSnapshot carries no path, so the name and path are projected here, where the
-        // scanner already resolved where `data` lives. The lookup must not assume that layout.
+        // scanner already resolved where `data` lives. GameArchiveLookup itself is handed paths
+        // and knows nothing about the layout; "data" is this file's knowledge, not the lookup's.
         var archiveFiles = snapshot.Archives
             .Select(archive => (archive.Name, Path.Combine(snapshot.GameDirectory, "data", archive.Name)))
             .ToArray();
@@ -554,7 +555,11 @@ int PackageBuild(string outputPath, string gameDirectory, string recipePath)
         Console.WriteLine($"{Path.GetFileName(outputPath)}: built {assets.Count} asset(s), {new FileInfo(outputPath).Length} bytes");
         return 0;
     }
-    catch (Exception error) when (error is ModPackageException or IOException or UnauthorizedAccessException or ArgumentException)
+    // ArcFormatException is listed because GameArchiveLookup is the only thing on this path that
+    // can throw it, and nothing else in the list covers it: it derives from Exception directly,
+    // so a damaged .arc printed a stack trace while all four pre-existing arc handlers in this
+    // file handled it in one line. Catching the base also covers ArcDuplicateEntryException.
+    catch (Exception error) when (error is ModPackageException or ArcFormatException or IOException or UnauthorizedAccessException or ArgumentException)
     {
         Console.Error.WriteLine(error.Message);
         return 1;
@@ -575,7 +580,11 @@ int PackageInspect(string packagePath)
 
         return 0;
     }
-    catch (Exception error) when (error is ModPackageException or IOException or UnauthorizedAccessException or ArgumentException)
+    // ArcFormatException is carried here for the same reason as in PackageBuild: both handlers
+    // are the package verbs, and a package input is a file a user can be handed, so the two
+    // verbs should not differ in which failures are reported as messages. Nothing on the read
+    // path throws it today.
+    catch (Exception error) when (error is ModPackageException or ArcFormatException or IOException or UnauthorizedAccessException or ArgumentException)
     {
         Console.Error.WriteLine($"{Path.GetFileName(packagePath)}: {error.Message}");
         return 1;

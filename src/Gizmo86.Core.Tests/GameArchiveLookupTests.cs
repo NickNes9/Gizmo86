@@ -72,6 +72,29 @@ public class GameArchiveLookupTests : IDisposable
         Assert.Equal("second payload", Encoding.ASCII.GetString(lookup.ReadOriginal("textures", "quickclaw_claw")));
     }
 
+    [Fact]
+    public void ReleasesEveryArchiveItOpenedWhenConstructionFails()
+    {
+        string first = WriteArchive("textures.arc", ("quickclaw_body", "original bytes"));
+        string absent = Path.Combine(Path.GetTempPath(), $"absent_{Guid.NewGuid():N}.arc");
+
+        Assert.Throws<FileNotFoundException>(() =>
+            new GameArchiveLookup([("textures.arc", first), ("absent.arc", absent)]));
+
+        // The constructor failed on the second archive, so Dispose was never reachable: a
+        // partially-constructed object is never handed to a caller, so there is no reference to
+        // dispose with and nothing else will ever close these handles. Both checks below are
+        // denied on Windows while the first archive is still open - the exclusive reopen is a
+        // sharing violation and the delete is refused - so either one failing is the leak. Before
+        // the fix both threw IOException; the CLI opens all twenty game archives from a single
+        // call, so that is twenty stranded handles rather than one.
+        using (FileStream reopened = new(first, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Assert.True(reopened.CanRead);
+
+        File.Delete(first);
+        Assert.False(File.Exists(first));
+    }
+
     // Block size 1, because that is what textures.arc uses: the eleven byte-tight containers
     // carry no padding at all, and only audiostr (2048), datasets (4096), samples (4) and
     // sounds (64) are padded. 2048 is audiostr's value, so writing a textures.arc fixture
