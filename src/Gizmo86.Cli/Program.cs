@@ -555,10 +555,11 @@ int PackageBuild(string outputPath, string gameDirectory, string recipePath)
         Console.WriteLine($"{Path.GetFileName(outputPath)}: built {assets.Count} asset(s), {new FileInfo(outputPath).Length} bytes");
         return 0;
     }
-    // ArcFormatException is listed because GameArchiveLookup is the only thing on this path that
-    // can throw it, and nothing else in the list covers it: it derives from Exception directly,
-    // so a damaged .arc printed a stack trace while all four pre-existing arc handlers in this
-    // file handled it in one line. Catching the base also covers ArcDuplicateEntryException.
+        // ArcFormatException is listed because GameArchiveLookup is the only thing on this path that
+        // can throw it, and nothing else in the list covers it: it derives from Exception directly,
+        // so a damaged .arc printed a stack trace while the five pre-existing catch sites naming
+        // it - across the arc list, verify and rebuild verbs - each handled it in one line.
+        // Catching the base also covers ArcDuplicateEntryException.
     catch (Exception error) when (error is ModPackageException or ArcFormatException or IOException or UnauthorizedAccessException or ArgumentException)
     {
         Console.Error.WriteLine(error.Message);

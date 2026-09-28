@@ -95,6 +95,23 @@ public class GameArchiveLookupTests : IDisposable
         Assert.False(File.Exists(first));
     }
 
+    [Fact]
+    public void RefusesTwoArchivesWhoseNamesDifferOnlyByCase()
+    {
+        // Unreachable on Windows and macOS, where one directory cannot hold both names. Linux
+        // allows it, and this repo targets Linux. Without the guard the second assignment replaces
+        // the first, so a category in both resolves to whichever opened last - the wrong bytes,
+        // silently - and the displaced stream is dropped from _files, so Dispose never closes it.
+        // The two failures are one line of code, and this fact is the only thing that sees them.
+        string lower = WriteArchive("dup.arc", ("alpha", "from lower"), ("beta", "lower only"));
+        string upper = WriteArchive("DUP.arc", ("alpha", "from upper"), ("gamma", "upper only"));
+
+        var error = Assert.Throws<ModPackageException>(() => new GameArchiveLookup([("dup.arc", lower), ("DUP.arc", upper)]));
+
+        Assert.Contains("DUP.arc", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("case", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     // Block size 1, because that is what textures.arc uses: the eleven byte-tight containers
     // carry no padding at all, and only audiostr (2048), datasets (4096), samples (4) and
     // sounds (64) are padded. 2048 is audiostr's value, so writing a textures.arc fixture

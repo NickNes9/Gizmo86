@@ -25,6 +25,21 @@ public sealed class GameArchiveLookup : IDisposable
                 // The game truncates archive names to eight characters, so the category a recipe
                 // uses may be the truncated stem. Both the bare stem and the full file name are
                 // accepted rather than deriving one from the other.
+                //
+                // The dictionaries above compare case-insensitively so that any casing of a
+                // category resolves, which makes two names differing only by case the same key.
+                // Windows and macOS cannot hold both in one directory, but Linux can, and there
+                // the second assignment would silently replace the first: a category present in
+                // both would return the wrong archive's bytes, and the displaced stream would be
+                // dropped from _files, so Dispose would never close it. That is precisely the
+                // silent-wrong-bytes answer and the stranded handle this class exists to prevent,
+                // so a collision is refused rather than resolved.
+                if (_files.ContainsKey(name))
+                {
+                    throw new ModPackageException(
+                        $"Two archives are named '{name}' when case is ignored, so a category cannot be resolved to one of them.");
+                }
+
                 _archiveNames.Add(name);
                 _files[name] = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
                 _readers[name] = new ArcArchiveReader(_files[name]);

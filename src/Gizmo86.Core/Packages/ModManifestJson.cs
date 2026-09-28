@@ -12,6 +12,12 @@ namespace Gizmo86.Core.Packages;
 // number formatting can vary between machines.
 public static class ModManifestJson
 {
+    // UnmappedMemberHandling is deliberately absent: unknown properties are ignored so a producer
+    // can add fields for a later Gizmo86 without this reader refusing the package, with
+    // schemaVersion as the gate that says whether it understands them. ModBuildRecipeJson does the
+    // opposite, because a recipe is a local file with no version field - see the note there. Do
+    // not "make these consistent" without reading both: the two inputs have the same JSON shape
+    // and opposite trust models.
     public static JsonSerializerOptions Options { get; } = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
