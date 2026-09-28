@@ -2592,8 +2592,20 @@ git commit -m "test(core): verify a packaged texture still decodes"
 ### Task 7: Documentation
 
 **Files:**
+- Create: `docs/formats/tnt.md`
 - Modify: `docs/ROADMAP.md` (section 2 verified-starting-point bullet, section 6 ticket 5)
-- Modify: `README.md` (Current state, the run-command block)
+- Modify: `README.md` (Current state, the run-command block, the format-docs list if it has one)
+
+**Note (added by the controller, Task 7): a format doc is in scope.** The repo documents every format
+it implements - `docs/formats/arc.md` and `docs/formats/txfl.md` - and this task's format carries at
+least as much detail a user needs: the manifest schema and every field rule, the four determinism
+controls, the entry layout, the rejection list, and the exit codes. Without it, the only description
+of `.TNT` a modder can find is a superpowers planning document, which is the wrong place to look and
+not something to point at. Write `docs/formats/tnt.md` from
+`docs/superpowers/specs/2026-09-28-mod-package-design.md`, covering what a user needs to build and
+inspect a package, and following the shape of the existing two format docs. **State plainly that no
+installer exists and no asset type is replaceable.** If either existing format doc has a house
+structure, match it.
 
 **Interfaces:**
 - Consumes: nothing.
@@ -2633,16 +2645,25 @@ has not run.
 
 Run: `git status --short`
 
-Expected: only `docs/ROADMAP.md` and `README.md` modified. Nothing else.
+Expected: only `docs/formats/tnt.md`, `docs/ROADMAP.md` and `README.md`. Nothing else.
 
 Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj`
 
-Expected: all pass.
+Expected: all pass - 299 passed, 0 skipped. **Report the skipped count explicitly**; a live test
+that silently skips reads as a pass and this plan has been bitten by that shape before.
 
 ```bash
-git add docs/ROADMAP.md README.md
+git add docs/formats/tnt.md docs/ROADMAP.md README.md
 git commit -m "docs: record the mod package format and its current status"
 ```
+
+**Before committing, verify every factual claim the docs make against the code rather than against
+this plan.** In particular: that the four determinism controls are exactly the four the writer
+applies, that the rejection list matches what `ModPackageReader` and `ModManifestValidator` actually
+reject, and that the exit codes match the two CLI handlers. This plan has carried at least seven
+false claims about its own codebase, every one of them caught downstream by an implementer or a
+reviewer reading the real source - so a documentation task is precisely where another one is most
+likely, and where it does the most damage, because a documented falsehood is believed.
 
 ---
 
