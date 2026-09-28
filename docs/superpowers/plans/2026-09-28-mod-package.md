@@ -437,9 +437,12 @@ empty string, so every downstream guard sees a well-formed value and throws `Mod
 naming the field. `IsSha256Hex` keeps its non-nullable signature - making it nullable would conflate
 "field absent" with "field malformed" and change a signature six tasks are written against.
 
-Add a fact proving it: a manifest with `"assets": null` and one with `"title": null` must each throw
-`ModPackageException`, not `NullReferenceException`. Assert the type, since that distinction is the
-whole point.
+Add a fact proving it: a manifest with `"assets": null` deserialises to empty collections and
+validates cleanly; a manifest with `"title": null` deserialises to an empty string and is then
+rejected **by `ModManifestValidator.Validate`**, which names the field. `Deserialize` normalises and
+returns - it does not validate fields, and the fact is written to reflect that separation rather than
+expecting deserialisation to reject a field it only repairs. Assert the exception **type**, since a
+`NullReferenceException` in place of `ModPackageException` is the defect these facts exist to prevent.
 
 - [ ] **Step 1: Write the failing tests**
 
