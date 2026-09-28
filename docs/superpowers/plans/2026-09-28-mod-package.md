@@ -1032,6 +1032,25 @@ public class ModPackageWriterTests : IDisposable
         }
     }
 
+    [Fact]
+    public void RecordsRealHashesAndResolvesThePayloadPath()
+    {
+        byte[] original = Bytes(7, 12);
+        byte[] replacement = Bytes(8, 20);
+
+        ModManifest manifest = ModPackageWriter.Build(
+            _path, "A mod", "Someone", "1.0.0", Game(), [new ModPackageAsset("textures", "x", original, replacement)]);
+
+        ModAssetEntry asset = Assert.Single(manifest.Assets);
+        Assert.Equal(HashOf(original), asset.OriginalSha256);
+        Assert.Equal(HashOf(replacement), asset.ReplacementSha256);
+        Assert.Equal(ModPackage.PayloadEntryName(HashOf(replacement)), asset.Payload);
+
+        // The manifest the writer returns is the one it validated, so it must survive the full
+        // validator rather than only the shape checks.
+        ModManifestValidator.Validate(manifest);
+    }
+
     // The end-of-central-directory record has no version-made-by field at all: its layout is a
     // 4-byte signature, two disk numbers, two entry counts, the directory size and offset, and a
     // comment length. The platform byte exists only in the fixed 46-byte header of each
@@ -1252,7 +1271,7 @@ public static class ModPackageWriter
 
 Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj --filter "FullyQualifiedName~ModPackageWriterTests"`
 
-Expected: PASS (6 facts).
+Expected: PASS (8 facts).
 
 Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj`
 
