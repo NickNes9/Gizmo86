@@ -44,6 +44,31 @@ public class ModPackageReaderTests : IDisposable
     }
 
     [Fact]
+    public void ReadsBackAPackageWhoseAssetsShareOnePayload()
+    {
+        // The writer stores identical replacement bytes once, and the validator forces each
+        // asset's payload name to be the entry name for its replacement hash. So two assets with
+        // the same replacement bytes name the same payload by construction - the spec's dedup
+        // shape, not a conflict. This fact is here because a reader that treats a repeated
+        // payload reference as an error rejects the writer's own output, and no other fact in
+        // this file builds a deduplicated package.
+        byte[] shared = Bytes(7, 16);
+        var assets = new[]
+        {
+            new ModPackageAsset("textures", "one", Bytes(1, 8), shared),
+            new ModPackageAsset("textures", "two", Bytes(2, 8), shared),
+        };
+
+        ModManifest written = ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(), assets);
+        ModPackageContents contents = ModPackageReader.Read(_path);
+
+        Assert.Equal(2, contents.Manifest.Assets.Count);
+        Assert.Single(contents.Payloads);
+        Assert.Equal(shared, contents.PayloadFor(contents.Manifest.Assets[0]));
+        Assert.Equal(shared, contents.PayloadFor(contents.Manifest.Assets[1]));
+    }
+
+    [Fact]
     public void RejectsSomethingThatIsNotAZip()
     {
         string path = Path.Combine(Path.GetTempPath(), $"notzip_{Guid.NewGuid():N}.TNT");
@@ -65,15 +90,40 @@ public class ModPackageReaderTests : IDisposable
     [Fact]
     public void RejectsADuplicateManifest()
     {
+        // Two *different* manifests, not two copies of one. Byte-identical copies would prove
+        // only that the count is checked; the case worth protecting is a package offering the
+        // reader a choice between two disagreeing manifests.
         byte[] manifest = ModManifestJson.Serialize(ValidManifest());
+        byte[] other = ModManifestJson.Serialize(ValidManifest() with { Title = "A different mod" });
         string path = Hostile(archive =>
         {
             ModPackageTestZip.AddStored(archive, "manifest.json", manifest);
-            ModPackageTestZip.AddStored(archive, "manifest.json", manifest);
+            ModPackageTestZip.AddStored(archive, "manifest.json", other);
         });
 
         var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(path));
         Assert.Contains("more than one manifest.json", error.Message);
+    }
+
+    [Fact]
+    public void RejectsADuplicatePayloadEntry()
+    {
+        // Two entries with one name. GetEntry honours the first, so without an explicit refusal
+        // which copy is authoritative would be the archive author's choice - the same ambiguity
+        // the duplicate-manifest guard exists to prevent, and the same rule ArcArchiveLayout
+        // applies. The entry bytes are irrelevant: the name check runs before any hash.
+        var manifest = ValidManifest(assets: [new ModAssetEntry("textures", "one", Hash, Hash, ModPackage.PayloadEntryName(Hash))]);
+        byte[] bytes = ModManifestJson.Serialize(manifest);
+        string path = Hostile(archive =>
+        {
+            ModPackageTestZip.AddStored(archive, "manifest.json", bytes);
+            ModPackageTestZip.AddStored(archive, "payloads/" + Hash, Bytes(1, 4));
+            ModPackageTestZip.AddStored(archive, "payloads/" + Hash, Bytes(1, 4));
+        });
+
+        var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(path));
+        Assert.Contains("more than one entry named", error.Message);
+        Assert.Contains("payloads/" + Hash, error.Message);
     }
 
     [Theory]
@@ -139,6 +189,32 @@ public class ModPackageReaderTests : IDisposable
         var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(path));
         Assert.Contains("hash", error.Message);
         Assert.Contains("textures/one", error.Message);
+    }
+
+    [Fact]
+    public void RejectsAPackageWhoseEntryDataIsDamaged()
+    {
+        var assets = new[] { new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 16)) };
+        ModManifest written = ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(), assets);
+        string payload = ModPackage.PayloadEntryName(written.Assets[0].ReplacementSha256);
+
+        // Built by the writer, so the package is valid in every respect and its payload is
+        // referenced - no other guard can produce a failure here, which is what makes the
+        // assertion about the *type* of failure meaningful. Then corrupt it: one entry's central
+        // directory record now claims more compressed bytes than the entry holds, so the archive
+        // still opens, the entry list is still correct, and the damage surfaces only when the
+        // entry's data is read. That is the shape a constructor-only guard cannot catch.
+        ModPackageTestZip.InflateEntryCompressedSizeInCentralDirectory(_path, payload);
+
+        var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(_path));
+        Assert.Contains("ZIP structure is damaged", error.Message);
+
+        // The framework exception is captured rather than leaked, and kept for diagnosis. Pinned
+        // to InvalidDataException deliberately: this fixture is deterministic, and a fact that
+        // stayed vague about which exception arrived would keep passing after the framework
+        // changed underneath it. If this ever fails on a different type, the framework moved and
+        // the guard's `when` filter needs re-checking - that is the fact doing its job.
+        Assert.IsType<InvalidDataException>(error.InnerException);
     }
 
     [Fact]
