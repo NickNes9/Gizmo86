@@ -592,6 +592,7 @@ public class ModManifestJsonTests
 
         var error = Assert.Throws<ModPackageException>(() => ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(json)));
         Assert.Contains("schemaVersion 99", error.Message);
+        Assert.Contains($"this build requires {ModPackage.SchemaVersion}", error.Message);
     }
 
     [Fact]
@@ -758,18 +759,45 @@ public static class ModManifestJson
         // rejects it by name.
         ModGameFingerprint game = manifest.SupportedGame ?? new ModGameFingerprint(string.Empty, string.Empty, []);
 
+        // A null ELEMENT is rejected rather than normalised, and this check comes before any
+        // dereference of an element below. Nulling a collection to empty is defensible leniency -
+        // "assets": null can mean "none" - but [null] is not "no assets", it is "an asset that is
+        // null", and substituting an empty record would make the validator report the wrong
+        // problem. The ?? [] on each side keeps the guard itself safe for the null-collection
+        // shapes that are meant to pass through.
+        if ((manifest.Assets ?? []).Any(asset => asset is null))
+            throw new ModPackageException("The manifest's assets array contains a null entry; every asset must be an object.");
+        if ((game.Archives ?? []).Any(archive => archive is null))
+            throw new ModPackageException("The manifest's supportedGame.archives array contains a null entry; every archive must be an object.");
+
+        // The three hashes reach the validator through RequireHash, which calls IsSha256Hex, which
+        // reads value.Length - so a null one is a NullReferenceException rather than a named
+        // rejection. Every other member is a string reached through RequireText or
+        // string.Equals, both of which are already null-safe, so these three are the whole list.
+        ModAssetEntry[] assets = (manifest.Assets ?? [])
+            .Select(asset => asset with
+            {
+                OriginalSha256 = asset.OriginalSha256 ?? string.Empty,
+                ReplacementSha256 = asset.ReplacementSha256 ?? string.Empty,
+            })
+            .ToArray();
+
+        ModArchiveFingerprint[] archives = (game.Archives ?? [])
+            .Select(archive => archive with { Sha256 = archive.Sha256 ?? string.Empty })
+            .ToArray();
+
         return manifest with
         {
             SupportedGame = game with
             {
                 ExecutableSha256 = game.ExecutableSha256 ?? string.Empty,
                 IndexSha256 = game.IndexSha256 ?? string.Empty,
-                Archives = game.Archives ?? [],
+                Archives = archives,
             },
             Title = manifest.Title ?? string.Empty,
             Author = manifest.Author ?? string.Empty,
             Version = manifest.Version ?? string.Empty,
-            Assets = manifest.Assets ?? [],
+            Assets = assets,
             Dependencies = manifest.Dependencies ?? [],
             Conflicts = manifest.Conflicts ?? [],
         };
