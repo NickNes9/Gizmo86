@@ -102,6 +102,15 @@ if (args.Length == 3 && string.Equals(args[0], "package", StringComparison.Ordin
 if (args.Length >= 2 && args.Length <= 3 && string.Equals(args[0], "classify", StringComparison.OrdinalIgnoreCase))
     return Classify(args[1], args.Length == 3 ? args[2] : null);
 
+// Compares one platform's entry names against another's, and reports what a merged naming would
+// change. The join is exact - it is on storedCrc, which is identical on all four platforms for
+// every entry that exists on both - so "Differing" counts real disagreements rather than lookup
+// misses. This is what lets a browse view label an entry with the best available name and say
+// which platform it came from.
+if (args.Length >= 4 && string.Equals(args[0], "names", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[2], "--against", StringComparison.OrdinalIgnoreCase))
+    return CompareNames(args[1], args.Skip(3).ToArray());
+
 Console.Error.WriteLine("Usage:");
 Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
 Console.Error.WriteLine("  gizmo86 arc list <archive>");
@@ -114,6 +123,7 @@ Console.Error.WriteLine("  gizmo86 texture decode <file> <out.rgba> [<out.ppm>]"
 Console.Error.WriteLine("  gizmo86 texture export <file> <out.png>");
 Console.Error.WriteLine("  gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> [--no-alpha]");
 Console.Error.WriteLine("  gizmo86 classify <file-or-directory> [kind]");
+Console.Error.WriteLine("  gizmo86 names <data-dir> --against <data-dir> [<data-dir> ...]");
 Console.Error.WriteLine("  gizmo86 index list <index.ind>");
 Console.Error.WriteLine("  gizmo86 index verify <index.ind> --against <data-dir>");
 Console.Error.WriteLine("  gizmo86 package build <out.TNT> --game <dir> --recipe <path>");
@@ -614,6 +624,129 @@ int TextureEncode(string inRgba, string outTxfl, string name, string widthArg, s
 // contain a dot, and the archive categories do not name formats - sounds.arc holds cue
 // definitions and datasets.arc holds compound bundles. A directory is swept; a single archive is
 // broken down the same way. An optional second argument restricts the report to one kind.
+static IReadOnlyList<AssetName>? LoadNames(string platform, string dataDirectory, List<string> problems)
+{
+    if (!Directory.Exists(dataDirectory))
+    {
+        problems.Add($"{platform}: {dataDirectory} does not exist, so its names were not read.");
+        return null;
+    }
+
+    var archives = Directory.EnumerateFiles(dataDirectory, "*.arc").OrderBy(path => path, StringComparer.Ordinal).ToArray();
+    if (archives.Length == 0)
+    {
+        problems.Add($"{platform}: no .arc archives in {dataDirectory}, so its names were not read.");
+        return null;
+    }
+
+    var all = new List<IReadOnlyList<AssetName>>();
+    foreach (string path in archives)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            var archive = new ArcArchiveReader(file).Read(Path.GetFileName(path));
+            // The category has to be the canonical name, not the eight-character archive stem:
+            // the per-category platform preference in AssetNameIndex is keyed on "Sounds", and a
+            // stem of "sounds" would miss every lookup and leave the merge to fall back to
+            // whichever tree happened to be listed first.
+            string category = AssetCategory.ForArchiveFileName(path) ?? Path.GetFileNameWithoutExtension(path);
+            all.Add(AssetNameIndex.FromArchive(platform, category, archive));
+        }
+        catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            // The four files carrying an .arc extension without being archives land here, and so
+            // do the early prototype builds whose table predates the retail layout. Neither is a
+            // reason to abandon the comparison.
+            problems.Add($"SKIP {platform}/{Path.GetFileName(path)}: {error.Message}");
+        }
+    }
+
+    if (all.Count == 0)
+    {
+        problems.Add($"{platform}: no archive in {dataDirectory} could be read, so its names were not used.");
+        return null;
+    }
+
+    return all.SelectMany(archive => archive).ToArray();
+}
+
+int CompareNames(string primaryDirectory, string[] otherDirectories)
+{
+    try
+    {
+        var problems = new List<string>();
+        var indexes = new List<IReadOnlyList<AssetName>>();
+
+        IReadOnlyList<AssetName>? primary = LoadNames("PC", primaryDirectory, problems);
+        if (primary is not null) indexes.Add(primary);
+
+        foreach (string directory in otherDirectories)
+        {
+            // Labelled from the folder name rather than asked for, because the caller should not
+            // have to know the preference table's vocabulary to try a tree. An unrecognised label
+            // simply never wins, which is safe: it contributes names and takes none.
+            string platform = PlatformLabelFor(directory);
+            IReadOnlyList<AssetName>? other = LoadNames(platform, directory, problems);
+            if (other is not null) indexes.Add(other);
+        }
+
+        if (indexes.Count < 2)
+        {
+            Console.WriteLine("At least two readable platform trees are needed to compare names.");
+            foreach (string problem in problems) Console.WriteLine($"  {problem}");
+            return 1;
+        }
+
+        IReadOnlyList<AssetName> merged = AssetNameIndex.Merge(indexes);
+        Console.WriteLine($"{merged.Count:N0} assets resolved across {indexes.Count} platform tree(s)\n");
+
+        Console.WriteLine($"{"platform",-8} {"shared",8} {"would change",13} {"won by others",14}");
+        Console.WriteLine($"{"PC",-8} {AssetNameIndex.Compare(indexes, "PC").Shared,8:N0} {AssetNameIndex.Compare(indexes, "PC").Differing,13:N0} {AssetNameIndex.Compare(indexes, "PC").WonByOthers,14:N0}");
+        foreach (string directory in otherDirectories)
+        {
+            string platform = PlatformLabelFor(directory);
+            AssetNameComparison c = AssetNameIndex.Compare(indexes, platform);
+            Console.WriteLine($"{platform,-8} {c.Shared,8:N0} {c.Differing,13:N0} {c.WonByOthers,14:N0}");
+        }
+
+        Console.WriteLine("\nmerged names, by platform:");
+        foreach (var group in merged.GroupBy(a => a.Platform).OrderByDescending(g => g.Count()))
+            Console.WriteLine($"  {group.Key,-6} {group.Count(),7:N0}");
+
+        if (problems.Count > 0)
+        {
+            Console.WriteLine($"\n{problems.Count} note(s):");
+            foreach (string problem in problems.Take(20)) Console.WriteLine($"  {problem}");
+            if (problems.Count > 20) Console.WriteLine($"  and {problems.Count - 20} more not shown");
+        }
+
+        return 0;
+    }
+    catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"{error.Message}");
+        return 1;
+    }
+}
+
+// Names the tree from its folder, which is where the collection keeps the platform. A name that
+// is not recognised is still usable - it just never wins a category, so the preference table
+// stays the single place that decides.
+static string PlatformLabelFor(string directory)
+{
+    // The whole path, not just the last folder: both console trees keep their archives in a
+    // folder called "files", so a last-component match labels the GameCube and the Wii
+    // identically and neither can ever win a category.
+    foreach (string known in new[] { "PS2", "Wii", "GC", "PC" })
+    {
+        if (directory.Contains(known, StringComparison.OrdinalIgnoreCase))
+            return known;
+    }
+
+    return Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+}
+
 int Classify(string target, string? kindFilter)
 {
     try
@@ -762,31 +895,11 @@ int IndexList(string indexPath)
     }
 }
 
-// The game truncates archive names to eight characters, so an index category cannot be turned
-// into a file name by rule: "Animations" is animatio.arc and "Fonts" stays five letters. This is
-// the same kind of empirical per-name table as KnownBlockSizeFor, and IndexVerify reports any
-// category missing from it rather than skipping it, so a category added to a future index shows
-// up as an unmapped entry instead of quietly going unchecked.
-static string? KnownArchiveForCategory(string category) => category switch
-{
-    "Levels" => "levels.arc",
-    "QuickDatas" => "quickdat.arc",
-    "Characters" => "characte.arc",
-    "Models" => "models.arc",
-    "Animations" => "animatio.arc",
-    "Fonts" => "fonts.arc",
-    "Movies" => "movies.arc",
-    "ParticleTypes" => "particle.arc",
-    "Shaders" => "shaders.arc",
-    "Textures" => "textures.arc",
-    "Sounds" => "sounds.arc",
-    "Binaries" => "binaries.arc",
-    "Samples" => "samples.arc",
-    "AudioStreams" => "audiostr.arc",
-    "Scripts" => "scripts.arc",
-    "Datasets" => "datasets.arc",
-    _ => null,
-};
+// The category a recipe or index names, to the archive file that holds it. The game truncates
+// archive names to eight characters, so this cannot be derived - "Animations" is animatio.arc
+// and "Fonts" keeps all five letters. The table is AssetCategory's, shared with the name
+// comparison so the two cannot drift.
+static string? KnownArchiveForCategory(string category) => AssetCategory.ArchiveFileNameFor(category);
 
 int IndexVerify(string indexPath, string dataDirectory)
 {

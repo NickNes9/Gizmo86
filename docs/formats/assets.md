@@ -222,6 +222,9 @@ in short, GameCube for `sounds` and `characte`, Wii for `models`, `animatio` and
 
 Because `storedCrc` is identical across platforms, a CRC-keyed merge is exact
 rather than heuristic, and the editor records which platform each name came from.
+The preference table lives in `AssetNameIndex`, and `gizmo86 names` reports what a
+merge would change — see [Naming, in practice](#naming-in-practice) below for the
+measured result against the real trees.
 
 ## Code
 
@@ -229,7 +232,44 @@ rather than heuristic, and the editor records which platform each name came from
 - `Gizmo86.Core.Assets.AssetKind` — `Unknown`, `Texture`, `Image`, `Model`,
   `Geometry`, `Audio`, `Script`, `Font`, `Data`.
 - `Gizmo86.Core.Indexing.AssetIndexParity` — positional index/archive comparison.
-- `Gizmo86.Core.Archives.AssetNameIndex` — CRC-keyed cross-platform name lookup.
+- `Gizmo86.Core.Indexing.AssetNameIndex` — CRC-keyed name resolution across platforms,
+  with the measured per-category platform preference. The join is exact, so
+  `Compare` reports real disagreements rather than lookup misses.
+- `Gizmo86.Core.Archives.AssetCategory` — the one category/archive table, including
+  the Wii's twice-truncated language variants (`f_datase.arc` is `f_` plus the first
+  six letters of `datasets`).
+- `gizmo86 classify <dir>` — the census above, run against an install.
+- `gizmo86 names <dir> --against <dir> [<dir> ...]` — what a merged naming would
+  change, and which platform each merged name came from.
+
+## Naming, in practice
+
+Run against the PC install, the GameCube and the Wii:
+
+```
+13,616 assets resolved across 3 platform tree(s)
+
+platform   shared  would change  won by others
+PC         13,481           645          5,317
+GC         13,485         3,024         12,115
+Wii        13,401         2,353          9,319
+
+merged names, by platform:
+  PC      8,164
+  Wii     4,082
+  GC      1,370
+```
+
+Two things to read carefully rather than at a glance:
+
+- **"resolved" is fewer than the 16,322 PC entries.** The index is keyed by
+  `storedCrc`, so entries that share one — the `cdcdcdcd` and `ffffffff`
+  placeholders, and any other duplicates — collapse to a single name. That is
+  correct for a name lookup and would be wrong for a count of files.
+- **The per-category preference does real work.** The GameCube wins 1,370 names
+  and the Wii 4,082, against the PC build's 8,164, which is only possible because
+  the preference is per category rather than per platform. Listing the GameCube
+  first does not make it win shaders.
 
 ## Open questions
 
