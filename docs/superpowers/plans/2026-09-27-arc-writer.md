@@ -602,8 +602,9 @@ public static class ArcArchiveWriter
             return layout;
 
         // One copy buffer for the whole archive. Allocated per entry it is 64 KiB zeroed
-        // once per entry, so a 3,584-entry container of 1 KiB payloads -- the shape of
-        // scripts.arc -- spends 224 MiB of Gen0 traffic to move 3.5 MiB of payload.
+        // once per entry, and the cost is driven by the entry count alone: scripts.arc's
+        // 3,584 entries would spend 224 MiB of Gen0 traffic zeroing buffers, whatever its
+        // payloads happen to weigh. The file itself is 1,452,829 bytes.
         byte[] buffer = new byte[64 * 1024];
 
         // The table offset is known from the sizes alone, so the header is written first
@@ -1187,8 +1188,13 @@ public static class ArcRebuildParity
         }
 
         // The writer's accessor is keyed by name but the reader's OpenEntry takes the
-        // parsed entry, so the mapping is built once. The reader already rejects
-        // duplicate names, so first-wins cannot pick the wrong entry.
+        // parsed entry, so the mapping is built once. The reader does NOT reject duplicate
+        // names -- it will happily open either of two entries called `aaaa`. Uniqueness
+        // here is empirical, measured across the fifteen containers at
+        // docs/formats/arc.md:176 (16,322 entries, no duplicate name within any one
+        // archive), and the writer independently enforces it in ArcArchiveLayout. So
+        // first-wins cannot pick the wrong entry for real data, but the guarantee rests on
+        // that survey rather than on a check either side performs.
         var byName = new Dictionary<string, ArcEntry>(StringComparer.Ordinal);
         foreach (ArcEntry entry in archive.Entries)
             byName.TryAdd(entry.Name, entry);
