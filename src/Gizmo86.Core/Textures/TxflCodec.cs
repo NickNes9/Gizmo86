@@ -57,8 +57,12 @@ public static class TxflCodec
     // TxflHeader.Save so the bytes Parse reads back are the bytes Save produced.
     public static byte[] EncodeDxt1(ReadOnlySpan<byte> rgba, int width, int height, string name, bool writeAlpha = true)
     {
-        if (width <= 0 || height <= 0 || width % 4 != 0 || height % 4 != 0)
-            throw new ArgumentException($"BC1 textures require both dimensions to be positive multiples of 4 (got {width}x{height}).", nameof(width));
+        // The upper bound rides in the same guard, and is deliberately the same exception
+        // type: the header stores both dimensions in 16-bit fields, so a wider value would
+        // be narrowed to a header that disagrees with the payload the encoder produces.
+        if (width <= 0 || height <= 0 || width % 4 != 0 || height % 4 != 0 ||
+            width > ushort.MaxValue || height > ushort.MaxValue)
+            throw new ArgumentException($"BC1 textures require both dimensions to be positive multiples of 4 that fit in the header's 16-bit width and height fields (got {width}x{height}).", nameof(width));
         if (rgba.Length != width * height * 4)
             throw new ArgumentException($"The RGBA buffer length {rgba.Length} does not match {width}x{height} (expected {width * height * 4}).", nameof(rgba));
         if (name.Length > TxflHeader.MaximumNameLength)

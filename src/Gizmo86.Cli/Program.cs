@@ -36,7 +36,7 @@ if (args.Length == 5 && string.Equals(args[0], "arc", StringComparison.OrdinalIg
     return Rebuild(args[2], requested);
 }
 
-if (args.Length >= 3 && args.Length <= 4 && string.Equals(args[0], "texture", StringComparison.OrdinalIgnoreCase) &&
+if (args.Length == 3 && string.Equals(args[0], "texture", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "info", StringComparison.OrdinalIgnoreCase))
     return TextureInfo(args[2]);
 
@@ -449,7 +449,7 @@ int TextureInfo(string texturePath)
         Console.WriteLine($"{Path.GetFileName(texturePath)}: {texture.Header.Width}x{texture.Header.Height}, format 0x{(ushort)texture.Header.Format:X4} ({texture.Header.Format}), subFormat {texture.Header.SubFormat}, flags 0x{texture.Header.Flags:X4}{(texture.Header.HasMipmaps ? " (mipmapped)" : "")}, {texture.Header.Mipmaps} mip entrie(s), {texture.Rgba32.Length} decoded RGBA bytes");
         return 0;
     }
-    catch (Exception error) when (error is TxflException or ArgumentException or IOException or UnauthorizedAccessException)
+    catch (Exception error) when (error is TxflException or ArgumentException or IOException or UnauthorizedAccessException or OverflowException)
     {
         Console.Error.WriteLine($"{Path.GetFileName(texturePath)}: {error.Message}");
         return 1;
@@ -472,7 +472,7 @@ int TextureDecode(string texturePath, string outRgba, string? outPpm)
         Console.WriteLine($"{Path.GetFileName(texturePath)}: decoded {texture.Header.Width}x{texture.Header.Height} -> {outRgba}{(outPpm is null ? "" : $" + {outPpm}")}");
         return 0;
     }
-    catch (Exception error) when (error is TxflException or ArgumentException or IOException or UnauthorizedAccessException)
+    catch (Exception error) when (error is TxflException or ArgumentException or IOException or UnauthorizedAccessException or OverflowException)
     {
         Console.Error.WriteLine($"{Path.GetFileName(texturePath)}: {error.Message}");
         return 1;

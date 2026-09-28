@@ -80,6 +80,26 @@ public class TxflCodecRoundTripTests
     }
 
     [Fact]
+    public void EncodeRejectsOversizedDimensions()
+    {
+        // The header stores both dimensions in 16-bit fields, so a width or height at or
+        // above 65536 would narrow to a header that disagrees with the payload. Both sides
+        // of the bound are pinned: 65536 wraps to a zero dimension, and 65540 (a multiple
+        // of 4, so the shape guard accepts it) wraps to 4.
+        Assert.Throws<ArgumentException>(() => TxflCodec.EncodeDxt1(new byte[4 * 4 * 4], 65536, 4, "t"));
+        Assert.Throws<ArgumentException>(() => TxflCodec.EncodeDxt1(new byte[4 * 4 * 4], 4, 65540, "t"));
+
+        // 65532 is the largest legal multiple of 4, so it is the case that keeps a later
+        // tightening of the bound from going unnoticed. It is proved end to end rather than
+        // merely not throwing: the accepted width is what Decode reads back out of the header,
+        // so the encode and the header field it writes are shown to agree.
+        var widest = TxflCodec.EncodeDxt1(new byte[65532 * 4 * 4], 65532, 4, "t");
+        var (header, _) = TxflHeader.Parse(widest);
+        Assert.Equal(65532, header.Width);
+        Assert.Equal(65532, TxflCodec.Decode(widest).Header.Width);
+    }
+
+    [Fact]
     public void EncodeRejectsNonPrintableName()
     {
         // EncodeRejectsBadInput pins the length and dimension guards; this pins the
