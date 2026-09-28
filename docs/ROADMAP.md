@@ -128,7 +128,7 @@ Each ticket should have one module, a small set of fixtures, and a measurable ou
 1. **Baseline scanner:** path validation, hashes, archive list, machine-readable report. Read-only.
 2. **ARC reader fixtures:** parse `fonts.arc` and `textures.arc`; verify extracted entry hashes against the known loose tree.
 3. **ARC writer correction:** fix NUL terminators, offsets/metadata, and any index update; demonstrate no-change round trip. Do not touch the live install.
-4. **Texture codec fixture (advanced, not closed):** decode covers all four PC `TXFL` formats    and is verified against the real loose tree's 1,703 `TXFL` files; DXT1 encode is verified for round-trip stability, header identity, and pixel parity. Encoding the other three formats, mipmap preservation, and the in-game check on a disposable copy are still open, so the M1 gate is not met and no texture is replaceable. See [formats/txfl.md](formats/txfl.md).
+4. **Texture codec fixture (advanced, not closed):** decode covers all four PC `TXFL` formats and is verified against the real loose tree's 1,703 `TXFL` files; DXT1 encode is verified for round-trip stability, header identity, and pixel parity. Encoding the other three formats, mipmap preservation, and the in-game check on a disposable copy are still open, so the M1 gate is not met and no texture is replaceable. See [formats/txfl.md](formats/txfl.md).
 5. **Mod package schema:** manifest validation and deterministic ZIP build; no installation yet.
 6. **Transactional installer:** apply to a disposable copy, independently verify outputs, rollback. Add wrong-version and interrupted-write checks.
 7. **Minimal UI:** wire the proven texture operations into browse/preview/export/import/build/apply/disable screens.
