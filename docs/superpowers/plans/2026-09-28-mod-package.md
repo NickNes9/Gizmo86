@@ -1312,6 +1312,7 @@ Create `src/Gizmo86.Core.Tests/ModPackageTestZip.cs`:
 
 ```csharp
 using System.IO.Compression;
+using System.Text;
 
 namespace Gizmo86.Core.Tests;
 
@@ -1333,6 +1334,73 @@ public static class ModPackageTestZip
         ZipArchiveEntry entry = archive.CreateEntry(name, CompressionLevel.NoCompression);
         using Stream target = entry.Open();
         target.Write(bytes);
+    }
+
+    private const uint EndOfCentralDirectory = 0x06054b50;
+    private const uint CentralFileHeader = 0x02014b50;
+
+    /// <summary>
+    /// Rewrites one central directory record so it claims more compressed bytes than the entry
+    /// actually holds. The archive still opens as a ZIP and still lists the entry correctly, so
+    /// the damage only surfaces when the reader tries to read that entry's data - which is the
+    /// point: it proves the framework throws from inside the read loop rather than from the
+    /// ZipArchive constructor. Offsets below are the fixed central directory file header layout
+    /// (compressed size at +20, name length at +28, extra at +30, comment at +32, name at +46).
+    /// </summary>
+    public static void InflateEntryCompressedSizeInCentralDirectory(string path, string entryName)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        int eocd = LastIndexOf(bytes, EndOfCentralDirectory);
+        if (eocd < 0)
+            throw new InvalidOperationException("No end-of-central-directory record found.");
+
+        int count = BitConverter.ToUInt16(bytes, eocd + 10);
+        int offset = (int)BitConverter.ToUInt32(bytes, eocd + 16);
+        byte[] name = Encoding.ASCII.GetBytes(entryName);
+
+        for (int record = 0; record < count; record++)
+        {
+            if (BitConverter.ToUInt32(bytes, offset) != CentralFileHeader)
+                throw new InvalidOperationException("Malformed central directory.");
+
+            int nameLength = BitConverter.ToUInt16(bytes, offset + 28);
+            int extraLength = BitConverter.ToUInt16(bytes, offset + 30);
+            int commentLength = BitConverter.ToUInt16(bytes, offset + 32);
+
+            if (nameLength == name.Length && bytes.AsSpan(offset + 46, nameLength).SequenceEqual(name))
+            {
+                uint claimed = BitConverter.ToUInt32(bytes, offset + 20);
+                BitConverter.TryWriteBytes(bytes.AsSpan(offset + 20), claimed + 4096);
+                File.WriteAllBytes(path, bytes);
+                return;
+            }
+
+            offset += 46 + nameLength + extraLength + commentLength;
+        }
+
+        throw new InvalidOperationException($"No central directory record named '{entryName}'.");
+    }
+
+    private static int LastIndexOf(byte[] haystack, uint value)
+    {
+        byte[] needle = BitConverter.GetBytes(value);
+        for (int start = haystack.Length - needle.Length; start >= 0; start--)
+        {
+            bool hit = true;
+            for (int index = 0; index < needle.Length; index++)
+            {
+                if (haystack[start + index] != needle[index])
+                {
+                    hit = false;
+                    break;
+                }
+            }
+
+            if (hit)
+                return start;
+        }
+
+        return -1;
     }
 }
 ```
@@ -1386,6 +1454,31 @@ public class ModPackageReaderTests : IDisposable
     }
 
     [Fact]
+    public void ReadsBackAPackageWhoseAssetsShareOnePayload()
+    {
+        // The writer stores identical replacement bytes once, and the validator forces each
+        // asset's payload name to be the entry name for its replacement hash. So two assets with
+        // the same replacement bytes name the same payload by construction - the spec's dedup
+        // shape, not a conflict. This fact is here because a reader that treats a repeated
+        // payload reference as an error rejects the writer's own output, and no other fact in
+        // this file builds a deduplicated package.
+        byte[] shared = Bytes(7, 16);
+        var assets = new[]
+        {
+            new ModPackageAsset("textures", "one", Bytes(1, 8), shared),
+            new ModPackageAsset("textures", "two", Bytes(2, 8), shared),
+        };
+
+        ModManifest written = ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(), assets);
+        ModPackageContents contents = ModPackageReader.Read(_path);
+
+        Assert.Equal(2, contents.Manifest.Assets.Count);
+        Assert.Equal(1, contents.Payloads.Count);
+        Assert.Equal(shared, contents.PayloadFor(contents.Manifest.Assets[0]));
+        Assert.Equal(shared, contents.PayloadFor(contents.Manifest.Assets[1]));
+    }
+
+    [Fact]
     public void RejectsSomethingThatIsNotAZip()
     {
         string path = Path.Combine(Path.GetTempPath(), $"notzip_{Guid.NewGuid():N}.TNT");
@@ -1407,15 +1500,40 @@ public class ModPackageReaderTests : IDisposable
     [Fact]
     public void RejectsADuplicateManifest()
     {
+        // Two *different* manifests, not two copies of one. Byte-identical copies would prove
+        // only that the count is checked; the case worth protecting is a package offering the
+        // reader a choice between two disagreeing manifests.
         byte[] manifest = ModManifestJson.Serialize(ValidManifest());
+        byte[] other = ModManifestJson.Serialize(ValidManifest() with { Title = "A different mod" });
         string path = Hostile(archive =>
         {
             ModPackageTestZip.AddStored(archive, "manifest.json", manifest);
-            ModPackageTestZip.AddStored(archive, "manifest.json", manifest);
+            ModPackageTestZip.AddStored(archive, "manifest.json", other);
         });
 
         var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(path));
         Assert.Contains("more than one manifest.json", error.Message);
+    }
+
+    [Fact]
+    public void RejectsADuplicatePayloadEntry()
+    {
+        // Two entries with one name. GetEntry honours the first, so without an explicit refusal
+        // which copy is authoritative would be the archive author's choice - the same ambiguity
+        // the duplicate-manifest guard exists to prevent, and the same rule ArcArchiveLayout
+        // applies. The entry bytes are irrelevant: the name check runs before any hash.
+        var manifest = ValidManifest(assets: [new ModAssetEntry("textures", "one", Hash, Hash, ModPackage.PayloadEntryName(Hash))]);
+        byte[] bytes = ModManifestJson.Serialize(manifest);
+        string path = Hostile(archive =>
+        {
+            ModPackageTestZip.AddStored(archive, "manifest.json", bytes);
+            ModPackageTestZip.AddStored(archive, "payloads/" + Hash, Bytes(1, 4));
+            ModPackageTestZip.AddStored(archive, "payloads/" + Hash, Bytes(1, 4));
+        });
+
+        var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(path));
+        Assert.Contains("more than one entry named", error.Message);
+        Assert.Contains("payloads/" + Hash, error.Message);
     }
 
     [Theory]
@@ -1481,6 +1599,33 @@ public class ModPackageReaderTests : IDisposable
         var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(path));
         Assert.Contains("hash", error.Message);
         Assert.Contains("textures/one", error.Message);
+    }
+
+    [Fact]
+    public void RejectsAPackageWhoseEntryDataIsDamaged()
+    {
+        byte[] manifest = ModManifestJson.Serialize(ValidManifest());
+        string path = Hostile(archive =>
+        {
+            ModPackageTestZip.AddStored(archive, "manifest.json", manifest);
+            ModPackageTestZip.AddStored(archive, "payloads/" + Hash, Bytes(1, 4));
+        });
+
+        // Corrupt the archive *after* it is a well-formed ZIP, so the constructor still succeeds
+        // and the entry list is still correct. That isolates the hole this fact exists to close:
+        // the framework throws from inside the read loop, not from the ZipArchive constructor, so
+        // a reader that only wraps the constructor leaks InvalidDataException or
+        // EndOfStreamException to the user as a stack trace.
+        ModPackageTestZip.InflateEntryCompressedSizeInCentralDirectory(path, "payloads/" + Hash);
+
+        var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(path));
+        Assert.Contains("ZIP structure is damaged", error.Message);
+
+        // The framework exception is captured, not leaked. Asserting only the IOException base
+        // keeps this fact honest across runtimes: this corruption surfaces as InvalidDataException
+        // on .NET 9, but a different damage shape yields EndOfStreamException, and both are the
+        // same defect if they reach the user as a stack trace.
+        Assert.IsAssignableFrom<IOException>(error.InnerException);
     }
 
     [Fact]
@@ -1576,77 +1721,112 @@ public static class ModPackageReader
 
         using (archive)
         {
-            ZipArchiveEntry[] manifests = archive.Entries
-                .Where(entry => entry.FullName == ModPackage.ManifestEntryName)
-                .ToArray();
-
-            if (manifests.Length == 0)
-                throw new ModPackageException("The package has no manifest.json at its root.");
-            if (manifests.Length > 1)
-                throw new ModPackageException("The package has more than one manifest.json; exactly one is required.");
-
-            // Content addressing makes traversal impossible by construction, so this is a check
-            // the format does not need in order to be safe. It is here because a package is
-            // third-party input: a hand-built archive can contain any entry name at all, and
-            // refusing names we do not recognise is cheaper than trusting them.
-            foreach (ZipArchiveEntry entry in archive.Entries)
+            // The archive must be fully readable before any of it is interpreted, because a ZIP
+            // whose central directory or entry data is damaged throws from the framework deep
+            // inside the read loop, not from the constructor. Without this the caller gets a raw
+            // InvalidDataException or EndOfStreamException - a stack trace from `package inspect`
+            // on a file the user was handed, which is the outcome this reader exists to prevent.
+            try
             {
-                if (entry.FullName == ModPackage.ManifestEntryName)
-                    continue;
-                if (!IsPayloadEntryName(entry.FullName))
-                    throw new ModPackageException($"Unexpected entry '{entry.FullName}' in the package; only manifest.json and payloads/<sha256> are allowed.");
+                return ReadArchive(archive);
             }
-
-            ModManifest manifest;
-            using (Stream source = manifests[0].Open())
+            catch (ModPackageException)
             {
-                using var buffer = new MemoryStream();
-                source.CopyTo(buffer);
-                manifest = ModManifestJson.Deserialize(buffer.ToArray());
+                throw;
             }
-
-            ModManifestValidator.Validate(manifest);
-
-            var referenced = new HashSet<string>(StringComparer.Ordinal);
-            var payloads = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-
-            foreach (ModAssetEntry asset in manifest.Assets)
+            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or NotSupportedException or IOException)
             {
-                if (!referenced.Add(asset.Payload))
-                    throw new ModPackageException($"The payload '{asset.Payload}' is claimed by more than one asset.");
-
-                ZipArchiveEntry? entry = archive.GetEntry(asset.Payload);
-                if (entry is null)
-                    throw new ModPackageException($"The manifest references '{asset.Payload}' for '{asset.Category}/{asset.Name}', but the package has no such entry.");
-
-                using Stream source = entry.Open();
-                using var buffer = new MemoryStream();
-                source.CopyTo(buffer);
-                byte[] bytes = buffer.ToArray();
-
-                string actual = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-                if (!string.Equals(actual, asset.ReplacementSha256, StringComparison.Ordinal))
-                {
-                    throw new ModPackageException(
-                        $"The payload for '{asset.Category}/{asset.Name}' does not match its recorded hash; the file is damaged or was altered.");
-                }
-
-                payloads.Add(asset.ReplacementSha256, bytes);
+                throw new ModPackageException("The package could not be read; its ZIP structure is damaged.", error);
             }
-
-            // The mirror of the missing-payload check: a payload nobody claims means the manifest
-            // and the archive disagree, which is a different problem with a different fix, so it
-            // is reported as its own error rather than ignored.
-            foreach (ZipArchiveEntry entry in archive.Entries)
-            {
-                if (entry.FullName == ModPackage.ManifestEntryName)
-                    continue;
-                if (!referenced.Contains(entry.FullName))
-                    throw new ModPackageException($"The package contains '{entry.FullName}', which is not referenced by the manifest.");
-            }
-
-            return new ModPackageContents(manifest, payloads);
         }
+    }
+
+    private static ModPackageContents ReadArchive(ZipArchive archive)
+    {
+        ZipArchiveEntry[] manifests = archive.Entries
+            .Where(entry => entry.FullName == ModPackage.ManifestEntryName)
+            .ToArray();
+
+        if (manifests.Length == 0)
+            throw new ModPackageException("The package has no manifest.json at its root.");
+        if (manifests.Length > 1)
+            throw new ModPackageException("The package has more than one manifest.json; exactly one is required.");
+
+        // Content addressing makes traversal impossible by construction, so this is a check
+        // the format does not need in order to be safe. It is here because a package is
+        // third-party input: a hand-built archive can contain any entry name at all, and
+        // refusing names we do not recognise is cheaper than trusting them. A repeated payload
+        // name is refused for the same reason a repeated manifest.json is: GetEntry would
+        // silently honour whichever copy the archive author listed first, and
+        // ArcArchiveLayout rejects repeated entry names too.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (ZipArchiveEntry entry in archive.Entries)
+        {
+            if (entry.FullName == ModPackage.ManifestEntryName)
+                continue;
+            if (!IsPayloadEntryName(entry.FullName))
+                throw new ModPackageException($"Unexpected entry '{entry.FullName}' in the package; only manifest.json and payloads/<sha256> are allowed.");
+            if (!seen.Add(entry.FullName))
+                throw new ModPackageException($"The package contains more than one entry named '{entry.FullName}'.");
+        }
+
+        ModManifest manifest;
+        using (Stream source = manifests[0].Open())
+        {
+            using var buffer = new MemoryStream();
+            source.CopyTo(buffer);
+            manifest = ModManifestJson.Deserialize(buffer.ToArray());
+        }
+
+        ModManifestValidator.Validate(manifest);
+
+        var referenced = new HashSet<string>(StringComparer.Ordinal);
+        var payloads = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+
+        foreach (ModAssetEntry asset in manifest.Assets)
+        {
+            // Two assets may legitimately name one payload. The writer stores identical
+            // replacement bytes once, and the validator forces payload == PayloadEntryName of
+            // replacementSha256, so a shared payload is exactly a shared replacement hash - the
+            // spec's blessed dedup shape, not a conflict. A repeated *entry name* in the archive
+            // is the fault, and that was refused above. So record the reference without treating
+            // a repeat as an error.
+            referenced.Add(asset.Payload);
+
+            ZipArchiveEntry? entry = archive.GetEntry(asset.Payload);
+            if (entry is null)
+                throw new ModPackageException($"The manifest references '{asset.Payload}' for '{asset.Category}/{asset.Name}', but the package has no such entry.");
+
+            using Stream source = entry.Open();
+            using var buffer = new MemoryStream();
+            source.CopyTo(buffer);
+            byte[] bytes = buffer.ToArray();
+
+            string actual = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            if (!string.Equals(actual, asset.ReplacementSha256, StringComparison.Ordinal))
+            {
+                throw new ModPackageException(
+                    $"The payload for '{asset.Category}/{asset.Name}' does not match its recorded hash; the file is damaged or was altered.");
+            }
+
+            // TryAdd, not Add: a second asset sharing this payload holds byte-identical content
+            // (the hash comparison above just proved it), so keeping the first copy is correct
+            // and Add would throw a raw ArgumentException on a legal package.
+            payloads.TryAdd(asset.ReplacementSha256, bytes);
+        }
+
+        // The mirror of the missing-payload check: a payload nobody claims means the manifest
+        // and the archive disagree, which is a different problem with a different fix, so it
+        // is reported as its own error rather than ignored.
+        foreach (ZipArchiveEntry entry in archive.Entries)
+        {
+            if (entry.FullName == ModPackage.ManifestEntryName)
+                continue;
+            if (!referenced.Contains(entry.FullName))
+                throw new ModPackageException($"The package contains '{entry.FullName}', which is not referenced by the manifest.");
+        }
+
+        return new ModPackageContents(manifest, payloads);
     }
 
     private static bool IsPayloadEntryName(string name)
@@ -1663,6 +1843,20 @@ public static class ModPackageReader
 Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj --filter "FullyQualifiedName~ModPackageReaderTests"`
 
 Expected: PASS. `RejectsUnexpectedEntryPaths` runs five times.
+
+Sixteen facts in total. Three were added in review round 1, and each has a specific reason to exist:
+
+- `ReadsBackAPackageWhoseAssetsShareOnePayload` - the round 1 Critical. The writer deduplicates
+  identical replacement bytes, and the validator ties each asset's payload name to its replacement
+  hash, so a shared payload reference is a legal package. `ReadsBackWhatWasBuilt` uses two
+  different replacement byte arrays, so nothing else in this file builds a deduplicated package and
+  the reader's refusal of one went unnoticed.
+- `RejectsADuplicatePayloadEntry` - the round 1 Important. Two entries with one name, where
+  `GetEntry` silently honours the first.
+- `RejectsAPackageWhoseEntryDataIsDamaged` - the round 1 Important. The archive is a well-formed ZIP
+  whose central directory overstates one entry's compressed size, so the constructor succeeds and
+  the entry list is correct; only reading the entry's data can fail. This is the shape that
+  distinguishes a read phase that is guarded from one that only guards the constructor.
 
 Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj`
 
@@ -2260,10 +2454,10 @@ git commit -m "test(core): cover every manifest validation guard"
 **Spec coverage.** Every section of the spec maps to a task: decisions table is realised in Tasks 1,
 3 and 5; architecture and the dependency rule in Task 1; layout and `PayloadEntryName` in Task 1 and
 used by 3 and 4; manifest schema and field rules in Task 1, serialisation in Task 2; build and all
-four determinism controls in Task 3; read order in Task 4, which covers all **twelve** rejection cases
-plus one happy-path fact (`RejectsUnexpectedEntryPaths` is one fact with five cases, so the case count
-exceeds the fact count); error handling and exit codes in Task 5; the recipe and both CLI verbs in
-Task 5; the live test in Task 6; out-of-scope items are not implemented anywhere.
+four determinism controls in Task 3; read order and all **fifteen** rejection cases plus one
+happy-path fact in Task 4 (`RejectsUnexpectedEntryPaths` is one fact with five cases, so the case
+count exceeds the fact count); error handling and exit codes in Task 5; the recipe and both CLI
+verbs in Task 5; the live test in Task 6; out-of-scope items are not implemented anywhere.
 
 **Placeholder scan.** No TBD, TODO, or "similar to Task N". Every step carries real code.
 

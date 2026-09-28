@@ -139,27 +139,36 @@ content-addressing and is not a special case.
 `ModPackageReader.Read` opens the package and, in order:
 
 1. Require `manifest.json` at the root, exactly once. A second entry of that name is rejected.
-2. Parse the manifest. Malformed JSON is rejected.
-3. Validate every field against the rules above, including unknown `schemaVersion`, hash shape, and
+2. Validate every entry path is `manifest.json` or `payloads/<64-hex>`, and reject a repeated entry
+   name. Content addressing makes traversal structurally impossible, but the reader still checks
+   rather than assumes, because a hand-built hostile ZIP is a real input and the check costs one
+   comparison. Entry names are checked before the manifest is parsed so that a traversal attempt is
+   reported as a traversal attempt rather than as whatever the manifest happens to say.
+3. Parse the manifest. Malformed JSON is rejected.
+4. Validate every field against the rules above, including unknown `schemaVersion`, hash shape, and
    duplicate `(category, name)` pairs.
-4. Validate every entry path is `manifest.json` or `payloads/<64-hex>`. Content addressing makes
-   traversal structurally impossible, but the reader still checks rather than assumes, because a
-   hand-built hostile ZIP is a real input and the check costs one comparison.
 5. For each asset, require its payload to be present, read it, and compare its computed SHA-256
-   against `replacementSha256`.
+   against `replacementSha256`. Several assets may name one payload: the writer stores identical
+   replacement bytes once, so a shared payload is ordinary dedup and is not a conflict.
 6. Then reject an **unreferenced** payload as strictly as a missing one - either means the manifest
    and the archive disagree. Verifying each payload as it is read, before the unreferenced sweep, is
    the order the code uses; for a package damaged in two ways at once, it means the first fault found
    is the one reported.
 
+Everything between opening the archive and finishing the sweep runs inside a guard that converts a
+framework failure into a `ModPackageException`. A damaged entry throws from inside the read loop
+rather than from the `ZipArchive` constructor, so wrapping only the constructor would leak
+`InvalidDataException` and `EndOfStreamException` to the user as a stack trace on a file they were
+handed.
+
 ## Rejection rules
 
 Every failure throws `ModPackageException` with a message naming what went wrong. The cases:
 
-not a ZIP; missing `manifest.json`; duplicate `manifest.json`; unexpected entry path; malformed
-JSON; unsupported `schemaVersion`; empty required string; malformed hash; duplicate asset identity;
-`payload` field not matching its own `replacementSha256`; missing payload; unreferenced payload;
-payload hash mismatch.
+not a ZIP; missing `manifest.json`; duplicate `manifest.json`; unexpected entry path; repeated entry
+name; malformed JSON; unsupported `schemaVersion`; empty required string; malformed hash; duplicate
+asset identity; `payload` field not matching its own `replacementSha256`; missing payload; unreferenced
+payload; payload hash mismatch; ZIP structure damaged while reading entry data.
 
 No case is reported as a generic failure. "payload hash mismatch" and "unreferenced payload" are
 different problems with different fixes, so they get different messages.
