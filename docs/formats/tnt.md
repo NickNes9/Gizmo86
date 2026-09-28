@@ -275,25 +275,20 @@ empty fingerprint respectively — and then rejected by the ordinary guards abov
 naming the offending field. A null *element* inside an array is a different
 statement from a null array and is refused at the boundary, naming the array.
 
-**Nineteen of the 27 are asserted on the message**, not merely on the exception
-type, so the right guard produced the failure. The eight that are **not**
-separately tested are worth naming, because "the validator checks it" is not the
-same as "a test proves which message comes out":
+**All 27 are asserted on the message**, not merely on the exception type, so each
+one proves the right guard produced the failure rather than a neighbour that
+happened to throw the same type. That was not true when this file was first
+written: eight of them - the JSON `null` manifest, both `supportedGame` hash
+shapes, a blank archive name, a negative archive length, a malformed archive
+hash, a malformed `replacementSha256` and a blank `dependencies[]` entry - fired
+correctly on real input but had no fact isolating them, so deleting any one left
+the suite green. They now each have one, mutation-proven.
 
-| Untested case | What does exercise the guard |
-| --- | --- |
-| 8, manifest is JSON `null` | nothing |
-| 13, malformed `executableSha256` | `NormalisesANullSupportedGameObject` asserts the field name for a null, but not a non-null malformed value |
-| 14, malformed `indexSha256` | nothing |
-| 15, blank `supportedGame.archives[].name` | the shared `RequireText` guard, driven through `title` and `assets[].name`, never through an archive |
-| 16, negative `supportedGame.archives[].length` | nothing |
-| 17, malformed `supportedGame.archives[].sha256` | nothing |
-| 21, malformed `replacementSha256` | `RejectsMalformedHashes` drives the shared `RequireHash` guard through `originalSha256` with a short, an uppercase and a non-hex value |
-| 24, blank `dependencies[]` or `conflicts[]` entry | nothing |
-
-That is a coverage gap, not a defect: all eight guards exist and throw
-`ModPackageException` naming the field. It is recorded here so nobody reads the
-table above as a test manifest, and it is an open question below.
+The distinction that made this worth closing is worth keeping in mind. "The
+validator checks it" and "a test proves which message comes out" are different
+claims, and for these eight only the first was true. A guard exercised
+incidentally, by a neighbouring field check catching the same fixture first, is
+covered in the sense that matters least.
 
 ## Command line
 
@@ -491,15 +486,13 @@ every payload, so it exits `1` on a damaged package.
    normalised and every sort is fixed, so the bytes are. The M1 and M6 gates
    still require building the same package on Windows, macOS and Linux and
    comparing hashes, and that has not been run.
-7. **Eight rejection guards have no committed test.** The *Rejection rules*
-   section names them: a JSON `null` manifest, a malformed `indexSha256`, a
-   blank `archives[].name`, a negative archive length, a malformed
-   `archives[].sha256`, and blank `dependencies[]`/`conflicts[]` entries are
-   unexercised, and the `executableSha256` and `replacementSha256` shape
-   guards are only driven through a sibling field. Every one of them throws
-   today; none has a test asserting *which* message comes out, and that is
-   exactly the property every other rejection in the table relies on. This is
-   ticket 5's remaining work, not ticket 6's.
+7. ~~**Eight rejection guards have no committed test.**~~ **Closed.** All eight
+   now have a fact asserting which message each one produces, and each was
+   mutation-proven: removing its guard turns that fact red and leaves the rest of
+   the suite green. With them, all 27 rejections in the table above are
+   message-asserted. Listed here rather than deleted, because the shape of the
+   gap is worth remembering: all eight guards threw correct messages the whole
+   time, and the suite was still able to lose any of them silently.
 
 Each of the first four needs a repeatable in-game check on a disposable copy
 before any asset type is declared replaceable.
