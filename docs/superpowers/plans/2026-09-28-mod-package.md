@@ -420,10 +420,12 @@ every real package fail validation.
   - `public static class ModManifestJson` with
     `public static byte[] Serialize(ModManifest manifest)` returning UTF-8 compact bytes, and
     `public static ModManifest Deserialize(ReadOnlySpan<byte> json)` throwing
-    `ModPackageException` on malformed JSON, on an unsupported `schemaVersion`, **or on any null
-    where a collection or string is required** (see the null ruling below).
-  - `public static JsonSerializerOptions Options` - camelCase, not indented, no escaping of
-    non-ASCII. Internal callers only, exposed for tests that assert the exact byte layout.
+    `ModPackageException` on malformed JSON, on an unsupported `schemaVersion`, and on a null
+    element inside a collection. It **normalises** a null collection or string rather than
+    rejecting it, so that the validator then rejects it by field name.
+  - `public static JsonSerializerOptions Options` - camelCase, not indented, non-ASCII escaped
+    (`JavaScriptEncoder.Default`), set explicitly so no option affecting the bytes is left to a
+    runtime default. Internal callers only, exposed for tests that assert the exact byte layout.
 
 **Null handling (ruled during Task 1's review, binding on this task):** `ModManifestValidator`
 dereferences `Assets` and `Archives`, and `IsSha256Hex` reads `value.Length`, with no null guards,
@@ -443,6 +445,43 @@ rejected **by `ModManifestValidator.Validate`**, which names the field. `Deseria
 returns - it does not validate fields, and the fact is written to reflect that separation rather than
 expecting deserialisation to reject a field it only repairs. Assert the exception **type**, since a
 `NullReferenceException` in place of `ModPackageException` is the defect these facts exist to prevent.
+
+**A null ELEMENT is rejected, not normalised (ruled during Task 2's review).** Coalescing covers a
+null *collection* and a null *member*, but not a null element inside a collection. Without this,
+`"assets":[null]`, an asset with a null `originalSha256` or `replacementSha256`, an `archives`
+containing null, and an archive with a null `sha256` all reach `ModManifestValidator.Validate` as a
+null reference and throw `NullReferenceException` on a file a user handed the app.
+
+Reject rather than substitute. Nulling a *collection* to empty is defensible leniency - `"assets":
+null` plausibly means "none". A null *element* is a different statement: `[null]` is not "no assets",
+it is "an asset that is null", and substituting an empty record would make the validator report
+`assets[].category is required and cannot be blank` for a manifest whose actual fault is a null entry.
+The spec requires the message to name what went wrong, so the boundary names the index:
+
+```csharp
+        if (manifest.Assets.Any(asset => asset is null))
+            throw new ModPackageException("The manifest's assets array contains a null entry; every asset must be an object.");
+        if (manifest.SupportedGame.Archives.Any(archive => archive is null))
+            throw new ModPackageException("The manifest's supportedGame.archives array contains a null entry; every archive must be an object.");
+```
+
+A null `originalSha256`, `replacementSha256` or `sha256` inside a present element is handled the same
+way as a null top-level string - normalised to empty by the existing coalescing, then rejected by the
+existing `RequireHash` guard, which names the field. No new guard is needed for those three.
+
+**The encoder is set explicitly (ruled during Task 2's review).** The class comment claims the
+serialisation is "pinned rather than left to defaults", but the one option with a visible effect on
+the bytes was left implicit: with no `Encoder`, `&` serialises as `\u0026` and non-ASCII as `\uXXXX`.
+The real tree contains `harrybody&pack`, so this is not hypothetical. Determinism is not currently at
+risk - the escaping table is fixed and machine-independent - but a later reader who "fixes" the
+escaping would silently change every package's canonical bytes. Set it to the conservative default,
+explicitly, so the comment and the code agree and the choice cannot drift by default:
+
+```csharp
+        Encoder = JavaScriptEncoder.Default,
+```
+
+Add `using System.Text.Encodings.Web;` to the file.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -599,6 +638,49 @@ public class ModManifestJsonTests
         var error = Assert.Throws<ModPackageException>(() => ModManifestValidator.Validate(fromNullGame));
         Assert.Contains("executableSha256", error.Message);
     }
+
+    [Fact]
+    public void RejectsANullElementInsideACollection()
+    {
+        // A null collection is leniency - "assets": null can mean "none". A null ELEMENT is a
+        // different statement: [null] is not "no assets", it is "an asset that is null". These are
+        // rejected at the boundary naming the shape, rather than substituted with an empty record
+        // that would make the validator report the wrong problem.
+        const string nullAsset =
+            "{\"schemaVersion\":1,\"title\":\"A\",\"author\":\"B\",\"version\":\"1\"," +
+            "\"supportedGame\":{\"executableSha256\":\"" + Hash + "\",\"indexSha256\":\"" + Hash + "\",\"archives\":[]}," +
+            "\"assets\":[null],\"dependencies\":[],\"conflicts\":[]}";
+        var assetError = Assert.Throws<ModPackageException>(
+            () => ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullAsset)));
+        Assert.Contains("null entry", assetError.Message);
+        Assert.Contains("assets", assetError.Message);
+
+        const string nullArchive =
+            "{\"schemaVersion\":1,\"title\":\"A\",\"author\":\"B\",\"version\":\"1\"," +
+            "\"supportedGame\":{\"executableSha256\":\"" + Hash + "\",\"indexSha256\":\"" + Hash + "\",\"archives\":[null]}," +
+            "\"assets\":[],\"dependencies\":[],\"conflicts\":[]}";
+        var archiveError = Assert.Throws<ModPackageException>(
+            () => ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullArchive)));
+        Assert.Contains("null entry", archiveError.Message);
+        Assert.Contains("archives", archiveError.Message);
+    }
+
+    [Fact]
+    public void RejectsANullHashInsideAnElement()
+    {
+        // A null hash inside a present element is normalised to empty and then rejected by the
+        // existing hash guard, which names the field - the same treatment as a null top-level
+        // string, and needing no new guard.
+        const string nullHash =
+            "{\"schemaVersion\":1,\"title\":\"A\",\"author\":\"B\",\"version\":\"1\"," +
+            "\"supportedGame\":{\"executableSha256\":\"" + Hash + "\",\"indexSha256\":\"" + Hash + "\",\"archives\":[]}," +
+            "\"assets\":[{\"category\":\"textures\",\"name\":\"x\",\"originalSha256\":null," +
+            "\"replacementSha256\":\"" + Hash + "\",\"payload\":\"payloads/" + Hash + "\"}]," +
+            "\"dependencies\":[],\"conflicts\":[]}";
+        var manifest = ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullHash));
+        var error = Assert.Throws<ModPackageException>(() => ModManifestValidator.Validate(manifest));
+        Assert.Contains("originalSha256", error.Message);
+    }
 }
 ```
 
@@ -613,6 +695,7 @@ Expected: build fails. `ModManifestJson` does not exist. Capture the verbatim co
 Create `src/Gizmo86.Core/Packages/ModManifestJson.cs`:
 
 ```csharp
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -631,6 +714,7 @@ public static class ModManifestJson
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = false,
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        Encoder = JavaScriptEncoder.Default,
     };
 
     public static byte[] Serialize(ModManifest manifest) =>
