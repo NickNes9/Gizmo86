@@ -34,7 +34,13 @@ public static class BytePaletteDecoder
         int pixelCount = header.Width * header.Height;
         for (int i = 0; i < pixelCount; i++)
         {
-            int index = payload[Morton.ToPayloadIndex(i, header.Width, header.Height)]; // level-0 index stream
+            int morton = Morton.ToPayloadIndex(i, header.Width, header.Height);
+            // Wide textures (width > height, never seen in shipped data) can produce a
+            // Z-order offset outside the level-0 index stream; fail cleanly instead of
+            // reading into the tail palette.
+            if (morton >= pixelCount)
+                throw new TxflException(0, $"BytePalette texture {header.Name} has dimensions {header.Width}x{header.Height} that exceed the Z-order mapping.");
+            int index = payload[morton]; // level-0 index stream
             int paletteOffset = index * 4;
             rgba[i * 4 + 0] = palette[paletteOffset + 0];
             rgba[i * 4 + 1] = palette[paletteOffset + 1];

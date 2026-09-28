@@ -47,4 +47,15 @@ public class BytePaletteDecoderTests
         var error = Assert.Throws<TxflException>(() => BytePaletteDecoder.Decode(new byte[100], Header(4, 4), new byte[64]));
         Assert.Contains("palette", error.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void MustRejectWideTextureOutsideZOrderMapping()
+    {
+        // Width > height (never seen in shipped data): the Z-order offset for some
+        // scanline lands past the index stream, which must throw, not read the palette.
+        var payload = new byte[BytePaletteDecoder.RequiredPayloadSize(32, 1, 0)];
+        Array.Fill(payload, (byte)0); // palette tail at 32..1055
+        var error = Assert.Throws<TxflException>(() => BytePaletteDecoder.Decode(payload, Header(32, 1), new byte[32 * 4]));
+        Assert.Contains("Z-order", error.Message, StringComparison.Ordinal);
+    }
 }

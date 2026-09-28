@@ -17,6 +17,10 @@ public static class Rgba32Decoder
         for (int i = 0; i < pixelCount; i++)
         {
             int morton = Morton.ToPayloadIndex(i, header.Width, header.Height);
+            // A wide texture (width > height, never seen in shipped data) can produce a
+            // Z-order offset past the payload; fail cleanly instead of corrupting memory.
+            if (morton >= pixelCount)
+                throw new TxflException(0, $"An RGBA32 texture with dimensions {header.Width}x{header.Height} cannot be Z-order decoded.");
             int src = morton * 4;
             rgba[i * 4 + 0] = payload[src + 0];
             rgba[i * 4 + 1] = payload[src + 1];

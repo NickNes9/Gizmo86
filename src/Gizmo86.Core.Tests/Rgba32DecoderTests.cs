@@ -38,4 +38,14 @@ public class Rgba32DecoderTests
         var error = Assert.Throws<TxflException>(() => Rgba32Decoder.Decode(new byte[5 * 4], Header(4, 4), new byte[64]));
         Assert.Contains("payload", error.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void MustRejectWideTextureOutsideZOrderMapping()
+    {
+        // Width > height (never seen in shipped data): the Z-order offset for some scanline
+        // lands past the payload bytes, which must throw instead of blowing the span.
+        var payload = new byte[32 * 1 * 4];
+        var error = Assert.Throws<TxflException>(() => Rgba32Decoder.Decode(payload, Header(32, 1), new byte[32 * 4]));
+        Assert.Contains("Z-order", error.Message, StringComparison.Ordinal);
+    }
 }
