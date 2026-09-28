@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Gizmo86.Core;
+using Gizmo86.Core.Packages;
 
 namespace Gizmo86.Desktop;
 
