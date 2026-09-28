@@ -92,8 +92,8 @@ public class LiveTxflParityTests
                 samples++;
             }
         }
-        Assert.True(worst <= 32, $"Re-encoding the game-authored quickclaw_body moved a channel by up to {worst} (budget 32).");
-        Assert.True((double)total / samples <= 0.5, $"Re-encode mean channel error {(double)total / samples:F4} exceeds the 0.5 budget.");
+        Assert.True(worst <= ReencodeBudget.WorstPerChannel, $"Re-encoding the game-authored quickclaw_body moved a channel by up to {worst} (budget {ReencodeBudget.WorstPerChannel}).");
+        Assert.True((double)total / samples <= ReencodeBudget.MeanPerChannel, $"Re-encode mean channel error {(double)total / samples:F4} exceeds the {ReencodeBudget.MeanPerChannel} budget.");
     }
 
     [LooseTreeFact]

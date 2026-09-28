@@ -251,8 +251,12 @@ Structural:
 - Every entry carries the fixed timestamp.
 
 Live, where the fixtures allow:
-- A package built from a real texture decodes back to the same RGBA through `TxflCodec`, so a
-  package demonstrably carries a usable asset rather than arbitrary bytes.
+- A package built from a real texture still decodes through `TxflCodec`, so a package demonstrably
+  carries a usable asset rather than arbitrary bytes. **Not "the same RGBA"** - that is measurably
+  false. Re-encoding a game-authored file is lossy-but-close, because a BC1 encoder is not a
+  bijective inverse of a decoder for blocks a different compressor authored. On `quickclaw_body` the
+  measured worst per-channel delta is 28 and the mean is 0.2921 over 196,608 RGB samples. The
+  container's own claim is separate and *exact*: the bytes read back are the bytes written.
 
 ## Out of scope
 
