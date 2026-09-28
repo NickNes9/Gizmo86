@@ -404,16 +404,6 @@ git commit -m "feat(core): add the mod package manifest and its field validation
 - Create: `src/Gizmo86.Core/Packages/ModManifestJson.cs`
 - Test: `src/Gizmo86.Core.Tests/ModManifestJsonTests.cs`
 
-**Note (moved here from Task 2, where it did not apply - the scanner emits UPPERCASE hex):**
-`GameInstallScanner.Hash` (`src/Gizmo86.Core/GameInstallScanner.cs:41`) returns
-`Convert.ToHexString(...)`, which is uppercase, and `GameInstallSnapshot.ExecutableSha256` /
-`IndexSha256` / `ArchiveSnapshot.Sha256` carry that casing. The manifest requires 64 **lowercase**
-hex. Task 5 is the only task that builds a fingerprint from the scanner, so that is where the
-lowercasing must happen. The lowercase rule itself is the format's contract and does not change:
-widening `IsSha256Hex` to accept uppercase would let a hash field and its derived payload path
-disagree in case, which is the ambiguity the rule exists to prevent. Copying scanner output in
-verbatim would make every real package fail validation.
-
 **Interfaces:**
 - Consumes: `ModManifestJson`, `ModPackage.SchemaVersion` (Task 1).
 - Produces:
@@ -1527,6 +1517,17 @@ git commit -m "feat(core): add the strict mod package reader"
 - Create: `src/Gizmo86.Core/Packages/ModBuildRecipe.cs`
 - Modify: `src/Gizmo86.Cli/Program.cs` (dispatch after the `texture` blocks; handlers after `TextureEncode`; three usage lines)
 - Test: `src/Gizmo86.Core.Tests/ModBuildRecipeTests.cs`
+
+**Note (carried from Task 1's review, recorded here because this is the only task that builds a
+fingerprint from the scanner - the scanner emits UPPERCASE hex):** `GameInstallScanner.Hash`
+(`src/Gizmo86.Core/GameInstallScanner.cs:41`) returns `Convert.ToHexString(...)`, which is
+uppercase, and `GameInstallSnapshot.ExecutableSha256` / `IndexSha256` / `ArchiveSnapshot.Sha256` carry
+that casing. The manifest requires 64 **lowercase** hex, so `PackageBuild` must lowercase every hash
+it copies out of the snapshot - the executable hash, the index hash, and each archive's hash. The
+lowercase rule itself is the format's contract and does not change: widening `IsSha256Hex` to accept
+uppercase would let a hash field and its derived payload path disagree in case, which is the
+ambiguity the rule exists to prevent. Copying scanner output in verbatim would make every real
+package fail validation.
 
 **Interfaces:**
 - Consumes: `ModPackageWriter.Build`, `ModPackageReader.Read`, `GameInstallScanner`,
