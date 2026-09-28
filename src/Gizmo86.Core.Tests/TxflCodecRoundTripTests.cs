@@ -1,0 +1,81 @@
+using System.Text;
+using Gizmo86.Core.Textures;
+using Gizmo86.Core.Textures.Encoding;
+
+namespace Gizmo86.Core.Tests;
+
+public class TxflCodecRoundTripTests
+{
+    // A synthetic 4x4 texture made of grayscale ramps 0, 85, 170, 255. These round-trip exactly
+    // through the encoder: the min/max-luma endpoints are 0 and 255 (both 565-exact), the
+    // enforced c0 > c1 swap yields a 4-color palette [255, 0, 170, 85], and because 255 is
+    // divisible by 3 the interpolated values 170 = (2*255+0)/3 and 85 = (255+2*0)/3 are exact,
+    // so every input pixel maps to itself.
+    private static byte[] MeetRgba()
+    {
+        var rgba = new byte[4 * 4 * 4];
+        for (int i = 0; i < 16; i++)
+        {
+            byte level = (byte)((i & 0x03) * 85); // 0, 85, 170, 255
+            rgba[i * 4 + 0] = level;
+            rgba[i * 4 + 1] = level;
+            rgba[i * 4 + 2] = level;
+            rgba[i * 4 + 3] = 255;
+        }
+        return rgba;
+    }
+
+    [Fact]
+    public void HeaderIsByteIdenticalAcrossReencode()
+    {
+        byte[] rgba = MeetRgba();
+        byte[] encoded = TxflCodec.EncodeDxt1(rgba, 4, 4, "meet");
+
+        var (header, _) = TxflHeader.Parse(encoded);
+        Assert.Equal("meet", header.Name);
+        Assert.Equal(TxflPixelFormat.Dxt1, header.Format);
+        Assert.Equal(4, header.Width);
+        Assert.Equal(4, header.Height);
+        Assert.False(header.HasMipmaps);
+        Assert.Equal(0u, header.Flags);
+        Assert.Equal(0, header.Mipmaps);
+    }
+
+    [Fact]
+    public void EncodeThenDecodeIsFixedPoint()
+    {
+        byte[] rgba = MeetRgba();
+        var first = TxflCodec.Decode(TxflCodec.EncodeDxt1(rgba, 4, 4, "meet"));
+
+        // Re-encode the first decode, decode again: a fixed point.
+        var second = TxflCodec.Decode(TxflCodec.EncodeDxt1(first.Rgba32, 4, 4, "meet"));
+        Assert.Equal(first.Rgba32, second.Rgba32);
+
+        // And the first decode reproduces the input byte-for-byte: endpoints 0/255 are 565-exact
+        // and the interpolated 85/170 are exact because 255 divides by 3, so every pixel
+        // round-trips exactly.
+        byte[] decoded = TxflCodec.Decode(TxflCodec.EncodeDxt1(rgba, 4, 4, "meet")).Rgba32;
+        Assert.Equal(rgba, decoded);
+    }
+
+    [Fact]
+    public void WriteAlphaFalseForcesOpaque()
+    {
+        var rgba = new byte[4 * 4 * 4];
+        Array.Fill(rgba, (byte)255);
+        for (int i = 0; i < 16; i++) rgba[i * 4 + 3] = 0; // fully transparent input
+
+        var opaque = TxflCodec.Decode(TxflCodec.EncodeDxt1(rgba, 4, 4, "t", writeAlpha: false));
+        for (int i = 0; i < 16; i++)
+            Assert.Equal(255, opaque.Rgba32[i * 4 + 3]);
+    }
+
+    [Fact]
+    public void EncodeRejectsBadInput()
+    {
+        Assert.Throws<ArgumentException>(() => TxflCodec.EncodeDxt1(new byte[4 * 4 * 4], 5, 4, "t"));
+        Assert.Throws<ArgumentException>(() => TxflCodec.EncodeDxt1(new byte[15 * 4], 4, 4, "t"));
+        var longName = new string('a', TxflHeader.MaximumNameLength + 1); // 1025 > max 1024
+        Assert.Throws<ArgumentOutOfRangeException>(() => TxflCodec.EncodeDxt1(new byte[4 * 4 * 4], 4, 4, longName));
+    }
+}

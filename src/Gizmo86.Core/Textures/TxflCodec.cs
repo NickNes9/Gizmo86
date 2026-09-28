@@ -1,4 +1,5 @@
 using Gizmo86.Core.Textures.Decoding;
+using Gizmo86.Core.Textures.Encoding;
 
 namespace Gizmo86.Core.Textures;
 
@@ -50,4 +51,33 @@ public static class TxflCodec
     }
 
     public static byte[] DecodeForView(ReadOnlySpan<byte> source) => Decode(source).Rgba32;
+
+    // The mirror of Decode: a complete TXFL file built from a canonical header (flags 0, no
+    // mipmaps, format Dxt1) plus a Dxt1Encoder payload. The header is written through
+    // TxflHeader.Save so the bytes Parse reads back are the bytes Save produced.
+    public static byte[] EncodeDxt1(ReadOnlySpan<byte> rgba, int width, int height, string name, bool writeAlpha = true)
+    {
+        if (width <= 0 || height <= 0 || width % 4 != 0 || height % 4 != 0)
+            throw new ArgumentException($"BC1 textures require both dimensions to be positive multiples of 4 (got {width}x{height}).", nameof(width));
+        if (rgba.Length != width * height * 4)
+            throw new ArgumentException($"The RGBA buffer length {rgba.Length} does not match {width}x{height} (expected {width * height * 4}).", nameof(rgba));
+        if (name.Length > TxflHeader.MaximumNameLength)
+            throw new ArgumentOutOfRangeException(nameof(name), $"The name must be at most {TxflHeader.MaximumNameLength} characters.");
+        foreach (char character in name)
+        {
+            if (character > 0x7E || character < 0x20)
+                throw new ArgumentException($"The name contains a non-printable or non-ASCII character (U+{(int)character:X4}).", nameof(name));
+        }
+
+        var header = new TxflHeader(name, TxflPixelFormat.Dxt1, (ushort)width, (ushort)height,
+            subFormat: 0, flags: 0, mipmaps: 0);
+
+        byte[] body = Dxt1Encoder.EncodeBody(rgba, width, height, writeAlpha);
+        byte[] headerBytes = header.Save(name);
+
+        var result = new byte[headerBytes.Length + body.Length];
+        headerBytes.CopyTo(result, 0);
+        body.CopyTo(result, headerBytes.Length);
+        return result;
+    }
 }
