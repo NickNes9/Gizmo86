@@ -40,7 +40,7 @@ the authority and this document is the bug.
 - `System.IO.Compression.ZipArchive` is the BCL, so a `.TNT` needs no
   third-party library. `.gitignore` lists `*.TNT` and `*.tnt`, so built packages
   are already ignored.
-- `Gizmo86.Core` targets .NET 9, and the `Packages` namespace references only
+- `Gizmo86.Core` targets .NET 10, and the `Packages` namespace references only
   the BCL and one sibling namespace: `GameArchiveLookup` uses `ArcArchiveReader`,
   because resolving an asset's **original** hash means opening the game's
   archive. It does not reference `Textures`, and it does not reference

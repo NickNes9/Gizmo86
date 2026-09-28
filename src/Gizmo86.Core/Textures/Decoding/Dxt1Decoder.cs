@@ -51,36 +51,35 @@ public static class Dxt1Decoder
         Expand565(c0Raw, out byte c0_r, out byte c0_g, out byte c0_b);
         Expand565(c1Raw, out byte c1_r, out byte c1_g, out byte c1_b);
 
-        byte[] palette;
+        // A stack-local palette replaces the old per-block heap allocation; a whole-texture
+        // decode previously churned the GC with one small array per tile, visible as a slow
+        // start on large textures. The palette cannot alias the output: pixel writes below
+        // would clobber a not-yet-consumed slot.
+        Span<byte> palette = stackalloc byte[16];
         if (c0Raw > c1Raw)
         {
-            palette = new byte[]
-            {
-                c0_r, c0_g, c0_b, 255,
-                c1_r, c1_g, c1_b, 255,
-                (byte)((2 * c0_r + c1_r) / 3), (byte)((2 * c0_g + c1_g) / 3), (byte)((2 * c0_b + c1_b) / 3), 255,
-                (byte)((c0_r + 2 * c1_r) / 3), (byte)((c0_g + 2 * c1_g) / 3), (byte)((c0_b + 2 * c1_b) / 3), 255,
-            };
+            palette[0] = c0_r; palette[1] = c0_g; palette[2] = c0_b; palette[3] = 255;
+            palette[4] = c1_r; palette[5] = c1_g; palette[6] = c1_b; palette[7] = 255;
+            palette[8] = (byte)((2 * c0_r + c1_r) / 3); palette[9] = (byte)((2 * c0_g + c1_g) / 3); palette[10] = (byte)((2 * c0_b + c1_b) / 3); palette[11] = 255;
+            palette[12] = (byte)((c0_r + 2 * c1_r) / 3); palette[13] = (byte)((c0_g + 2 * c1_g) / 3); palette[14] = (byte)((c0_b + 2 * c1_b) / 3); palette[15] = 255;
         }
         else
         {
-            palette = new byte[]
-            {
-                c0_r, c0_g, c0_b, 255,
-                c1_r, c1_g, c1_b, 255,
-                (byte)((c0_r + c1_r) / 2), (byte)((c0_g + c1_g) / 2), (byte)((c0_b + c1_b) / 2), 255,
-                0, 0, 0, 0,
-            };
+            palette[0] = c0_r; palette[1] = c0_g; palette[2] = c0_b; palette[3] = 255;
+            palette[4] = c1_r; palette[5] = c1_g; palette[6] = c1_b; palette[7] = 255;
+            palette[8] = (byte)((c0_r + c1_r) / 2); palette[9] = (byte)((c0_g + c1_g) / 2); palette[10] = (byte)((c0_b + c1_b) / 2); palette[11] = 255;
+            palette[12] = 0; palette[13] = 0; palette[14] = 0; palette[15] = 0;
         }
 
         for (int i = 0; i < 16; i++)
         {
             int index = (int)((bits >> (2 * i)) & 0x3u);
             int paletteOffset = index * 4;
-            colorsSixteenRgba[i * 4 + 0] = palette[paletteOffset + 0];
-            colorsSixteenRgba[i * 4 + 1] = palette[paletteOffset + 1];
-            colorsSixteenRgba[i * 4 + 2] = palette[paletteOffset + 2];
-            colorsSixteenRgba[i * 4 + 3] = palette[paletteOffset + 3];
+            int dst = i * 4;
+            colorsSixteenRgba[dst + 0] = palette[paletteOffset + 0];
+            colorsSixteenRgba[dst + 1] = palette[paletteOffset + 1];
+            colorsSixteenRgba[dst + 2] = palette[paletteOffset + 2];
+            colorsSixteenRgba[dst + 3] = palette[paletteOffset + 3];
         }
     }
 

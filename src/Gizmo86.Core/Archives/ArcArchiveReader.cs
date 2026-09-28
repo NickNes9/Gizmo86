@@ -148,16 +148,21 @@ public sealed class ArcArchiveReader
             throw new ArcFormatException(position, $"Entry {index} has no room for a name.");
 
         _source.Position = position;
-        var name = new List<byte>(32);
+        // A fixed stack buffer avoids a List<byte> allocation per entry name - scripts.arc
+        // alone opens 3,584 records, each of which used to churn the GC over this loop. The
+        // buffer is deliberately bounded by MaximumNameLength, which is also the runaway-name
+        // guard below, so stack usage can never grow with untrusted input.
+        Span<byte> name = stackalloc byte[MaximumNameLength];
+        int count = 0;
 
-        while (name.Count < MaximumNameLength)
+        while (count < MaximumNameLength)
         {
             int value = _source.ReadByte();
             if (value < 0)
                 throw new ArcFormatException(position,
                     $"Entry {index} name runs to the end of the archive without a NUL terminator.");
             if (value == 0)
-                return Encoding.ASCII.GetString(name.ToArray());
+                return Encoding.ASCII.GetString(name[..count]);
 
             // Reject here rather than in ValidateName: Encoding.ASCII silently maps
             // bytes above 0x7F to '?', which would slip past a printable-character check.
@@ -165,7 +170,7 @@ public sealed class ArcArchiveReader
                 throw new ArcFormatException(position,
                     $"Entry {index} name contains a non-ASCII byte 0x{value:X2}.");
 
-            name.Add((byte)value);
+            name[count++] = (byte)value;
         }
 
         throw new ArcFormatException(position,

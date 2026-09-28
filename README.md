@@ -6,28 +6,41 @@ Cross-platform desktop project for exploring and eventually modding the PC editi
 
 ## Current state
 
-This is the first setup. The scanner fingerprints a selected PC game installation and lists its `.arc` files without changing them. A read-only archive reader parses the entry table of a `.arc` container, streams a single entry, and is verified against the installed game and an extracted reference tree. A `TXFL` texture codec decodes all four PC formats and is verified against the loose texture tree's 1,703 `TXFL` files; DXT1 encode is verified for round-trip stability, header identity, and pixel parity against the reference converter. A CLI and Avalonia desktop shell use the same core library. `.TNT` is an app-managed mod package: the container, its manifest, a deterministic build and a strict validating reader are implemented, but nothing installs a package, no mod has been applied to a game yet, and the game is not known to read `.TNT` at all. Texture replacement is not accepted yet because the repeatable in-game check on a disposable copy has not run.
+The scanner fingerprints a selected PC game installation and lists its `.arc` files without changing them. A read-only archive reader parses the entry table of a `.arc` container, streams single entries, and extracts whole archives (`arc extract`); it is verified against the installed game and an extracted reference tree. A `TXFL` texture codec decodes all four PC formats, exports each one to an 8-bit RGBA PNG (`texture export`, BCL-only, no image library) or an ASCII P3 PPM, and is verified against the loose texture tree's 1,703 `TXFL` files and pixel-parity against the reference converter's PNG. DXT1 encode is verified for round-trip stability and header identity. A CLI and Avalonia desktop shell use the same core library. `.TNT` is an app-managed mod package: the container, its manifest, a deterministic build and a strict validating reader are implemented, but nothing installs a package, no mod has been applied to a game yet, and the game is not known to read `.TNT` at all. Texture replacement is not accepted yet because the repeatable in-game check on a disposable copy has not run. This project's current focus is reading and exporting the game's assets, not repacking them.
 
 The installed game used for initial research is `D:\Games\Pitfall - TLE`. Game assets are not stored in this repository.
 
 ## Build and run
 
-The scaffold targets .NET 9 because that SDK is installed on the development machine. The roadmap targets .NET 10 LTS before a release. Avalonia 12.1.3 is used for the desktop shell.
+The solution targets .NET 10 (SDK 10.0.401; `global.json` pins the SDK and enables
+the Microsoft.Testing.Platform runner that `dotnet test` uses on .NET 10).
+Avalonia 12.1.3 is used for the desktop shell.
 
 ```powershell
 dotnet build Gizmo86.sln
 dotnet run --project src/Gizmo86.Cli -- scan 'D:\Games\Pitfall - TLE'
 dotnet run --project src/Gizmo86.Cli -- arc list 'D:\Games\Pitfall - TLE\Game\data\fonts.arc'
+dotnet run --project src/Gizmo86.Cli -- arc extract 'D:\Games\Pitfall - TLE\Game\data\textures.arc' --out '.\extracted\textures'   # whole archive
+dotnet run --project src/Gizmo86.Cli -- arc extract 'D:\Games\Pitfall - TLE\Game\data\fonts.arc' --entry systemfont --out '.\extracted\fonts'   # one entry
 dotnet run --project src/Gizmo86.Cli -- arc verify 'D:\Games\Pitfall - TLE\Game\data\textures.arc' --against 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures'
 dotnet run --project src/Gizmo86.Cli -- arc rebuild 'D:\Games\Pitfall - TLE\Game\data'
 dotnet run --project src/Gizmo86.Cli -- texture info 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures\quickclaw_body'
 dotnet run --project src/Gizmo86.Cli -- texture decode 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures\quickclaw_body' 'quickclaw_body.rgba' 'quickclaw_body.ppm'
+dotnet run --project src/Gizmo86.Cli -- texture export 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures\quickclaw_body' 'quickclaw_body.png'
 dotnet run --project src/Gizmo86.Cli -- texture encode 'quickclaw_body.rgba' 'quickclaw_body.txfl' --name quickclaw_body --width 256 --height 256
 dotnet run --project src/Gizmo86.Cli -- package inspect 'C:\path\to\mod.TNT'
 dotnet run --project src/Gizmo86.Cli -- package build 'C:\out\mod.TNT' --game 'D:\Games\Pitfall - TLE' --recipe 'C:\path\to\recipe.json'
 dotnet run --project src/Gizmo86.Desktop
 dotnet test Gizmo86.sln
 ```
+
+`arc extract` never overwrites an existing output file: it stops at the first
+clash, so re-running into the same directory is safe on any platform. On
+Windows, a name that ends in a space or dot is truncated by the filesystem; when
+that would make two distinct entries land on one file name, extraction refuses
+up front (printing the entry names) instead of writing half the archive. On
+macOS and Linux the names are written exactly as parsed, and a trailing space or
+dot is a separate, valid file name.
 
 The live tests read the game installation and the extracted tree. They skip
 automatically when either is missing; point `GIZMO86_FIXTURE_ROOT` and
@@ -51,21 +64,20 @@ portable file, run the publish script:
 ```
 
 It writes to `artifacts\publish\<target>\<runtime-identifier>\` and reports the
-executable path and size. Verified on this machine: the CLI is one 0.19 MB file
-and the desktop app is one 26.93 MB file, each of which runs on its own.
+executable path and size.
 
-Both are **framework-dependent**, so the target machine needs the .NET 9
-runtime installed. To publish without that requirement, add `--self-contained`
-to the arguments in `scripts/publish.ps1`; the executable grows by roughly
-100 MB. The script prunes the SkiaSharp and HarfBuzz native `.pdb` symbol
+Both target the .NET 10 runtime, and `scripts/publish.ps1` publishes
+**self-contained** by default: the runtime is packed inside the single
+executable, so the CLI and desktop app run on any supported PC with no separate
+.NET install. The script prunes the SkiaSharp and HarfBuzz native `.pdb` symbol
 files, which are never loaded at runtime and are larger than the executable.
 
 The equivalent command on macOS or Linux, where PowerShell may not be
-installed:
+installed. The `--self-contained true` matches the script's default:
 
 ```bash
 dotnet publish src/Gizmo86.Desktop -c Release -r osx-arm64 \
-  --self-contained false -p:PublishSingleFile=true \
+  --self-contained true -p:PublishSingleFile=true \
   -p:IncludeNativeLibrariesForSelfExtract=true
 ```
 

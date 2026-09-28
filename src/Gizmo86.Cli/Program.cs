@@ -22,6 +22,19 @@ if (args.Length == 3 && string.Equals(args[0], "arc", StringComparison.OrdinalIg
     string.Equals(args[1], "rebuild", StringComparison.OrdinalIgnoreCase))
     return Rebuild(args[2]);
 
+// extract all: `arc extract <archive> --out <dir>`
+if (args.Length == 5 && string.Equals(args[0], "arc", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "extract", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[3], "--out", StringComparison.OrdinalIgnoreCase))
+    return ArcExtract(args[2], null, args[4]);
+
+// extract one: `arc extract <archive> --entry <name> --out <dir>`
+if (args.Length == 7 && string.Equals(args[0], "arc", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "extract", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[3], "--entry", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[5], "--out", StringComparison.OrdinalIgnoreCase))
+    return ArcExtract(args[2], args[4], args[6]);
+
 if (args.Length == 5 && string.Equals(args[0], "arc", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "rebuild", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[3], "--block-size", StringComparison.OrdinalIgnoreCase))
@@ -44,6 +57,11 @@ if (args.Length == 3 && string.Equals(args[0], "texture", StringComparison.Ordin
 if (args.Length >= 4 && args.Length <= 5 && string.Equals(args[0], "texture", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "decode", StringComparison.OrdinalIgnoreCase))
     return TextureDecode(args[2], args[3], args.Length == 5 ? args[4] : null);
+
+// `texture export <file> <out.png>` writes a PNG sibling of the RGBA/ppm exports.
+if (args.Length == 4 && string.Equals(args[0], "texture", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "export", StringComparison.OrdinalIgnoreCase))
+    return TextureExport(args[2], args[3]);
 
 if (args.Length == 11 && string.Equals(args[0], "texture", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "encode", StringComparison.OrdinalIgnoreCase) &&
@@ -75,8 +93,11 @@ Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
 Console.Error.WriteLine("  gizmo86 arc list <archive>");
 Console.Error.WriteLine("  gizmo86 arc verify <archive> --against <loose-dir>");
 Console.Error.WriteLine("  gizmo86 arc rebuild <archive> [--block-size <n>]");
+Console.Error.WriteLine("  gizmo86 arc extract <archive> --out <dir>");
+Console.Error.WriteLine("  gizmo86 arc extract <archive> --entry <name> --out <dir>");
 Console.Error.WriteLine("  gizmo86 texture info <file>");
 Console.Error.WriteLine("  gizmo86 texture decode <file> <out.rgba> [<out.ppm>]");
+Console.Error.WriteLine("  gizmo86 texture export <file> <out.png>");
 Console.Error.WriteLine("  gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> [--no-alpha]");
 Console.Error.WriteLine("  gizmo86 package build <out.TNT> --game <dir> --recipe <path>");
 Console.Error.WriteLine("  gizmo86 package inspect <file.TNT>");
@@ -415,6 +436,40 @@ int Rebuild(string target, int? blockSize = null)
     }
 }
 
+int ArcExtract(string archivePath, string? entryName, string outputDirectory)
+{
+    try
+    {
+        using var file = File.OpenRead(archivePath);
+        var reader = new ArcArchiveReader(file);
+        var archive = reader.Read(Path.GetFileName(archivePath));
+
+        string output = Path.GetFullPath(outputDirectory);
+
+        // The entry name is printed (Quoted, so a trailing space or dot is visible), and
+        // when Windows has stripped such a suffix from the file that landed on disk, both
+        // names are shown so the rename is never silent.
+        List<string> written = entryName is null
+            ? [.. ArcExtractor.ExtractAll(reader, archive, output)]
+            : [ArcExtractor.ExtractOne(reader, archive, output, entryName)];
+
+        for (int index = 0; index < written.Count; index++)
+        {
+            string name = entryName ?? archive.Entries[index].Name;
+            string onDisk = Path.GetFileName(written[index]);
+            string line = name == onDisk ? Quoted(name) : $"{Quoted(name)} (written as {Quoted(onDisk)}; Windows strips a trailing dot or space)";
+            Console.WriteLine($"  {line}");
+        }
+        Console.WriteLine($"{archive.SourceName}: extracted {written.Count} entr{(written.Count == 1 ? "y" : "ies")} -> {output}");
+        return 0;
+    }
+    catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException or DirectoryNotFoundException or EndOfStreamException)
+    {
+        Console.Error.WriteLine($"{Path.GetFileName(archivePath)}: {error.Message}");
+        return 1;
+    }
+}
+
 // Names are printed inside double quotes everywhere, so a leading or trailing space is
 // visible rather than invisible, and a name reads the same way in `list` and `verify`.
 static string Quoted(string name) => $"\"{name.Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
@@ -486,6 +541,27 @@ int TextureDecode(string texturePath, string outRgba, string? outPpm)
         return 0;
     }
     catch (Exception error) when (error is TxflException or ArgumentException or IOException or UnauthorizedAccessException or OverflowException)
+    {
+        Console.Error.WriteLine($"{Path.GetFileName(texturePath)}: {error.Message}");
+        return 1;
+    }
+}
+
+int TextureExport(string texturePath, string outPng)
+{
+    try
+    {
+        using var file = File.OpenRead(texturePath);
+        var bytes = new byte[file.Length];
+        file.ReadExactly(bytes);
+        var texture = TxflCodec.Decode(bytes);
+
+        PngWriter.WritePng(outPng, texture.Header.Width, texture.Header.Height, texture.Rgba32);
+
+        Console.WriteLine($"{Path.GetFileName(texturePath)}: exported {texture.Header.Width}x{texture.Header.Height} -> {outPng}");
+        return 0;
+    }
+    catch (Exception error) when (error is TxflException or ArgumentException or ArgumentOutOfRangeException or IOException or UnauthorizedAccessException or OverflowException)
     {
         Console.Error.WriteLine($"{Path.GetFileName(texturePath)}: {error.Message}");
         return 1;

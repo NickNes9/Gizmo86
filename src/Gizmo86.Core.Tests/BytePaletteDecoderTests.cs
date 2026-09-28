@@ -42,6 +42,44 @@ public class BytePaletteDecoderTests
     }
 
     [Fact]
+    public void TallTextureDecodesEveryPixelThroughTheMortonTranspose()
+    {
+        // 4 wide x 8 tall: the transpose path in Morton.BuildTable (height > width) feeds
+        // every decoder output, so every pixel must land by the transposed table, not get
+        // lucky on one hand-computed scanline.
+        int width = 4, height = 8, pixelCount = width * height;
+        var palette = new byte[256 * 4];
+        for (int i = 0; i < 256; i++)
+        {
+            palette[i * 4 + 0] = (byte)(i * 3);
+            palette[i * 4 + 1] = (byte)(i * 5);
+            palette[i * 4 + 2] = (byte)(i * 7);
+            palette[i * 4 + 3] = 255;
+        }
+
+        // Distinct index per scanline, pinned to the transposed Morton slot.
+        var indices = new byte[pixelCount];
+        for (int scanline = 0; scanline < pixelCount; scanline++)
+            indices[Morton.ToPayloadIndex(scanline, width, height)] = (byte)scanline;
+
+        var payload = new byte[pixelCount + 256 * 4];
+        Array.Copy(indices, 0, payload, 0, pixelCount);
+        Array.Copy(palette, 0, payload, pixelCount, 256 * 4);
+
+        var rgba = new byte[pixelCount * 4];
+        BytePaletteDecoder.Decode(payload, Header(4, 8), rgba);
+
+        for (int scanline = 0; scanline < pixelCount; scanline++)
+        {
+            int index = scanline;
+            Assert.Equal(palette[index * 4 + 0], rgba[scanline * 4 + 0]);
+            Assert.Equal(palette[index * 4 + 1], rgba[scanline * 4 + 1]);
+            Assert.Equal(palette[index * 4 + 2], rgba[scanline * 4 + 2]);
+            Assert.Equal(255, rgba[scanline * 4 + 3]);
+        }
+    }
+
+    [Fact]
     public void MustRejectShortPalette()
     {
         var error = Assert.Throws<TxflException>(() => BytePaletteDecoder.Decode(new byte[100], Header(4, 4), new byte[64]));

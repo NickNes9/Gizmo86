@@ -1,18 +1,18 @@
-<#
-.SYNOPSIS
-    Publishes a single-file, framework-dependent executable into artifacts/.
+<# .SYNOPSIS
+    Publishes a single-file, self-contained executable into artifacts/.
 
 .DESCRIPTION
     The Desktop app cannot be copied out of bin\ on its own: Avalonia needs ~35
     managed assemblies plus native Skia libraries under runtimes\. This bundles
     them into one file so the exe can be moved somewhere and run.
 
-    Framework-dependent, so the target machine still needs the .NET runtime that
-    matches the TargetFramework. Self-contained is a one-flag change to the
-    arguments below if that trade is ever worth ~100 MB.
+    Self-contained by default so the exe runs on any supported PC with no
+    separate .NET runtime install (the runtime is packed into the single file).
+    Framework-dependent publish is a one-flag change to the arguments below.
 
 .PARAMETER Target
     Cli, Desktop, or All (default).
+    All publishes Cli first, then Desktop.
 #>
 [CmdletBinding()]
 param(
@@ -95,7 +95,7 @@ $published = foreach ($name in $targets) {
         'publish', $project
         '--configuration', 'Release'
         '--runtime', $runtimeIdentifier
-        '--self-contained', 'false'
+        '--self-contained', 'true'
         '-p:PublishSingleFile=true'
         # Native symbol files for reference assemblies are pruned after publish
         # instead; see below.
@@ -150,7 +150,7 @@ $published | Format-Table -AutoSize
 $strayTotal = ($published | Measure-Object -Property StrayFiles -Sum).Sum
 Write-Output ''
 Write-Output "Runtime identifier : $runtimeIdentifier"
-Write-Output 'Requires           : the .NET 9 runtime on the target machine (not self-contained).'
+Write-Output 'Requires           : none - the .NET 10 runtime is packed into the executable (self-contained).'
 if ($strayTotal -gt 0) {
     Write-Warning "$strayTotal unexpected file(s) beside the executable; the bundle did not fully collapse."
 }

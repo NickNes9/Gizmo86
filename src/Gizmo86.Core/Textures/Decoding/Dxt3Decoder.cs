@@ -14,6 +14,9 @@ public static class Dxt3Decoder
             throw new TxflException(0, $"A DXT3 texture of {width}x{height} needs at least {required} payload bytes but only {payload.Length} were provided.");
 
         var blockColors = new byte[16 * 4];
+        // Hoisted out of the block loop (CA2014); DXT3 keeps alpha in its own 16-byte plane,
+        // not BC1's, so it cannot share Dxt1Decoder's palette span.
+        Span<byte> alpha = stackalloc byte[16];
         for (int by = 0; by < blocksDown; by++)
         {
             for (int bx = 0; bx < blocksAcross; bx++)
@@ -21,9 +24,8 @@ public static class Dxt3Decoder
                 int payloadOffset = (by * blocksAcross + bx) * 16;
                 ReadOnlySpan<byte> block = payload.Slice(payloadOffset, 16);
 
-                // LSB-first nibble order: pixel i's 4-bit alpha is the low nibble of byte i/2 for
-                // even pixels and the high nibble for odd ones.
-                byte[] alpha = new byte[16];
+                // LSB-first nibble order: pixel i's 4-bit alpha is the low nibble of byte i/2
+                // for even pixels and the high nibble for odd ones.
                 for (int i = 0; i < 16; i++)
                 {
                     byte nibble = (byte)((block[i / 2] >> (4 * (i % 2))) & 0x0F);

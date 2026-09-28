@@ -14,19 +14,27 @@ public static class Rgba32Decoder
             throw new TxflException(0, $"An RGBA32 texture needs exactly {required} payload bytes but {payload.Length} were provided.");
 
         int pixelCount = header.Width * header.Height;
-        for (int i = 0; i < pixelCount; i++)
+        MortonTable table = Morton.BuildTable(header.Width, header.Height);
+        for (int y = 0; y < header.Height; y++)
         {
-            int morton = Morton.ToPayloadIndex(i, header.Width, header.Height);
-            // Some shapes (wider than tall, non-power-of-two squares, never seen in shipped
-            // data) produce a Z-order span >= pixel count, so an offset can land past the
-            // payload; fail cleanly instead of corrupting memory.
-            if (morton >= pixelCount)
-                throw new TxflException(0, $"An RGBA32 texture with dimensions {header.Width}x{header.Height} cannot be Z-order decoded.");
-            int src = morton * 4;
-            rgba[i * 4 + 0] = payload[src + 0];
-            rgba[i * 4 + 1] = payload[src + 1];
-            rgba[i * 4 + 2] = payload[src + 2];
-            rgba[i * 4 + 3] = payload[src + 3];
+            for (int x = 0; x < header.Width; x++)
+            {
+                // A whole-texture scan avoids the old per-pixel div/mod and bit-scatter; the
+                // only thing that changes per pixel is the column base, everything else is
+                // two precomputed lookups and an OR.
+                int morton = table.RowBases[y] | table.ColumnBases[x];
+                // Some shapes (wider than tall, non-power-of-two squares, never seen in shipped
+                // data) produce a Z-order span >= pixel count, so an offset can land past the
+                // payload; fail cleanly instead of corrupting memory.
+                if (morton >= pixelCount)
+                    throw new TxflException(0, $"An RGBA32 texture with dimensions {header.Width}x{header.Height} cannot be Z-order decoded.");
+                int src = morton * 4;
+                int dst = (y * header.Width + x) * 4;
+                rgba[dst + 0] = payload[src + 0];
+                rgba[dst + 1] = payload[src + 1];
+                rgba[dst + 2] = payload[src + 2];
+                rgba[dst + 3] = payload[src + 3];
+            }
         }
     }
 }

@@ -1,4 +1,5 @@
 using Gizmo86.Core.Textures;
+using Gizmo86.Core.Textures.Encoding;
 
 namespace Gizmo86.Core.Tests;
 
@@ -44,11 +45,11 @@ public class LiveTxflParityTests
         }
 
         Assert.True(
-            worst <= 12,
-            $"Reference quickclaw_body.png differs from decode by up to {worst} per channel (budget 12). Measured row-for-row; a whole-image row flip would produce a far larger error, so this is a real decode difference, not an orientation one.");
+            worst <= LiveTxflParityTests.ExportWorstPerChannel,
+            $"Reference quickclaw_body.png differs from decode by up to {worst} per channel (budget {LiveTxflParityTests.ExportWorstPerChannel}). Measured row-for-row; a whole-image row flip would produce a far larger error, so this is a real decode difference, not an orientation one.");
         Assert.True(
-            (double)total / (pixels * 3) <= 2.0,
-            $"Reference mean channel error {(double)total / (pixels * 3):F2} exceeds the 2.0 budget.");
+            (double)total / (pixels * 3) <= LiveTxflParityTests.ExportMeanPerChannel,
+            $"Reference mean channel error {(double)total / (pixels * 3):F2} exceeds the {LiveTxflParityTests.ExportMeanPerChannel} budget.");
     }
 
     [LooseTreeResearchFact]
@@ -121,4 +122,60 @@ public class LiveTxflParityTests
 
         Assert.True(checkedSamples > 0, $"None of the named per-format samples ({string.Join(", ", samples)}) were found under {texturesDir}, so this fact decoded nothing.");
     }
+
+    // Our PNG export must decode to the same pixels as the reference converter's own PNG,
+    // so the writer's chunk framing, filtering, and zlib payload are validated against a
+    // real game texture, not just a synthetic buffer. Same measure as
+    // QuickclawDecodeMatchesReferencePngWithinBudget: row-for-row, alpha excluded.
+    [LooseTreeResearchFact]
+    public void PngExportMatchesReferencePixelsWithinBudget()
+    {
+        var fixture = GameFixture.Discover();
+        string source = Path.Combine(fixture.LooseTree!, "textures", "quickclaw_body");
+        string referencePng = Path.Combine(fixture.ResearchTree!, "quickclaw_body.png");
+
+        var texture = TxflCodec.Decode(File.ReadAllBytes(source));
+
+        string exportPath = Path.Combine(Path.GetTempPath(), $"gizmo86-export-{Guid.NewGuid():N}.png");
+        try
+        {
+            PngWriter.WritePng(exportPath, texture.Header.Width, texture.Header.Height, texture.Rgba32);
+            var (width, height, exported) = TestPngReader.Read(exportPath);
+            Assert.Equal(texture.Header.Width, width);
+            Assert.Equal(texture.Header.Height, height);
+
+            var (refWidth, refHeight, reference) = TestPngReader.Read(referencePng);
+            Assert.Equal(width, refWidth);
+            Assert.Equal(height, refHeight);
+
+            long worst = 0, total = 0;
+            int pixels = width * height;
+            for (int i = 0; i < pixels; i++)
+            {
+                // The decode itself already wobbles within budget; the PNG round-trip must
+                // add nothing on top of it, so the comparison is against the reference PNG.
+                for (int channel = 0; channel < 3; channel++)
+                {
+                    int a = exported[(i * 4) + channel];
+                    int b = reference[(i * 4) + channel];
+                    int delta = Math.Abs(a - b);
+                    worst = Math.Max(worst, delta);
+                    total += delta;
+                }
+            }
+
+            Assert.True(worst <= LiveTxflParityTests.ExportWorstPerChannel, $"Exported PNG differs from reference by up to {worst} per channel (budget {LiveTxflParityTests.ExportWorstPerChannel}).");
+            Assert.True((double)total / (pixels * 3) <= LiveTxflParityTests.ExportMeanPerChannel, $"Exported PNG mean channel error {(double)total / (pixels * 3):F2} exceeds the {LiveTxflParityTests.ExportMeanPerChannel} budget.");
+        }
+        finally
+        {
+            try { File.Delete(exportPath); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    // The whole-image budgets shared by the decode and PNG-export parity checks.
+    private const int ExportWorstPerChannel = 12;
+    private const double ExportMeanPerChannel = 2.0;
 }

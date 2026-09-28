@@ -45,4 +45,33 @@ public class MortonTests
             }
         }
     }
+
+    [Theory]
+    // Square, tall (transpose active), and wide (transpose path exercised by its absence)
+    // grids, plus non-power-of-two sizes where the row/column bases stop aligning with a
+    // simple interleave. Every (width, height) pair must give ToPayloadIndex and the
+    // table-built index the same answer for every pixel.
+    [InlineData(2, 2)]
+    [InlineData(4, 4)]
+    [InlineData(7, 7)]
+    [InlineData(4, 8)]
+    [InlineData(3, 9)]
+    [InlineData(16, 4)]
+    [InlineData(9, 3)]
+    [InlineData(5, 6)]
+    [InlineData(6, 5)]
+    [InlineData(1, 1)]
+    public void BuildTableMatchesToPayloadIndexForEveryPixel(int width, int height)
+    {
+        MortonTable table = Morton.BuildTable(width, height);
+
+        for (int scanline = 0; scanline < width * height; scanline++)
+        {
+            int x = scanline % width;
+            int y = scanline / width;
+            Assert.Equal(
+                Morton.ToPayloadIndex(scanline, width, height),
+                table.RowBases[y] | table.ColumnBases[x]);
+        }
+    }
 }

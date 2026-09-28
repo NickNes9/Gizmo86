@@ -225,6 +225,7 @@ shipped file has such a shape: all 1,703 decode.
 ```
 gizmo86 texture info <file>
 gizmo86 texture decode <file> <out.rgba> [<out.ppm>]
+gizmo86 texture export <file> <out.png>
 gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> [--no-alpha]
 ```
 
@@ -232,8 +233,10 @@ gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> 
   `flags` in hex, the mip count, and the decoded RGBA byte count.
 - `decode` always writes the raw row-major RGBA buffer. The optional third
   argument adds an ASCII P3 PPM sidecar, which is enough to eyeball a texture
-  without any image library; Core deliberately has no PNG writer and no package
-  references.
+  without any image library.
+- `export` writes a BCL-only 8-bit RGBA PNG (color type 6) from the decoded
+  texture: Core ships a small `PngWriter` with no image-library package
+  reference, so a decoded texture can be stored and viewed directly.
 - `encode` is DXT1 only. It takes the flags in exactly that order and arity:
   `--no-alpha` is the eleventh argument, and any other arity or order falls
   through to the usage block and exits 2. Arity and position are the whole check,
