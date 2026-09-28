@@ -45,7 +45,7 @@
       <TextBlock x:Name="SubtitleLine" Text="{Binding Subtitle}" Foreground="Gray" TextTrimming="CharacterEllipsis" />
     </StackPanel>
 
-    <Grid Grid.Row="1" ColumnDefinitions="*,340">
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,1.4*">
       <TreeView Grid.Column="0"
                 x:Name="ArchiveTree"
                 ItemsSource="{Binding TreeRoots}">
@@ -66,7 +66,9 @@
           </TreeDataTemplate>
         </TreeView.ItemTemplate>
       </TreeView>
-      <Border Grid.Column="1" BorderBrush="Gray" BorderThickness="1,1,0,0" Margin="8,0,0,0" Padding="8">
+      <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                    Background="#333333" ResizeDirection="Columns" ShowsPreview="False" />
+      <Border Grid.Column="2" BorderBrush="Gray" BorderThickness="1,1,0,0" Margin="8,0,0,0" Padding="8">
         <ContentControl Content="{Binding RightPane}" />
       </Border>
     </Grid>

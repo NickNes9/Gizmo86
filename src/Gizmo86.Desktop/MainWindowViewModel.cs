@@ -71,6 +71,8 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public async Task OnNodeExpandedAsync(DirectoryNode node)
     {
+        if (node.IsPlaceholder)
+            return;
         if (node.HasLoadedChildren)
             return;
         node.HasLoadedChildren = true;
@@ -79,14 +81,19 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             // Clear any stale error text from a previous failed expand so a successful
             // retry does not keep showing the old message.
             node.ErrorMessage = null;
-            foreach (DirectoryNode child in await Task.Run(() => ReadDirectory(node.FullPath)))
+            IReadOnlyList<DirectoryNode> children = await Task.Run(() => ReadDirectory(node.FullPath));
+            // Replace the placeholder child (which only existed so the expand arrow
+            // rendered) with the real children now that they have been read.
+            node.Children.Clear();
+            foreach (DirectoryNode child in children)
                 node.Children.Add(child);
         }
         catch (Exception error) when (error is UnauthorizedAccessException or IOException)
         {
             // Clear the loaded flag first so re-expanding retries: HasLoadedChildren is set
             // before the await, so without this a transient failure would leave the node
-            // permanently empty with no way to ask again.
+            // permanently empty with no way to ask again. The placeholder stays in place so
+            // the expand arrow remains to click again.
             node.HasLoadedChildren = false;
             node.ErrorMessage = error.Message;
         }
@@ -99,10 +106,17 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         // must advance before any of those writes or a stale open would overwrite them.
         int generation = ++_selectionGeneration;
 
+        if (node.IsPlaceholder)
+            return;
+
         if (node.IsFolder)
         {
             RightPane = null;
-            Status = $"{node.Name} is a folder — expand it to browse.";
+            // Clicking a folder browses into it: expand it (via the bound IsExpanded, which
+            // drives the container and fires Expanded -> OnNodeExpandedAsync) so the user can
+            // drill down without hunting for a tiny chevron.
+            node.IsExpanded = true;
+            Status = $"{node.Name} is a folder — its contents are listed in the tree.";
             return;
         }
 
@@ -209,7 +223,13 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         {
             bool isFolder = Directory.Exists(path);
             long size = isFolder ? 0 : new FileInfo(path).Length;
-            nodes.Add(new DirectoryNode(Path.GetFileName(path), Path.GetFullPath(path), isFolder, size));
+            DirectoryNode node = new(Path.GetFileName(path), Path.GetFullPath(path), isFolder, size);
+            // See DirectoryNode.IsPlaceholder: a folder needs at least one child for
+            // Avalonia's TreeViewItem to draw the expand arrow, and the placeholder is
+            // swapped for the real children the first time the folder is expanded.
+            if (isFolder)
+                node.Children.Add(new DirectoryNode("Loading…", "", isFolder: false, size: 0, isPlaceholder: true));
+            nodes.Add(node);
         }
         // Folders first, then files, each name-ordered (ordinal, matching archive identity).
         return nodes

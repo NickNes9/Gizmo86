@@ -6,12 +6,17 @@ namespace Gizmo86.Desktop;
 
 public sealed class DirectoryNode : INotifyPropertyChanged
 {
-    public DirectoryNode(string name, string fullPath, bool isFolder, long size)
+    public DirectoryNode(string name, string fullPath, bool isFolder, long size) : this(name, fullPath, isFolder, size, isPlaceholder: false)
+    {
+    }
+
+    public DirectoryNode(string name, string fullPath, bool isFolder, long size, bool isPlaceholder)
     {
         Name = name;
         FullPath = fullPath;
         IsFolder = isFolder;
         Size = size;
+        IsPlaceholder = isPlaceholder;
     }
 
     public string Name { get; }
@@ -19,7 +24,13 @@ public sealed class DirectoryNode : INotifyPropertyChanged
     public bool IsFolder { get; }
     public long Size { get; }
 
-    public string SizeText => IsFolder ? "" : $"{Size:N0} B";
+    // Placeholders only exist to make Avalonia render the expand arrow for a folder whose
+    // children have not been read yet (a TreeViewItem hides its chevron when it has no
+    // item children). They are replaced by real children on expand and never themselves
+    // contain placeholders.
+    public bool IsPlaceholder { get; }
+
+    public string SizeText => IsFolder ? "" : (IsPlaceholder ? "…" : $"{Size:N0} B");
 
     public ObservableCollection<DirectoryNode> Children { get; } = [];
 
