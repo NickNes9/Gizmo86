@@ -102,6 +102,42 @@ public class TxflHeaderTests
     }
 
     [Fact]
+    public void ParseEnforcesTheNameLengthLimit()
+    {
+        // Both sides of the bound are pinned, and the oversized name is all 'a' so every one
+        // of its bytes clears the 0x7E scan below the length guard. The length guard is
+        // therefore the only thing that can reject it, which is what makes the message
+        // assertion meaningful rather than satisfied by whichever guard happened to run.
+        string tooLong = new string('a', TxflHeader.MaximumNameLength + 1);
+        var error = Assert.Throws<TxflException>(
+            () => TxflHeader.Parse(BuildHeader(tooLong, 0x048E, 64, 32, 0, 0, 0)));
+        Assert.Contains($"exceeding the maximum of {TxflHeader.MaximumNameLength}", error.Message);
+
+        // A name of exactly the limit is accepted, proved by reading the whole name back out
+        // rather than by the absence of a throw. That is the side that catches the guard being
+        // tightened from ">" to ">=", which the rejection case alone would not notice.
+        string atLimit = new string('b', TxflHeader.MaximumNameLength);
+        var (header, _) = TxflHeader.Parse(BuildHeader(atLimit, 0x048E, 64, 32, 0, 0, 0));
+        Assert.Equal(atLimit, header.Name);
+    }
+
+    [Fact]
+    public void ParseRejectsNameBytesAboveTheAsciiCeiling()
+    {
+        // 0x7F is the first byte above the 0x7E ceiling. This name is 5 bytes, so the length
+        // guard above cannot be what fires and the per-byte scan is the only candidate; the
+        // message is asserted on so the fact cannot be satisfied by a different guard.
+        var error = Assert.Throws<TxflException>(
+            () => TxflHeader.Parse(BuildHeader("claw\u007F", 0x048E, 64, 32, 0, 0, 0)));
+        Assert.Contains("non-ASCII byte 0x7F", error.Message);
+
+        // 0x7E is accepted, so the boundary is where the guard says it is and not merely above
+        // the rejected range. Read back in full to prove it was parsed, not merely tolerated.
+        var (header, _) = TxflHeader.Parse(BuildHeader("claw\u007E", 0x048E, 64, 32, 0, 0, 0));
+        Assert.Equal("claw\u007E", header.Name);
+    }
+
+    [Fact]
     public void SaveReproducesBytes()
     {
         byte[] original = BuildHeader("save-me", 0x048E, 128, 64, 0, 0x490, 0);
