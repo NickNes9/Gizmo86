@@ -57,5 +57,9 @@ public class LiveTxflVariantScanTests
             }
         }
         Assert.True(failures.Count == 0, $"Failed to decode {failures.Count} of {decoded + failures.Count}:\n" + string.Join("\n", failures.Take(60)));
+        // The 4-byte magic filter above could in principle reject every file, which would leave
+        // failures empty and the assertion above vacuously true. Pin the population this fact
+        // actually covers: 929 + 746 + 18 + 10, the same split LooseTreeFormatCountsHold asserts.
+        Assert.Equal(1703, decoded);
     }
 }

@@ -77,8 +77,9 @@ public class LiveTxflParityTests
         // bijective inverse of a decoder for blocks a different compressor authored. The game picked
         // its own (equally valid) endpoints; ours differ by a hair, so the 1/3- and 2/3-interpolated
         // palette entries shift slightly. Measured on this file: worst per-channel delta 28, mean
-        // 0.2191 over 262,144 samples, with the endpoints themselves round-tripping exactly. The exact
-        // fixed-point claim is asserted separately, on our OWN encoding, in Dxt1EncoderTests.
+        // 0.2921 over 196,608 RGB samples (alpha is 255 on both sides and is not counted), with the
+        // endpoints themselves round-tripping exactly. The exact fixed-point claim is asserted
+        // separately, on our OWN encoding, in Dxt1EncoderTests.
         long worst = 0, total = 0;
         int samples = 0;
         for (int i = 0; i < first.Rgba32.Length; i += 4) // skip alpha (255 on both sides)
@@ -102,14 +103,22 @@ public class LiveTxflParityTests
         string texturesDir = Path.Combine(fixture.LooseTree!, "textures");
 
         // One real file per non-DXT1 format (names verified to exist at planning time):
-        // BytePalette, RGBA32, RGBA32, DXT3.
-        foreach (string sample in new[] { "a_bt_pathdirt", "kg_tree_branch01", "c_dr_falling_star_reflection", "wall_stone_brace" })
+        // BytePalette, RGBA32, RGBA32, DXT3. These are the only live decode coverage for those
+        // three formats, so the per-file guard tolerates one sample moving but never the whole
+        // set going missing: the count assertion after the loop is what stops this fact from
+        // passing green having decoded nothing.
+        string[] samples = { "a_bt_pathdirt", "kg_tree_branch01", "c_dr_falling_star_reflection", "wall_stone_brace" };
+        int checkedSamples = 0;
+        foreach (string sample in samples)
         {
             string path = Path.Combine(texturesDir, sample);
             if (!File.Exists(path))
-                continue; // file renamed/moved since planning: do not fail the suite
+                continue; // one sample renamed/moved since planning: do not fail the suite
             var texture = TxflCodec.Decode(File.ReadAllBytes(path));
             Assert.Equal(texture.Header.Width * texture.Header.Height * 4, texture.Rgba32.Length);
+            checkedSamples++;
         }
+
+        Assert.True(checkedSamples > 0, $"None of the named per-format samples ({string.Join(", ", samples)}) were found under {texturesDir}, so this fact decoded nothing.");
     }
 }

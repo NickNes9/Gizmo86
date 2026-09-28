@@ -36,7 +36,7 @@ internal static class TestPngReader
                     idat.AddRange(bytes.Skip(dataStart).Take(length));
                     break;
             }
-            position = dataStart + length + 4; // the 4 bytes after the chunk data are its CRC: this step only works while length check correct
+            position = dataStart + length + 4; // the 4 bytes after the chunk data are its CRC
         }
 
         if (width == 0 || height == 0)
