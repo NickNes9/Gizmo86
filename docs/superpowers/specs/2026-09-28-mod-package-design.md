@@ -102,6 +102,14 @@ Field rules:
 - Unknown **properties** are ignored, so a producer can add fields without a reader rejecting the
   package. An unknown **schemaVersion** is rejected.
 
+**The build recipe is the opposite, and the difference is deliberate.** A recipe rejects unknown
+properties outright. A manifest is a versioned format gated by `schemaVersion`, so an unknown member
+means a producer built for a different reader and refusing it would break a package the user cannot
+rebuild. A recipe is a local file with no version field that never leaves the machine, so an unknown
+member cannot be forward compatibility - it can only be a typo such as `replacements` for
+`replacement`, which would otherwise produce a package silently missing an asset. Same JSON shape,
+opposite trust model, opposite answer. Both loaders accept property names case-insensitively.
+
 ## Build
 
 `ModPackageWriter.Build` takes the manifest identity, the game fingerprint, and a list of

@@ -22,6 +22,13 @@ public static class ModBuildRecipeJson
     // produced a package silently missing an asset, which is the failure mode this whole path
     // exists to prevent. UnmappedMemberHandling applies under the same case-insensitive match,
     // so "REPLACEMENT" is still accepted and only a genuinely unknown name is not.
+    //
+    // This is the opposite of ModManifestJson, which deliberately ignores unknown properties, and
+    // the difference is intentional rather than an oversight. A manifest is a versioned
+    // distributed format gated by schemaVersion: a producer may add fields for a later Gizmo86,
+    // and refusing them here would break a package the user has no way to rebuild. A recipe has no
+    // version field and never leaves the machine, so an unknown member there cannot be forward
+    // compatibility - it can only be a typo. Same JSON, opposite trust model, opposite answer.
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNameCaseInsensitive = true,
