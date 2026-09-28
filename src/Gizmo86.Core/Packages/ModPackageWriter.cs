@@ -31,8 +31,10 @@ public static class ModPackageWriter
             string originalHash = Hash(asset.Original);
             string replacementHash = Hash(asset.Replacement);
 
-            // Two assets with the same replacement share one payload entry, which falls out of
-            // addressing by content rather than needing a special case.
+            // Two assets with the same replacement share one payload entry. Addressing by content
+            // makes that the natural outcome, but it still takes an explicit guard: the dictionary
+            // would throw on the second Add, and its key is the replacement hash rather than the
+            // entry name, so the two coincide only because the validator forces them to.
             if (!payloadBytes.ContainsKey(replacementHash))
                 payloadBytes.Add(replacementHash, asset.Replacement);
 
@@ -74,7 +76,18 @@ public static class ModPackageWriter
 
         byte[] manifestBytes = ModManifestJson.Serialize(manifest);
 
+        // FileMode.Create truncates, so a failure partway through leaves a partial .TNT and no
+        // backup of whatever was there. That is recorded rather than fixed: the transactional
+        // output handling belongs to ticket 6, which is where filesystem state is managed. What
+        // is worth knowing is that validation happens *before* this line, so a manifest the
+        // validator rejects never touches the file at all - the destructive case is an I/O fault,
+        // not a rejected package.
         using var stream = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None);
+
+        // leaveOpen: false is load-bearing, not incidental. Disposing the archive closes this
+        // FileStream, which is the only reason the reopen below does not hit a FileShare.None
+        // sharing violation on Windows. Set it to true and the build fails there with an
+        // unexplained IOException.
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: false);
 
         // The manifest first, then payloads in path order. The manifest's own bytes are
@@ -84,7 +97,8 @@ public static class ModPackageWriter
         foreach (string path in payloadBytes.Keys.OrderBy(key => key, StringComparer.Ordinal))
             WriteEntry(archive, ModPackage.PayloadEntryName(path), payloadBytes[path]);
 
-        // After the archive is finalised, so the archive itself never has to be reopened.
+        // After the archive is finalised, so the ZIP itself never has to be reopened. The file is
+        // reopened - twice - but the archive is only ever written through.
         archive.Dispose();
         NormaliseVersionMadeBy(outputPath);
 

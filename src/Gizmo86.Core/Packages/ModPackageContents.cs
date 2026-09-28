@@ -14,5 +14,9 @@ public sealed class ModPackageContents
 
     public IReadOnlyDictionary<string, byte[]> Payloads { get; }
 
+    // Throws KeyNotFoundException for an entry that did not come from this manifest's package. That
+    // is deliberate: it is a caller passing the wrong entry, not a malformed package, and the reader
+    // has already refused everything a package can get wrong by this point. A ModPackageException
+    // here would say the package is at fault when it is not.
     public byte[] PayloadFor(ModAssetEntry entry) => Payloads[entry.ReplacementSha256];
 }

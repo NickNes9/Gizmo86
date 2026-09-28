@@ -45,7 +45,7 @@ public class ModManifestTests
     {
         var error = Assert.Throws<ModPackageException>(() => ModManifestValidator.Validate(Manifest(schemaVersion: 2)));
         Assert.Contains("schemaVersion 2", error.Message);
-        Assert.Contains("this build requires 1", error.Message);
+        Assert.Contains($"this build requires {ModPackage.SchemaVersion}", error.Message);
     }
 
     [Theory]

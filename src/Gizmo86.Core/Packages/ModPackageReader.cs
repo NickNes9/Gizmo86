@@ -18,7 +18,7 @@ public static class ModPackageReader
         {
             archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
         }
-        catch (InvalidDataException error)
+        catch (Exception error) when (IsDamagedRead(error))
         {
             throw new ModPackageException("The file is not a readable ZIP archive.", error);
         }
@@ -38,7 +38,7 @@ public static class ModPackageReader
             {
                 throw;
             }
-            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or NotSupportedException or IOException)
+            catch (Exception error) when (IsDamagedRead(error))
             {
                 throw new ModPackageException("The package could not be read; its ZIP structure is damaged.", error);
             }
@@ -132,6 +132,18 @@ public static class ModPackageReader
 
         return new ModPackageContents(manifest, payloads);
     }
+
+    // One filter for both phases, so the two cannot drift apart. A read that faults or truncates is
+    // a damaged package whether it fails in the ZipArchive constructor or later inside the read
+    // loop, and that includes a non-seekable stream: .NET buffers the whole thing inside the
+    // constructor, so a faulting pipe fails there rather than in the loop. A package that reported a
+    // framework exception or a ModPackageException depending only on how the caller happened to
+    // open it would be a distinction nobody could act on, and one nobody would remember to
+    // document. ModPackageException itself never matches - it derives from Exception directly - so
+    // this cannot swallow one of our own; the explicit re-throw above keeps that true even if the
+    // base type ever changes.
+    private static bool IsDamagedRead(Exception error) =>
+        error is InvalidDataException or EndOfStreamException or NotSupportedException or IOException;
 
     private static bool IsPayloadEntryName(string name)
     {

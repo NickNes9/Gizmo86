@@ -218,4 +218,29 @@ public class ModManifestJsonTests
         // path to name. A user who points `package inspect` at the wrong file is told which by
         // the reader, which is the layer that has the path.
     }
+
+    [Fact]
+    public void EscapesHtmlSensitiveCharactersBecauseTheEncoderIsPartDeterminism()
+    {
+        // The sixth determinism control, and the only one with no fact that detects its removal.
+        // JavaScriptEncoder.Default escapes & as &, so an asset named after the real
+        // harryface&pack serialises to 634 bytes; under UnsafeRelaxedJsonEscaping the same
+        // manifest is 629 bytes and every package containing a real ampersand name changes.
+        // Nothing else in the suite notices, because every other canonical-bytes fact uses
+        // quickclaw_body - no HTML-sensitive character - and the round-trip facts compare these
+        // options against themselves rather than against a fixed expectation.
+        byte[] bytes = ModManifestJson.Serialize(Manifest(assets:
+        [
+            new ModAssetEntry("textures", "harryface&pack", Hash, Hash, ModPackage.PayloadEntryName(Hash)),
+        ]));
+
+        string json = Encoding.UTF8.GetString(bytes);
+        Assert.Contains("\\u0026", json);
+        Assert.DoesNotContain("harryface&pack", json);
+
+        // And the exact length, so the fact fails whichever way the encoder is changed. 648 is this
+        // fixture's value, not a constant of the format - the two assertions above are what pin the
+        // encoder, and this one would additionally catch a change to the surrounding shape.
+        Assert.Equal(648, bytes.Length);
+    }
 }

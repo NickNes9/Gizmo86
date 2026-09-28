@@ -31,7 +31,7 @@ convention.
 
 | Component | Responsibility |
 | --- | --- |
-| `ModPackage` | Entry point. The existing `.TNT` `Extension` and `SchemaVersion` constants move here from the `Gizmo86.Core` root; nothing else references them, so the move is clean. |
+| `ModPackage` | Entry point. The existing `.TNT` `Extension` and `SchemaVersion` constants move here from the `Gizmo86.Core` root; nothing else in `Gizmo86.Core` references them. `MainWindow.cs` in the desktop shell interpolates `ModPackage.Extension`, so that file needed its using updated - which is the only reason the move touched anything outside Core.. |
 | `ModManifest` | The manifest record plus all field validation. No I/O. |
 | `ModPackageWriter` | Builds a `.TNT` deterministically. |
 | `ModPackageReader` | Opens a `.TNT`, validates, verifies every payload hash, exposes entries. |
@@ -133,10 +133,13 @@ Determinism rests on six choices, all confined to the writer or the serialiser i
 | Manifest bytes | compact JSON (`WriteIndented = false`), property order fixed by record declaration order, no floating-point values |
 | Platform byte | the ZIP "version made by" high byte rewritten to `0` in every central directory record, so a package built on Linux is byte-identical to one built on Windows |
 
-The last control is the one that makes the whole ticket's central claim true across machines rather
-than within one: without it the ZIP records the *host* OS, so the same logical package built on two
-platforms would differ in bytes. It was added in Task 3, after this table was first written as "four
-choices" over a five-row list that had omitted it.
+The platform byte row is the one that makes the whole ticket's central claim true across machines
+rather than within one: without it the ZIP records the *host* OS, so the same logical package built
+on two platforms would differ in bytes. It was added in Task 3, after this table was first written
+as "four choices" over a five-row list that had omitted it. The manifest-bytes row is the sixth: it
+is `ModManifestJson`'s policy rather than the writer's, and its `JavaScriptEncoder.Default` decides
+whether a name like `harryface&pack` serialises with the ampersand escaped or literal - so it is as
+much a determinism control as the other five.
 
 Because payload paths are content-addressed and every manifest array is sorted, the output does not
 depend on the order the caller supplied assets, archives, dependencies or conflicts in. Two builds of
@@ -184,6 +187,11 @@ not a ZIP; missing `manifest.json`; duplicate `manifest.json`; unexpected entry 
 name; malformed JSON; unsupported `schemaVersion`; empty required string; malformed hash; duplicate
 asset identity; `payload` field not matching its own `replacementSha256`; missing payload; unreferenced
 payload; payload hash mismatch; ZIP structure damaged while reading entry data.
+
+This list was written before the code and is **not exhaustive** - it omits the JSON `null` manifest,
+both null-element shapes and the negative-archive-length case, among others. `docs/formats/tnt.md` is
+the accurate and complete list of 27, tabulated with the site that raises each. Treat the two as
+deliberately different in scope: this is the design's intent, that one is the shipped behaviour.
 
 No case is reported as a generic failure. "payload hash mismatch" and "unreferenced payload" are
 different problems with different fixes, so they get different messages.

@@ -46,9 +46,9 @@ the authority and this document is the bug.
   archive. It does not reference `Textures`, and it does not reference
   `GameInstallSnapshot` either — turning a scan result into a
   `ModGameFingerprint` is the CLI handler's job
-  (`Program.cs`, `PackageBuild`), not this namespace's. The design spec's
-  statement that `Packages` depends on the BCL and on `GameInstallSnapshot` is
-  wrong on both counts.
+  (`Program.cs`, `PackageBuild`), not this namespace's. The design spec originally
+  said that dependency was `GameInstallSnapshot`; it was wrong, and now reads
+  `Archives`, which is what the code does.
 - The code uses only ordinary BCL file APIs against paths the caller supplies,
   which is the platform boundary the roadmap asks for: game discovery, backups
   and atomic replacement are supposed to live behind platform adapters and none
@@ -136,9 +136,24 @@ rejected.
 dropped, which then fails the blank-`title` guard. This is the opposite of the
 build recipe, below, and the difference is deliberate rather than an oversight.
 
-**Nothing enforces a length limit on any string.** A manifest field may be
-arbitrarily long; the only structural bounds are the 64-character hash shape
-and the package size itself.
+**Nothing enforces a size limit - not on a string, an entry, or the entry
+count, and the reader buffers every entry whole.** This is the one place a
+hostile file leaves the documented contract, so it is worth being exact about
+what it means. The reader copies the manifest and each payload into a
+`MemoryStream` and then holds every payload in memory for the life of the
+result. The writer never emits a *deflated* entry, and the reader does not
+refuse one: a 9 KB hostile package carrying a single deflated entry was measured
+allocating about 23 MiB, so a 1 MB file is on the order of gigabytes. `OutOfMemoryException`
+is in neither CLI catch filter, so `package inspect` on such a file can print a
+stack trace and exit with a code other than 1. Measured, not hypothesised.
+
+**Accepted for this ticket, deliberately.** Nothing installs a package, the
+user chooses the file, and nothing is written - so the blast radius is the
+inspecting process, not an installation. Refusing non-stored entries costs one
+comparison and removes the only route to amplification, and it belongs in the
+commit that makes packages a security boundary (ticket 6), where the entry
+counts and sizes get bounded too. What would not be acceptable is leaving this
+undocumented, which is why it is here.
 
 ## Determinism
 
@@ -176,13 +191,14 @@ assertion over a freshly built file would pass whether or not the repair exists.
 accidentally break determinism by handing over assets in a different order.
 Two assets with identical replacement bytes produce one payload entry.
 
-**The design spec got the count wrong**, and this is worth recording because it
-is the kind of error a reader of that document would carry forward. It says
-"determinism rests on four choices" and then lists five rows, of which the fifth
-("manifest bytes") is not something the writer does at all — it is
-`ModManifestJson`'s serialiser options. The control the writer *does* apply
-that the spec never mentions is control 5, the platform byte. The count that
-matches the code is **five writer-side controls plus one serialisation policy**.
+**The design spec's count was wrong and has been corrected.** It said "determinism
+rests on four choices" over a five-row table that both omitted the platform byte and
+listed a serialiser policy as though the writer applied it. It now reads six choices
+with the platform byte present. The count that matches the code is **five writer-side
+controls plus one serialisation policy** - and the `JavaScriptEncoder.Default` in that
+sixth control deserves singling out, because it decides whether a real asset name like
+`harryface&pack` serialises with its ampersand escaped or literal, and therefore
+whether two builds of the same package agree.
 
 ## Reading and validating
 
@@ -225,11 +241,17 @@ surfaces as `FileNotFoundException` or `IOException` and keeps its own identity.
 ## Rejection rules
 
 Every fault below throws `ModPackageException` with a message naming what went
-wrong. There are **27** of them on the read and validate path - the reader, the JSON deserialiser and the manifest
-validator - and no case is reported as a generic failure. The namespace holds **36** `ModPackageException`
-throw sites in all, because the build path adds 12 more in the recipe loader, 3 in the archive lookup
-and 1 in the writer. Those are the ones a `package build` user actually meets, and they are listed
-separately below; this table is the read path only.
+wrong. The table below lists the **27 rejections on the read and validate path** - the reader,
+the JSON deserialiser and the manifest validator - and no case is reported as a generic
+failure.
+
+Those 27 are not the whole picture and should not be added to: the namespace holds **36**
+`ModPackageException` throw sites, and the difference is a different kind of thing. The build
+path contributes 12 more in the recipe loader, 3 in the archive lookup and 1 in the writer. Those
+are refusals of a *recipe* or a *game install*, not of a package, and they are what a
+`package build` user actually meets. The two sets do not sum into one number of "package
+rejections", which is why they are stated separately.
+
 "payload hash mismatch" and "unreferenced payload" are different problems with
 different fixes, so they get different messages.
 

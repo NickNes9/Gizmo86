@@ -160,7 +160,14 @@ public class ModPackageReaderTests : IDisposable
         string path = Hostile(archive => ModPackageTestZip.AddStored(archive, "manifest.json", bytes));
 
         var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(path));
-        Assert.Contains("payloads/" + Hash, error.Message);
+
+        // "no such entry" rather than the bare path: the unreferenced-payload message at the end of
+        // the read also contains "payloads/<hash>", so the path alone would not identify which of
+        // the two guards fired. This fixture has no payload entry at all, so the sweep cannot
+        // reach - but a fact should say which guard it means, not rely on the fixture to rule the
+        // other one out.
+        Assert.Contains("no such entry", error.Message);
+        Assert.Contains("textures/one", error.Message);
     }
 
     [Fact]

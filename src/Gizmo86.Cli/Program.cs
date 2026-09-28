@@ -581,10 +581,14 @@ int PackageInspect(string packagePath)
 
         return 0;
     }
-    // ArcFormatException is carried here for the same reason as in PackageBuild: both handlers
-    // are the package verbs, and a package input is a file a user can be handed, so the two
-    // verbs should not differ in which failures are reported as messages. Nothing on the read
-    // path throws it today.
+    // Nothing on the read path throws ArcFormatException today - every rejection here is either a
+    // ModPackageException from the reader or a file-level failure, all of which the rest of this
+    // filter already covers. It is here because this filter is the handler's whole contract with
+    // the user, and the reader is a public library over third-party input: its guards are wider than
+    // today's reach and ticket 6 puts archive code on this path. Stated that way it is a deliberate
+    // widening; stated as "the two verbs should not differ", it would be symmetry, and a catch list
+    // assembled from symmetry rather than reachability is how PackageBuild lost ArcFormatException
+    // for a whole task.
     catch (Exception error) when (error is ModPackageException or ArcFormatException or IOException or UnauthorizedAccessException or ArgumentException)
     {
         Console.Error.WriteLine($"{Path.GetFileName(packagePath)}: {error.Message}");

@@ -9,9 +9,10 @@ that rejects anything it cannot trust.
 **Architecture:** A new `Gizmo86.Core.Packages` namespace holds the model, the manifest validation,
 canonical JSON, the deterministic writer and the strict reader. The package carries opaque
 replacement blobs; it does not reference `Archives` or `Textures`, and it installs nothing. Payloads
-are content-addressed (`payloads/<sha256>`) and stored uncompressed, so determinism follows from four
-explicit choices with no bookkeeping: stored compression, sorted entry order, sorted manifest
-arrays, and a fixed entry timestamp.
+are content-addressed (`payloads/<sha256>`) and stored uncompressed, so determinism follows from six
+explicit controls with no bookkeeping: stored compression, sorted entry order, sorted manifest
+arrays, a fixed entry timestamp, a normalised ZIP platform byte, and canonical serialisation
+including its JSON encoder.
 
 **Tech Stack:** C# 13 / .NET 9, `System.IO.Compression.ZipArchive` (BCL), `System.Text.Json` (BCL),
 `System.Security.Cryptography.SHA256` (BCL), xunit.v3 for tests. No new `PackageReference`.
@@ -42,8 +43,10 @@ These apply to every task. Copy them verbatim into each task dispatch.
   runtime.
 - A test must be able to fail for the right reason. When several guards could produce the same
   exception type, assert on the message so the fact identifies which guard fired.
-- `ModPackage` must not reference `Archives` or `Textures`. If a task seems to need either, that is a
-  design error: stop and report.
+- `ModPackage` must not reference `Archives` or `Textures`. `GameArchiveLookup` is the one
+  exception, added in Task 5: resolving a recipe's `(category, name)` to original bytes means
+  opening the game's archive, and that is read side, not the replacement side. It still must not
+  reference `Textures`. Any *other* need for `Archives` is a design error: stop and report.
 
 ## File Structure
 
@@ -58,6 +61,7 @@ Created:
 | `src/Gizmo86.Core/Packages/ModPackageWriter.cs` | Deterministic build. |
 | `src/Gizmo86.Core/Packages/ModPackageReader.cs` | Open, validate, verify. Returns `ModPackageContents`. |
 | `src/Gizmo86.Core/Packages/ModPackageContents.cs` | The read result: manifest plus payload access. |
+| `src/Gizmo86.Core/Packages/GameArchiveLookup.cs` | Resolves a recipe's (category, name) to original bytes. Added in Task 5. |
 | `src/Gizmo86.Core/Packages/ModBuildRecipe.cs` | The CLI build input, loaded from JSON. |
 | `src/Gizmo86.Core.Tests/ModManifestTests.cs` | Field validation. |
 | `src/Gizmo86.Core.Tests/ModManifestJsonTests.cs` | Canonical bytes, round trip, unknown properties. |
@@ -66,11 +70,14 @@ Created:
 | `src/Gizmo86.Core.Tests/ModPackageTestZip.cs` | Test helper: builds a hostile ZIP with arbitrary entries. |
 | `src/Gizmo86.Core.Tests/ModBuildRecipeTests.cs` | Recipe loading. |
 | `src/Gizmo86.Core.Tests/LiveModPackageTests.cs` | A package carries a real texture that still decodes. The payload is byte-identical; the RGBA is not, and cannot be. |
+| `src/Gizmo86.Core.Tests/GameArchiveLookupTests.cs` | Category-to-archive resolution and its refusals. Added in Task 5. |
+| `src/Gizmo86.Core.Tests/ReencodeBudget.cs` | The re-encode tolerance, shared by the two live tests. Added in Task 6. |
 
 Deleted: `src/Gizmo86.Core/ModPackage.cs` (its two constants move to
 `src/Gizmo86.Core/Packages/ModPackage.cs`; nothing else in the repo references them, verified).
 
-Modified: `src/Gizmo86.Cli/Program.cs`, `README.md`, `docs/ROADMAP.md`.
+Modified: `src/Gizmo86.Cli/Program.cs`, `src/Gizmo86.Desktop/MainWindow.cs` (interpolates
+`ModPackage.Extension`, which is why the namespace move touched it), `README.md`, `docs/ROADMAP.md`.
 
 ---
 
