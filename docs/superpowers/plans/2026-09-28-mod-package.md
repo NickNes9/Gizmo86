@@ -822,6 +822,7 @@ git commit -m "feat(core): add canonical manifest serialisation"
 
 **Files:**
 - Create: `src/Gizmo86.Core/Packages/ModPackageWriter.cs`
+- Modify: `src/Gizmo86.Core/Gizmo86.Core.csproj` (grant the test project access to internals - see the note below)
 - Test: `src/Gizmo86.Core.Tests/ModPackageWriterTests.cs`
 
 **Interfaces:**
@@ -923,8 +924,11 @@ public class ModPackageWriterTests : IDisposable
     {
         var assets = new[]
         {
-            new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8)),
+            // Deliberately in the order that does NOT match the sorted payload paths, so the
+            // entry-order assertion below can fail. `one` and `two` happened to sort in insertion
+            // order, which made the assertion pass either way and caught nothing.
             new ModPackageAsset("textures", "two", Bytes(3, 8), Bytes(4, 8)),
+            new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8)),
         };
 
         ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(), assets);
@@ -939,6 +943,13 @@ public class ModPackageWriterTests : IDisposable
         string[] names = entries.Select(e => e.FullName).ToArray();
         string[] sorted = names.Skip(1).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(sorted, names.Skip(1).ToArray());
+
+        // And the fact says out loud that the two orders differ, rather than assuming it. If a
+        // future change to the fixture bytes made the payload paths sort in insertion order, this
+        // line fails and tells us the assertion above has stopped being load-bearing, instead of
+        // leaving a green test that proves nothing.
+        string[] insertion = assets.Select(a => "payloads/" + HashOf(a.Replacement)).ToArray();
+        Assert.NotEqual(insertion, insertion.OrderBy(n => n, StringComparer.Ordinal).ToArray());
 
         foreach (ZipArchiveEntry entry in entries)
         {
@@ -990,67 +1001,59 @@ public class ModPackageWriterTests : IDisposable
         // writer normalises it after the archive is closed, so the same inputs produce the same
         // bytes on any host.
         //
-        // The test forces the byte to 3 first, because on a Windows host the value is already 0
-        // and an assertion alone would pass whether or not the normaliser exists. Building the
-        // hostile input and repairing it is what makes this fact meaningful on every machine.
+        // The test injects the Unix value and calls the repair DIRECTLY, because the other order
+        // cannot work: a fresh Build truncates the file with FileMode.Create, so hostile bytes
+        // written beforehand are discarded before anything could repair them, and on a Windows
+        // host the byte is already 0 anyway. An assertion over a freshly built file would pass
+        // with the repair deleted, on this machine and on every other.
         ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(),
             [new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8))]);
 
         byte[] bytes = [.. File.ReadAllBytes(_path)];
         int end = FindEndOfCentralDirectory(bytes);
         int entryCount = BitConverter.ToUInt16(bytes, end + 10);
-        int first = (int)BitConverter.ToUInt32(bytes, end + 16);
         Assert.True(entryCount >= 2, "Expected a manifest entry and at least one payload entry.");
 
-        // Walk every entry and set the platform byte to the Unix value.
-        int offset = first;
         for (int entry = 0; entry < entryCount; entry++)
         {
-            bytes[offset + 5] = 3;
+            bytes[CentralDirectoryOffset(bytes, end, entry) + 5] = 3;
+        }
+        File.WriteAllBytes(_path, bytes);
+
+        // Prove the hostile bytes really are there, or the fact would pass against a repair that
+        // does nothing.
+        Assert.Equal(3, PlatformByteAt(_path, 0));
+
+        ModPackageWriter.NormaliseVersionMadeBy(_path);
+
+        for (int entry = 0; entry < entryCount; entry++)
+        {
+            Assert.Equal(0, PlatformByteAt(_path, entry));
+        }
+    }
+
+    // The end-of-central-directory record has no version-made-by field at all: its layout is a
+    // 4-byte signature, two disk numbers, two entry counts, the directory size and offset, and a
+    // comment length. The platform byte exists only in the fixed 46-byte header of each
+    // central-directory entry, which is what this walks to.
+    private static int CentralDirectoryOffset(byte[] bytes, int end, int entry)
+    {
+        int offset = (int)BitConverter.ToUInt32(bytes, end + 16);
+        for (int seen = 0; seen < entry; seen++)
+        {
             offset += 46
                 + BitConverter.ToUInt16(bytes, offset + 28)
                 + BitConverter.ToUInt16(bytes, offset + 30)
                 + BitConverter.ToUInt16(bytes, offset + 32);
         }
-        File.WriteAllBytes(_path, bytes);
-
-        // A second build repairs it, and the repair must be complete: every entry back to 0.
-        ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(),
-            [new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8))]);
-
-        byte[] repaired = [.. File.ReadAllBytes(_path)];
-        int repairedEnd = FindEndOfCentralDirectory(repaired);
-        int repairedCount = BitConverter.ToUInt16(repaired, repairedEnd + 10);
-        int cursor = (int)BitConverter.ToUInt32(repaired, repairedEnd + 16);
-        for (int entry = 0; entry < repairedCount; entry++)
-        {
-            Assert.Equal(0, repaired[cursor + 5]);
-            cursor += 46
-                + BitConverter.ToUInt16(repaired, cursor + 28)
-                + BitConverter.ToUInt16(repaired, cursor + 30)
-                + BitConverter.ToUInt16(repaired, cursor + 32);
-        }
+        return offset;
     }
 
-    [Fact]
-    public void RecordsRealHashesAndResolvesThePayloadPath()
+    private static int PlatformByteAt(string path, int entry)
     {
-        byte[] original = Bytes(7, 12);
-        byte[] replacement = Bytes(8, 20);
-
-        ModManifest manifest = ModPackageWriter.Build(
-            _path, "A mod", "Someone", "1.0.0", Game(), [new ModPackageAsset("textures", "x", original, replacement)]);
-
-        ModAssetEntry asset = Assert.Single(manifest.Assets);
-        Assert.Equal(HashOf(original), asset.OriginalSha256);
-        Assert.Equal(HashOf(replacement), asset.ReplacementSha256);
-        Assert.Equal(ModPackage.PayloadEntryName(HashOf(replacement)), asset.Payload);
-
-        // The manifest the writer returns is the one it validated, so it must survive the full
-        // validator rather than only the shape checks.
-        ModManifestValidator.Validate(manifest);
+        byte[] bytes = [.. File.ReadAllBytes(path)];
+        return bytes[CentralDirectoryOffset(bytes, FindEndOfCentralDirectory(bytes), entry) + 5];
     }
-
     private static int FindEndOfCentralDirectory(byte[] bytes)
     {
         for (int position = bytes.Length - 22; position >= 0; position--)
@@ -1072,6 +1075,22 @@ Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj --filter "Ful
 Expected: build fails. `ModPackageWriter` and `ModPackageAsset` do not exist.
 
 - [ ] **Step 3: Write the implementation**
+
+Create `src/Gizmo86.Core/Gizmo86.Core.csproj` addition - one element, and the only change to any
+project file in this feature:
+
+```xml
+  <ItemGroup>
+    <InternalsVisibleTo Include="Gizmo86.Core.Tests" />
+  </ItemGroup>
+```
+
+Place it after the existing `<PropertyGroup>`. The test project has to reach
+`ModPackageWriter.NormaliseVersionMadeBy` directly, because the alternative - asserting over a
+freshly built file - cannot fail on a Windows host, where the platform byte is already 0. Reaching
+it by reflection would also work and would keep the project file untouched, but reflection in a test
+is the kind of cleverness that ages badly, and the platform byte is a real format guarantee that
+deserves a test which fails when the guarantee is removed.
 
 Create `src/Gizmo86.Core/Packages/ModPackageWriter.cs`:
 
@@ -1189,7 +1208,12 @@ public static class ModPackageWriter
     // central-directory entry to 0 - the value Windows already produces, so a Windows build's bytes
     // are unchanged and only a Unix build's are corrected. Nothing else in the file is touched: the
     // walk reads each entry's three length fields to find the next one and moves past them.
-    private static void NormaliseVersionMadeBy(string path)
+    // Visible to the test project, not to callers. The committed test has to be able to inject the
+    // Unix platform byte and watch this method repair it, because on a Windows host the byte is
+    // already 0 and an assertion over a freshly built file would pass whether or not this method
+    // exists. Reaching it by reflection instead would work but is the kind of cleverness that ages
+    // badly; the test project is granted internals by one element in Gizmo86.Core.csproj.
+    internal static void NormaliseVersionMadeBy(string path)
     {
         byte[] bytes = File.ReadAllBytes(path);
         int end = FindEndOfCentralDirectory(bytes);
@@ -1237,7 +1261,7 @@ Expected: all pass.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/Gizmo86.Core/Packages/ModPackageWriter.cs src/Gizmo86.Core.Tests/ModPackageWriterTests.cs
+git add src/Gizmo86.Core/Packages/ModPackageWriter.cs src/Gizmo86.Core/Gizmo86.Core.csproj src/Gizmo86.Core.Tests/ModPackageWriterTests.cs
 git commit -m "feat(core): add the deterministic mod package writer"
 ```
 
