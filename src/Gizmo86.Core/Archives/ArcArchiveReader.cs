@@ -12,7 +12,14 @@ public sealed class ArcArchiveReader
     public const int MaximumNameLength = 1024;
 
     private readonly Stream _source;
+    private readonly bool _autoDetect;
+    private ArcByteOrder _byteOrder;
+    private ArcTablePosition _tablePosition;
 
+    // Detects the layout. This is the default because the collection this tool reads holds four
+    // platforms' archives side by side, and a caller browsing a directory should not have to know
+    // which console each file came from. A PC or PlayStation 2 archive is identified by the first
+    // attempt, so the cost of the default is one successful read.
     public ArcArchiveReader(Stream source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -20,26 +27,95 @@ public sealed class ArcArchiveReader
             throw new ArgumentException("The source stream must be readable and seekable.", nameof(source));
 
         _source = source;
+        _autoDetect = true;
+        _byteOrder = ArcByteOrder.LittleEndian;
+        _tablePosition = ArcTablePosition.AfterPayloads;
+    }
+
+    // Reads the layout the caller already knows, which is what a bulk sweep wants: it has
+    // established the platform once and does not want four speculative parses per file.
+    public ArcArchiveReader(Stream source, ArcByteOrder byteOrder, ArcTablePosition tablePosition)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (!source.CanRead || !source.CanSeek)
+            throw new ArgumentException("The source stream must be readable and seekable.", nameof(source));
+
+        _source = source;
+        _autoDetect = false;
+        _byteOrder = byteOrder;
+        _tablePosition = tablePosition;
+    }
+
+    // Works out which of the four real layouts a file uses, so a caller browsing a mixed
+    // collection does not have to know which platform each archive came from. Tries all four and
+    // accepts the only one that parses; a file small enough to parse two ways has no entries for
+    // the interpretations to disagree about, so the first is returned rather than an error.
+    public static ArcFileLayout DetectLayout(Stream source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        ArcFormatException? firstFailure = null;
+
+        foreach (ArcByteOrder order in new[] { ArcByteOrder.LittleEndian, ArcByteOrder.BigEndian })
+        {
+            foreach (ArcTablePosition position in new[] { ArcTablePosition.AfterPayloads, ArcTablePosition.BeforePayloads })
+            {
+                try
+                {
+                    new ArcArchiveReader(source, order, position).Read();
+                    return new ArcFileLayout(order, position);
+                }
+                catch (ArcFormatException error)
+                {
+                    // The next candidate is a legitimate answer, not a failure to report. The first
+                    // failure is kept because it is the most informative one: it comes from the
+                    // layout the file most resembles, and wrapping it in a "no layout matched"
+                    // message would throw away both its offset and a more specific type such as
+                    // ArcDuplicateEntryException.
+                    firstFailure ??= error;
+                }
+            }
+        }
+
+        // Rethrown unchanged rather than wrapped. The archive's own diagnosis is what a caller
+        // needs, and wrapping it in a "no layout matched" message would discard both the offset
+        // and a more specific type such as ArcDuplicateEntryException - so a duplicate-name
+        // archive would come back as a plain format error, which is a regression in a reader
+        // that reported the duplicate precisely before layout detection existed. The first
+        // attempt is the one to keep: it comes from the layout the file most resembles.
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstFailure!).Throw();
+        throw firstFailure!; // unreachable; keeps the compiler satisfied about the return path
     }
 
     public ArcArchive Read(string? sourceName = null)
     {
+        if (_autoDetect)
+        {
+            // DetectLayout constructs readers that do not auto-detect, so this does not recurse.
+            ArcFileLayout detected = DetectLayout(_source);
+            _byteOrder = detected.ByteOrder;
+            _tablePosition = detected.TablePosition;
+        }
+
         long length = _source.Length;
 
         if (length == 0)
-            return new ArcArchive(sourceName, length, new ArcHeader(0), Array.Empty<ArcEntry>());
+            return new ArcArchive(sourceName, length, new ArcHeader(0), [], _byteOrder, _tablePosition);
 
         if (length < HeaderLength)
             throw new ArcFormatException(0,
                 $"An archive needs at least a {HeaderLength}-byte header but this one is {length} byte(s) long. Leading bytes: {LeadingBytesHex(0, (int)length)}");
 
-        uint tableOffset = ReadUInt32(0);
+        // Always little-endian, on every platform including the two whose tables are not. The
+        // console builds wrote this dword through shared code, which is the only reason a
+        // big-endian file is still readable at all.
+        uint tableOffset = ReadUInt32(0, ArcByteOrder.LittleEndian);
 
         if (tableOffset < HeaderLength || tableOffset > length - sizeof(int))
             throw new ArcFormatException(0,
                 $"Header table offset {tableOffset} does not leave room for a 4-byte entry count inside a {length}-byte archive. Leading bytes: {LeadingBytesHex(0, HeaderLength)}");
 
-        uint rawCount = ReadUInt32(tableOffset);
+        uint rawCount = ReadUInt32(tableOffset, _byteOrder);
         if (rawCount > int.MaxValue)
             throw new ArcFormatException(tableOffset, $"Entry count {rawCount} does not fit in a 32-bit signed integer.");
 
@@ -50,7 +126,9 @@ public sealed class ArcArchiveReader
 
         // Never size an allocation from an untrusted count. Every record needs at least
         // MinimumRecordLength bytes, so a count the archive cannot physically hold is
-        // malformed regardless of what the bytes after the count go on to claim.
+        // malformed regardless of what the bytes after the count go on to claim. This is also
+        // what rejects a byte-swapped count: reading 2 little-endian entries as big-endian gives
+        // 33,554,432, which no archive of this size can hold.
         long minimumRecordBytes = (long)rawCount * MinimumRecordLength;
         if (tableStart + minimumRecordBytes > length)
             throw new ArcFormatException(tableStart,
@@ -59,7 +137,6 @@ public sealed class ArcArchiveReader
         var entries = new ArcEntry[rawCount];
         var seenNames = new HashSet<string>(StringComparer.Ordinal);
         long position = tableStart;
-        long previousEnd = HeaderLength;
 
         for (int index = 0; index < entries.Length; index++)
         {
@@ -68,9 +145,9 @@ public sealed class ArcArchiveReader
                     $"Entry {index} needs {MinimumRecordLength} bytes of fixed fields but only {length - position} remain.");
 
             long recordStart = position;
-            uint storedCrc = ReadUInt32(position);
-            uint rawOffset = ReadUInt32(position + 4);
-            uint rawSize = ReadUInt32(position + 8);
+            uint storedCrc = ReadUInt32(position, _byteOrder);
+            uint rawOffset = ReadUInt32(position + 4, _byteOrder);
+            uint rawSize = ReadUInt32(position + 8, _byteOrder);
             position += 12;
 
             if (rawOffset > int.MaxValue || rawSize > int.MaxValue)
@@ -93,30 +170,45 @@ public sealed class ArcArchiveReader
                 throw new ArcFormatException(position,
                     $"Entry {index} '{name}' needs an 8-byte timestamp but only {length - position} byte(s) remain.");
 
-            long storedTimestamp = ReadInt64(position);
+            long storedTimestamp = ReadInt64(position, _byteOrder);
             position += sizeof(long);
-
-            // entryOffset/entrySize are non-negative by construction: the raw values were
-            // rejected above unless they fit a signed int32.
-            if (entryOffset < HeaderLength)
-                throw new ArcFormatException(recordStart,
-                    $"Entry {index} '{name}' offset {entryOffset} points inside the {HeaderLength}-byte header.");
-            if (entryOffset > tableOffset || (long)entryOffset + entrySize > tableOffset)
-                throw new ArcFormatException(recordStart,
-                    $"Entry {index} '{name}' occupies [{entryOffset}, {(long)entryOffset + entrySize}) which leaves the payload region [{HeaderLength}, {tableOffset}).");
-            if (entryOffset < previousEnd)
-                throw new ArcFormatException(recordStart,
-                    $"Entry {index} '{name}' offset {entryOffset} is out of order: the previous entry ends at {previousEnd}, so this record overlaps it or sits before it.");
 
             if (!seenNames.Add(name))
                 throw new ArcDuplicateEntryException(recordStart, name,
                     $"Entry {index} repeats the name '{name}', which already appears earlier in the table.");
 
             entries[index] = new ArcEntry(name, entryOffset, entrySize, storedCrc, storedTimestamp);
-            previousEnd = (long)entryOffset + entrySize;
         }
 
-        return new ArcArchive(sourceName, length, new ArcHeader(tableOffset), entries);
+        // The payload region is only known now. With the table at the end it ends at tableOffset,
+        // which was known from the first field; with the table at the front it begins where the
+        // records stopped, which is only true once every record has been read. Deferring the
+        // region checks to here is what lets one code path serve both layouts.
+        long payloadStart = _tablePosition == ArcTablePosition.AfterPayloads ? HeaderLength : position;
+        long payloadEnd = _tablePosition == ArcTablePosition.AfterPayloads ? tableOffset : length;
+        long previousEnd = payloadStart;
+
+        for (int index = 0; index < entries.Length; index++)
+        {
+            ArcEntry entry = entries[index];
+
+            // entryOffset/entrySize are non-negative by construction: the raw values were
+            // rejected above unless they fit a signed int32.
+            if (entry.Offset < payloadStart)
+                throw new ArcFormatException(0, _tablePosition == ArcTablePosition.AfterPayloads
+                    ? $"Entry {index} '{entry.Name}' offset {entry.Offset} points inside the {HeaderLength}-byte header."
+                    : $"Entry {index} '{entry.Name}' offset {entry.Offset} points inside the {payloadStart}-byte region that holds the entry table.");
+            if (entry.Offset > payloadEnd || (long)entry.Offset + entry.Size > payloadEnd)
+                throw new ArcFormatException(0,
+                    $"Entry {index} '{entry.Name}' occupies [{entry.Offset}, {(long)entry.Offset + entry.Size}) which leaves the payload region [{payloadStart}, {payloadEnd}).");
+            if (entry.Offset < previousEnd)
+                throw new ArcFormatException(0,
+                    $"Entry {index} '{entry.Name}' offset {entry.Offset} is out of order: the previous entry ends at {previousEnd}, so this record overlaps it or sits before it.");
+
+            previousEnd = (long)entry.Offset + entry.Size;
+        }
+
+        return new ArcArchive(sourceName, length, new ArcHeader(tableOffset), entries, _byteOrder, _tablePosition);
     }
 
     public Stream OpenEntry(ArcEntry entry)
@@ -177,20 +269,24 @@ public sealed class ArcArchiveReader
             $"Entry {index} name is not NUL-terminated within {MaximumNameLength} bytes.");
     }
 
-    private uint ReadUInt32(long position)
+    private uint ReadUInt32(long position, ArcByteOrder order)
     {
         Span<byte> buffer = stackalloc byte[4];
         _source.Position = position;
         _source.ReadExactly(buffer);
-        return BinaryPrimitives.ReadUInt32LittleEndian(buffer);
+        return order == ArcByteOrder.LittleEndian
+            ? BinaryPrimitives.ReadUInt32LittleEndian(buffer)
+            : BinaryPrimitives.ReadUInt32BigEndian(buffer);
     }
 
-    private long ReadInt64(long position)
+    private long ReadInt64(long position, ArcByteOrder order)
     {
         Span<byte> buffer = stackalloc byte[8];
         _source.Position = position;
         _source.ReadExactly(buffer);
-        return BinaryPrimitives.ReadInt64LittleEndian(buffer);
+        return order == ArcByteOrder.LittleEndian
+            ? BinaryPrimitives.ReadInt64LittleEndian(buffer)
+            : BinaryPrimitives.ReadInt64BigEndian(buffer);
     }
 
     private string LeadingBytesHex(long position, int count)

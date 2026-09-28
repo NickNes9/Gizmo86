@@ -183,30 +183,39 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         var contents = new ArchiveContents(displayName, 0);
         try
         {
-            using var file = File.OpenRead(archivePath);
-            var reader = new ArcArchiveReader(file);
-            var archive = reader.Read(displayName);
-            contents.CountText = $"{archive.Entries.Count:N0} entry{(archive.Entries.Count == 1 ? "" : "ies")}";
-
-            foreach (ArcEntry entry in archive.Entries)
+            using (var file = File.OpenRead(archivePath))
             {
-                byte[] probe = new byte[(int)Math.Min(AssetFormatDetector.ProbeLength, entry.Size)];
-                if (probe.Length > 0)
+                var reader = new ArcArchiveReader(file);
+                // A listing across four platforms' trees has to cope with the GameCube and Wii
+                // big-endian tables and the one PlayStation 2 archive with its table in front, so
+                // the reader is left to identify the layout rather than being told a platform.
+                var archive = reader.Read(displayName);
+                contents.CountText = $"{archive.Entries.Count:N0} entry{(archive.Entries.Count == 1 ? "" : "ies")} · {archive.ByteOrder} table";
+
+                foreach (ArcEntry entry in archive.Entries)
                 {
-                    using Stream payload = reader.OpenEntry(entry);
-                    payload.ReadExactly(probe);
+                    byte[] probe = new byte[(int)Math.Min(AssetFormatDetector.ProbeLength, entry.Size)];
+                    if (probe.Length > 0)
+                    {
+                        using Stream payload = reader.OpenEntry(entry);
+                        payload.ReadExactly(probe);
+                    }
+
+                    // The entry's own name is passed in because one family of payloads leads with
+                    // it, and that is the only thing that identifies those entries.
+                    AssetFormat format = AssetFormatDetector.Detect(probe, entry.Name);
+                    contents.Entries.Add(new EntryRow(
+                        name: Quote(entry.Name),
+                        sizeText: $"{entry.Size:N0} B",
+                        offsetText: $"0x{entry.Offset:X}",
+                        crcText: $"0x{entry.StoredCrc:X8}",
+                        formatText: format.Detail is null ? format.Name : $"{format.Name} — {format.Detail}"));
                 }
-                AssetFormat format = AssetFormatDetector.Detect(probe);
-                contents.Entries.Add(new EntryRow(
-                    name: Quote(entry.Name),
-                    sizeText: $"{entry.Size:N0} B",
-                    offsetText: $"0x{entry.Offset:X}",
-                    crcText: $"0x{entry.StoredCrc:X8}",
-                    formatText: format.Detail is null ? format.Name : $"{format.Name} — {format.Detail}"));
+
+                contents.Status = contents.Entries.Count == archive.Entries.Count
+                    ? "Read-only listing complete."
+                    : $"{archive.Entries.Count - contents.Entries.Count:N0} entries could not be listed.";
             }
-            contents.Status = contents.Entries.Count == archive.Entries.Count
-                ? "Read-only listing complete."
-                : $"{archive.Entries.Count - contents.Entries.Count:N0} entries could not be listed.";
         }
         catch (Exception error) when (error is ArcFormatException or IOException or UnauthorizedAccessException)
         {

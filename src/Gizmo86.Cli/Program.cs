@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Gizmo86.Core;
 using Gizmo86.Core.Archives;
+using Gizmo86.Core.Assets;
+using Gizmo86.Core.Indexing;
 using Gizmo86.Core.Packages;
 using Gizmo86.Core.Textures;
 using Gizmo86.Core.Textures.Encoding;
@@ -84,9 +86,21 @@ if (args.Length == 7 && string.Equals(args[0], "package", StringComparison.Ordin
     string.Equals(args[5], "--recipe", StringComparison.OrdinalIgnoreCase))
     return PackageBuild(args[2], args[4], args[6]);
 
+if (args.Length == 3 && string.Equals(args[0], "index", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "list", StringComparison.OrdinalIgnoreCase))
+    return IndexList(args[2]);
+
+if (args.Length == 5 && string.Equals(args[0], "index", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "verify", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[3], "--against", StringComparison.OrdinalIgnoreCase))
+    return IndexVerify(args[2], args[4]);
+
 if (args.Length == 3 && string.Equals(args[0], "package", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "inspect", StringComparison.OrdinalIgnoreCase))
     return PackageInspect(args[2]);
+
+if (args.Length >= 2 && args.Length <= 3 && string.Equals(args[0], "classify", StringComparison.OrdinalIgnoreCase))
+    return Classify(args[1], args.Length == 3 ? args[2] : null);
 
 Console.Error.WriteLine("Usage:");
 Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
@@ -99,6 +113,9 @@ Console.Error.WriteLine("  gizmo86 texture info <file>");
 Console.Error.WriteLine("  gizmo86 texture decode <file> <out.rgba> [<out.ppm>]");
 Console.Error.WriteLine("  gizmo86 texture export <file> <out.png>");
 Console.Error.WriteLine("  gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> [--no-alpha]");
+Console.Error.WriteLine("  gizmo86 classify <file-or-directory> [kind]");
+Console.Error.WriteLine("  gizmo86 index list <index.ind>");
+Console.Error.WriteLine("  gizmo86 index verify <index.ind> --against <data-dir>");
 Console.Error.WriteLine("  gizmo86 package build <out.TNT> --game <dir> --recipe <path>");
 Console.Error.WriteLine("  gizmo86 package inspect <file.TNT>");
 return 2;
@@ -588,6 +605,303 @@ int TextureEncode(string inRgba, string outTxfl, string name, string widthArg, s
     catch (Exception error) when (error is TxflException or ArgumentException or ArgumentOutOfRangeException or IOException or UnauthorizedAccessException)
     {
         Console.Error.WriteLine($"{error.Message}");
+        return 1;
+    }
+}
+
+// Reports what the entries inside archives actually are, by content signature rather than by
+// name. This is the honest answer to "what type is this file": only 33 of 16,322 entry names
+// contain a dot, and the archive categories do not name formats - sounds.arc holds cue
+// definitions and datasets.arc holds compound bundles. A directory is swept; a single archive is
+// broken down the same way. An optional second argument restricts the report to one kind.
+int Classify(string target, string? kindFilter)
+{
+    try
+    {
+        if (File.Exists(target))
+        {
+            ClassifyArchive(target, out _, out var counts, out var samples);
+            PrintCounts(Path.GetFileName(target), counts, samples, kindFilter);
+            return 0;
+        }
+
+        if (!Directory.Exists(target))
+        {
+            Console.WriteLine($"{target}: the path does not exist, so there was nothing to classify.");
+            return 1;
+        }
+
+        var archives = Directory.EnumerateFiles(target, "*.arc").OrderBy(path => path, StringComparer.Ordinal).ToArray();
+        if (archives.Length == 0)
+        {
+            // Said rather than reported as a clean sweep, for the same reason arc verify refuses
+            // to pass on an empty directory: nothing was checked, and that is not a result.
+            Console.WriteLine($"No .arc archives found in {target}");
+            return 1;
+        }
+
+        var total = new Dictionary<AssetKind, int>();
+        var totalSamples = new Dictionary<AssetKind, List<string>>();
+        var skipped = new List<string>();
+        int classified = 0, entries = 0, unreadable = 0;
+
+        foreach (string path in archives)
+        {
+            // A sweep must survive the four files that carry an .arc extension without being
+            // archives - two BMPs and two Targa files in the PC data directory - and the early
+            // prototype archives, whose table layout predates the retail one. They are reported
+            // as skipped rather than allowed to end the run, so the exit code stays about the
+            // archives that were actually classified.
+            try
+            {
+                ClassifyArchive(path, out int count, out var counts, out var samples);
+                entries += count;
+                classified++;
+
+                foreach ((AssetKind kind, int n) in counts)
+                {
+                    total[kind] = total.GetValueOrDefault(kind) + n;
+                    if (!totalSamples.TryGetValue(kind, out var list)) totalSamples[kind] = list = [];
+                    foreach (string sample in samples[kind])
+                    {
+                        if (list.Count < 3) list.Add(sample);
+                    }
+                }
+            }
+            catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                unreadable++;
+                skipped.Add($"{Path.GetFileName(path)}: {error.Message}");
+            }
+        }
+
+        Console.WriteLine($"{classified} of {archives.Length} archive(s) readable in {target}; {entries:N0} entries");
+        PrintCounts("all archives", total, totalSamples, kindFilter, indent: "  ");
+
+        if (unreadable > 0)
+        {
+            Console.WriteLine($"  {unreadable} archive(s) skipped:");
+            foreach (string note in skipped)
+                Console.WriteLine($"    SKIP {note}");
+        }
+
+        return 0;
+    }
+    catch (Exception error) when (error is ArcFormatException or AssetIndexFormatException or ArgumentException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"{target}: {error.Message}");
+        return 1;
+    }
+}
+
+static void ClassifyArchive(string path, out int entryCount, out Dictionary<AssetKind, int> counts, out Dictionary<AssetKind, List<string>> samples)
+{
+    counts = [];
+    samples = [];
+    entryCount = 0;
+
+    using var file = File.OpenRead(path);
+    var reader = new ArcArchiveReader(file);
+    ArcArchive archive = reader.Read(Path.GetFileName(path));
+
+    foreach (ArcEntry entry in archive.Entries)
+    {
+        entryCount++;
+        byte[] probe = new byte[(int)Math.Min(AssetFormatDetector.ProbeLength, entry.Size)];
+        if (probe.Length > 0)
+        {
+            using Stream payload = reader.OpenEntry(entry);
+            payload.ReadExactly(probe);
+        }
+
+        AssetFormat format = AssetFormatDetector.Detect(probe, entry.Name);
+        counts[format.Kind] = counts.GetValueOrDefault(format.Kind) + 1;
+        if (!samples.TryGetValue(format.Kind, out var list)) samples[format.Kind] = list = [];
+        if (list.Count < 3) list.Add(entry.Name);
+    }
+}
+
+static void PrintCounts(string label, Dictionary<AssetKind, int> counts, Dictionary<AssetKind, List<string>> samples, string? kindFilter, string indent = "")
+{
+    int total = counts.Values.Sum();
+    Console.WriteLine($"{indent}{label}: {total:N0} entries by detected kind");
+    foreach ((AssetKind kind, int n) in counts.OrderByDescending(pair => pair.Value))
+    {
+        if (kindFilter is not null && !kind.ToString().Contains(kindFilter, StringComparison.OrdinalIgnoreCase))
+            continue;
+
+        string share = total == 0 ? "" : $" ({100.0 * n / total:F1}%)";
+        string examples = samples.TryGetValue(kind, out var list) && list.Count > 0
+            ? $"  e.g. {string.Join(", ", list.Select(Quoted))}"
+            : "";
+        Console.WriteLine($"{indent}  {kind,-9} {n,7:N0}{share}{examples}");
+    }
+}
+
+int IndexList(string indexPath)
+{
+    try
+    {
+        using var file = File.OpenRead(indexPath);
+        var index = new AssetIndexReader(file).Read(Path.GetFileName(indexPath));
+
+        Console.WriteLine($"{index.SourceName}: {index.Categories.Count} categor(ies), {index.Categories.Sum(category => category.Entries.Count)} entries, {index.Length} bytes");
+        foreach (AssetIndexCategory category in index.Categories)
+        {
+            Console.WriteLine($"  {category.Name} ({category.Entries.Count})");
+            foreach (AssetIndexEntry entry in category.Entries)
+                Console.WriteLine($"    {entry.StoredCrc:X8}  {entry.Offset,12}  {entry.Size,12}");
+        }
+
+        return 0;
+    }
+    catch (Exception error) when (error is AssetIndexFormatException or ArgumentException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"{Path.GetFileName(indexPath)}: {error.Message}");
+        return 1;
+    }
+}
+
+// The game truncates archive names to eight characters, so an index category cannot be turned
+// into a file name by rule: "Animations" is animatio.arc and "Fonts" stays five letters. This is
+// the same kind of empirical per-name table as KnownBlockSizeFor, and IndexVerify reports any
+// category missing from it rather than skipping it, so a category added to a future index shows
+// up as an unmapped entry instead of quietly going unchecked.
+static string? KnownArchiveForCategory(string category) => category switch
+{
+    "Levels" => "levels.arc",
+    "QuickDatas" => "quickdat.arc",
+    "Characters" => "characte.arc",
+    "Models" => "models.arc",
+    "Animations" => "animatio.arc",
+    "Fonts" => "fonts.arc",
+    "Movies" => "movies.arc",
+    "ParticleTypes" => "particle.arc",
+    "Shaders" => "shaders.arc",
+    "Textures" => "textures.arc",
+    "Sounds" => "sounds.arc",
+    "Binaries" => "binaries.arc",
+    "Samples" => "samples.arc",
+    "AudioStreams" => "audiostr.arc",
+    "Scripts" => "scripts.arc",
+    "Datasets" => "datasets.arc",
+    _ => null,
+};
+
+int IndexVerify(string indexPath, string dataDirectory)
+{
+    // Declared outside the try so a failure part way through still reports what was checked and
+    // names the file that actually failed, rather than always blaming the index.
+    var problems = new List<string>();
+    int categoriesChecked = 0;
+    int entriesMatched = 0;
+    int entriesIndexed = 0;
+    string subject = Path.GetFileName(indexPath);
+
+    // Bounds the per-category difference listing so a wholesale disagreement - an index from a
+    // different build against this install's archives - cannot bury the summary. Everything cut
+    // is counted in the output rather than dropped, and the summary above is unaffected.
+    const int ListedDifferencesShown = 20;
+
+    try
+    {
+        if (!Directory.Exists(dataDirectory))
+        {
+            Console.WriteLine($"data directory {dataDirectory}: the directory does not exist, so there was nothing to verify.");
+            return 1;
+        }
+
+        AssetIndex index;
+        using (var indexFile = File.OpenRead(indexPath))
+            index = new AssetIndexReader(indexFile).Read(Path.GetFileName(indexPath));
+
+        foreach (AssetIndexCategory category in index.Categories)
+        {
+            string? archiveName = KnownArchiveForCategory(category.Name);
+            if (archiveName is null)
+            {
+                problems.Add($"UNMAPPED category {category.Name}: no archive name is known for it, so its {category.Entries.Count} entries went unchecked");
+                continue;
+            }
+
+            subject = $"{category.Name} against {archiveName}";
+
+            string archivePath = Path.Combine(dataDirectory, archiveName);
+            ArcArchive archive;
+            try
+            {
+                using var archiveFile = File.OpenRead(archivePath);
+                archive = new ArcArchiveReader(archiveFile).Read(archiveName);
+            }
+            catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                // A missing or unreadable archive leaves this category unchecked, which is not the
+                // same as it passing, so it is recorded as a problem and the sweep continues.
+                // Its entries are also left out of the summary denominator below: counting them
+                // there would print a ratio implying thousands of entries had mismatched when
+                // in fact their archives were never opened.
+                problems.Add($"UNREADABLE {subject}: {error.Message}");
+                continue;
+            }
+
+            // Counted once the archive is open, so the summary covers only what was compared.
+            entriesIndexed += category.Entries.Count;
+
+            // Read once per category, and the file handle closes before the next category opens,
+            // because a sweep over the game's own data opens sixteen archives and the largest of
+            // them is hundreds of megabytes.
+            AssetIndexParityResult result = AssetIndexParity.Compare(category, archive);
+            categoriesChecked++;
+            entriesMatched += result.MatchingEntries;
+
+            if (result.IsIdentical)
+            {
+                Console.WriteLine($"OK   {category.Name}: {result.IndexedEntries} entries match {archiveName}");
+                continue;
+            }
+
+            problems.Add($"MISMATCH {subject}: index lists {result.IndexedEntries} entries, the archive has {result.ArchiveEntries}, {result.MatchingEntries} match");
+            foreach (AssetIndexEntryDifference difference in result.Differences.Take(ListedDifferencesShown))
+            {
+                string field = difference.Field switch
+                {
+                    AssetIndexEntryField.StoredCrc => "crc",
+                    AssetIndexEntryField.Offset => "offset",
+                    _ => "size",
+                };
+
+                problems.Add($"  entry {difference.Position} {field} differs: index={difference.IndexedValue} archive={difference.ArchiveValue}");
+            }
+
+            int omitted = result.Differences.Count - ListedDifferencesShown;
+            if (omitted > 0)
+                problems.Add($"  and {omitted} further field difference(s) not shown");
+        }
+
+        // A run that checked nothing reports that rather than success, the same refusal
+        // arc verify makes at :165: "0 of 0 match" is not a bill of health.
+        if (categoriesChecked == 0)
+        {
+            Console.WriteLine($"No index category could be checked against {dataDirectory}");
+            foreach (string problem in problems)
+                Console.WriteLine($"  {problem}");
+            return 1;
+        }
+
+        Console.WriteLine($"{entriesMatched} of {entriesIndexed} indexed entries match their archive across {categoriesChecked} categor(ies) in {dataDirectory}");
+        foreach (string problem in problems)
+            Console.WriteLine($"  {problem}");
+
+        return problems.Count == 0 ? 0 : 1;
+    }
+    catch (Exception error) when (error is AssetIndexFormatException or ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException)
+    {
+        // The categories already checked are still reported: a sweep that dies part way through
+        // has still established something, and discarding it would hide a partial result.
+        foreach (string problem in problems)
+            Console.WriteLine($"  {problem}");
+
+        Console.Error.WriteLine($"{subject}: {error.Message}");
         return 1;
     }
 }

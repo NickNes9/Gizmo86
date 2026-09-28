@@ -133,17 +133,33 @@ payload matches on 0. A writer that tests `storedCrc == CRC32(name)` will
 therefore find a handful of apparent hits and be misled. Carry the field through
 unchanged; do not validate it.
 
-The 15 hits are far too many to be chance. A 32-bit CRC would be expected to
-collide by chance 16,322 / 2³² ≈ 3.8 × 10⁻⁶ times across that many entries, so
-observing 15 is roughly 2²² — about four million — times the expectation. Nor
-are they scattered: 12 of the 15 sit in `shaders.arc` on short authored names
-(`A28`, `C07`, `HEROIC`, `A31` and eight others), and the remaining three are
-`TNT` and `TNT1` in `models.arc` and `HARRYMODEL_ORIGINAL` in `characte.arc`.
-That is the expected shape if the field is a CRC of *something else* that shares
-structure with short names. So the name-CRC hypothesis is refuted, but the
-reason is the anomalous count and the clustering, **not** that the hits are
-coincidences to be dismissed. Treat the field as
-unknown rather than as a known-wrong checksum.
+**What it does mean is now settled: it is an engine-assigned asset identity, not
+a checksum of anything.** This was `unresolved` until the wider collection was
+examined, and the evidence is in
+[`assets.md`](assets.md#storedcrc-is-a-global-asset-identity):
+
+- 2,059 of the 2,061 files in the loose `PC\WAV` folder are *named by* the hex
+  `storedCrc` of a `samples.arc` entry; the two exceptions are `cdcdcdcd` and
+  `ffffffff`, i.e. the two entries carrying placeholder CRCs.
+- Models reference textures by it, and 334 CRC values appear in both
+  `sounds.arc` and `samples.arc`, so a cue and a sample share an identity.
+- It is **identical on all four platforms** — PC, PlayStation 2, GameCube and
+  Wii — for every entry that exists on both.
+
+So the field is a foreign key the game uses to link assets across archives and
+across builds. A writer carries it verbatim, and a reader can rely on it as an
+identity even though it cannot reproduce it.
+
+The 15 name matches are far too many to be chance. A 32-bit CRC would be
+expected to collide by chance 16,322 / 2³² ≈ 3.8 × 10⁻⁶ times across that many
+entries, so observing 15 is roughly 2²² — about four million — times the
+expectation. Nor are they scattered: 12 of the 15 sit in `shaders.arc` on short
+authored names (`A28`, `C07`, `HEROIC`, `A31` and eight others), and the
+remaining three are `TNT` and `TNT1` in `models.arc` and `HARRYMODEL_ORIGINAL` in
+`characte.arc`. That is the expected shape if the field is a hash of *something
+else* that shares structure with short names. So the name-CRC hypothesis is
+refuted, but the reason is the anomalous count and the clustering, **not** that
+the hits are coincidences to be dismissed.
 
 **`storedTimestamp` has no established meaning.** Its high 32 bits are nearly
 constant within an archive — one distinct value across `fonts.arc`, four across
@@ -240,11 +256,45 @@ even though Windows would create that as an ordinary file. Over-rejecting costs
 nothing when every real name is already clear; under-rejecting hands a writer a
 name that silently behaves as a device.
 
+## Platform variants
+
+Everything above describes the PC edition, and the retail disc ships one exception
+to it: `movies.arc` is a **0-byte file**, which the reader treats as an empty
+archive rather than an error. That is correct for this data, and the other
+fifteen containers account for all 16,322 entries.
+
+The wider collection holds PlayStation 2, GameCube and Wii copies of the same
+game, and they differ in ways the reader now handles. **They are documented
+separately in [`platforms.md`](platforms.md)** — the load-bearing points are:
+
+- The GameCube and Wii entry tables are **big-endian** while their leading
+  `tableOffset` dword stayed little-endian, so those files are mixed-endian.
+- The PlayStation 2 ships one archive, `movies.arc`, with the entry table
+  **before** the payloads instead of after.
+- Entry names differ per platform *and* per category, sometimes by case and
+  sometimes not, so there is no single authoritative naming source.
+
+`ArcArchiveReader` identifies which of the four real layouts a file uses rather
+than being told a platform, and records the answer on `ArcArchive.ByteOrder` and
+`ArcArchive.TablePosition`.
+
 ## `index.ind`
 
-196,280 bytes, opening with `20 00 00 00` (32) followed by 32 offset/length
-pairs. **Unresolved.** It is not an ARC container and no reader work depends on
-it. Whether a writer must update it is an open question for ticket 3.
+**Resolved; see [the `index.ind` specification](index.md).** It is not an ARC
+container. It is a parallel manifest of all sixteen archives: for every entry it
+records the CRC32 that archive stores, plus that entry's offset and size, in
+archive order, and it holds no names. All 16,322 entries across the fifteen
+non-empty containers match this file exactly on all three fields.
+
+Two facts here bear on the questions below. First, the `storedCrc` this file
+records is the **same value the archive table stores** — it copies the field
+rather than hashing anything — so the index inherits the ARC CRC's unresolved
+meaning instead of settling it. Second, the file lists four `Movies` entries
+that `movies.arc`, a 0-byte file, does not carry, which is weak evidence that the
+game does not enforce the index at load time.
+
+Whether a writer must update it remains open, and is no longer blocked on
+understanding the format.
 
 ## How these claims were verified
 
@@ -282,8 +332,14 @@ it. Whether a writer must update it is an open question for ticket 3.
    for 15 of 16,322 entries, which is a strong signal but not yet a
    specification. A no-change rebuild carries both verbatim; anything else is
    blocked on this.
-3. Must `index.ind` change when an archive's size or contents change? Unknown, and
-   unreachable until question 2 is settled.
+3. Must `index.ind` change when an archive's size or contents change? **The
+   format is now known** — see [the `index.ind` specification](index.md) — so
+   this is a measurement rather than a research task: it needs an in-game check
+   on a disposable copy. It stays blocked behind question 2, because a changed
+   entry has to be given a `storedCrc` value first and the index would then need
+   the same one. Note that the index copies the archive's CRC rather than
+   computing one, and that it already disagrees with `movies.arc` about four
+   entries, so it is not self-evidently enforced.
 4. Which of these fields, if any, does the game's loader actually check?
 5. How should a writer handle the 18 names a filesystem cannot store verbatim:
    preserve them as the archive has them, and reconcile against a lossy
