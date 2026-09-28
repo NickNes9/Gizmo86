@@ -111,7 +111,12 @@ public static class ModPackageWriter
     // central-directory entry to 0 - the value Windows already produces, so a Windows build's bytes
     // are unchanged and only a Unix build's are corrected. Nothing else in the file is touched: the
     // walk reads each entry's three length fields to find the next one and moves past them.
-    private static void NormaliseVersionMadeBy(string path)
+    // Visible to the test project, not to callers. The committed test has to be able to inject the
+    // Unix platform byte and watch this method repair it, because on a Windows host the byte is
+    // already 0 and an assertion over a freshly built file would pass whether or not this method
+    // exists. Reaching it by reflection instead would work but is the kind of cleverness that ages
+    // badly; the test project is granted internals by one element in Gizmo86.Core.csproj.
+    internal static void NormaliseVersionMadeBy(string path)
     {
         byte[] bytes = File.ReadAllBytes(path);
         int end = FindEndOfCentralDirectory(bytes);

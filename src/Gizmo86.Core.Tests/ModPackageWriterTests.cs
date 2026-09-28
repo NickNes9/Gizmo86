@@ -83,6 +83,9 @@ public class ModPackageWriterTests : IDisposable
     {
         var assets = new[]
         {
+            // Deliberately in the order that does NOT match the sorted payload paths, so the
+            // entry-order assertion below can fail. `one` and `two` happened to sort in insertion
+            // order, which made the assertion pass either way and caught nothing.
             new ModPackageAsset("textures", "two", Bytes(3, 8), Bytes(4, 8)),
             new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8)),
         };
@@ -99,6 +102,13 @@ public class ModPackageWriterTests : IDisposable
         string[] names = entries.Select(e => e.FullName).ToArray();
         string[] sorted = names.Skip(1).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(sorted, names.Skip(1).ToArray());
+
+        // And the fact says out loud that the two orders differ, rather than assuming it. If a
+        // future change to the fixture bytes made the payload paths sort in insertion order, this
+        // line fails and tells us the assertion above has stopped being load-bearing, instead of
+        // leaving a green test that proves nothing.
+        string[] insertion = assets.Select(a => "payloads/" + HashOf(a.Replacement)).ToArray();
+        Assert.NotEqual(insertion, insertion.OrderBy(n => n, StringComparer.Ordinal).ToArray());
 
         foreach (ZipArchiveEntry entry in entries)
         {
@@ -150,45 +160,34 @@ public class ModPackageWriterTests : IDisposable
         // writer normalises it after the archive is closed, so the same inputs produce the same
         // bytes on any host.
         //
-        // The test forces the byte to 3 first, because on a Windows host the value is already 0
-        // and an assertion alone would pass whether or not the normaliser exists. Building the
-        // hostile input and repairing it is what makes this fact meaningful on every machine.
+        // The test injects the Unix value and calls the repair DIRECTLY, because the other order
+        // cannot work: a fresh Build truncates the file with FileMode.Create, so hostile bytes
+        // written beforehand are discarded before anything could repair them, and on a Windows
+        // host the byte is already 0 anyway. An assertion over a freshly built file would pass
+        // with the repair deleted, on this machine and on every other.
         ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(),
             [new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8))]);
 
         byte[] bytes = [.. File.ReadAllBytes(_path)];
         int end = FindEndOfCentralDirectory(bytes);
         int entryCount = BitConverter.ToUInt16(bytes, end + 10);
-        int first = (int)BitConverter.ToUInt32(bytes, end + 16);
         Assert.True(entryCount >= 2, "Expected a manifest entry and at least one payload entry.");
 
-        // Walk every entry and set the platform byte to the Unix value.
-        int offset = first;
         for (int entry = 0; entry < entryCount; entry++)
         {
-            bytes[offset + 5] = 3;
-            offset += 46
-                + BitConverter.ToUInt16(bytes, offset + 28)
-                + BitConverter.ToUInt16(bytes, offset + 30)
-                + BitConverter.ToUInt16(bytes, offset + 32);
+            bytes[CentralDirectoryOffset(bytes, end, entry) + 5] = 3;
         }
         File.WriteAllBytes(_path, bytes);
 
-        // A second build repairs it, and the repair must be complete: every entry back to 0.
-        ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(),
-            [new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8))]);
+        // Prove the hostile bytes really are there, or the fact would pass against a repair that
+        // does nothing.
+        Assert.Equal(3, PlatformByteAt(_path, 0));
 
-        byte[] repaired = [.. File.ReadAllBytes(_path)];
-        int repairedEnd = FindEndOfCentralDirectory(repaired);
-        int repairedCount = BitConverter.ToUInt16(repaired, repairedEnd + 10);
-        int cursor = (int)BitConverter.ToUInt32(repaired, repairedEnd + 16);
-        for (int entry = 0; entry < repairedCount; entry++)
+        ModPackageWriter.NormaliseVersionMadeBy(_path);
+
+        for (int entry = 0; entry < entryCount; entry++)
         {
-            Assert.Equal(0, repaired[cursor + 5]);
-            cursor += 46
-                + BitConverter.ToUInt16(repaired, cursor + 28)
-                + BitConverter.ToUInt16(repaired, cursor + 30)
-                + BitConverter.ToUInt16(repaired, cursor + 32);
+            Assert.Equal(0, PlatformByteAt(_path, entry));
         }
     }
 
@@ -211,6 +210,28 @@ public class ModPackageWriterTests : IDisposable
         ModManifestValidator.Validate(manifest);
     }
 
+    // The end-of-central-directory record has no version-made-by field at all: its layout is a
+    // 4-byte signature, two disk numbers, two entry counts, the directory size and offset, and a
+    // comment length. The platform byte exists only in the fixed 46-byte header of each
+    // central-directory entry, which is what this walks to.
+    private static int CentralDirectoryOffset(byte[] bytes, int end, int entry)
+    {
+        int offset = (int)BitConverter.ToUInt32(bytes, end + 16);
+        for (int seen = 0; seen < entry; seen++)
+        {
+            offset += 46
+                + BitConverter.ToUInt16(bytes, offset + 28)
+                + BitConverter.ToUInt16(bytes, offset + 30)
+                + BitConverter.ToUInt16(bytes, offset + 32);
+        }
+        return offset;
+    }
+
+    private static int PlatformByteAt(string path, int entry)
+    {
+        byte[] bytes = [.. File.ReadAllBytes(path)];
+        return bytes[CentralDirectoryOffset(bytes, FindEndOfCentralDirectory(bytes), entry) + 5];
+    }
     private static int FindEndOfCentralDirectory(byte[] bytes)
     {
         for (int position = bytes.Length - 22; position >= 0; position--)
