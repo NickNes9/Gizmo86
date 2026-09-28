@@ -4,7 +4,7 @@ Cross-platform desktop project for exploring and eventually modding the PC editi
 
 ## Current state
 
-This is the first setup. The scanner fingerprints a selected PC game installation and lists its `.arc` files without changing them. A read-only archive reader parses the entry table of a `.arc` container, streams a single entry, and is verified against the installed game and an extracted reference tree. A CLI and Avalonia desktop shell use the same core library. `.TNT` is reserved for app-managed mod packages; package creation, archive writing, texture replacement, and game launch are not implemented yet.
+This is the first setup. The scanner fingerprints a selected PC game installation and lists its `.arc` files without changing them. A read-only archive reader parses the entry table of a `.arc` container, streams a single entry, and is verified against the installed game and an extracted reference tree. A `TXFL` texture codec decodes all four PC formats and is verified against the 1,703-file loose texture tree; DXT1 encode is verified for round-trip stability, header identity, and pixel parity against the reference converter. A CLI and Avalonia desktop shell use the same core library. `.TNT` is reserved for app-managed mod packages; package creation, archive writing, and game launch are not implemented yet, and texture replacement is not accepted yet because the repeatable in-game check on a disposable copy has not run.
 
 The installed game used for initial research is `D:\Games\Pitfall - TLE`. Game assets are not stored in this repository.
 
@@ -18,6 +18,9 @@ dotnet run --project src/Gizmo86.Cli -- scan 'D:\Games\Pitfall - TLE'
 dotnet run --project src/Gizmo86.Cli -- arc list 'D:\Games\Pitfall - TLE\Game\data\fonts.arc'
 dotnet run --project src/Gizmo86.Cli -- arc verify 'D:\Games\Pitfall - TLE\Game\data\textures.arc' --against 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures'
 dotnet run --project src/Gizmo86.Cli -- arc rebuild 'D:\Games\Pitfall - TLE\Game\data'
+dotnet run --project src/Gizmo86.Cli -- texture info 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures\quickclaw_body'
+dotnet run --project src/Gizmo86.Cli -- texture decode 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures\quickclaw_body' 'quickclaw_body.rgba' 'quickclaw_body.ppm'
+dotnet run --project src/Gizmo86.Cli -- texture encode 'quickclaw_body.rgba' 'quickclaw_body.txfl' --name quickclaw_body --width 256 --height 256
 dotnet run --project src/Gizmo86.Desktop
 dotnet test Gizmo86.sln
 ```
@@ -25,7 +28,8 @@ dotnet test Gizmo86.sln
 The live tests read the game installation and the extracted tree. They skip
 automatically when either is missing; point `GIZMO86_FIXTURE_ROOT` and
 `GIZMO86_LOOSE_TREE` elsewhere to use a different copy. The archive format is
-documented in [docs/formats/arc.md](docs/formats/arc.md).
+documented in [docs/formats/arc.md](docs/formats/arc.md) and the texture format
+in [docs/formats/txfl.md](docs/formats/txfl.md).
 
 On macOS or Linux, supply the path to a copied PC installation when running the CLI or desktop app. The editor's platform support is separate from the Windows game's ability to launch on those systems.
 

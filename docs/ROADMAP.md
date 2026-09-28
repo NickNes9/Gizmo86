@@ -15,7 +15,7 @@ Later releases expand to an explorer for all archive categories, model and anima
 ## 2. Verified starting point and constraints
 
 - The installed game has 20 `.arc` files under `Game\data`, `index.ind`, and `Dee`, `Geb`, and `smo` directories. The loose `PC\textures` tree in the PITFALL collection matches every one of the 1,704 entries extracted from the installed `textures.arc` by name, size, and SHA-256. `fonts.arc` extraction also matches the loose files.
-- A local converter turned one `TXFL` texture into a DDS and a visually valid PNG. Texture **encoding back to TXFL** has not been verified.
+- A local converter turned one `TXFL` texture into a DDS and a visually valid PNG. Texture **encoding back to TXFL** is now verified for DXT1: all four PC `TXFL` formats decode, all 1,703 files in the loose `PC\textures` tree decode, and DXT1 encode/decode holds round-trip stability, header identity, and pixel parity against the reference converter's own PNG (worst per-channel delta of 1). See [formats/txfl.md](formats/txfl.md). **Replacement remains unproven** pending the repeatable in-game check on a disposable copy; there is also no BytePalette, DXT3, or RGBA32 encoder yet.
 - The local ARC tool extracts files, but a no-change `fonts.arc` rebuild was invalid and could not be extracted. Fixing archive writing is a prerequisite for file replacement.
 - The `q` Blender import scripts create meshes and UVs with heuristics; they do not link textures and have not been validated for reliable round trips. Model and animation encoding is unproven.
 - Engine scripts are binary. There is no verified source-level edit/rebuild path. Executable patches, graphics wrappers, higher frame rates, and game loading of modified archives are unverified.
@@ -128,7 +128,7 @@ Each ticket should have one module, a small set of fixtures, and a measurable ou
 1. **Baseline scanner:** path validation, hashes, archive list, machine-readable report. Read-only.
 2. **ARC reader fixtures:** parse `fonts.arc` and `textures.arc`; verify extracted entry hashes against the known loose tree.
 3. **ARC writer correction:** fix NUL terminators, offsets/metadata, and any index update; demonstrate no-change round trip. Do not touch the live install.
-4. **Texture codec fixture:** decode and encode one `TXFL` variant; verify dimensions/format/alpha and visual comparison.
+4. **Texture codec fixture (advanced, not closed):** decode covers all four PC `TXFL` formats and is verified against the real 1,703-file loose tree; DXT1 encode is verified for round-trip stability, header identity, and pixel parity. Encoding the other three formats, mipmap preservation, and the in-game check on a disposable copy are still open, so the M1 gate is not met and no texture is replaceable. See [formats/txfl.md](formats/txfl.md).
 5. **Mod package schema:** manifest validation and deterministic ZIP build; no installation yet.
 6. **Transactional installer:** apply to a disposable copy, independently verify outputs, rollback. Add wrong-version and interrupted-write checks.
 7. **Minimal UI:** wire the proven texture operations into browse/preview/export/import/build/apply/disable screens.
