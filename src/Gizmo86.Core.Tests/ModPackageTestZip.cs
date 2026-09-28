@@ -26,14 +26,12 @@ public static class ModPackageTestZip
     private const uint EndOfCentralDirectory = 0x06054b50;
     private const uint CentralFileHeader = 0x02014b50;
 
-    /// <summary>
-    /// Rewrites one central directory record so it claims more compressed bytes than the entry
-    /// actually holds. The archive still opens as a ZIP and still lists the entry correctly, so
-    /// the damage only surfaces when the reader tries to read that entry's data - which is the
-    /// point: it proves the framework throws from inside the read loop rather than from the
-    /// ZipArchive constructor. Offsets below are the fixed central directory file header layout
-    /// (compressed size at +20, name length at +28, extra at +30, comment at +32, name at +46).
-    /// </summary>
+    // Rewrites one central directory record so it claims more compressed bytes than the entry
+    // actually holds. The archive still opens as a ZIP and still lists the entry correctly, so
+    // the damage only surfaces when the reader opens that entry - which is the point: it proves
+    // the framework throws from inside the read phase rather than from the ZipArchive
+    // constructor. Offsets below are the fixed central directory file header layout (compressed
+    // size at +20, name length at +28, extra at +30, comment at +32, name at +46).
     public static void InflateEntryCompressedSizeInCentralDirectory(string path, string entryName)
     {
         byte[] bytes = File.ReadAllBytes(path);

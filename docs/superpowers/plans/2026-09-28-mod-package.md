@@ -1339,14 +1339,12 @@ public static class ModPackageTestZip
     private const uint EndOfCentralDirectory = 0x06054b50;
     private const uint CentralFileHeader = 0x02014b50;
 
-    /// <summary>
-    /// Rewrites one central directory record so it claims more compressed bytes than the entry
-    /// actually holds. The archive still opens as a ZIP and still lists the entry correctly, so
-    /// the damage only surfaces when the reader tries to read that entry's data - which is the
-    /// point: it proves the framework throws from inside the read loop rather than from the
-    /// ZipArchive constructor. Offsets below are the fixed central directory file header layout
-    /// (compressed size at +20, name length at +28, extra at +30, comment at +32, name at +46).
-    /// </summary>
+    // Rewrites one central directory record so it claims more compressed bytes than the entry
+    // actually holds. The archive still opens as a ZIP and still lists the entry correctly, so
+    // the damage only surfaces when the reader opens that entry - which is the point: it proves
+    // the framework throws from inside the read phase rather than from the ZipArchive
+    // constructor. Offsets below are the fixed central directory file header layout (compressed
+    // size at +20, name length at +28, extra at +30, comment at +32, name at +46).
     public static void InflateEntryCompressedSizeInCentralDirectory(string path, string entryName)
     {
         byte[] bytes = File.ReadAllBytes(path);
@@ -1612,18 +1610,21 @@ public class ModPackageReaderTests : IDisposable
         // referenced - no other guard can produce a failure here, which is what makes the
         // assertion about the *type* of failure meaningful. Then corrupt it: one entry's central
         // directory record now claims more compressed bytes than the entry holds, so the archive
-        // still opens, the entry list is still correct, and the damage surfaces only when the
-        // entry's data is read. That is the shape a constructor-only guard cannot catch.
+        // still opens, the entry list is still correct, and the damage surfaces only at
+        // ZipArchiveEntry.Open(), which validates the local header against the central
+        // directory. That is the shape a constructor-only guard cannot catch.
         ModPackageTestZip.InflateEntryCompressedSizeInCentralDirectory(_path, payload);
 
         var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(_path));
         Assert.Contains("ZIP structure is damaged", error.Message);
 
         // The framework exception is captured rather than leaked, and kept for diagnosis. Pinned
-        // to InvalidDataException deliberately: this fixture is deterministic, and a fact that
-        // stayed vague about which exception arrived would keep passing after the framework
-        // changed underneath it. If this ever fails on a different type, the framework moved and
-        // the guard's `when` filter needs re-checking - that is the fact doing its job.
+        // to InvalidDataException deliberately: the exact type is the signal, because it is the
+        // difference between "the guard caught it" and "the guard happened to be wide enough to
+        // catch it". A vague assertion would keep passing after the framework moved. If this
+        // fails on a different type, the framework changed and the guard's `when` filter needs
+        // re-checking; if it fails on the message instead, the framework has started rejecting
+        // the archive at construction time. Both are true failures worth knowing about.
         Assert.IsType<InvalidDataException>(error.InnerException);
     }
 
@@ -1840,10 +1841,11 @@ public static class ModPackageReader
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj --filter "FullyQualifiedName~ModPackageReaderTests"`
-
 Expected: PASS. `RejectsUnexpectedEntryPaths` runs five times.
 
-Sixteen facts in total. Three were added in review round 1, and each has a specific reason to exist:
+Twelve fact methods, sixteen test cases: eleven `[Fact]` plus one `[Theory]` carrying five
+`InlineData` cases. Three facts were added in review round 1, and each has a specific reason to
+exist:
 
 - `ReadsBackAPackageWhoseAssetsShareOnePayload` - the round 1 Critical. The writer deduplicates
   identical replacement bytes, and the validator ties each asset's payload name to its replacement
@@ -2460,10 +2462,13 @@ git commit -m "test(core): cover every manifest validation guard"
 **Spec coverage.** Every section of the spec maps to a task: decisions table is realised in Tasks 1,
 3 and 5; architecture and the dependency rule in Task 1; layout and `PayloadEntryName` in Task 1 and
 used by 3 and 4; manifest schema and field rules in Task 1, serialisation in Task 2; build and all
-four determinism controls in Task 3; read order and all **fifteen** rejection cases plus one
-happy-path fact in Task 4 (`RejectsUnexpectedEntryPaths` is one fact with five cases, so the case
-count exceeds the fact count); error handling and exit codes in Task 5; the recipe and both CLI
-verbs in Task 5; the live test in Task 6; out-of-scope items are not implemented anywhere.
+four determinism controls in Task 3; read order in Task 4, which supplies the reader's own nine
+guards and two happy-path facts, and which reaches six of the spec's fifteen rejection cases only
+indirectly - malformed JSON, unknown `schemaVersion`, empty required string, malformed hash,
+duplicate asset identity and payload-versus-hash are all produced by Task 1 and Task 2 code and are
+covered there, with only the blank-title path exercised through the reader; error handling and exit
+codes in Task 5; the recipe and both CLI verbs in Task 5; the live test in Task 6; out-of-scope
+items are not implemented anywhere.
 
 **Placeholder scan.** No TBD, TODO, or "similar to Task N". Every step carries real code.
 

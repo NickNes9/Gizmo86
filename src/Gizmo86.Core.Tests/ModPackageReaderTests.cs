@@ -202,8 +202,9 @@ public class ModPackageReaderTests : IDisposable
         // referenced - no other guard can produce a failure here, which is what makes the
         // assertion about the *type* of failure meaningful. Then corrupt it: one entry's central
         // directory record now claims more compressed bytes than the entry holds, so the archive
-        // still opens, the entry list is still correct, and the damage surfaces only when the
-        // entry's data is read. That is the shape a constructor-only guard cannot catch.
+        // still opens, the entry list is still correct, and the damage surfaces only at
+        // ZipArchiveEntry.Open(), which validates the local header against the central
+        // directory. That is the shape a constructor-only guard cannot catch.
         ModPackageTestZip.InflateEntryCompressedSizeInCentralDirectory(_path, payload);
 
         var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(_path));
