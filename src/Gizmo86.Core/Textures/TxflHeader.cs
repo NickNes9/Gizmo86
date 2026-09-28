@@ -91,7 +91,7 @@ public sealed class TxflHeader
             (ushort)TxflPixelFormat.Dxt3 => TxflPixelFormat.Dxt3,
             (ushort)TxflPixelFormat.BytePalette => TxflPixelFormat.BytePalette,
             (ushort)TxflPixelFormat.Rgba32 => TxflPixelFormat.Rgba32,
-            _ => throw new TxflException(2, $"Unsupported pixel format 0x{formatId:X4}."),
+            _ => throw new TxflException(position - 20, $"Unsupported pixel format 0x{formatId:X4}."),
         };
 
         var header = new TxflHeader(name, format, width, height, subFormat, flags, mipmaps);
