@@ -365,7 +365,9 @@ it is.
   evidence that the encoder preserves a nonzero `subFormat` — it does not.
 - **Round-trip stability.** Re-encoding that game-authored file is
   lossy-but-close, not byte-exact: measured worst per-channel delta **28**, mean
-  **0.2921**, against budgets of 32 and 0.5. This is expected, not a defect. A
+  **0.2921**, against the budgets in `ReencodeBudget.WorstPerChannel` and
+`ReencodeBudget.MeanPerChannel` (32 and 0.5, set before the measurement rather than after it).
+This is expected, not a defect. A
   BC1 encoder is not a bijective inverse of a decoder for blocks a *different*
   compressor authored: the game chose its own equally valid 565 endpoints, ours
   differ by a hair, and the 1/3- and 2/3-interpolated palette entries shift. The

@@ -65,7 +65,7 @@ Created:
 | `src/Gizmo86.Core.Tests/ModPackageReaderTests.cs` | Happy path, verification, the rejection matrix. |
 | `src/Gizmo86.Core.Tests/ModPackageTestZip.cs` | Test helper: builds a hostile ZIP with arbitrary entries. |
 | `src/Gizmo86.Core.Tests/ModBuildRecipeTests.cs` | Recipe loading. |
-| `src/Gizmo86.Core.Tests/LiveModPackageTests.cs` | A package built from a real texture decodes back to the same RGBA. |
+| `src/Gizmo86.Core.Tests/LiveModPackageTests.cs` | A package carries a real texture that still decodes. The payload is byte-identical; the RGBA is not, and cannot be. |
 
 Deleted: `src/Gizmo86.Core/ModPackage.cs` (its two constants move to
 `src/Gizmo86.Core/Packages/ModPackage.cs`; nothing else in the repo references them, verified).
@@ -2495,8 +2495,9 @@ public class LiveModPackageTests : IDisposable
         // blocks a different compressor authored. Measured on this exact file by
         // LiveTxflParityTests.QuickclawRoundTripIsStableAndHeaderIdentityHolds: worst per-channel
         // delta 28, mean 0.2921 over 196,608 RGB samples, with the endpoints themselves round
-        // tripping exactly. The budgets below are the same 32 and 0.5 that test uses, on purpose:
-        // two tests measuring the same lossy encode should not be able to drift apart.
+        // tripping exactly. The budgets come from ReencodeBudget, which LiveTxflParityTests also
+        // uses: the two tests answer different questions about the same lossy encode, so sharing
+        // the numbers is what stops them drifting apart rather than a comment claiming they cannot.
         var fixture = GameFixture.Discover();
         byte[] source = File.ReadAllBytes(Path.Combine(fixture.LooseTree!, "textures", "quickclaw_body"));
         TxflTexture original = TxflCodec.Decode(source);
@@ -2535,8 +2536,8 @@ public class LiveModPackageTests : IDisposable
             }
         }
 
-        Assert.True(worst <= 32, $"The packaged texture differs from the original by up to {worst} per channel (budget 32).");
-        Assert.True((double)total / samples <= 0.5, $"Packaged texture mean channel error {(double)total / samples:F4} exceeds the 0.5 budget.");
+        Assert.True(worst <= ReencodeBudget.WorstPerChannel, $"The packaged texture differs from the original by up to {worst} per channel (budget {ReencodeBudget.WorstPerChannel}).");
+        Assert.True((double)total / samples <= ReencodeBudget.MeanPerChannel, $"Packaged texture mean channel error {(double)total / samples:F4} exceeds the {ReencodeBudget.MeanPerChannel} budget.");
     }
 }
 ```
