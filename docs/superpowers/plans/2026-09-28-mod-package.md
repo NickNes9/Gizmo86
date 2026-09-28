@@ -2260,9 +2260,10 @@ git commit -m "test(core): cover every manifest validation guard"
 **Spec coverage.** Every section of the spec maps to a task: decisions table is realised in Tasks 1,
 3 and 5; architecture and the dependency rule in Task 1; layout and `PayloadEntryName` in Task 1 and
 used by 3 and 4; manifest schema and field rules in Task 1, serialisation in Task 2; build and all
-four determinism controls in Task 3; read order and all ten rejection cases in Task 4; error handling
-and exit codes in Task 5; the recipe and both CLI verbs in Task 5; the live test in Task 6;
-out-of-scope items are not implemented anywhere.
+four determinism controls in Task 3; read order in Task 4, which covers all **twelve** rejection cases
+plus one happy-path fact (`RejectsUnexpectedEntryPaths` is one fact with five cases, so the case count
+exceeds the fact count); error handling and exit codes in Task 5; the recipe and both CLI verbs in
+Task 5; the live test in Task 6; out-of-scope items are not implemented anywhere.
 
 **Placeholder scan.** No TBD, TODO, or "similar to Task N". Every step carries real code.
 

@@ -142,12 +142,15 @@ content-addressing and is not a special case.
 2. Parse the manifest. Malformed JSON is rejected.
 3. Validate every field against the rules above, including unknown `schemaVersion`, hash shape, and
    duplicate `(category, name)` pairs.
-4. Require every referenced payload to be present, and reject an **unreferenced** payload as
-   strictly as a missing one - either means the manifest and the archive disagree.
-5. Validate every entry path is `manifest.json` or `payloads/<64-hex>`. Content addressing makes
+4. Validate every entry path is `manifest.json` or `payloads/<64-hex>`. Content addressing makes
    traversal structurally impossible, but the reader still checks rather than assumes, because a
    hand-built hostile ZIP is a real input and the check costs one comparison.
-6. For each asset, read the payload and compare its computed SHA-256 against `replacementSha256`.
+5. For each asset, require its payload to be present, read it, and compare its computed SHA-256
+   against `replacementSha256`.
+6. Then reject an **unreferenced** payload as strictly as a missing one - either means the manifest
+   and the archive disagree. Verifying each payload as it is read, before the unreferenced sweep, is
+   the order the code uses; for a package damaged in two ways at once, it means the first fault found
+   is the one reported.
 
 ## Rejection rules
 
