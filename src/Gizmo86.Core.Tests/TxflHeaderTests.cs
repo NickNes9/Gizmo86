@@ -82,6 +82,26 @@ public class TxflHeaderTests
     }
 
     [Fact]
+    public void SourceShorterThanTheMagicThrows()
+    {
+        // Three bytes cannot even hold a magic, so Parse reports the magic guard rather than
+        // reaching the name scan the 4-byte case above exercises.
+        var error = Assert.Throws<TxflException>(() => TxflHeader.Parse(new byte[] { 0x54, 0x58, 0x46 }));
+        Assert.Contains("4-byte magic", error.Message);
+    }
+
+    [Fact]
+    public void TruncatedFixedFieldsThrowAfterTheName()
+    {
+        // "TXFL" + "test\0" is 9 bytes; ten more leaves 19, one short of the 20 fixed bytes.
+        // The magic and the NUL-terminated name both pass, so the failure is the fixed-field
+        // guard and not either of the two above.
+        byte[] source = BuildHeader("test", 0x048E, 64, 32, 0, 0, 0).AsSpan(0, 19).ToArray();
+        var error = Assert.Throws<TxflException>(() => TxflHeader.Parse(source));
+        Assert.Contains("20 more bytes", error.Message);
+    }
+
+    [Fact]
     public void SaveReproducesBytes()
     {
         byte[] original = BuildHeader("save-me", 0x048E, 128, 64, 0, 0x490, 0);

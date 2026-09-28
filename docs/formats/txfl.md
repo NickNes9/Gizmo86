@@ -13,9 +13,17 @@ game plays back a modified texture; that needs the repeatable in-game check on a
 disposable copy described at the end of this document.
 
 Every field below is marked `confirmed` (reproduced from the real bytes) or
-`unresolved` (present, carried verbatim, meaning unknown). Nothing marked
-`unresolved` should be validated, recomputed, or trusted by a future writer
-without new evidence.
+`unresolved` (present and read, meaning unknown). Those two marks describe the read
+side only, and they say nothing on their own about what a write does. An
+`unresolved` value is read into the header, and the shipped writer deliberately
+does **not** reproduce it: `EncodeDxt1` builds a fresh canonical header rather than
+reusing a parsed one, emitting `subFormat` 0, `flags` 0 with the mip bit clear,
+`mipmaps` 0, and zero in both reserved blocks. (`TxflHeader.Save` on its own does
+echo whatever the header object holds, so a parse-then-save round trip keeps those
+values — no shipped writer takes that path.) The *Unresolved fields* section below
+says this field by field, and *How these claims were verified* says what the
+round-trip test does and does not prove. Nothing marked `unresolved` should be
+validated, recomputed, or trusted by a future writer without new evidence.
 
 Where a constant in this document disagrees with the shipped codec, the codec is
 the authority and this document is the bug.
@@ -31,8 +39,8 @@ the authority and this document is the bug.
   `quickclaw_body.png` in the research tree
   `C:\Users\Nick\Downloads\Sort\PITFALL\Pitfall PC Research`, and `Morton` is a
   port of its `ZOrder2DIndex` including the tall-texture transpose.
-- Measurements taken 2026-09-28 against all 1,703 loose files: every header field
-  read, every payload measured against its format's size rule.
+- Measurements taken 2026-09-28 against all 1,703 loose `TXFL` files: every header
+  field read, every payload measured against its format's size rule.
 - Live tests read these paths by default and skip when they are absent;
   `GIZMO86_FIXTURE_ROOT`, `GIZMO86_LOOSE_TREE`, and `GIZMO86_RESEARCH_TREE`
   point them elsewhere.
@@ -80,10 +88,11 @@ returns that offset to the caller rather than assuming it.
 **Endianness is magic-driven, and the magic is four bytes on the wire.** The PC
 file starts `54 58 46 4C` — the ASCII `TXFL` — which is `0x4C465854` read as a
 little-endian `uint32`. The GameCube build starts `4C 46 58 54` (`LFXT`), which
-is the byte-reversal; the reference converter keeps big-endian for that magic. The
-codec detects `LFXT` explicitly and refuses it with a message naming the PC
-edition, rather than trying to parse the big-endian path. Every field after the
-magic in a PC file is little-endian.
+is the byte-reversal; the reference converter recognises that value and flips its
+byte order before reading any further field (`TextureHeader.cs:18-19`). The codec
+detects `LFXT` explicitly and refuses it with a message naming the PC edition,
+rather than trying to parse that path. Every field after the magic in a PC file is
+little-endian.
 
 **`flags` bit `0x20` is the only bit the codec reads**, exposed as
 `TxflHeader.HasMipmaps`. Real files set fifteen distinct values (`0x0480`,
@@ -133,9 +142,15 @@ level 0 alone. Each subsequent level halves both dimensions by integer division 
 `w /= 2`, `h /= 2`, with **no clamp at 1**, so a level reached at dimension 0
 contributes nothing. Measured over the whole loose tree, every one of the 1,703
 payloads is **exactly** level 0 plus the remaining `max(1, mipmaps) - 1` levels,
-using that rule; for DXT the per-level block counts are floored at one 4x4 block.
-180 files carry a real chain and all 180 are longer than level 0 by precisely
-their chain.
+using that rule. 180 files carry a real chain and all 180 are longer than level 0
+by precisely their chain.
+
+**What happens to a level below 4x4 is unmeasured.** The shallowest chain level
+anywhere in the tree is 8x8, and every level in every chain is a multiple of 4, so
+for all 1,703 files a rule that floors the per-level DXT block count at one 4x4
+block and a rule that lets the count fall to zero predict the same total. The
+shipped data therefore cannot distinguish the two, and no claim is made about which
+the game uses.
 
 The codec only ever **decodes level 0**. The DXT decoders bound the payload at the
 level-0 size and ignore whatever follows; the BytePalette decoder bounds the
@@ -186,10 +201,12 @@ shipped file has such a shape: all 1,703 decode.
   by the endpoint comparison: `c0 > c1` selects the four-colour opaque mode
   (every palette entry opaque, decoded alpha 255), and `c0 <= c1` selects the
   three-colour mode whose fourth entry, index 3, is fully transparent (alpha 0).
-  Endpoints are RGB565 expanded by truncating bit replication, and the two
-  interpolated entries are `(2*c0 + c1) / 3` and `(c0 + 2*c1) / 3` in 8-bit space
-  with truncating division. The encoder reproduces that expansion and those
-  divisions exactly, which is what makes it a fixed point of its own decode.
+  Endpoints are RGB565 expanded by exact bit replication — `(v << 3) | (v >> 2)`
+  for each 5-bit channel, `(v << 2) | (v >> 4)` for the 6-bit green — which
+  reproduces the stored bits with nothing discarded. The only truncating division
+  is in the two interpolated entries, `(2*c0 + c1) / 3` and `(c0 + 2*c1) / 3` in
+  8-bit space. The encoder reproduces that expansion and those divisions exactly,
+  which is what makes it a fixed point of its own decode.
 - **DXT3 carries explicit 4-bit alpha** in the leading 8 bytes of each block,
   LSB-first: even-numbered pixels take the low nibble of `byte[i/2]`, odd ones
   the high nibble. A nibble is expanded to 8 bits by `nibble * 17`. The trailing
@@ -216,12 +233,13 @@ gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> 
   without any image library; Core deliberately has no PNG writer and no package
   references.
 - `encode` is DXT1 only. It takes the flags in exactly that order and arity:
-  `--no-alpha` is the eleventh argument, and any other arity, order, or flag
-  spelling falls through to the usage block and exits 2. That strictness is the
-  point — the arguments are positional, and a silently reordered flag would
-  encode a different texture. The input buffer must be exactly
-  `width * height * 4` bytes, with both dimensions positive multiples of 4 that
-  fit the header's 16-bit fields.
+  `--no-alpha` is the eleventh argument, and any other arity or order falls
+  through to the usage block and exits 2. Arity and position are the whole check,
+  never spelling: every comparison is case-insensitive, so `--NO-ALPHA` encodes
+  exactly as `--no-alpha` does. That strictness is the point — the arguments are
+  positional, and a silently reordered flag would encode a different texture. The
+  input buffer must be exactly `width * height * 4` bytes, with both dimensions
+  positive multiples of 4 that fit the header's 16-bit fields.
 - The encoded name is the **embedded** name, taken from `--name`. Nothing
   derives it from the output path, so a writer must pass the game's name
   deliberately.
@@ -230,7 +248,8 @@ gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> 
 
 ## Unresolved fields
 
-- **`subFormat`** — see above. Parsed, carried, written as `0` by the encoder.
+- **`subFormat`** — see above. Read into the header; the encoder writes `0`
+  regardless of the input value.
 - **The two reserved blocks** — never read, always written as zero. Whether the
   game reads them is unknown.
 - **`flags` bits other than `0x20`** — fifteen distinct values ship, and only
@@ -246,8 +265,9 @@ gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> 
 
 ## Texture inventory
 
-1,703 textures in `textures.arc`, 1,704 files in the loose directory, and the
-1,704th file is `files.list`.
+1,703 entries in `textures.arc` — one of them the `___null` placeholder, a DXT3 8x8
+with a 64-byte payload — 1,704 files in the loose directory, and the 1,704th file
+is `files.list`.
 
 | Format | `formatId` | Files | Share | Decode | Encode |
 | --- | --- | --- | --- | --- | --- |
@@ -313,10 +333,11 @@ it is.
 
 ## How these claims were verified
 
-- **All 1,703 files decode.** `AllLooseTexturesDecode` walks the loose tree and
-  fails on the first `TxflException`. The magic filter could in principle reject
-  every file and pass vacuously, so the test pins the population at 1,703 — the
-  same split the count test asserts.
+- **All 1,703 files decode.** `AllLooseTexturesDecode` walks the loose tree,
+  accumulating every `TxflException` rather than stopping at the first, and
+  asserts the failure list is empty — reporting up to 60 of them if it is not.
+  The magic filter could in principle reject every file and pass vacuously, so the
+  test pins the population at 1,703 — the same split the count test asserts.
 - **The distribution is asserted live**, per format, over the whole tree
   (929/746/18/10).
 - **Payload sizes are exact for all 1,703 files.** Measured for this document by
@@ -372,8 +393,8 @@ it is.
 3. **Mipmaps are dropped on encode.** Decode reads level 0 and records the count;
    encode emits a canonical `flags = 0, mipmaps = 0` header and a single level.
    For the 180 mip-carrying files a replacement is therefore not a like-for-like
-   substitution, and whether that is visible in game is unknown. Regenerating a
-   chain is gated on the roadmap's visual and binary validation.
+   substitution, and whether that is visible in the game is unknown. Regenerating
+   a chain is gated on the roadmap's visual and binary validation.
 4. **What do the unknown `flags` bits and `subFormat` mean, and does the loader
    check them?** A writer that invents semantics for them is guessing; carrying
    them verbatim is the only defensible option until there is evidence, and
