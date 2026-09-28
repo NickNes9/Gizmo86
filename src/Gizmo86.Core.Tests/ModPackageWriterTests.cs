@@ -134,7 +134,29 @@ public class ModPackageWriterTests : IDisposable
         // byte-identical facts above, not this one: records holding IReadOnlyList members do not
         // compare equal across instances, so manifest equality is not the right assertion here.
         Assert.Equal(["textures/apple", "textures/zebra"], manifest.Assets.Select(a => a.Category + "/" + a.Name).ToArray());
-        Assert.Equal(["textures.arc"], manifest.SupportedGame.Archives.Select(a => a.Name).ToArray());
+    }
+
+    [Fact]
+    public void SortsTheArchiveFingerprintByName()
+    {
+        // The other sorted array. Every fact in this file uses a one-archive fingerprint, so with
+        // a single archive this sort could be deleted outright and the suite would still be green
+        // - which is why it gets its own fact rather than a line in the one above.
+        var fingerprint = new ModGameFingerprint(
+            Hash,
+            Hash,
+            [
+                new ModArchiveFingerprint("textures.arc", 10, Hash),
+                new ModArchiveFingerprint("animatio.arc", 20, Hash),
+                new ModArchiveFingerprint("characte.arc", 30, Hash),
+            ]);
+
+        var assets = new[] { new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 8)) };
+        ModManifest manifest = ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", fingerprint, assets);
+
+        Assert.Equal(
+            ["animatio.arc", "characte.arc", "textures.arc"],
+            manifest.SupportedGame.Archives.Select(a => a.Name).ToArray());
     }
 
     [Fact]

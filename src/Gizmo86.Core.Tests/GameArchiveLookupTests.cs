@@ -54,7 +54,7 @@ public class GameArchiveLookupTests : IDisposable
     }
 
     [Fact]
-    public void ReadsTwoAssetsFromOneArchiveWithoutReparsing()
+    public void ReadsTwoAssetsFromTheSameArchive()
     {
         string path = WriteArchive(
             "textures.arc",
@@ -62,6 +62,12 @@ public class GameArchiveLookupTests : IDisposable
             ("quickclaw_claw", "second payload"));
         using var lookup = new GameArchiveLookup([("textures.arc", path)]);
 
+        // This fact pins correctness across two lookups on one lookup instance, not the caching.
+        // It is named for what it proves: a second read returns the right entry rather than a
+        // stale one. Removing the _tables cache leaves it green, because the table is cheap to
+        // re-read when it is this small - the cache is justified by datasets.arc being 485 MB,
+        // which no test here can exercise. A test named for the cache that does not pin it would
+        // be a claim the suite cannot back.
         Assert.Equal("first payload", Encoding.ASCII.GetString(lookup.ReadOriginal("textures", "quickclaw_body")));
         Assert.Equal("second payload", Encoding.ASCII.GetString(lookup.ReadOriginal("textures", "quickclaw_claw")));
     }
