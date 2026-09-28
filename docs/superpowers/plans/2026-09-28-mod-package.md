@@ -2598,7 +2598,7 @@ git commit -m "test(core): verify a packaged texture still decodes"
 
 **Note (added by the controller, Task 7): a format doc is in scope.** The repo documents every format
 it implements - `docs/formats/arc.md` and `docs/formats/txfl.md` - and this task's format carries at
-least as much detail a user needs: the manifest schema and every field rule, the four determinism
+least as much detail a user needs: the manifest schema and every field rule, the six determinism
 controls, the entry layout, the rejection list, and the exit codes. Without it, the only description
 of `.TNT` a modder can find is a superpowers planning document, which is the wrong place to look and
 not something to point at. Write `docs/formats/tnt.md` from
@@ -2658,8 +2658,8 @@ git commit -m "docs: record the mod package format and its current status"
 ```
 
 **Before committing, verify every factual claim the docs make against the code rather than against
-this plan.** In particular: that the four determinism controls are exactly the four the writer
-applies, that the rejection list matches what `ModPackageReader` and `ModManifestValidator` actually
+this plan.** In particular: that the six determinism controls are exactly the ones the writer and
+the serialiser apply, that the rejection list matches what `ModPackageReader` and `ModManifestValidator` actually
 reject, and that the exit codes match the two CLI handlers. This plan has carried at least seven
 false claims about its own codebase, every one of them caught downstream by an implementer or a
 reviewer reading the real source - so a documentation task is precisely where another one is most
@@ -2745,7 +2745,8 @@ git commit -m "test(core): cover every manifest validation guard"
 **Spec coverage.** Every section of the spec maps to a task: decisions table is realised in Tasks 1,
 3 and 5; architecture and the dependency rule in Task 1; layout and `PayloadEntryName` in Task 1 and
 used by 3 and 4; manifest schema and field rules in Task 1, serialisation in Task 2; build and all
-four determinism controls in Task 3; read order in Task 4, which supplies the reader's own nine
+five writer-side determinism controls in Task 3, plus canonical serialisation from Task 2; read
+order in Task 4, which supplies the reader's own nine
 guards and two happy-path facts, and which reaches six of the spec's fifteen rejection cases only
 indirectly - malformed JSON, unknown `schemaVersion`, empty required string, malformed hash,
 duplicate asset identity and payload-versus-hash are all produced by Task 1 and Task 2 code and are

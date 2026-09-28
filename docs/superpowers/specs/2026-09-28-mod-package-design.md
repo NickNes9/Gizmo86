@@ -37,7 +37,7 @@ convention.
 | `ModPackageReader` | Opens a `.TNT`, validates, verifies every payload hash, exposes entries. |
 | `ModPackageException` | Format-error exception, mirroring `TxflException` and `ArcFormatException`. |
 
-**Dependency rule.** `Packages` depends only on the BCL and on `GameInstallSnapshot`. It does not
+**Dependency rule.** `Packages` depends only on the BCL and on `Gizmo86.Core.Archives` (for`GameArchiveLookup`). It does not
 reference `Archives` or `Textures`. A package carries opaque replacement blobs; deciding which
 archive entry a blob replaces, and rebuilding that archive, belongs to ticket 6. This boundary is
 what lets a package carry a texture today and an audio sample later without touching this code.
@@ -108,7 +108,7 @@ means a producer built for a different reader and refusing it would break a pack
 rebuild. A recipe is a local file with no version field that never leaves the machine, so an unknown
 member cannot be forward compatibility - it can only be a typo such as `replacements` for
 `replacement`, which would otherwise produce a package silently missing an asset. Same JSON shape,
-opposite trust model, opposite answer. Both loaders accept property names case-insensitively.
+opposite trust model, opposite answer. The recipe loader matches property names case-insensitively; the manifest loader does not, and treats an unrecognised name as an unknown property to ignore rather than as a misspelling.
 
 ## Build
 
@@ -121,7 +121,7 @@ opposite trust model, opposite answer. Both loaders accept property names case-i
 4. Create the archive. Write `manifest.json` first, then payload entries **sorted ordinal by path**.
    Each entry is created with `CompressionLevel.NoCompression` and a fixed timestamp.
 
-Determinism rests on four choices, all confined to the writer:
+Determinism rests on six choices, all confined to the writer or the serialiser it calls:
 
 | Control | Value |
 | --- | --- |
@@ -130,6 +130,12 @@ Determinism rests on four choices, all confined to the writer:
 | Manifest array order | `assets` sorted by `category` then `name` ordinal; `archives` sorted by `name` ordinal; `dependencies` and `conflicts` sorted ordinal |
 | Timestamps | `1980-01-01T00:00:00+00:00` on every entry - the ZIP epoch, and the earliest value `ZipArchiveEntry.LastWriteTime` accepts |
 | Manifest bytes | compact JSON (`WriteIndented = false`), property order fixed by record declaration order, no floating-point values |
+| Platform byte | the ZIP "version made by" high byte rewritten to `0` in every central directory record, so a package built on Linux is byte-identical to one built on Windows |
+
+The last control is the one that makes the whole ticket's central claim true across machines rather
+than within one: without it the ZIP records the *host* OS, so the same logical package built on two
+platforms would differ in bytes. It was added in Task 3, after this table was first written as "four
+choices" over a five-row list that had omitted it.
 
 Because payload paths are content-addressed and every manifest array is sorted, the output does not
 depend on the order the caller supplied assets, archives, dependencies or conflicts in. Two builds of
