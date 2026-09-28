@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -16,6 +17,7 @@ public static class ModManifestJson
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = false,
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        Encoder = JavaScriptEncoder.Default,
     };
 
     public static byte[] Serialize(ModManifest manifest) =>
@@ -59,18 +61,45 @@ public static class ModManifestJson
         // rejects it by name.
         ModGameFingerprint game = manifest.SupportedGame ?? new ModGameFingerprint(string.Empty, string.Empty, []);
 
+        // Collected before the guards, not read inside them: "assets": null is still leniency and
+        // becomes an empty collection, so a guard that walked the raw value would reintroduce the
+        // very NullReferenceException this boundary exists to remove.
+        IReadOnlyList<ModAssetEntry> assets = manifest.Assets ?? [];
+        IReadOnlyList<ModArchiveFingerprint> archives = game.Archives ?? [];
+
+        // A null ELEMENT is a different statement from a null collection. "assets": null plausibly
+        // means "none", but [null] means "an asset that is null", and substituting an empty record
+        // would make the validator report "assets[].category is required and cannot be blank" for a
+        // manifest whose actual fault is a null entry. So the boundary names the array instead.
+        if (assets.Any(asset => asset is null))
+            throw new ModPackageException("The manifest's assets array contains a null entry; every asset must be an object.");
+        if (archives.Any(archive => archive is null))
+            throw new ModPackageException("The manifest's supportedGame.archives array contains a null entry; every archive must be an object.");
+
         return manifest with
         {
             SupportedGame = game with
             {
                 ExecutableSha256 = game.ExecutableSha256 ?? string.Empty,
                 IndexSha256 = game.IndexSha256 ?? string.Empty,
-                Archives = game.Archives ?? [],
+
+                // The three hashes are the only element members the validator dereferences without
+                // a null guard, because IsSha256Hex reads value.Length where RequireText uses the
+                // null-safe string.IsNullOrWhiteSpace and the payload check uses string.Equals.
+                // Normalising just these lets a null hash report its own field name through the
+                // existing RequireHash guard, and leaves every other member as the producer wrote
+                // it - those already report correctly, so changing them would be scope the format
+                // does not ask for.
+                Archives = [.. archives.Select(archive => archive with { Sha256 = archive.Sha256 ?? string.Empty })],
             },
             Title = manifest.Title ?? string.Empty,
             Author = manifest.Author ?? string.Empty,
             Version = manifest.Version ?? string.Empty,
-            Assets = manifest.Assets ?? [],
+            Assets = [.. assets.Select(asset => asset with
+            {
+                OriginalSha256 = asset.OriginalSha256 ?? string.Empty,
+                ReplacementSha256 = asset.ReplacementSha256 ?? string.Empty,
+            })],
             Dependencies = manifest.Dependencies ?? [],
             Conflicts = manifest.Conflicts ?? [],
         };

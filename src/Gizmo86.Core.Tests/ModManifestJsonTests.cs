@@ -102,6 +102,11 @@ public class ModManifestJsonTests
 
         var error = Assert.Throws<ModPackageException>(() => ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(json)));
         Assert.Contains("schemaVersion 99", error.Message);
+
+        // The required half is interpolated rather than hardcoded, so a legitimate schema bump
+        // does not fail this fact. 99 stays hardcoded above because it is the deliberately
+        // unsupported value, not one the format can ever move to.
+        Assert.Contains($"but this build requires {ModPackage.SchemaVersion}", error.Message);
     }
 
     [Fact]
@@ -147,5 +152,48 @@ public class ModManifestJsonTests
         ModManifest fromNullGame = ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullGame));
         var error = Assert.Throws<ModPackageException>(() => ModManifestValidator.Validate(fromNullGame));
         Assert.Contains("executableSha256", error.Message);
+    }
+
+    [Fact]
+    public void RejectsANullElementInsideACollection()
+    {
+        // A null collection is leniency - "assets": null can mean "none". A null ELEMENT is a
+        // different statement: [null] is not "no assets", it is "an asset that is null". These are
+        // rejected at the boundary naming the shape, rather than substituted with an empty record
+        // that would make the validator report the wrong problem.
+        const string nullAsset =
+            "{\"schemaVersion\":1,\"title\":\"A\",\"author\":\"B\",\"version\":\"1\"," +
+            "\"supportedGame\":{\"executableSha256\":\"" + Hash + "\",\"indexSha256\":\"" + Hash + "\",\"archives\":[]}," +
+            "\"assets\":[null],\"dependencies\":[],\"conflicts\":[]}";
+        var assetError = Assert.Throws<ModPackageException>(
+            () => ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullAsset)));
+        Assert.Contains("null entry", assetError.Message);
+        Assert.Contains("assets", assetError.Message);
+
+        const string nullArchive =
+            "{\"schemaVersion\":1,\"title\":\"A\",\"author\":\"B\",\"version\":\"1\"," +
+            "\"supportedGame\":{\"executableSha256\":\"" + Hash + "\",\"indexSha256\":\"" + Hash + "\",\"archives\":[null]}," +
+            "\"assets\":[],\"dependencies\":[],\"conflicts\":[]}";
+        var archiveError = Assert.Throws<ModPackageException>(
+            () => ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullArchive)));
+        Assert.Contains("null entry", archiveError.Message);
+        Assert.Contains("archives", archiveError.Message);
+    }
+
+    [Fact]
+    public void RejectsANullHashInsideAnElement()
+    {
+        // A null hash inside a present element is normalised to empty and then rejected by the
+        // existing hash guard, which names the field - the same treatment as a null top-level
+        // string, and needing no new guard.
+        const string nullHash =
+            "{\"schemaVersion\":1,\"title\":\"A\",\"author\":\"B\",\"version\":\"1\"," +
+            "\"supportedGame\":{\"executableSha256\":\"" + Hash + "\",\"indexSha256\":\"" + Hash + "\",\"archives\":[]}," +
+            "\"assets\":[{\"category\":\"textures\",\"name\":\"x\",\"originalSha256\":null," +
+            "\"replacementSha256\":\"" + Hash + "\",\"payload\":\"payloads/" + Hash + "\"}]," +
+            "\"dependencies\":[],\"conflicts\":[]}";
+        var manifest = ModManifestJson.Deserialize(Encoding.UTF8.GetBytes(nullHash));
+        var error = Assert.Throws<ModPackageException>(() => ModManifestValidator.Validate(manifest));
+        Assert.Contains("originalSha256", error.Message);
     }
 }
