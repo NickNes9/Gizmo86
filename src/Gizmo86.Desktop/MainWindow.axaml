@@ -1,0 +1,73 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Gizmo86.Desktop"
+        x:Class="Gizmo86.Desktop.MainWindow"
+        Width="1100" Height="700" MinWidth="700" MinHeight="450"
+        Title="Gizmo 86">
+  <Window.DataTemplates>
+    <DataTemplate DataType="{x:Type vm:ArchiveContents}">
+      <Grid RowDefinitions="Auto,Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Grid.Row="0">
+          <TextBlock Text="{Binding ArchiveName}" FontWeight="SemiBold" FontSize="16" />
+          <TextBlock Text="{Binding CountText}" Margin="8,0,0,0" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Text="{Binding Status}" Grid.Row="1" Foreground="Gray" Margin="0,4,0,4" TextWrapping="Wrap" />
+        <ListBox Grid.Row="2" ItemsSource="{Binding Entries}">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" Margin="2">
+                <TextBlock Grid.Column="0" Text="{Binding Name}" MinWidth="220" />
+                <TextBlock Grid.Column="1" Text="{Binding FormatText}" Margin="12,0,0,0" Foreground="Gray" />
+                <TextBlock Grid.Column="2" Text="{Binding SizeText}" Margin="12,0,0,0" />
+                <TextBlock Grid.Column="3" Text="{Binding OffsetText}" Margin="12,0,0,0" Foreground="DimGray" />
+                <TextBlock Grid.Column="4" Text="{Binding CrcText}" Margin="12,0,0,0" Foreground="DimGray" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:EntryRow}">
+      <StackPanel Margin="4">
+        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding FormatText}" Margin="0,4,0,0" Foreground="Gray" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding SizeText}" Margin="0,4,0,0" />
+      </StackPanel>
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="8">
+    <StackPanel Grid.Row="0" Margin="0,0,0,8">
+      <DockPanel Margin="0,0,0,4">
+        <Button Content="Browse…" DockPanel.Dock="Right" x:Name="BrowseButton" />
+        <TextBlock Text="{Binding SelectedFolderLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      </DockPanel>
+      <TextBlock Text="PC archive baseline  ·  mod package format: .TNT (not yet installable)" Foreground="Gray" TextTrimming="CharacterEllipsis" />
+    </StackPanel>
+
+    <Grid Grid.Row="1" ColumnDefinitions="*,340">
+      <TreeView Grid.Column="0"
+                x:Name="ArchiveTree"
+                ItemsSource="{Binding TreeRoots}">
+        <TreeView.Styles>
+          <Style Selector="TreeViewItem">
+            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+          </Style>
+        </TreeView.Styles>
+        <TreeView.ItemTemplate>
+          <TreeDataTemplate ItemsSource="{Binding Children}" DataType="{x:Type vm:DirectoryNode}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{Binding Name}" />
+              <TextBlock Text="{Binding SizeText}" Foreground="Gray" />
+            </StackPanel>
+          </TreeDataTemplate>
+        </TreeView.ItemTemplate>
+      </TreeView>
+      <Border Grid.Column="1" BorderBrush="Gray" BorderThickness="1,1,0,0" Margin="8,0,0,0" Padding="8">
+        <ContentControl Content="{Binding RightPane}" />
+      </Border>
+    </Grid>
+
+    <TextBlock Grid.Row="2" Text="{Binding Status}" Margin="0,8,0,0" TextWrapping="Wrap" />
+  </Grid>
+</Window>
