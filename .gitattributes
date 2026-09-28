@@ -1,0 +1,5 @@
+# Normalise every tracked file to LF in the index and check it out with LF on all
+# platforms, so the working copy is byte-identical to the blob instead of depending
+# on each developer's core.autocrlf. Content is auto-detected, so adding a binary
+# asset later will not be corrupted.
+* text=auto eol=lf
