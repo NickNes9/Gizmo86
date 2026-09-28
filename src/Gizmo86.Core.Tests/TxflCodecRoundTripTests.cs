@@ -86,8 +86,18 @@ public class TxflCodecRoundTripTests
         // above 65536 would narrow to a header that disagrees with the payload. Both sides
         // of the bound are pinned: 65536 wraps to a zero dimension, and 65540 (a multiple
         // of 4, so the shape guard accepts it) wraps to 4.
-        Assert.Throws<ArgumentException>(() => TxflCodec.EncodeDxt1(new byte[4 * 4 * 4], 65536, 4, "t"));
-        Assert.Throws<ArgumentException>(() => TxflCodec.EncodeDxt1(new byte[4 * 4 * 4], 4, 65540, "t"));
+        //
+        // Each buffer is sized to its own case so the length guard passes and the dimension
+        // bound is the only thing that can throw; the message is then asserted on, so a
+        // length-guard throw cannot satisfy these assertions and the fact cannot pass against
+        // code that has no upper bound at all.
+        var tooWide = Assert.Throws<ArgumentException>(
+            () => TxflCodec.EncodeDxt1(new byte[65536 * 4 * 4], 65536, 4, "t"));
+        Assert.Contains("16-bit", tooWide.Message);
+
+        var tooTall = Assert.Throws<ArgumentException>(
+            () => TxflCodec.EncodeDxt1(new byte[4 * 65540 * 4], 4, 65540, "t"));
+        Assert.Contains("16-bit", tooTall.Message);
 
         // 65532 is the largest legal multiple of 4, so it is the case that keeps a later
         // tightening of the bound from going unnoticed. It is proved end to end rather than
