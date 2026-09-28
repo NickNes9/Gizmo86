@@ -24,7 +24,11 @@ public sealed class MainWindow : Window
         scan.Click += async (_, _) => await ScanAsync(scan);
 
         var header = new TextBlock { Text = "Gizmo 86", FontSize = 30, FontWeight = Avalonia.Media.FontWeight.SemiBold };
-        var subtitle = new TextBlock { Text = $"PC archive baseline  ·  future mod package: {ModPackage.Extension}" };
+        // "future" was accurate when the format was only reserved. The container, manifest,
+        // deterministic build and strict validation all exist now; what does not exist is an
+        // installer, so the honest claim is narrower than "mod package" and narrower than the
+        // roadmap - this shell still cannot apply one.
+        var subtitle = new TextBlock { Text = $"PC archive baseline  ·  mod package format: {ModPackage.Extension} (not yet installable)" };
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto,*"), Margin = new Thickness(24) };
         Grid.SetRow(header, 0);
         Grid.SetRow(subtitle, 1);

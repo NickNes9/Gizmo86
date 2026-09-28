@@ -37,10 +37,11 @@ convention.
 | `ModPackageReader` | Opens a `.TNT`, validates, verifies every payload hash, exposes entries. |
 | `ModPackageException` | Format-error exception, mirroring `TxflException` and `ArcFormatException`. |
 
-**Dependency rule.** `Packages` depends only on the BCL and on `Gizmo86.Core.Archives` (for`GameArchiveLookup`). It does not
-reference `Archives` or `Textures`. A package carries opaque replacement blobs; deciding which
-archive entry a blob replaces, and rebuilding that archive, belongs to ticket 6. This boundary is
-what lets a package carry a texture today and an audio sample later without touching this code.
+**Dependency rule.** `Packages` depends only on the BCL and on `Gizmo86.Core.Archives`, and only for
+`GameArchiveLookup` - the read side, to resolve a recipe's `(category, name)` to original bytes. It
+does not reference `Textures`. A package carries opaque replacement blobs; deciding which archive
+entry a blob replaces, and rebuilding that archive, belongs to ticket 6. This boundary is what lets a
+package carry a texture today and an audio sample later without touching this code.
 
 `System.IO.Compression.ZipArchive` is BCL, so no new `PackageReference` is introduced.
 `.gitignore` already lists `*.TNT` and `*.tnt`, so built packages are ignored.

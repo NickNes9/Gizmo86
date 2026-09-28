@@ -76,7 +76,7 @@ one entry. That dedup is a consequence of addressing by content, not a special
 case in the writer. The exact game name stays in the manifest and never becomes
 a filename, which matters because the real names are hostile as paths — the
 texture tree holds `b_kg_dirt overlay`, `objects, dirigible, balloon`,
-`harrybody&pack` and `a_aj_trench_edge.no_alpha`. Path traversal is therefore
+`harryface&pack` and `a_aj_trench_edge.no_alpha`. Path traversal is therefore
 impossible by construction rather than by filtering.
 
 ## Manifest schema
@@ -113,7 +113,7 @@ Shown here wrapped for readability; the writer emits it on one line.
 | `assets[].payload` | string | must equal `payloads/<replacementSha256>` | implemented |
 | `dependencies` | array of string | non-blank entries | **reserved** |
 | `conflicts` | array of string | non-blank entries | **reserved** |
-| `runtimeSettings` | string or null | opaque; nothing reads or writes it | **reserved** |
+| `runtimeSettings` | string or null | opaque; the writer stores whatever a caller passes and the reader hands it back unchanged, but nothing interprets it | **reserved** |
 
 Three rules carry the weight:
 
@@ -225,7 +225,11 @@ surfaces as `FileNotFoundException` or `IOException` and keeps its own identity.
 ## Rejection rules
 
 Every fault below throws `ModPackageException` with a message naming what went
-wrong. There are **27** of them, and no case is reported as a generic failure:
+wrong. There are **27** of them on the read and validate path - the reader, the JSON deserialiser and the manifest
+validator - and no case is reported as a generic failure. The namespace holds **36** `ModPackageException`
+throw sites in all, because the build path adds 12 more in the recipe loader, 3 in the archive lookup
+and 1 in the writer. Those are the ones a `package build` user actually meets, and they are listed
+separately below; this table is the read path only.
 "payload hash mismatch" and "unreferenced payload" are different problems with
 different fixes, so they get different messages.
 
@@ -254,7 +258,7 @@ different fixes, so they get different messages.
 | 21 | malformed `assets[].replacementSha256` | `ModManifest.cs:74` |
 | 22 | `assets[].payload` disagreeing with its own `replacementSha256` | `ModManifest.cs:79-84` |
 | 23 | duplicate `(category, name)` pair | `ModManifest.cs:87-93` |
-| 24 | blank `dependencies[]` or `conflicts[]` entry | `ModManifest.cs:95-97` |
+| 24 | blank `dependencies[]` or `conflicts[]` entry | `ModManifest.cs:95-98` |
 | 25 | a payload an asset references but the package does not hold | `ModPackageReader.cs:101-102` |
 | 26 | payload bytes whose SHA-256 is not `replacementSha256` | `ModPackageReader.cs:110-114` |
 | 27 | a payload no asset references | `ModPackageReader.cs:125-131` |
@@ -301,8 +305,12 @@ gizmo86 package inspect <file.TNT>
 Arity and position are the whole check. `build` requires exactly **7**
 arguments in exactly that order; `inspect` requires exactly **3**. Any other
 arity or order falls through to the usage block and exits `2`. Every comparison
-is case-insensitive, so `--GAME` is `--game`, but a silently reordered flag
-would build a different package.
+is case-insensitive, so `--GAME` is `--game`. Note what that means in practice:
+because the flags are matched *by position*, reordering them cannot silently
+build the wrong package - the dispatch condition fails and you get the usage
+message. The thing that can go wrong quietly is swapping the two flag *values*
+while leaving the flags where they are, which builds a package for a different
+recipe than the one you named.
 
 | Exit | Meaning |
 | --- | --- |
@@ -332,7 +340,7 @@ fall-through, not from inside either handler. They catch `ModPackageException`,
 A file rather than repeatable `--asset` flags because the real asset names
 defeat any flag grammar: they contain spaces, dots, commas and `&`, and an `=`
 separator would be ambiguous against both a name and a filesystem path. A
-structured file also reviews and reproduces.
+structured file is also reviewable and reproducible.
 
 **The recipe is the opposite of the manifest, and the difference is
 deliberate.** A recipe rejects unknown properties outright, because a recipe is
@@ -364,7 +372,7 @@ installed game, so neither can be mistyped. Three consequences follow:
 - **`Splash.arc` is capitalised**, and it is the one place the scanner's order
   and the writer's order disagree: the scanner sorts with `OrdinalIgnoreCase`
   and the writer with `Ordinal`, so `Splash.arc` sorts first in the manifest.
-  A Windows-authored package is the reference here.
+  The reference here is the package the writer produces, on any host.
 
 **`package build` cannot populate the reserved fields.** It calls the
 six-argument form of `ModPackageWriter.Build`, so every package it writes has
