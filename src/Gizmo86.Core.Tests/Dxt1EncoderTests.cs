@@ -109,4 +109,36 @@ public class Dxt1EncoderTests
         Assert.Throws<ArgumentException>(() => Dxt1Encoder.EncodeBody(new byte[16 * 4], 4, 5, true));
         Assert.Throws<ArgumentException>(() => Dxt1Encoder.EncodeBody(new byte[15 * 4], 4, 4, true));
     }
+
+    [Fact]
+    public void EncodeDecodeEncodeIsAFixedPointOnOurOwnOutput()
+    {
+        // 8x8 is four blocks, so EncodeBody's block ordering and its gather/scatter of the 4x4
+        // tiles are actually exercised; every earlier fact in this file is a single 4x4 block, which
+        // is the gap T7-M2 left open. The pattern varies every pixel from its index so neither the
+        // endpoint search nor the interpolated palette entries can collapse to a uniform block:
+        // that is what would otherwise hide an ordering bug.
+        var rgba = new byte[8 * 8 * 4];
+        for (int i = 0; i < 8 * 8; i++)
+        {
+            rgba[i * 4 + 0] = (byte)(i * 37 % 256);
+            rgba[i * 4 + 1] = (byte)(i * 91 % 256);
+            rgba[i * 4 + 2] = (byte)(i * 53 % 256);
+            rgba[i * 4 + 3] = 255;
+        }
+
+        // Generation 1 and 2: encoding our own decode must land on the same bytes, and three
+        // generations of decode must agree exactly. This is the fixed-point property the live
+        // parity fixture cannot assert on a game-authored file (T10-R4): those blocks were produced
+        // by a different compressor, so they are not a fixed point of ours, only close to one.
+        byte[] first = TxflCodec.EncodeDxt1(rgba, 8, 8, "t");
+        var firstDecode = TxflCodec.Decode(first);
+        byte[] second = TxflCodec.EncodeDxt1(firstDecode.Rgba32, 8, 8, "t");
+        var secondDecode = TxflCodec.Decode(second);
+        byte[] third = TxflCodec.EncodeDxt1(secondDecode.Rgba32, 8, 8, "t");
+
+        Assert.Equal(first, second); // the encoder is idempotent on its own output, byte for byte
+        Assert.Equal(first, third);
+        Assert.Equal(firstDecode.Rgba32, secondDecode.Rgba32); // three generations agree exactly
+    }
 }

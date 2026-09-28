@@ -162,7 +162,12 @@ public static class Dxt1Encoder
     // Shared with Dxt1Decoder: same expansion, same truncating interpolation. Keeping these
     // two copies identical is what makes Decode(Encode(x)) == x. When the encoder must produce
     // a color a 565 endpoint cannot express, the nearest 565-grounded color is chosen; the
-    // decoder is then a fixed point of the encoder, which the parity fixture asserts.
+    // decoder is then a fixed point of the encoder. That idempotence holds for blocks THIS
+    // encoder produced, and is asserted as such in Dxt1EncoderTests. It does not extend to
+    // re-encoding a game-authored file: a different compressor may have picked different,
+    // equally valid endpoints, so our endpoints round-trip exactly (Quantize565(Expand565(c))
+    // == c) but the 1/3- and 2/3-interpolated palette entries can shift. The live parity
+    // fixture therefore holds a game file to a measured tolerance, not to byte equality.
     internal static int NearestPaletteIndex(ReadOnlySpan<byte> pixels, int pixel, byte[] palette, int candidateCount = 4)
     {
         int best = 0;

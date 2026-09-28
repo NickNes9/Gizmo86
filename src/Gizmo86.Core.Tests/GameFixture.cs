@@ -6,25 +6,39 @@ public sealed class GameFixture
 {
     public const string FixtureRootVariable = "GIZMO86_FIXTURE_ROOT";
     public const string LooseTreeVariable = "GIZMO86_LOOSE_TREE";
+    public const string ResearchTreeVariable = "GIZMO86_RESEARCH_TREE";
 
     private const string DefaultFixtureRoot = @"D:\Games\Pitfall - TLE";
     private const string DefaultLooseTree = @"C:\Users\Nick\Downloads\Sort\PITFALL\PC";
+    private const string DefaultResearchTree = @"C:\Users\Nick\Downloads\Sort\PITFALL\Pitfall PC Research";
 
-    private GameFixture(string? root, string? looseTree, string? rootSkipReason, string? looseTreeSkipReason)
+    private GameFixture(
+        string? root,
+        string? looseTree,
+        string? researchTree,
+        string? rootSkipReason,
+        string? looseTreeSkipReason,
+        string? researchTreeSkipReason)
     {
         Root = root;
         LooseTree = looseTree;
+        ResearchTree = researchTree;
         RootSkipReason = rootSkipReason;
         LooseTreeSkipReason = looseTreeSkipReason;
+        ResearchTreeSkipReason = researchTreeSkipReason;
     }
 
     public string? Root { get; }
 
     public string? LooseTree { get; }
 
+    public string? ResearchTree { get; }
+
     public string? RootSkipReason { get; }
 
     public string? LooseTreeSkipReason { get; }
+
+    public string? ResearchTreeSkipReason { get; }
 
     public string ArchivePath(string name) => Path.Combine(Require(Root, RootSkipReason), "Game", "data", name);
 
@@ -38,6 +52,7 @@ public sealed class GameFixture
     {
         var rootReasons = new List<string>();
         var looseTreeReasons = new List<string>();
+        var researchTreeReasons = new List<string>();
 
         // An explicitly configured path is held to the same existence check as a
         // default one: a stale GIZMO86_FIXTURE_ROOT should skip with a clear reason
@@ -56,11 +71,20 @@ public sealed class GameFixture
             "a folder containing extracted textures\\ and fonts\\",
             looseTreeReasons);
 
+        var researchTree = ResolveTree(
+            Environment.GetEnvironmentVariable(ResearchTreeVariable),
+            DefaultResearchTree,
+            ResearchTreeVariable,
+            "a folder containing quickclaw_body.(png|dds) reference artifacts",
+            researchTreeReasons);
+
         return new GameFixture(
             root,
             looseTree,
+            researchTree,
             Join(rootReasons),
-            Join(looseTreeReasons));
+            Join(looseTreeReasons),
+            Join(researchTreeReasons));
     }
 
     private static string? Join(List<string> reasons) => reasons.Count == 0 ? null : string.Join(" ", reasons);
@@ -140,5 +164,18 @@ public sealed class LooseTreeTheoryAttribute : TheoryAttribute
     {
         var fixture = GameFixture.Discover();
         Skip = GameFixture.FirstSkipReason(fixture.RootSkipReason, fixture.LooseTreeSkipReason);
+    }
+}
+
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class LooseTreeResearchFactAttribute : FactAttribute
+{
+    public LooseTreeResearchFactAttribute(
+        [CallerFilePath] string? sourceFilePath = null,
+        [CallerLineNumber] int sourceLineNumber = -1)
+        : base(sourceFilePath, sourceLineNumber)
+    {
+        var fixture = GameFixture.Discover();
+        Skip = GameFixture.FirstSkipReason(fixture.RootSkipReason, fixture.LooseTreeSkipReason, fixture.ResearchTreeSkipReason);
     }
 }
