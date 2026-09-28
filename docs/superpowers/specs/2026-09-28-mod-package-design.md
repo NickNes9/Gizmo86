@@ -119,12 +119,14 @@ Determinism rests on four choices, all confined to the writer:
 | --- | --- |
 | Compression | stored (`CompressionLevel.NoCompression`) |
 | Entry order | `manifest.json`, then payloads sorted ordinal by path |
+| Manifest array order | `assets` sorted by `category` then `name` ordinal; `archives` sorted by `name` ordinal; `dependencies` and `conflicts` sorted ordinal |
 | Timestamps | `1980-01-01T00:00:00+00:00` on every entry - the ZIP epoch, and the earliest value `ZipArchiveEntry.LastWriteTime` accepts |
 | Manifest bytes | compact JSON (`WriteIndented = false`), property order fixed by record declaration order, no floating-point values |
 
-Because payload paths are content-addressed, the sort order does not depend on the order the caller
-supplied assets. Two builds of the same logical package are byte-identical regardless of input
-order.
+Because payload paths are content-addressed and every manifest array is sorted, the output does not
+depend on the order the caller supplied assets, archives, dependencies or conflicts in. Two builds of
+the same logical package are byte-identical regardless of input order. Sorting is applied by the
+writer, not by the caller, so a caller cannot accidentally break determinism.
 
 `ZipArchive.CreateFromDirectory` is **not** used: it would carry filesystem timestamps and
 directory entries into the output.
