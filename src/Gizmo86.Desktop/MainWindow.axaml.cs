@@ -30,14 +30,26 @@ public partial class MainWindow : Window
         if (topLevel?.StorageProvider is not { } storage)
             return;
 
+        // The Click handler is async void, so anything thrown here escapes to the
+        // unhandled-exception path and can kill the app. A native picker can fail on any
+        // platform backend (no portal, COM/IFileDialog failure, IO, cancellation), so it
+        // gets its own catch; LoadFolderAsync keeps the tight file-system filter below.
+        IReadOnlyList<IStorageFolder> folders;
         try
         {
-            // Inside the try: the Click handler is async void, so a platform picker failure
-            // thrown here would otherwise escape to the unhandled-exception path.
-            var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false, Title = "Choose a folder to browse" });
-            if (folders.Count == 0)
-                return;
+            folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false, Title = "Choose a folder to browse" });
+        }
+        catch (Exception error)
+        {
+            _model.Status = error.Message;
+            return;
+        }
 
+        if (folders.Count == 0)
+            return;
+
+        try
+        {
             await _model.LoadFolderAsync(folders[0].Path.LocalPath);
         }
         catch (Exception error) when (error is DirectoryNotFoundException or UnauthorizedAccessException)

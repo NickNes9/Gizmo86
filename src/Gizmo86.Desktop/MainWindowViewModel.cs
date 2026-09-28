@@ -44,6 +44,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             throw new DirectoryNotFoundException($"The folder does not exist: {full}");
 
         TreeRoots.Clear();
+        // A fresh browse replaces the pane too, so it must invalidate any in-flight archive
+        // open that could otherwise land in this folder's pane.
+        _selectionGeneration++;
         RightPane = null;
         SelectedFolderLabel = full;
         Status = "Loading…";
@@ -86,6 +89,11 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public async Task OnNodeSelectedAsync(DirectoryNode node)
     {
+        // Invalidate any in-flight archive open up front: a folder or non-arc selection
+        // (and the LoadFolderAsync path) also replaces the pane/status, so the generation
+        // must advance before any of those writes or a stale open would overwrite them.
+        int generation = ++_selectionGeneration;
+
         if (node.IsFolder)
         {
             RightPane = null;
@@ -101,9 +109,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
         Status = $"Opening {node.Name}…";
         // A large archive takes seconds to classify, so the user can pick another node while
-        // this one is still awaiting. The generation makes the last selection win regardless of
-        // which open finishes first; without it the slower, stale open overwrites the pane.
-        int generation = ++_selectionGeneration;
+        // this one is still awaiting. The generation (taken up front) makes the last selection
+        // win regardless of which open finishes first; without it the slower, stale open
+        // overwrites the pane.
         ArchiveContents contents;
         try
         {
