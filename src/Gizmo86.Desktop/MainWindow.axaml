@@ -56,9 +56,12 @@
         </TreeView.Styles>
         <TreeView.ItemTemplate>
           <TreeDataTemplate ItemsSource="{Binding Children}" DataType="{x:Type vm:DirectoryNode}">
-            <StackPanel Orientation="Horizontal" Spacing="4">
-              <TextBlock Text="{Binding Name}" />
-              <TextBlock Text="{Binding SizeText}" Foreground="Gray" />
+            <StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock Text="{Binding Name}" />
+                <TextBlock Text="{Binding SizeText}" Foreground="Gray" />
+              </StackPanel>
+              <TextBlock Text="{Binding ErrorMessage}" Foreground="IndianRed" TextWrapping="Wrap" Margin="0,2,0,0" />
             </StackPanel>
           </TreeDataTemplate>
         </TreeView.ItemTemplate>

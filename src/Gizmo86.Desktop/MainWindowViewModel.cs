@@ -14,6 +14,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 {
     private string _selectedFolderLabel = "No folder selected";
     private string _status = "Choose a folder to browse. Nothing will be changed.";
+    private int _selectionGeneration;
 
     public string SelectedFolderLabel
     {
@@ -72,6 +73,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
         catch (Exception error) when (error is UnauthorizedAccessException or IOException)
         {
+            // Clear the loaded flag first so re-expanding retries: HasLoadedChildren is set
+            // before the await, so without this a transient failure would leave the node
+            // permanently empty with no way to ask again.
+            node.HasLoadedChildren = false;
             node.ErrorMessage = error.Message;
         }
     }
@@ -92,6 +97,10 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         }
 
         Status = $"Opening {node.Name}…";
+        // A large archive takes seconds to classify, so the user can pick another node while
+        // this one is still awaiting. The generation makes the last selection win regardless of
+        // which open finishes first; without it the slower, stale open overwrites the pane.
+        int generation = ++_selectionGeneration;
         ArchiveContents contents;
         try
         {
@@ -104,6 +113,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         {
             contents = new ArchiveContents(node.Name, 0) { Status = $"{node.Name}: {error.Message}" };
         }
+
+        if (generation != _selectionGeneration)
+            return;
 
         RightPane = contents;
         Status = contents.Status;

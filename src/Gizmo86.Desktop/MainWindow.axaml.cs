@@ -30,12 +30,14 @@ public partial class MainWindow : Window
         if (topLevel?.StorageProvider is not { } storage)
             return;
 
-        var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false, Title = "Choose a folder to browse" });
-        if (folders.Count == 0)
-            return;
-
         try
         {
+            // Inside the try: the Click handler is async void, so a platform picker failure
+            // thrown here would otherwise escape to the unhandled-exception path.
+            var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false, Title = "Choose a folder to browse" });
+            if (folders.Count == 0)
+                return;
+
             await _model.LoadFolderAsync(folders[0].Path.LocalPath);
         }
         catch (Exception error) when (error is DirectoryNotFoundException or UnauthorizedAccessException)
