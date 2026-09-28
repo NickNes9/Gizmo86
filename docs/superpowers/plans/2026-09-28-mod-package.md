@@ -2485,14 +2485,24 @@ public class LiveModPackageTests : IDisposable
     [LooseTreeFact]
     public void APackageCarriesATextureThatStillDecodes()
     {
-        // The point of this test is not the container, which the synthetic tests cover, but the
-        // claim the whole ticket rests on: a package holds a *usable* asset rather than
-        // arbitrary bytes. So the payload is put back through the real codec and compared.
+        // The container's claim is that it is transparent, and that claim is exact: the bytes read
+        // back are the bytes written, with no tolerance and no re-encoding. That is asserted first,
+        // because it is the part this task is actually about.
+        //
+        // The second half is the reason the ticket exists: a package holds a *usable* asset rather
+        // than arbitrary bytes. That half cannot be exact, because re-encoding a game-authored
+        // file is lossy-but-close - a BC1 encoder is not a bijective inverse of a decoder for
+        // blocks a different compressor authored. Measured on this exact file by
+        // LiveTxflParityTests.QuickclawRoundTripIsStableAndHeaderIdentityHolds: worst per-channel
+        // delta 28, mean 0.2921 over 196,608 RGB samples, with the endpoints themselves round
+        // tripping exactly. The budgets below are the same 32 and 0.5 that test uses, on purpose:
+        // two tests measuring the same lossy encode should not be able to drift apart.
         var fixture = GameFixture.Discover();
         byte[] source = File.ReadAllBytes(Path.Combine(fixture.LooseTree!, "textures", "quickclaw_body"));
         TxflTexture original = TxflCodec.Decode(source);
 
-        byte[] replacement = TxflCodec.EncodeDxt1(original.Rgba32, original.Header.Width, original.Header.Height, "quickclaw_body");
+        byte[] replacement = TxflCodec.EncodeDxt1(
+            original.Rgba32, original.Header.Width, original.Header.Height, "quickclaw_body");
         var fingerprint = new ModGameFingerprint(Hash, Hash, []);
 
         ModPackageWriter.Build(
@@ -2501,14 +2511,32 @@ public class LiveModPackageTests : IDisposable
 
         ModPackageContents contents = ModPackageReader.Read(_package);
         ModAssetEntry entry = Assert.Single(contents.Manifest.Assets);
+        byte[] payload = contents.PayloadFor(entry);
 
-        TxflTexture restored = TxflCodec.Decode(contents.PayloadFor(entry));
+        // Exact. The container did not alter one byte.
+        Assert.Equal(replacement, payload);
 
+        TxflTexture restored = TxflCodec.Decode(payload);
         Assert.Equal(original.Header.Width, restored.Header.Width);
         Assert.Equal(original.Header.Height, restored.Header.Height);
         Assert.Equal(TxflPixelFormat.Dxt1, restored.Header.Format);
         Assert.Equal("quickclaw_body", restored.Header.Name);
-        Assert.Equal(original.Rgba32, restored.Rgba32);
+
+        long worst = 0, total = 0;
+        int samples = 0;
+        for (int i = 0; i < original.Rgba32.Length; i += 4) // skip alpha: 255 on both sides
+        {
+            for (int channel = 0; channel < 3; channel++)
+            {
+                int delta = Math.Abs(original.Rgba32[i + channel] - restored.Rgba32[i + channel]);
+                worst = Math.Max(worst, delta);
+                total += delta;
+                samples++;
+            }
+        }
+
+        Assert.True(worst <= 32, $"The packaged texture differs from the original by up to {worst} per channel (budget 32).");
+        Assert.True((double)total / samples <= 0.5, $"Packaged texture mean channel error {(double)total / samples:F4} exceeds the 0.5 budget.");
     }
 }
 ```
@@ -2520,25 +2548,30 @@ Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj --filter "Ful
 Expected: PASS. If it reports a skip, the loose tree is not resolving - report the skip reason
 verbatim rather than continuing.
 
-The final `Assert.Equal(original.Rgba32, restored.Rgba32)` is the strict part. The payload is
-`EncodeDxt1` output re-decoded, and re-encoding a game-authored file is lossy-but-close, not
-byte-identical, so the two RGBA buffers will differ slightly. If it fails on that assertion, replace
-it with the measured tolerance rather than deleting it:
+**Two claims, deliberately asserted at two different strengths. Do not "simplify" this into one.**
 
-```csharp
-        long worst = 0;
-        for (int i = 0; i < original.Rgba32.Length; i += 4)
-        {
-            for (int channel = 0; channel < 3; channel++)
-            {
-                worst = Math.Max(worst, Math.Abs(original.Rgba32[i + channel] - restored.Rgba32[i + channel]));
-            }
-        }
-        Assert.True(worst <= 32, $"The packaged texture differs from the original by up to {worst} per channel.");
-```
+- `Assert.Equal(replacement, payload)` is **exact**, and it is the container's actual contract. The
+  reader returns the bytes the writer was given, unaltered. If this ever fails, the package is
+  broken and no tolerance discussion applies.
+- The RGBA comparison is **tolerant**, because the tolerance belongs to the *codec*, not to the
+  package. Re-encoding a game-authored file is lossy-but-close: a BC1 encoder is not a bijective
+  inverse of a decoder for blocks a different compressor authored, so the interpolated palette
+  entries shift. `LiveTxflParityTests.QuickclawRoundTripIsStableAndHeaderIdentityHolds` already
+  measures this on the same file, and the budgets here are deliberately the same 32 and 0.5 so the
+  two cannot drift apart.
 
-and report the measured value, because a large one means the codec rather than the package is
-wrong.
+**An earlier draft of this task asserted the RGBA buffers were equal and told the implementer to
+replace that with a tolerance if it failed. That instruction is removed, and removing it is the
+point.** "Write the assertion you want, weaken it when it is red" is how a test stops testing
+anything, and this plan has now hit the same defect from four different directions: a brief whose
+tests contradicted its code, a fact satisfied by a neighbouring guard, a fact named for behaviour it
+did not pin, and a stale count. The tolerance was always correct; writing it as a *contingency*
+rather than as the assertion is what was wrong. State the real bound up front, and if a measurement
+comes back above it, that is a finding to report - not a threshold to move.
+
+If either tolerance is exceeded, **stop and report the measured worst and mean** rather than
+adjusting the budget. A large value means the codec is wrong, not the package, and the budgets
+belong to the TXFL ticket rather than this one.
 
 - [ ] **Step 3: Run the full suite**
 
