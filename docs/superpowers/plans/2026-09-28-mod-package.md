@@ -1583,7 +1583,7 @@ public static class ModPackageReader
             if (manifests.Length == 0)
                 throw new ModPackageException("The package has no manifest.json at its root.");
             if (manifests.Length > 1)
-                throw new ModPackageException($"The package has {manifests.Length} entries named manifest.json; exactly one is required.");
+                throw new ModPackageException("The package has more than one manifest.json; exactly one is required.");
 
             // Content addressing makes traversal impossible by construction, so this is a check
             // the format does not need in order to be safe. It is here because a package is
@@ -1642,7 +1642,7 @@ public static class ModPackageReader
                 if (entry.FullName == ModPackage.ManifestEntryName)
                     continue;
                 if (!referenced.Contains(entry.FullName))
-                    throw new ModPackageException($"The package contains '{entry.FullName}', which the manifest does not reference.");
+                    throw new ModPackageException($"The package contains '{entry.FullName}', which is not referenced by the manifest.");
             }
 
             return new ModPackageContents(manifest, payloads);
