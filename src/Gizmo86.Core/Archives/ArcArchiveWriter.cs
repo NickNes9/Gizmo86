@@ -36,8 +36,9 @@ public static class ArcArchiveWriter
             return layout;
 
         // One copy buffer for the whole archive. Allocated per entry it is 64 KiB zeroed
-        // once per entry, so a 3,584-entry container of 1 KiB payloads -- the shape of
-        // scripts.arc -- spends 224 MiB of Gen0 traffic to move 3.5 MiB of payload.
+        // once per entry, and the cost is driven by the entry count alone: scripts.arc's
+        // 3,584 entries would spend 224 MiB of Gen0 traffic zeroing buffers, whatever its
+        // payloads happen to weigh. The file itself is 1,452,829 bytes.
         byte[] buffer = new byte[64 * 1024];
 
         // The table offset is known from the sizes alone, so the header is written first
