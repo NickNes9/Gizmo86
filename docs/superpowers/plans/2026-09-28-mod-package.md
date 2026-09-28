@@ -1473,7 +1473,7 @@ public class ModPackageReaderTests : IDisposable
         ModPackageContents contents = ModPackageReader.Read(_path);
 
         Assert.Equal(2, contents.Manifest.Assets.Count);
-        Assert.Equal(1, contents.Payloads.Count);
+        Assert.Single(contents.Payloads);
         Assert.Equal(shared, contents.PayloadFor(contents.Manifest.Assets[0]));
         Assert.Equal(shared, contents.PayloadFor(contents.Manifest.Assets[1]));
     }
@@ -1604,28 +1604,27 @@ public class ModPackageReaderTests : IDisposable
     [Fact]
     public void RejectsAPackageWhoseEntryDataIsDamaged()
     {
-        byte[] manifest = ModManifestJson.Serialize(ValidManifest());
-        string path = Hostile(archive =>
-        {
-            ModPackageTestZip.AddStored(archive, "manifest.json", manifest);
-            ModPackageTestZip.AddStored(archive, "payloads/" + Hash, Bytes(1, 4));
-        });
+        var assets = new[] { new ModPackageAsset("textures", "one", Bytes(1, 8), Bytes(2, 16)) };
+        ModManifest written = ModPackageWriter.Build(_path, "A mod", "Someone", "1.0.0", Game(), assets);
+        string payload = ModPackage.PayloadEntryName(written.Assets[0].ReplacementSha256);
 
-        // Corrupt the archive *after* it is a well-formed ZIP, so the constructor still succeeds
-        // and the entry list is still correct. That isolates the hole this fact exists to close:
-        // the framework throws from inside the read loop, not from the ZipArchive constructor, so
-        // a reader that only wraps the constructor leaks InvalidDataException or
-        // EndOfStreamException to the user as a stack trace.
-        ModPackageTestZip.InflateEntryCompressedSizeInCentralDirectory(path, "payloads/" + Hash);
+        // Built by the writer, so the package is valid in every respect and its payload is
+        // referenced - no other guard can produce a failure here, which is what makes the
+        // assertion about the *type* of failure meaningful. Then corrupt it: one entry's central
+        // directory record now claims more compressed bytes than the entry holds, so the archive
+        // still opens, the entry list is still correct, and the damage surfaces only when the
+        // entry's data is read. That is the shape a constructor-only guard cannot catch.
+        ModPackageTestZip.InflateEntryCompressedSizeInCentralDirectory(_path, payload);
 
-        var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(path));
+        var error = Assert.Throws<ModPackageException>(() => ModPackageReader.Read(_path));
         Assert.Contains("ZIP structure is damaged", error.Message);
 
-        // The framework exception is captured, not leaked. Asserting only the IOException base
-        // keeps this fact honest across runtimes: this corruption surfaces as InvalidDataException
-        // on .NET 9, but a different damage shape yields EndOfStreamException, and both are the
-        // same defect if they reach the user as a stack trace.
-        Assert.IsAssignableFrom<IOException>(error.InnerException);
+        // The framework exception is captured rather than leaked, and kept for diagnosis. Pinned
+        // to InvalidDataException deliberately: this fixture is deterministic, and a fact that
+        // stayed vague about which exception arrived would keep passing after the framework
+        // changed underneath it. If this ever fails on a different type, the framework moved and
+        // the guard's `when` filter needs re-checking - that is the fact doing its job.
+        Assert.IsType<InvalidDataException>(error.InnerException);
     }
 
     [Fact]
@@ -1853,10 +1852,17 @@ Sixteen facts in total. Three were added in review round 1, and each has a speci
   the reader's refusal of one went unnoticed.
 - `RejectsADuplicatePayloadEntry` - the round 1 Important. Two entries with one name, where
   `GetEntry` silently honours the first.
-- `RejectsAPackageWhoseEntryDataIsDamaged` - the round 1 Important. The archive is a well-formed ZIP
-  whose central directory overstates one entry's compressed size, so the constructor succeeds and
-  the entry list is correct; only reading the entry's data can fail. This is the shape that
-  distinguishes a read phase that is guarded from one that only guards the constructor.
+- `RejectsAPackageWhoseEntryDataIsDamaged` - the round 1 Important. Built by the writer so the
+  package is valid in every other respect and its payload is referenced, then corrupted by
+  overstating one entry's central-directory compressed size: the constructor still succeeds and the
+  entry list is still correct, so only reading the entry's data can fail. That is the shape that
+  distinguishes a guarded read phase from a constructor-only guard. The original version of this
+  fact used a manifest with no assets, so the entry was never read and the unreferenced sweep threw
+  first - the fact could not fail for the reason it existed. It also asserted
+  `IsAssignableFrom<IOException>`, which is unsatisfiable here: `InvalidDataException` derives from
+  `SystemException`, not `IOException`, so only `EndOfStreamException` among the reviewer's two
+  observed types is an `IOException`. Both errors were found by the implementer, who stopped rather
+  than weakening either line.
 
 Run: `dotnet test src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj`
 
