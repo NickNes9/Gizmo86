@@ -18,6 +18,14 @@ public static class ArcRebuildParity
         if (!original.CanRead || !original.CanSeek)
             throw new ArgumentException("The original stream must be readable and seekable.", nameof(original));
 
+        // The same guard and the same message ArcArchiveLayout.Compute applies, hoisted to
+        // the top so a bad block size fails on a constant. Left to Compute it is only
+        // reached after the whole original has been parsed and the temp file is open,
+        // which on datasets.arc is 509 MB of reading to learn that the argument was out
+        // of range. Compute keeps its own check; this one is about failing early.
+        if (blockSize < 1)
+            throw new ArgumentOutOfRangeException(nameof(blockSize), blockSize, "A block size must be at least 1.");
+
         var reader = new ArcArchiveReader(original);
         ArcArchive archive = reader.Read();
 

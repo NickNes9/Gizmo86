@@ -283,11 +283,12 @@ int Verify(string archivePath, string looseDirectory)
     }
 }
 
-// A directory is swept with the known-good block sizes; a single archive uses the value
-// given, or 1 when none is. The sweep is the hand-runnable form of the live parity test,
-// and it reports any archive whose real layout disagrees with the table below, which is
-// what keeps that table honest. Declared as a local function rather than a field because
-// this file is top-level statements, where fields do not exist.
+// Both forms, a swept directory and a single archive, resolve the block size from this
+// per-archive table; --block-size overrides the table for a single run. The sweep is the
+// hand-runnable form of the live parity test, and it reports any archive whose real layout
+// disagrees with the table below, which is what keeps that table honest. Declared as a local
+// function rather than a field because this file is top-level statements, where fields do
+// not exist.
 static int KnownBlockSizeFor(string name) => name.ToLowerInvariant() switch
 {
     "audiostr.arc" => 2048,
@@ -338,12 +339,24 @@ int Rebuild(string target, int? blockSize = null)
                 }
             }
 
+            // A directory holding no .arc at all is what a mistyped path or an image-only
+            // directory looks like. "0 of 0 archive(s) rebuild byte-for-byte" would report
+            // that as a clean bill of health, and the same shape Verify refuses at :100,
+            // so the sweep refuses it too rather than reporting success for a run that
+            // checked nothing. The sweep's mission stays the same: the exit code is about
+            // rebuilds, and finding none to check is not a rebuild that passed.
+            if (checkedCount == 0)
+            {
+                Console.WriteLine($"No .arc archives found in {target}");
+                return 1;
+            }
+
             Console.WriteLine($"{checkedCount - failures.Count} of {checkedCount} archive(s) rebuild byte-for-byte in {target}");
             return failures.Count == 0 ? 0 : 1;
         }
 
         using var archiveFile = File.OpenRead(target);
-        ArcRebuildResult single = ArcRebuildParity.Verify(archiveFile, blockSize ?? 1);
+        ArcRebuildResult single = ArcRebuildParity.Verify(archiveFile, blockSize ?? KnownBlockSizeFor(Path.GetFileName(target)));
 
         if (single.IsIdentical)
         {

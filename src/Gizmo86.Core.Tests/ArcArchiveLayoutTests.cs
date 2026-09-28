@@ -125,11 +125,12 @@ public class ArcArchiveLayoutTests
     }
 
     [Fact]
-    public void ATableOffsetBeyondFourGigabytesIsRejected()
+    public void ATableOffsetPastTheReadersSignedLimitIsRejected()
     {
-        // 4 + 2 * int.MaxValue = 4294967298, three bytes past the uint32 the header can
-        // hold. Refusing here is the difference between a clear error and a silently
-        // wrapped table offset that produces an unreadable archive.
+        // 4 + 2 * int.MaxValue = 4294967298, well past the int.MaxValue the reader's
+        // 32-bit signed entry offsets are capped at. Refusing here is the difference
+        // between a clear error and a layout whose offsets the reader rejects on the
+        // first archive it is given.
         var error = Assert.Throws<ArgumentOutOfRangeException>(
             () => ArcArchiveLayout.Compute([Entry("a", int.MaxValue), Entry("b", int.MaxValue)], blockSize: 1));
 

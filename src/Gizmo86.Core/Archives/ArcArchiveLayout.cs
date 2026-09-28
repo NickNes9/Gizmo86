@@ -52,7 +52,7 @@ public static class ArcArchiveLayout
         long tableOffset = previousEnd;
 
         // The reader reads each entry's offset and size as a uint32 and then rejects either
-        // above int.MaxValue, so int.MaxValue — not uint.MaxValue — is the limit here. Every
+        // above int.MaxValue, so int.MaxValue - not uint.MaxValue - is the limit here. Every
         // entry offset is below tableOffset, so capping it bounds them all. Guarding at
         // uint.MaxValue would admit the whole band up to 4 GB and hand back a layout the
         // reader refuses on the first archive it is given.

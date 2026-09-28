@@ -3,8 +3,14 @@
 Read-only specification of the `.arc` containers shipped with the PC edition of
 *Pitfall: The Lost Expedition*.
 
-**Status:** read side settled and verified. Writing is unspecified — see
-[Roadmap work package 3, ARC writer correction](../ROADMAP.md).
+**Status:** read side settled and verified. The no-change write path is specified
+in [the writer design spec](../superpowers/specs/2026-09-27-arc-writer-design.md),
+implemented, and proven by byte-for-byte rebuild parity over the real containers
+— that is, a rewrite that copies entries verbatim reproduces every archive exactly.
+Changed content is still blocked: nothing here yet establishes that any asset may be
+replaced, or that the game plays back a modified archive. Both need the repeatable
+in-game check on a disposable copy described at the end of this document, and the
+open questions below, before any asset is declared replaceable.
 
 Every field below is marked `confirmed` (reproduced from the real bytes) or
 `unresolved` (present, carried verbatim, meaning unknown). Nothing marked
