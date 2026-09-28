@@ -68,6 +68,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         node.HasLoadedChildren = true;
         try
         {
+            // Clear any stale error text from a previous failed expand so a successful
+            // retry does not keep showing the old message.
+            node.ErrorMessage = null;
             foreach (DirectoryNode child in await Task.Run(() => ReadDirectory(node.FullPath)))
                 node.Children.Add(child);
         }
