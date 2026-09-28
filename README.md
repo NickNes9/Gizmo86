@@ -1,5 +1,7 @@
 # Gizmo 86
 
+Pitfall - The Lost Expedition Toolkit
+
 Cross-platform desktop project for exploring and eventually modding the PC edition of *Pitfall: The Lost Expedition*.
 
 ## Current state
