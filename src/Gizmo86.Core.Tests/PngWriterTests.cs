@@ -137,11 +137,38 @@ public class PngWriterTests : IDisposable
         for (int i = 0; i < rgba.Length; i++)
             rgba[i] = (byte)(i * 17);
 
-        PngWriter.WritePng(PathFor("stream.png"), width, height, rgba);
+        // The path overload writes the reference file first: reading it before the write
+        // throws FileNotFoundException, which would fail the fact for the wrong reason.
+        string path = PathFor("stream.png");
+        PngWriter.WritePng(path, width, height, rgba);
+
         using var buffer = new MemoryStream();
         PngWriter.WritePng(buffer, width, height, rgba);
 
-        Assert.Equal(File.ReadAllBytes(PathFor("stream.png")), buffer.ToArray());
+        Assert.Equal(File.ReadAllBytes(path), buffer.ToArray());
+    }
+
+    [Fact]
+    public void ARejectedCallLeavesAnExistingFileUntouched()
+    {
+        // FileMode.Create truncates, so the argument checks have to run before the file is
+        // opened. Without this, a bad call to a path that already holds a good PNG destroys it
+        // and then throws.
+        string path = PathFor("existing.png");
+        PngWriter.WritePng(path, 2, 2, new byte[2 * 2 * 4]);
+        byte[] before = File.ReadAllBytes(path);
+        Assert.NotEmpty(before);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.WritePng(path, 0, 2, new byte[0]));
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void RejectsANullTargetOnEitherOverload()
+    {
+        // A bare null is ambiguous between the two overloads, so each cast picks the one under test.
+        Assert.Throws<ArgumentNullException>("path", () => PngWriter.WritePng((string)null!, 2, 2, new byte[16]));
+        Assert.Throws<ArgumentNullException>("destination", () => PngWriter.WritePng((Stream)null!, 2, 2, new byte[16]));
     }
 
     [Fact]

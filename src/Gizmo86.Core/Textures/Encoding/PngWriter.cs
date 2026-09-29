@@ -14,6 +14,9 @@ public static class PngWriter
     public static void WritePng(string path, int width, int height, ReadOnlySpan<byte> rgba32)
     {
         ArgumentNullException.ThrowIfNull(path);
+        // Validate before opening the file, not after: FileMode.Create truncates whatever is
+        // at the path, so a rejected call must leave an existing file there untouched.
+        ValidateArguments(width, height, rgba32);
         using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         WritePng(output, width, height, rgba32);
     }
@@ -21,10 +24,7 @@ public static class PngWriter
     public static void WritePng(Stream destination, int width, int height, ReadOnlySpan<byte> rgba32)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        if (width <= 0 || height <= 0)
-            throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height), width <= 0 ? width : height, "A PNG must be at least 1x1.");
-        if (rgba32.Length != checked(width * height) * 4)
-            throw new ArgumentException($"The RGBA buffer length {rgba32.Length} does not match {width}x{height}.", nameof(rgba32));
+        ValidateArguments(width, height, rgba32);
 
         int stride = checked(width * 4);
         int filteredHeight = checked(height * (stride + 1));
@@ -65,6 +65,14 @@ public static class PngWriter
         WriteChunk(destination, "IDAT", compressed.GetBuffer().AsSpan(0, (int)compressed.Length));
 
         WriteChunk(destination, "IEND", []);
+    }
+
+    private static void ValidateArguments(int width, int height, ReadOnlySpan<byte> rgba32)
+    {
+        if (width <= 0 || height <= 0)
+            throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height), width <= 0 ? width : height, "A PNG must be at least 1x1.");
+        if (rgba32.Length != checked(width * height) * 4)
+            throw new ArgumentException($"The RGBA buffer length {rgba32.Length} does not match {width}x{height}.", nameof(rgba32));
     }
 
     private static void WriteChunk(Stream stream, string kind, ReadOnlySpan<byte> data)
