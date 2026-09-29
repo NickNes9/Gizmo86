@@ -129,6 +129,35 @@ public class PngWriterTests : IDisposable
         Assert.Equal(1, actualHeight);
     }
 
+    [Fact]
+    public void StreamOverloadProducesTheSameBytesAsThePathOverload()
+    {
+        int width = 6, height = 4;
+        byte[] rgba = new byte[width * height * 4];
+        for (int i = 0; i < rgba.Length; i++)
+            rgba[i] = (byte)(i * 17);
+
+        PngWriter.WritePng(PathFor("stream.png"), width, height, rgba);
+        using var buffer = new MemoryStream();
+        PngWriter.WritePng(buffer, width, height, rgba);
+
+        Assert.Equal(File.ReadAllBytes(PathFor("stream.png")), buffer.ToArray());
+    }
+
+    [Fact]
+    public void StreamOverloadLeavesTheStreamOpenAndWritesAtTheCurrentPosition()
+    {
+        using var buffer = new MemoryStream();
+        buffer.WriteByte(0x7E); // a sentinel the writer must not clobber
+
+        PngWriter.WritePng(buffer, 1, 1, new byte[4]);
+
+        Assert.True(buffer.CanWrite, "the writer must not close a stream it was handed");
+        byte[] bytes = buffer.ToArray();
+        Assert.Equal(0x7E, bytes[0]);
+        Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, bytes.AsSpan(1, 4).ToArray());
+    }
+
     private static uint Crc32Over(ReadOnlySpan<byte> data)
     {
         uint value = 0xFFFFFFFF;

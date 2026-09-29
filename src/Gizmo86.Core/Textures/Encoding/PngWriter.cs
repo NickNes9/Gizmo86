@@ -14,6 +14,13 @@ public static class PngWriter
     public static void WritePng(string path, int width, int height, ReadOnlySpan<byte> rgba32)
     {
         ArgumentNullException.ThrowIfNull(path);
+        using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        WritePng(output, width, height, rgba32);
+    }
+
+    public static void WritePng(Stream destination, int width, int height, ReadOnlySpan<byte> rgba32)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
         if (width <= 0 || height <= 0)
             throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height), width <= 0 ? width : height, "A PNG must be at least 1x1.");
         if (rgba32.Length != checked(width * height) * 4)
@@ -38,9 +45,8 @@ public static class PngWriter
             previous = row;
         }
 
-        using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         Span<byte> signature = stackalloc byte[8] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
-        output.Write(signature);
+        destination.Write(signature);
 
         Span<byte> ihdr = stackalloc byte[13];
         BinaryPrimitives.WriteUInt32BigEndian(ihdr, (uint)width);
@@ -50,15 +56,15 @@ public static class PngWriter
         ihdr[10] = 0; // compression: deflate/zlib
         ihdr[11] = 0; // filter method 0 (the adaptive per-row byte above is inside the IDAT)
         ihdr[12] = 0; // no interlace
-        WriteChunk(output, "IHDR", ihdr);
+        WriteChunk(destination, "IHDR", ihdr);
 
         using var compressed = new MemoryStream();
         using (var zlib = new ZLibStream(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
             zlib.Write(filtered);
         // GetBuffer avoids the ToArray copy; the stream must be left open above for this.
-        WriteChunk(output, "IDAT", compressed.GetBuffer().AsSpan(0, (int)compressed.Length));
+        WriteChunk(destination, "IDAT", compressed.GetBuffer().AsSpan(0, (int)compressed.Length));
 
-        WriteChunk(output, "IEND", []);
+        WriteChunk(destination, "IEND", []);
     }
 
     private static void WriteChunk(Stream stream, string kind, ReadOnlySpan<byte> data)
