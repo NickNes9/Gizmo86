@@ -473,14 +473,17 @@ public sealed class AssetExporterTests : IDisposable
         return bytes;
     }
 
-    // 18-byte header, the rows, then a footer carrying the 16-byte TRUEVISION-XFILE. signature,
-    // which lands at length-18 - the same offset it is at in both damp.arc and fade.arc as
-    // installed, and it is absent from brush.arc and Splash.arc. The signature, not the .arc
-    // extension, is what tells these two apart.
+    // 18-byte header, the rows, then a footer carrying the 17-byte TRUEVISION-XFILE. signature
+    // plus its NUL, which lands at length-18 - the same offset it is at in both damp.arc and
+    // fade.arc as installed, and it is absent from brush.arc and Splash.arc. The signature, not
+    // the .arc extension, is what tells these two apart.
     private static byte[] Targa8(int width, int height)
     {
         var bytes = new byte[18 + width * height + 26];
-        bytes[2] = 2;                                                       // uncompressed true-colour
+        // Type 3, not 2: both installed files carry image_type 3 with pixel_depth 8, which is
+        // self-contradictory as Targa (3 claims uncompressed true-colour) and is exactly what the
+        // game ships. Task 3's decoder validates this value, so the fixture must match it.
+        bytes[2] = 3;                                                       // as installed, not 2
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(12), (ushort)width);
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(14), (ushort)height);
         bytes[16] = 8;                                                      // bits per pixel

@@ -427,6 +427,17 @@ BMP and Targa cases [above](#the-games-own-bmps) already say it belongs.
 
 ## Reading an export manifest is a trust boundary
 
+> **`storedCrc` has two meanings, and the row tells you which.** On every row produced from an
+> archive entry, `storedCrc` is the entry's CRC as the archive table records it — global asset
+> identity, *not* a checksum of the file, and therefore stable across re-exports. The four
+> standalone image files the game keeps behind `.arc` names are not archives, so they have no
+> entry table and no entry CRC; those four rows carry **CRC-32/ISO-HDLC over the file's own
+> bytes**, which is a checksum. Tell them apart by `entryName == archive`, which is true only
+> for a whole-file row. Do not tell them apart by category: a category describes the game tree,
+> not the row's provenance. A verifier that compares a `storedCrc` against an archive entry table
+> will therefore be right for 16,322 rows and wrong for four, and the four are exactly the files
+> most worth checking.
+
 `gizmo86 export` writes a `manifest.json` beside the mirror layout, and reading it
 back is the *intended* use: a consumer joins `relativePath` onto an output
 directory and re-hashes the file that lands there. That makes a read an act on

@@ -91,6 +91,16 @@ public static class ExportManifestJson
     // way back in. A consumer has no other way to notice a truncated hash or a lowercase CRC: it
     // compares them, the comparison silently fails, and the export is reported as corrupt with
     // no cause. Format is deliberately not checked - see the note at the end of the file.
+    //
+    // One row type is the exception to "the stored CRC": the four standalone image files the
+    // game keeps behind .arc names (brush.arc, Splash.arc, damp.arc, fade.arc) are not
+    // archives, so they have no archive entry table and no entry CRC to carry. Those rows hold
+    // CRC-32/ISO-HDLC over the file's own bytes, which is a checksum of the file rather than the
+    // global asset identity every other row's storedCrc names. The column cannot be nulled -
+    // it is a non-nullable string and this reader refuses anything that is not 8 uppercase hex,
+    // so widening it is a schema-version change, not a code change. Tell the two apart by
+    // entryName == archive, which is true only for a whole-file row; never by category, since
+    // a category is a property of the game tree and not of the row's provenance.
     private static void Validate(ExportArtifact artifact, int index)
     {
         string path = artifact.RelativePath;
