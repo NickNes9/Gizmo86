@@ -76,6 +76,11 @@ public static class PngWriter
         return buffer.ToArray();
     }
 
+    // The compression level is an open trade that predates this work and is not settled here:
+    // WritePng uses ZLibStream(CompressionLevel.SmallestSize), which measured 2.3x slower than
+    // CompressionLevel.Optimal for 1.07% smaller output over the 1,703 textures this tool
+    // exports. Both figures, and the reasoning, are in docs/formats/txfl.md § Encoders.
+    // If you change the level, every exported byte and every manifest hash changes.
     private static void ValidateArguments(int width, int height, ReadOnlySpan<byte> rgba32)
     {
         if (width <= 0 || height <= 0)

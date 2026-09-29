@@ -200,11 +200,13 @@ public class PngWriterTests : IDisposable
     }
 
     [Fact]
-    public void EncodeValidatesBeforeAllocating()
+    public void EncodeRejectsBadArguments()
     {
-        // The argument contract has to survive the move: NonPositiveDimensionsThrow and
-        // WrongBufferLengthThrows in the deleted ImageExporterTests asserted on these.
-        Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.Encode(0, 4, new byte[16]));
+        // The argument contract has to survive the move, and the height case matters
+        // separately from the width case: ValidateArguments picks which of the two to name
+        // in ParamName, and only the width half is covered elsewhere in this file.
+        Assert.Throws<ArgumentOutOfRangeException>("width", () => PngWriter.Encode(0, 4, new byte[16]));
+        Assert.Throws<ArgumentOutOfRangeException>("height", () => PngWriter.Encode(4, 0, new byte[16]));
         Assert.Throws<ArgumentException>(() => PngWriter.Encode(4, 4, new byte[15]));
     }
 
