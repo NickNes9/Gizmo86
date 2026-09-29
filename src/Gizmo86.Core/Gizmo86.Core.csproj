@@ -8,9 +8,12 @@
     <InternalsVisibleTo Include="Gizmo86.Core.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Public Domain / Unlicense: a pure-managed port of stb_image_write.h, no native
-         binaries and no dependencies, used only for BMP and JPEG. PNG uses PngWriter. -->
-    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
+    <!-- Public Domain / Unlicense: a pure-managed port of stb_image.h, no native binaries
+         and no dependencies. Decode-only, and it is the reason the project's only imaging
+         dependency at all: PNG is written by PngWriter, and nothing writes BMP or JPEG. The
+         game ships 24-bit BMPs as brush.arc and Splash.arc, and slice 1's preview pane
+         displays them through this. It has no caller until then. -->
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
   </ItemGroup>
 </Project>
 

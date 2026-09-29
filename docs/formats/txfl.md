@@ -227,7 +227,7 @@ gizmo86 texture info <file>
 gizmo86 texture decode <file> <out.rgba> [<out.ppm>]
 gizmo86 texture export <file> <out.png>
 gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> [--no-alpha]
-gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,jpeg,bmp,dds] [--no-manifest] [--dry-run] [--search <text>]
+gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds] [--no-manifest] [--dry-run] [--search <text>]
 ```
 
 - `info` prints the dimensions, the format id in hex and by name, `subFormat`,
@@ -239,9 +239,10 @@ gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats 
   decoded texture: Core ships a small `PngWriter` with no image-library package
   reference, so a decoded texture can be stored and viewed directly. The whole-game
   `gizmo86 export` under [Decoded outputs](#decoded-outputs) writes the same file type
-  through that same writer — `ImageExporter.EncodePng` is a thin façade over
-  `PngWriter.WritePng` — so the two verbs produce byte-identical PNGs. There is one
-  PNG encoder in this tool.
+  through the same writer — it calls `PngWriter.Encode`, which is
+  `PngWriter.WritePng` over a `MemoryStream`, and `PngWriterTests` pins the two to the
+  same bytes — so the two verbs produce byte-identical PNGs. There is one PNG encoder
+  in this tool.
 - `encode` is DXT1 only. It takes the flags in exactly that order and arity:
   `--no-alpha` is the eleventh argument, and any other arity or order falls
   through to the usage block and exits 2. Arity and position are the whole check,
@@ -259,22 +260,17 @@ gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats 
 ## Decoded outputs
 
 `gizmo86 export` writes the raw archive bytes for every entry, always, and adds
-decoded artifacts beside them for whichever of `png`, `jpeg`, `bmp` and `dds`
-`--formats` names. Raw is not a format choice: it is the archive's own block, so a
-decoded artifact is a convenience next to it, never a replacement for it.
+decoded artifacts beside them for whichever of `png` and `dds` `--formats` names.
+Raw is not a format choice: it is the archive's own block, so a decoded artifact is
+a convenience next to it, never a replacement for it. BMP and JPEG were removed as
+unwanted; the 24-bit BMPs the game itself ships as `brush.arc` and `Splash.arc` are
+its own files, and see [arc.md](arc.md) for those.
 
 - **PNG** is re-encoded from the decoded RGBA by `PngWriter`, this repository's own
-  BCL-only writer (`ImageExporter.EncodePng`, converter id `gizmo86-image-1`). PNG is
+  BCL-only writer (`PngWriter.Encode`, converter id `gizmo86-image-1`). PNG is
   lossless, so an exported PNG holds exactly the pixels the codec decoded, and the
   single-file `texture export` verb writes byte-identical output through the same
   writer — see [Encoders](#encoders) below.
-- **BMP** is re-encoded by `StbImageWriteSharp.ImageWriter.WriteBmp` with four
-  components, which is what produces a 32bpp `BI_BITFIELDS` bitmap carrying a real
-  alpha mask rather than a 24-bit one that comes back fully opaque. The bytes it
-  emits are laid out in [arc.md](arc.md#what-the-bmp-writer-emits), which also
-  reconciles them with the 24-bit BMPs the game itself ships.
-- **JPEG** (`gizmo86-jpeg-1`) flattens alpha onto black, and the manifest's
-  `alphaDropped` is set only when at least one decoded pixel had alpha below 255.
 - **DDS** (`gizmo86-dds-1`) is a passthrough, not an encode: for a non-mipmapped
   DXT1 or DXT3 texture the `TXFL` block body is carried verbatim after a
   128-byte header, so no transcoding happens in either direction. See
@@ -291,6 +287,18 @@ BytePalette files are counted once, inside the 746. That leaves **811 exported
 `.dds` — 795 DXT1 and 16 DXT3**. The 16 DXT3 are `a_dr_a02b_sky_bkground`,
 `book_map_icon_normal_inside`, `book_overlay_null`, `bt_nightsky_bkground`, the ten
 `harry_run_01`..`harry_run_10`, `wall_stone_brace`, and `___null`.
+
+*Provenance for the 811/892 split, re-measured 2026-09-29.* `AssetExporter.Export`
+over `D:\Games\Pitfall - TLE` with `category: "Textures"` and `WritePng` +
+`WriteDds` both set, with the exporter's `note` callback tallied rather than
+printed: **1,703 raw artifacts, 1,703 PNG artifacts, 811 DDS artifacts, 4,217 in
+the manifest**, and **892 notes, none of them a decode note** — 136 carrying
+`mipmapped`, 746 carrying `BytePalette textures export as PNG only`, 10 carrying
+`RGBA32 textures export as PNG only`. Reading the fourCC at offset 84 of all 811
+`.dds` files the run wrote reproduces the **795 DXT1 / 16 DXT3** split above. The
+zero decode notes matter as much as the split: they are why the 892 is a
+DDS-eligibility count and not a decode-failure count, and they are the reason the
+whole `--formats png` figure is 1,703 rather than fewer.
 
 **Exporting a `.dds` is not evidence that a viewer accepts it.** The 811 headers
 were measured once, on 2026-09-29, by a throwaway parser written from the offset
@@ -313,14 +321,24 @@ forced, and the one known gap are in
 
 ## Encoders
 
-Three encoders behind one façade. `ImageExporter.EncodePng`, `EncodeBmp` and
-`EncodeJpeg` kept their signatures across the swap; only their internals changed.
+Two formats, two writers, both this repository's own. The tool writes raw, PNG and
+DDS, and writing an image needs no package: the only imaging package
+`Gizmo86.Core` carries is `StbImageSharp` 2.30.16, a **decoder** kept because the
+game ships 24-bit BMPs as `brush.arc` and `Splash.arc` and nothing else in the tree
+can read one. It has no caller until the preview pane that will display them.
 
 | Format | Writer | Licence | Native code |
 | --- | --- | --- | --- |
 | PNG | `PngWriter` (`src/Gizmo86.Core/Textures/Encoding/PngWriter.cs`) | this repository, BCL only | none, no package |
-| BMP | `StbImageWriteSharp.ImageWriter.WriteBmp`, 1.16.7 | Public Domain / Unlicense | none, pure managed |
-| JPEG | `StbImageWriteSharp.ImageWriter.WriteJpg`, 1.16.7, quality 94 | Public Domain / Unlicense | none, pure managed |
+| DDS | `DdsWriter` (`src/Gizmo86.Core/Textures/Encoding/DdsWriter.cs`) | this repository, BCL only | none, no package |
+| raw | none — the archive's own bytes, copied | — | none, no package |
+
+BMP and JPEG were removed as unwanted. Their writer, `StbImageWriteSharp` 1.16.7
+(Public Domain / Unlicense, pure managed), existed only to produce them and went
+with the formats; `ImageExporter`, the façade that fronted all three encoders, is
+gone too. The manifest's `alphaDropped` field survives as a constant `false` on
+every artifact, because the *written* field set is frozen, not because a reader
+needs it.
 
 **ImageSharp went for its licence, not its behaviour.** `SixLabors.ImageSharp`
 3.1.12 is under the Six Labors Split License v1.0: Apache 2.0 applies when consumed in
@@ -334,46 +352,33 @@ file, or a build output directory.
 
 **Encoder and decoder are deliberately different codebases.** PNG is verified by
 `TestPngReader`, a BCL-only PNG decoder written for the reference-tool comparison and
-sharing no code with anything that writes a PNG. BMP and JPEG are verified by
-`StbImageSharp` 2.30.16, a Public Domain port of `stb_image.h` — a different project
-from the `stb_image_write.h` port doing the encoding — so a round trip through the two
-is evidence rather than a library agreeing with itself.
+sharing no code with anything that writes a PNG, so a round trip through the two is
+evidence rather than a library agreeing with itself.
 
-**The hand-written BMP fallback was not needed.** The plan allowed `EncodeBmp` to
-become a BCL writer emitting a 40-byte `BITMAPINFOHEADER` by hand if the stb port
-turned out to be 24-bit with no alpha byte. `StbImageWriteSharp` 1.16.7 does carry the
-32-bit branch, and the translucent pixel in `BmpRoundTripsPixelsExactly` keeps its alpha
-128 through a real encode and decode, so the fallback was not used. stb's 24-bit path is
-one argument away — three components instead of four — and produces a BMP with no alpha
-byte that decodes fully opaque.
+**Measured over the real game.** `LivePngExportParityTests.EveryFormatSurvivesARealGameTexture`
+runs the one encoder that re-encodes pixels over the twelve
+alphabetically-first decodable textures of `textures.arc` at least 64 bytes long,
+and asserts the result as an **exact RGBA equality**, not a budget, because PNG is
+lossless and it is read back by a decoder that shares no code with the writer. A
+count assertion after the loop is what stops the fact passing having checked
+nothing. The whole-category run that sits alongside it is the **892/811** split
+above.
 
-**Measured over the real game.** `LiveImageExporterParityTests.EveryFormatSurvivesARealGameTexture`
-runs all three encoders over the twelve alphabetically-first decodable textures of
-`textures.arc`, which are palette-alpha particle sheets that composite to nearly black —
-the hard case for a DCT. PNG and BMP are asserted as **exact RGBA equalities**, not
-budgets, because both are lossless and each is read back by a decoder that shares no code
-with the writer. JPEG is lossy, so it is a measured bound, taken against a restatement of
-the over-black composite of the source pixels rather than against the encoder's own
-intermediate buffer. Measured 2026-09-29 against `D:\Games\Pitfall - TLE` at stb baseline
-JPEG quality 94: **worst per-channel delta 26** (`Pusca_Mini`) and a **worst per-texture
-mean of 2.5309** (`Pusca_ShockCloudLrg`), pooled 1.3256 across the twelve. Those two are
-`LiveImageExporterParityTests.JpegWorstPerChannel` and `JpegMeanPerChannel`, set from the
-measurement rather than chosen to pass.
-
-**A whole-category export, same day.** `--category Textures --formats png,bmp,jpeg` wrote
-**1,703 of each format** and recorded 6,812 artifacts in the manifest — 1,703 raw plus
-5,109 decoded. No entry failed to decode. Every one of the 1,703 `textures.arc` entries
-decoded, because `AssetExporter` applies no size floor; the 64-byte floor at
-`LiveImageExporterParityTests.cs:29` is that test's own, to skip directory noise, and the two
-entries under it are the only ones it declines to look at. The **892** quoted elsewhere in this
-document is *not* a decode-failure count — it is the number of entries that are not **DDS**-
-eligible (746 BytePalette, 136 mipmapped, 10 RGBA32), a different filter at a different point
-in `AssetExporter.ExportEntry`.
+**A whole-category export.** `--category Textures --formats raw,png,dds` wrote
+**1,703 raw and 1,703 PNG and 811 DDS** and recorded 4,217 artifacts in the
+manifest, with no entry failing to decode. Every one of the 1,703 `textures.arc`
+entries decodes, because `AssetExporter` applies no size floor; the 64-byte floor
+in `LivePngExportParityTests` is that test's own, to skip directory noise. The
+**892** quoted elsewhere in this document is *not* a decode-failure count — it is
+the number of entries that are not **DDS**-eligible (746 BytePalette, 136
+mipmapped, 10 RGBA32), a different filter at a different point in
+`AssetExporter.ExportEntry`.
 
 **The PNG encode is the whole cost of an export, and that is a compression-level
 choice.** Same command shape, one format at a time, Release build, warm file cache, on
-this machine: raw only **2.1 s**, raw + BMP **2.5 s**, raw + JPEG **4.5 s**, raw + PNG
-**~36 s**. The pre-change baseline recorded 1,703 PNGs in 13.8 s, so `PngWriter` costs about
+this machine: raw only **2.1 s**, raw + PNG **~36 s** (raw + BMP 2.5 s and raw + JPEG
+4.5 s were measured the same way, before those formats were removed). The pre-change
+baseline recorded 1,703 PNGs in 13.8 s, so `PngWriter` costs about
 **2.6×** what the ImageSharp path did (36 ÷ 13.8). Timing the writer's two stages over the same
 1,703 textures puts the adaptive filter search at **5.95 s** and the zlib pass at about
 **24 s** of that ~34 s; the remainder is chunk framing and the byte-at-a-time CRC32 over
@@ -530,13 +535,13 @@ This is expected, not a defect. A
   itself chose, which is the class of test that once pinned a wrong offset here
   and called it correct (see `dds.md`); it does not parse an exported file against
   the documented layout. Nothing committed does that today.
-- **The three decoded-output encoders over real game data.**
-  `LiveImageExporterParityTests.EveryFormatSurvivesARealGameTexture` (`[GameFact]`)
+- **The PNG encoder over real game data.**
+  `LivePngExportParityTests.EveryFormatSurvivesARealGameTexture` (`[GameFact]`)
   takes the twelve alphabetically-first decodable textures of `textures.arc` and
-  asserts PNG and BMP as exact RGBA equalities and JPEG within the measured
-  per-channel budget, with a count assertion at the end so it cannot pass having
-  checked nothing. The measured figures, and the whole-category 1,703-per-format
-  export they sit alongside, are in [Encoders](#encoders).
+  asserts PNG as an exact RGBA equality, with a count assertion at the end so it
+  cannot pass having checked nothing. The whole-category export it sits alongside,
+  and the 811/892 DDS split, are in [Decoded outputs](#decoded-outputs) and
+  [Encoders](#encoders).
 - **Synthetic coverage** (committed, no game install needed) pins the header
   layout and every truncation point, the `LFXT` rejection, the Z-order vectors
   including the tall transpose, the DXT1 and DXT3 block layouts and nibble

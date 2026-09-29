@@ -17,8 +17,8 @@ public sealed class ExportManifestJsonTests
                 "Textures/quickclaw_body", 123, Sha64, "5BD8A6CC", null, false),
             new ExportArtifact("Textures", "textures.arc", "quickclaw_body", ExportConversions.FormatPng,
                 "Textures/quickclaw_body.png", 456, Sha64, "5BD8A6CC", ExportConversions.Raster, false),
-            new ExportArtifact("Fonts", "fonts.arc", "systemfont", ExportConversions.FormatJpeg,
-                "Fonts/systemfont.jpg", 200, Sha64, "87764092", ExportConversions.Jpeg, true),
+            new ExportArtifact("Textures", "textures.arc", "quickclaw_body", ExportConversions.FormatDds,
+                "Textures/quickclaw_body.dds", 200, Sha64, "5BD8A6CC", ExportConversions.Dds, false),
         ]);
 
     private const string ExpectedBytes =
@@ -31,9 +31,9 @@ public sealed class ExportManifestJsonTests
         "{\"category\":\"Textures\",\"archive\":\"textures.arc\",\"entryName\":\"quickclaw_body\"," +
         "\"format\":\"png\",\"relativePath\":\"Textures/quickclaw_body.png\",\"size\":456,\"sha256\":\"" + Sha64 + "\"," +
         "\"storedCrc\":\"5BD8A6CC\",\"conversion\":\"gizmo86-image-1\",\"alphaDropped\":false}," +
-        "{\"category\":\"Fonts\",\"archive\":\"fonts.arc\",\"entryName\":\"systemfont\"," +
-        "\"format\":\"jpeg\",\"relativePath\":\"Fonts/systemfont.jpg\",\"size\":200,\"sha256\":\"" + Sha64 + "\"," +
-        "\"storedCrc\":\"87764092\",\"conversion\":\"gizmo86-jpeg-1\",\"alphaDropped\":true}]}";
+        "{\"category\":\"Textures\",\"archive\":\"textures.arc\",\"entryName\":\"quickclaw_body\"," +
+        "\"format\":\"dds\",\"relativePath\":\"Textures/quickclaw_body.dds\",\"size\":200,\"sha256\":\"" + Sha64 + "\"," +
+        "\"storedCrc\":\"5BD8A6CC\",\"conversion\":\"gizmo86-dds-1\",\"alphaDropped\":false}]}";
 
     [Fact]
     public void SerializesToTheCanonicalLiteral()

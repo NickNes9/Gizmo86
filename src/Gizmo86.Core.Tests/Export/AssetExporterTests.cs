@@ -53,7 +53,7 @@ public sealed class AssetExporterTests : IDisposable
     {
         // Scoped to Textures: the fixture writes two archives, so an unfiltered run yields a
         // Fonts artifact too and Assert.Single would see two.
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false),
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false),
             category: "Textures");
         var artifact = Assert.Single(artifacts);
         Assert.Equal(ExportConversions.FormatRaw, artifact.Format);
@@ -73,7 +73,7 @@ public sealed class AssetExporterTests : IDisposable
         // The manifest must carry the real stored name; storedCrc is separate. Scoped to
         // Textures so the single artifact really is the textures one - alphabetically
         // fonts.arc sorts first, so an unfiltered run would put Fonts at index 0.
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false),
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false),
             category: "Textures");
         Assert.All(artifacts, a => Assert.Contains(a.EntryName, a.RelativePath));
         Assert.Equal("Textures", artifacts[0].Category);
@@ -85,7 +85,7 @@ public sealed class AssetExporterTests : IDisposable
         WriteArchive("characte.arc", ("Head", byte2(1), 1u), ("head", byte2(2), 2u));
         // "characte" is the eight-character archive stem, not the category: AssetCategory
         // maps characte.arc to "Characters", so this filter only matches on the stem.
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false), category: "characte");
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false), category: "characte");
         Assert.Equal(2, artifacts.Count);
         Assert.Equal(2, artifacts.Select(a => a.RelativePath).Distinct(StringComparer.Ordinal).Count());
         string dir = Path.Combine(_out, "Characters");
@@ -101,7 +101,7 @@ public sealed class AssetExporterTests : IDisposable
     [Fact]
     public void PngExportMatchesTheDecodedTexturePixels()
     {
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, false, false, false));
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, false));
         var png = artifacts.Single(a => a.Format == ExportConversions.FormatPng);
         Assert.Equal("Textures/quickclaw_body.png", png.RelativePath);
         Assert.Equal(ExportConversions.Raster, png.Conversion);
@@ -149,7 +149,7 @@ public sealed class AssetExporterTests : IDisposable
     public void NonTextureEntriesSkipDecodedButStillExportRaw()
     {
         var notes = new List<string>();
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, false, false, false), category: "fonts", note: notes.Add);
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, false), category: "fonts", note: notes.Add);
         var raw = Assert.Single(artifacts);
         Assert.Equal(ExportConversions.FormatRaw, raw.Format);
         Assert.Contains(notes, n => n.Contains("SKIP decode"));
@@ -158,18 +158,18 @@ public sealed class AssetExporterTests : IDisposable
     [Fact]
     public void ManifestIsWrittenUnlessDisabled()
     {
-        AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false));
+        AssetExporter.Export(_data, _out, new ExportOptions(false, false));
         Assert.True(File.Exists(Path.Combine(_out, "manifest.json")));
 
         string other = Path.Combine(_root, "out2");
-        AssetExporter.Export(_data, other, new ExportOptions(false, false, false, false, WriteManifest: false));
+        AssetExporter.Export(_data, other, new ExportOptions(false, false, WriteManifest: false));
         Assert.False(File.Exists(Path.Combine(other, "manifest.json")));
     }
 
     [Fact]
     public void EntryNameFilterRequiresTheEntryToExist()
     {
-        Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false), category: "Textures", entryName: "missing"));
+        Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out, new ExportOptions(false, false), category: "Textures", entryName: "missing"));
     }
 
     [Fact]
@@ -177,14 +177,14 @@ public sealed class AssetExporterTests : IDisposable
     {
         // The entry name is matched inside a category directory, so a bare entry filter has no
         // directory to search. Refused before the catalog is read, so nothing is written.
-        Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false), entryName: "quickclaw_body"));
+        Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out, new ExportOptions(false, false), entryName: "quickclaw_body"));
         Assert.False(Directory.Exists(_out));
     }
 
     [Fact]
     public void DdsExportWritesDdsArtifactForDxtTexture()
     {
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, WriteDds: true),
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, WriteDds: true),
             category: "Textures");
         var dds = Assert.Single(artifacts, a => a.Format == ExportConversions.FormatDds);
         Assert.Equal(ExportConversions.Dds, dds.Conversion);
@@ -212,7 +212,7 @@ public sealed class AssetExporterTests : IDisposable
         var notes = new List<string>();
         // "probe" is neither a canonical category nor an archive file name; it matches the stem,
         // the same third clause the "characte" test above pins.
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, WriteDds: true),
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, WriteDds: true),
             category: "probe", note: notes.Add);
         Assert.Equal(2, artifacts.Count);   // raw only: neither probe produced a .dds
         Assert.All(artifacts, a => Assert.Equal(ExportConversions.FormatRaw, a.Format));
@@ -229,7 +229,7 @@ public sealed class AssetExporterTests : IDisposable
         WriteArchive("badbody.arc", ("badbody",
             TxflBytes(new TxflHeader("badbody", TxflPixelFormat.Dxt1, 8, 8, 0, 0, 0), new byte[] { 0xAA }), 1u));
         var notes = new List<string>();
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, WriteDds: true),
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, WriteDds: true),
             category: "badbody", note: notes.Add);
         var raw = Assert.Single(artifacts);   // the run finished: raw only, no .dds half-written
         Assert.Equal(ExportConversions.FormatRaw, raw.Format);
@@ -245,7 +245,7 @@ public sealed class AssetExporterTests : IDisposable
         // describing, and left the only way to name that category to be --dry-run.
         string empty = EmptyCategory;
 
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false),
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false),
             category: empty);
 
         Assert.Empty(artifacts);
@@ -258,7 +258,7 @@ public sealed class AssetExporterTests : IDisposable
     {
         const string prefix = "Category 'nosuchcategory' not found. The catalog holds: ";
         var error = Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out,
-            new ExportOptions(false, false, false, false), category: "nosuchcategory"));
+            new ExportOptions(false, false), category: "nosuchcategory"));
 
         // The whole list, not a prefix of it: this is the sentence a user reads to learn what the
         // tool can export, so an archive that was dropped from it is a category they cannot name.
@@ -280,7 +280,7 @@ public sealed class AssetExporterTests : IDisposable
         string empty = EmptyCategory;
         Assert.False(Directory.Exists(Path.Combine(_out, empty)));
 
-        AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false));
+        AssetExporter.Export(_data, _out, new ExportOptions(false, false));
 
         Assert.True(Directory.Exists(Path.Combine(_out, empty)));
     }
@@ -297,7 +297,7 @@ public sealed class AssetExporterTests : IDisposable
         File.WriteAllBytes(Path.Combine(junk, "junk.arc"), [0x01, 0x02, 0x03, 0x04, 0x05]);
 
         var error = Assert.Throws<ArgumentException>(() =>
-            AssetExporter.Export(junk, junkOut, new ExportOptions(false, false, false, false)));
+            AssetExporter.Export(junk, junkOut, new ExportOptions(false, false)));
 
         Assert.Contains("No readable archives were found", error.Message);
         Assert.False(Directory.Exists(junkOut));
