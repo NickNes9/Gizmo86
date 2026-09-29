@@ -320,9 +320,10 @@ internal static class StbImages
 {
     public static (int Width, int Height, byte[] Rgba) Decode(byte[] encoded)
     {
-        // FromMemory is used rather than FromStream so the decoded pixels cannot be tied to
-        // the caller's array lifetime; the tuple is built before the using scope disposes.
-        using var image = ImageResult.FromMemory(encoded, ColorComponents.RedGreenBlueAlpha);
+        // ImageResult holds its pixels in a managed array it owns outright rather than a view
+        // over the caller's buffer, so FromMemory is safe. ImageResult implements no
+        // interfaces, so there is nothing to dispose (and `using` on it will not compile).
+        var image = ImageResult.FromMemory(encoded, ColorComponents.RedGreenBlueAlpha);
         return (image.Width, image.Height, image.Data);
     }
 }
@@ -452,7 +453,7 @@ Add `using System.Buffers.Binary;` to `ImageExporter.cs`, delete the `using SixL
     }
 ```
 
-If `LoadRgba` is now unused, delete it and drop its `Image<Rgba32>` return type — but only once Task 4 has also stopped using it. If Task 4 has not run yet, leave `LoadRgba` in place; it is still used by `EncodeJpeg`.
+If `LoadRgba` still has callers, leave it — but as of Task 3 it is already dead, because `EncodeJpeg` builds its own `Rgb24` image inline rather than going through it. Either way, Task 4 deletes it once `EncodeJpeg` stops using ImageSharp.
 
 - [ ] **Step 6: Commit**
 
@@ -476,7 +477,7 @@ Same verifier-first ordering as Task 3: establish that `StbImageSharp` can judge
 
 **Interfaces:**
 - Consumes: `StbImages.Decode` from Task 3.
-- Produces: no new public API. `ImageExporter.EncodeJpeg` keeps its signature and its over-black compositing behaviour. `Gizmo86.Core` ends this task with **no** Six Labors package reference, which is what unblocks Task 5.
+- Produces: no new public API. `ImageExporter.EncodeJpeg` keeps its signature and its over-black compositing behaviour. This task removes `LoadRgba` and the last ImageSharp usings, so `Gizmo86.Core` ends it with **no** Six Labors package reference — which is what unblocks Task 5.
 
 - [ ] **Step 1: Move the JPEG verifier off ImageSharp, before touching the encoder**
 
@@ -552,9 +553,11 @@ Replace `EncodeJpeg` in `ImageExporter.cs`:
     }
 ```
 
-Now delete the `LoadRgba` method and these four usings from `ImageExporter.cs` if nothing still references them: `using SixLabors.ImageSharp;`, `using SixLabors.ImageSharp.Formats.Jpeg;`, `using SixLabors.ImageSharp.Formats.Png;`, `using SixLabors.ImageSharp.PixelFormats;`. Keep `using SixLabors.ImageSharp.Formats.Bmp;` only if Task 3's happy path kept ImageSharp's BMP encoder — in that case the `SixLabors.ImageSharp` reference cannot be dropped yet, and **the next step does not apply**. If the BMP encoder is still ImageSharp, stop and complete Task 3 step 5a first; this plan does not reach a dependency-free state otherwise.
+Now that `EncodeJpeg` is the only ImageSharp caller left, clean up and drop the reference. Three things, all verified against the tree as Task 3 left it:
 
-Once `EncodeBmp` is also on Stb, `Gizmo86.Core` has no ImageSharp caller left, so drop the reference — this is the step that makes production dependency-free:
+1. **Delete the private `LoadRgba` method.** It is already dead: after Task 3 it has no callers, because `EncodeJpeg` builds its own `Rgb24` image inline rather than going through it. Leaving it would keep `Image<Rgba32>`, and with it the `SixLabors` reference, alive through Task 5.
+2. **Delete these three usings** from `ImageExporter.cs`: `using SixLabors.ImageSharp;`, `using SixLabors.ImageSharp.Formats.Jpeg;`, `using SixLabors.ImageSharp.PixelFormats;`. `using StbImageWriteSharp;` stays. (The `SixLabors.ImageSharp.Formats.Bmp` using was already removed in Task 3.)
+3. **Drop the `SixLabors.ImageSharp` reference** from `Gizmo86.Core.csproj`, leaving:
 
 ```xml
   <ItemGroup>
@@ -564,9 +567,13 @@ Once `EncodeBmp` is also on Stb, `Gizmo86.Core` has no ImageSharp caller left, s
   </ItemGroup>
 ```
 
+Keep `CheckPixelCount` — `EncodePng`, `EncodeBmp` and `EncodeJpeg` all call it, and its `ArgumentException` with `ParamName` of `width`/`height`/`rgba` is what `NonPositiveDimensionsThrow` and `WrongBufferLengthThrows` assert. Removing it would hand those tests to `PngWriter.ValidateArguments`, which throws a different type and `ParamName`.
+
 Run: `dotnet build Gizmo86.sln -c Release`
 
-Expected: succeeds. If it fails with a `SixLabors` type error, an ImageSharp call site is still in `ImageExporter.cs` — find it with `git grep -n "SixLabors\|Image\." -- src/Gizmo86.Core/Textures/Encoding/ImageExporter.cs` and migrate it. Do not put the reference back.
+Expected: succeeds. If it fails with a `SixLabors` type error, an ImageSharp call site is still present — find it with `git grep -n "SixLabors" -- src/Gizmo86.Core` and migrate it. Do not put the reference back.
+
+Confirm the production project is clean: `git grep -n SixLabors -- src/Gizmo86.Core` must return nothing. `Gizmo86.Core.Tests` still references ImageSharp; Task 5 removes it.
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
