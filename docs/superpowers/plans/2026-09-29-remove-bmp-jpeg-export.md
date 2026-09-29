@@ -114,11 +114,15 @@ In `AssetExporter.cs`, the PNG branch becomes:
 
 Add `using Gizmo86.Core.Textures.Encoding;` if it is not already present. Then delete `ImageExporter.cs`. Leave the BMP and JPEG branches in place — Task 2 removes them, and the file does not compile without them being reachable until then, so do not delete them in this task.
 
-- [ ] **Step 5: Run the tests to verify they pass**
+- [ ] **Step 5: Diagnose the expected compile failures**
 
-Run: `dotnet test src/Gizmo86.Core.Tests`
+Run: `dotnet build Gizmo86.sln -c Release`
 
-Expected: compile is still red, because `ImageExporterTests` references the deleted type. That is expected at this point in the task — the green gate is Task 2. Report the compile errors and confirm they are all in `ImageExporterTests.cs` and `LiveImageExporterParityTests.cs` and all name `ImageExporter`. If anything **outside** those two files fails to compile, stop and report BLOCKED: `ImageExporter` has a caller this task did not find.
+Expected: the solution does **not** compile, and it is not a single-task fixable state. `AssetExporter.cs` still has its `WriteBmp` and `WriteJpeg` branches — Task 2 owns them — and those call the type you just deleted, so **`Gizmo86.Core` is red from here on**. Because the Core project fails, the test project is never compiled, so you will not see the `ImageExporterTests` or `LiveImageExporterParityTests` errors at this point either; they surface in Task 4.
+
+Your check is therefore: **every error is `CS0103: The name 'ImageExporter' does not exist`, and every one of them is either in `AssetExporter.cs` or in one of the two test files.** If any error names a different missing symbol, or appears in a file outside those three, you have found a caller this task did not anticipate — stop and report BLOCKED with the file and line.
+
+You cannot run the test suite this task, so you cannot demonstrate the new `PngWriterTests` facts passing in-tree. Prove them another way — a scratch copy of the sources outside the repo is acceptable — and record the evidence in your report. The green gate for the suite is Task 4.
 
 - [ ] **Step 6: Commit**
 
@@ -208,11 +212,20 @@ Three edits:
 
 `WriteDecoded` keeps its `alphaDropped` parameter. Every remaining caller passes `false` and no caller computes it any more, so update the parameter's own documentation to say so, and note in `ExportArtifact.AlphaDropped` that JPEG was the only format that ever dropped alpha. **Do not remove the field** — it is part of the `schemaVersion: 1` reader contract documented in `docs/formats/arc.md`, and a versioned schema should not lose a field to carry a constant.
 
-- [ ] **Step 6: Run the tests**
+- [ ] **Step 6: Build Core, and diagnose what is still red**
 
-Run: `dotnet test src/Gizmo86.Core.Tests`
+Run: `dotnet build src/Gizmo86.Core/Gizmo86.Core.csproj -c Release`
 
-Expected: still red, because the CLI and two test files construct `ExportOptions` positionally with five arguments, and the test files still reference the deleted types. Confirm the failures are exactly: `Gizmo86.Cli` (Task 3), `ImageExporterTests.cs` and `LiveImageExporterParityTests.cs` (Task 4). Anything else is a caller this task missed — report BLOCKED with the file and line.
+Expected: **Core compiles clean.** That is this task's green gate, and the first green build since this plan started.
+
+Then run `dotnet build Gizmo86.sln -c Release` and diagnose. The solution is still red, in this order:
+
+1. `Gizmo86.Cli` — constructs the old five-flag `ExportOptions`. Task 3.
+2. `Gizmo86.Core.Tests` — the two files Task 4 deletes, plus every `new ExportOptions(...)` call site. Task 4.
+
+Confirm the failures are exactly those. If Core itself does not compile, or an error names a symbol this task did not remove, report BLOCKED with the file and line rather than fixing it — an unanticipated caller means the plan's inventory was wrong.
+
+You cannot run the test suite this task: Core's test project is downstream of the red CLI and the two stale test files. The suite's green gate is Task 4.
 
 - [ ] **Step 7: Commit**
 
