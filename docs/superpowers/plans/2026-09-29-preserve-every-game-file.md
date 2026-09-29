@@ -27,19 +27,25 @@ Every number here was read from the installed game at `D:\Games\Pitfall - TLE\Ga
 | size check | `14 + 40 + height * stride` = **12,342** and **786,486** — both exact |
 | pixels | B, G, R, no alpha byte |
 
-### `damp.arc` and `fade.arc` — 8-bit greyscale behind a Targa-2.0-shaped header
+### `damp.arc` and `fade.arc` — 8-bit greyscale in a Targa 2.0 container
 
 | offset | bytes | meaning |
 |---|---|---|
 | 0–17 | 18-byte header | `id_length=0`, `colour_map_type=0`, `image_type=3`, `128x128`, `pixel_depth=8`, `descriptor=0x08` |
 | 18–16401 | 16,384 | **128x128 greyscale, one byte per pixel**, bottom-up |
-| 16402–16409 | 8 × `00` | padding to a 4-byte boundary |
-| 16410–16427 | 18 | `TRUEVISION-XFILE.` + `NUL` — an embedded extension string |
+| 16402–16427 | 26 | a **Targa 2.0 footer**: `extension_area_offset = 0`, `developer_area_offset = 0`, `developer_directory = "TRUEVISION-XFILE\0"` |
 
-Two traps, both of which make a spec-conformant writer produce a file the game will not read:
+An earlier draft of this plan claimed the last 26 bytes were 8 zero bytes of 4-byte alignment
+padding followed by the 18-byte string. **That is wrong** and was corrected by measurement:
+the footer starts at 16,402, and `16402 mod 4 = 2`, so it is not aligned to anything. It is the
+standard Targa 2.0 footer, and the file is a Targa 2.0 container whose *image* is 8-bit
+greyscale — the `image_type=3` claims uncompressed true-colour, which contradicts
+`pixel_depth=8`, and that contradiction is the game's error rather than a non-Targa format.
 
-- **`image_type=3` claims uncompressed true-colour, but `pixel_depth=8` and the data is single-byte greyscale.** A true-colour reader would read 3 bytes per pixel and get garbage.
-- **The 18-byte trailing string is part of the file.** Omit it and the bytes differ, so the round-trip fails.
+The one trap that remains, and the reason this is written from the bytes: **`image_type=3`
+combined with `pixel_depth=8` is self-contradictory**, and a reader that trusts `image_type`
+would read 3 bytes per pixel and get garbage. A validator that demands the header agree with
+itself would reject both real files. Read `pixel_depth` and believe it.
 
 `damp.arc` and `fade.arc` differ in 15,948 of 16,428 bytes, so the two are distinct images, not copies.
 

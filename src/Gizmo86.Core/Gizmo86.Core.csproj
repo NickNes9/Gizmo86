@@ -9,10 +9,13 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Public Domain / Unlicense: a pure-managed port of stb_image.h, no native binaries
-         and no dependencies. Decode-only, and it is the reason the project's only imaging
-         dependency at all: PNG is written by PngWriter, and nothing writes BMP or JPEG. The
-         game ships 24-bit BMPs as brush.arc and Splash.arc, and slice 1's preview pane
-         displays them through this. It has no caller until then. -->
+         and no dependencies, and the project's only imaging package. It is a general-purpose
+         *decoder*, kept for reading arbitrary image bytes rather than for the formats this
+         repository round-trips: PNG is written by PngWriter, and the game's own 24-bit BMPs
+         and 8-bit greyscale images are decoded and written back by Gizmo86.Core.Images in the
+         BCL alone, because a codec we intend to re-encode with has to be ours. The catalog
+         browser's preview pane is its first caller. DependencyHygieneTests guards it, since an
+         ordinary "remove unused packages" pass would otherwise look at it and take it. -->
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
   </ItemGroup>
 </Project>
