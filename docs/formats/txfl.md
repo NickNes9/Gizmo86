@@ -263,8 +263,9 @@ gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats 
 decoded artifacts beside them for whichever of `png` and `dds` `--formats` names.
 Raw is not a format choice: it is the archive's own block, so a decoded artifact is
 a convenience next to it, never a replacement for it. BMP and JPEG were removed as
-unwanted; the 24-bit BMPs the game itself ships as `brush.arc` and `Splash.arc` are
-its own files, and see [arc.md](arc.md) for those.
+unwanted. The 24-bit BMPs the game itself ships as `brush.arc` and `Splash.arc` are
+the game's own files rather than our output, and
+[arc.md](arc.md#the-games-own-bmps) covers those.
 
 - **PNG** is re-encoded from the decoded RGBA by `PngWriter`, this repository's own
   BCL-only writer (`PngWriter.Encode`, converter id `gizmo86-image-1`). PNG is
@@ -321,8 +322,8 @@ forced, and the one known gap are in
 
 ## Encoders
 
-Two formats, two writers, both this repository's own. The tool writes raw, PNG and
-DDS, and writing an image needs no package: the only imaging package
+Two decoded formats, two writers, both this repository's own; the raw copy needs
+neither. Writing an image needs no package at all: the only imaging package
 `Gizmo86.Core` carries is `StbImageSharp` 2.30.16, a **decoder** kept because the
 game ships 24-bit BMPs as `brush.arc` and `Splash.arc` and nothing else in the tree
 can read one. It has no caller until the preview pane that will display them.

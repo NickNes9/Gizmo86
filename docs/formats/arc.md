@@ -357,11 +357,10 @@ data, so the arithmetic closes on the sizes without a further assumption.
 
 **BMP export was removed; decoding these is kept.** The tool no longer writes a
 bitmap of any kind — see [txfl.md](txfl.md#encoders) — but a tool for this game
-should be able to *show* the bitmaps the game ships, and with both Stb packages
-gone nothing else in the tree can read one. `StbImageSharp` 2.30.16 (Public
-Domain / Unlicense, a pure-managed port of `stb_image.h` with no dependencies) is
-the package `Gizmo86.Core` carries for that, and it has no caller until the
-preview pane that will display them.
+should be able to *show* the bitmaps the game ships, and nothing else in the tree
+decodes BMP. `StbImageSharp` 2.30.16 (Public Domain / Unlicense, a pure-managed
+port of `stb_image.h` with no dependencies) is the package `Gizmo86.Core` carries
+for that, and it has no caller until the preview pane that will display them.
 
 **Known gap, stated rather than assumed:** `AssetFormatDetector` recognises
 `TXFL`, PNG, VAG, RIFF/WAVE and a few structural shapes, and **has no BMP case**,
