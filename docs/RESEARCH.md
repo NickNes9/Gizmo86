@@ -1,0 +1,108 @@
+# Research and discovered facts
+
+This repo's knowledge base. Anything learned about the game, its data, or its
+formats is written down here — **as it is discovered**, never left in a session
+or a chat. Future sessions read this file to find where a topic's knowledge
+lives instead of re-deriving or re-researching it.
+
+## The rule
+
+- A new fact (behavior observed, field meaning settled, probe result, spec
+  detail, a `why`) is recorded the moment it is learned, not at the end of a
+  milestone.
+- Findings live in the most specific doc for their topic:
+  - a format spec or the game's data → `docs/formats/<format>.md`;
+  - platform differences → `docs/formats/platforms.md`;
+  - asset identity / name evidence → `docs/formats/assets.md`;
+  - end-to-end behavior of the game (what the game reads at load, what it
+    validates) → `docs/formats/index.md` style topics; add a section where
+    it belongs;
+  - release status and roadmap context → `docs/ROADMAP.md`;
+  - design decisions for upcoming work → the `docs/superpowers/specs/` and
+    `docs/superpowers/plans/` documents they belong to.
+- Every claim carries provenance: where the bytes came from (file, platform,
+  build), and how the claim was verified (parity numbers, probe runs, in-game
+  checks). A fact without provenance is a guess.
+- When a topic is closed (a question answered, a red herring dismissed), the
+  original open question is answered in place and linked from here — the dead
+  end is part of the record, because it keeps future sessions from walking it
+  again.
+- Anything verified that is currently only in this table of contents is a gap:
+  create the doc it belongs to, or it will be re-derived.
+
+## Index of knowledge — where each topic lives
+
+| Topic | Where it is recorded | State |
+| --- | --- | --- |
+| Archive container layout, header, entry table, read + write | `docs/formats/arc.md` | read side settled, writer done |
+| Archive name truncation to 8 chars, categories | `docs/formats/arc.md`, `docs/formats/index.md` (§ Category to archive mapping) | settled |
+| Export name collision fold: what it renames, what it preserves verbatim, the manifest `relativePath` rule, and the leading-space limit | `docs/formats/arc.md` (§ Entry names and the filesystem) | settled, live-verified 2026-09-29 |
+| Export manifest read-side contract: why a read is a trust boundary, the refused shapes, and the one known gap | `docs/formats/arc.md` (§ Reading an export manifest is a trust boundary) | settled, gated 2026-09-29 |
+| `index.ind` manifest: layout, red herring, positional parity | `docs/formats/index.md` | read side settled and verified |
+| Does the game read `index.ind` at load? Same-size edit rules | `docs/formats/index.md` (probe section + open questions 1–2) | answered by disposable-copy probe |
+| `storedCrc`: global asset identity, not a checksum; name evidence | `docs/formats/index.md` (§ What the CRC field is), `docs/formats/assets.md` | settled |
+| TXFL: header, DXT1/DXT3/BytePalette payloads, mipmap flag | `docs/formats/txfl.md`, `docs/superpowers/specs/2026-09-28-txfl-codec-design.md` | codec done |
+| Whole-game `gizmo86 export`: 20 archives / 16 with entries / 4 skipped, 16,322 entries, the decoded-output format matrix, and the 811-`.dds` check | `docs/formats/txfl.md` (§ Decoded outputs, § How these claims were verified), `docs/formats/dds.md` | read side closed; the external-viewer `.dds` check is outstanding |
+| Byte order per platform (PC/PS2 little-endian, GC/Wii big-endian) | `docs/formats/platforms.md` | settled |
+| Asset categories list, entry counts, per-format notes | `docs/formats/assets.md` | settled |
+| Movies discrepancy (index lists 4, `movies.arc` is 0 bytes) | `docs/formats/index.md` (§ The Movies discrepancy is real) | settled |
+| V1 read-side / V2 mod roadmap and tickets | `docs/ROADMAP.md` | current |
+| Probe harness and evidence (boot behaviour, launch screenshots) | `C:\Users\Nick\AppData\Local\Temp\opencode\probe\` (uncommitted), summarized in `docs/formats/index.md` | empirical |
+
+## Known gaps in our own tooling
+
+Facts about this repository's behaviour that are settled but not yet fixed, so a
+future session does not re-derive them or trust a wrong answer. Fixing any of
+these is a roadmap ticket, not a research question.
+
+- `gizmo86 export --dry-run --search <text> --category <X>` **filters** on the
+  category and never validates it, so a category that names no archive reports
+  `0 entries matching … in <X>` and exits 0 — the same output a real but empty
+  category gives, the only difference being the token echoed back. `Movies` is
+  exactly that real-but-empty case, and it is indistinguishable from a typo.
+  A real (non-dry-run) export of the same category *rejects* it, exiting 1 with
+  the list of the 16 readable categories — `Movies` included, because a 0-entry
+  archive is still a category the tool can name. `CatalogSearch` filters where
+  `AssetExporter` validates, and that asymmetry is why the Task 7 plan's
+  `--search skeleton --category chars` step read as a data fact when it was a
+  typo: `chars`, `characte` and `Movies` all answer `0 entries` with exit 0.
+  Until it is fixed, **0 hits from `--search` prove nothing about a spelling** —
+  confirm the spelling with a real export or with an unfiltered search. Follow-on
+  ticket 3g in `docs/ROADMAP.md`, open as of 2026-09-29.
+
+- **`ExportManifestJson.Deserialize` has no closed vocabulary for `format` or
+  `conversion`.** Everything else on the read path is refused by name — a foreign
+  `schemaVersion`, a null `source` / `artifacts` / artifact, an empty, rooted or
+  `..`-bearing `relativePath`, a `sha256` that is not 64 lowercase hex, a
+  `storedCrc` that is not 8 uppercase hex, a negative `size` — but a manifest may
+  still name a format or converter this build does not write and it parses. That
+  is deliberate, not missed: the closed vocabulary lives in `ExportConversions`
+  and refusing an unknown name would break a manifest from a later exporter, so
+  `schemaVersion` is the gate instead. A reader that needs a closed set must
+  check it itself. The list and the full reasoning are in `docs/formats/arc.md`
+  § Reading an export manifest is a trust boundary.
+
+- **Why the manifest read side had to become a trust boundary, and was not one by
+  design.** A consumer does not report a `relativePath`, it *joins it onto an
+  output directory* and re-hashes whatever lands there, so the fields are acted on
+  rather than displayed. `Path.Combine` discards its first argument the moment the
+  second is rooted, which makes `"relativePath": "C:/elsewhere"` a path escape
+  that resolves *outside* the export directory on the very platform that would
+  reject it as malformed, and a `..` segment is the same escape written by hand —
+  an unchecked manifest is a path-escape primitive handed to whatever reads it
+  next. The same is true more weakly of the rest: a 63-character `sha256` fails
+  its comparison silently and reports the export as corrupt with no cause, and a
+  lowercase `storedCrc` is one number in a second spelling. Measured 2026-09-29
+  with a `System.Text.Json` probe reproducing the shipped record shapes: before
+  the gate, `{"schemaVersion":99,…}`, `"source":null`, `"artifacts":null`, a
+  63-character `sha256`, `"storedCrc":"not-a-crc"`, `"size":-5` and
+  `"relativePath":"../escape"` were **all accepted**, and only truncated JSON was
+  rejected. The gate now refuses each of them by name.
+
+## Probe and verification assets
+
+- Disposable-copy probes live in `C:\Users\Nick\AppData\Local\Temp\opencode\probe\`
+  (uncommitted; the installed game copy stays pristine). They exist to back
+  claims about game behaviour that no amount of parsing can prove.
+- A repeatable in-game check on a disposable copy is the threshold for calling
+  an asset type replaceable (see `AGENTS.md`).

@@ -235,9 +235,13 @@ gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats 
 - `decode` always writes the raw row-major RGBA buffer. The optional third
   argument adds an ASCII P3 PPM sidecar, which is enough to eyeball a texture
   without any image library.
-- `export` writes a BCL-only 8-bit RGBA PNG (color type 6) from the decoded
-  texture: Core ships a small `PngWriter` with no image-library package
-  reference, so a decoded texture can be stored and viewed directly.
+- `texture export` writes a BCL-only 8-bit RGBA PNG (color type 6) from the
+  decoded texture: Core ships a small `PngWriter` with no image-library package
+  reference, so a decoded texture can be stored and viewed directly. That is a
+  **single-file** verb, and a *different* PNG encoder from the whole-game
+  `gizmo86 export` under [Decoded outputs](#decoded-outputs), which re-encodes PNG
+  through ImageSharp. Two encoders produce the same file type in this tool; which
+  one applies is decided by the verb, not by the extension.
 - `encode` is DXT1 only. It takes the flags in exactly that order and arity:
   `--no-alpha` is the eleventh argument, and any other arity or order falls
   through to the usage block and exits 2. Arity and position are the whole check,
@@ -261,7 +265,9 @@ decoded artifact is a convenience next to it, never a replacement for it.
 
 - **PNG and BMP** are re-encoded from the decoded RGBA by ImageSharp (`ImageExporter`,
   converter id `gizmo86-image-1`). PNG is lossless, so an exported PNG holds exactly
-  the pixels the codec decoded.
+  the pixels the codec decoded. This is the tool's *second* PNG encoder; the
+  single-file `texture export` verb writes the same file type through `PngWriter`
+  instead, and the two are not interchangeable byte-for-byte.
 - **JPEG** (`gizmo86-jpeg-1`) flattens alpha onto black, and the manifest's
   `alphaDropped` is set only when at least one decoded pixel had alpha below 255.
 - **DDS** (`gizmo86-dds-1`) is a passthrough, not an encode: for a non-mipmapped
@@ -271,15 +277,34 @@ decoded artifact is a convenience next to it, never a replacement for it.
 
 Every other texture is skipped for DDS with a note, never an error: 892 of the
 1,703 entries in a `--formats raw,dds` export over `textures.arc`, being 746
-BytePalette, 136 mipmapped, and 10 RGBA32. That leaves **811 exported `.dds` —
-795 DXT1 and 16 DXT3**. The 16 DXT3 are `a_dr_a02b_sky_bkground`,
+BytePalette, 136 mipmapped, and 10 RGBA32. **The 136 are the *DXT* mipmapped
+ones** — 134 DXT1 and 2 DXT3 — because the exporter tests the pixel format before
+the mip flag, so a mipmapped BytePalette is reported as "not a DDS format" rather
+than as "mipmapped" and lands in the 746. That is why this and the inventory's 180
+mipmapped files are both correct rather than in conflict: the 44 mipmapped
+BytePalette files are counted once, inside the 746. That leaves **811 exported
+`.dds` — 795 DXT1 and 16 DXT3**. The 16 DXT3 are `a_dr_a02b_sky_bkground`,
 `book_map_icon_normal_inside`, `book_overlay_null`, `bt_nightsky_bkground`, the ten
 `harry_run_01`..`harry_run_10`, `wall_stone_brace`, and `___null`.
 
 **Exporting a `.dds` is not evidence that a viewer accepts it.** The 811 headers
-parse clean against the layout in [dds.md](dds.md) and every payload is byte-identical
-to the raw block, but none has been opened in an external viewer. That check needs a
-human and is still outstanding.
+were measured once, on 2026-09-29, by a throwaway parser written from the offset
+table in [dds.md](dds.md) rather than from the writer, and every payload was
+byte-identical to the raw block. That is a dated one-off, not a test, and **none
+of the 811 has been opened in an external viewer.** That check needs a human and
+is still outstanding. *How these claims were verified* below records what the
+one-off checked and why `DdsWriterTests` cannot stand in for it.
+
+**Every artifact above is recorded in the export's `manifest.json`, and reading
+that file back is gated rather than trusted.** A consumer joins the manifest's
+`relativePath` onto an output directory, so an unchecked one is a path-escape
+primitive, not a wrong answer. `ExportManifestJson.Deserialize` refuses a
+`schemaVersion` other than `1`, a null `source`, a null `artifacts`, a null entry
+inside it, a `relativePath` that is empty, rooted or carries a `..` segment, a
+`sha256` that is not 64 lowercase hex, a `storedCrc` that is not 8 uppercase
+hex, and a negative `size` — each by name. The full list, the reason it is
+forced, and the one known gap are in
+[arc.md](arc.md#reading-an-export-manifest-is-a-trust-boundary).
 
 ## Unresolved fields
 
@@ -410,6 +435,22 @@ This is expected, not a defect. A
 - **Per-format live coverage.** One real BytePalette file, two real RGBA32 files,
   and one real DXT3 file decode, with a count assertion afterwards so the fact
   cannot pass having decoded nothing.
+- **The 811 exported `.dds` headers were checked once, on 2026-09-29**, by a
+  throwaway script (since deleted) written from `dds.md`'s offset table and
+  **not** from `DdsWriter`, so it could not agree with a wrong writer by
+  construction. It located the `TXFL` payload in the sibling raw file by its own
+  four-byte magic, a NUL-terminated name and 20 fixed bytes, rather than by
+  calling `TxflHeader.Parse`. All 811 passed every offset in that table, plus
+  `dwFlags == 0x81007`, zeroed `dwDepth`/`dwMipMapCount`/`dwReserved1[11]`/RGB
+  bitcount-and-masks/`dwCaps2..4`, `dwPitchOrLinearSize` equal to the body length
+  and to `(w/4) * (h/4) * blockSize`, dimensions that are multiples of 4 and that
+  agree with the `TXFL` header, and a byte-for-byte payload comparison against the
+  raw block. FourCC read from the files: **DXT1 = 795, DXT3 = 16**. **This is a
+  dated one-off measurement, not a test** — re-measure if the layout changes.
+  `DdsWriterTests` pins what the writer *writes*, at the offsets the writer
+  itself chose, which is the class of test that once pinned a wrong offset here
+  and called it correct (see `dds.md`); it does not parse an exported file against
+  the documented layout. Nothing committed does that today.
 - **Synthetic coverage** (committed, no game install needed) pins the header
   layout and every truncation point, the `LFXT` rejection, the Z-order vectors
   including the tall transpose, the DXT1 and DXT3 block layouts and nibble

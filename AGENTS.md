@@ -10,4 +10,5 @@
 - A working copy checked out before that change may still be CRLF. Re-clone, or delete the files and `git checkout -- .`; the usual re-checkout commands do not rewrite them. Do not run `git add --renormalize .` - it is a no-op here.
 - For a byte-exact read use `[System.IO.File]::ReadAllBytes`, or `cmd /c "git cat-file blob <rev>:<path> > file"` for a blob. Never use PowerShell `>` redirection; it is a text pipeline that converts LF to CRLF and mangles non-ASCII bytes.
 - Follow `docs/ROADMAP.md`, working one measurable milestone or ticket at a time.
+- Write research down. Any finding about the game, its data, or its formats - behavior observed, a field's meaning settled, a probe result, a spec detail, a why - lands in `docs/` as it is discovered, with provenance (where the bytes came from, how the claim was verified). Treat memory as unreliable across sessions; future work reads `docs/RESEARCH.md` for where any topic's knowledge lives rather than re-deriving it.
 

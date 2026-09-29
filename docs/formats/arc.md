@@ -247,6 +247,80 @@ sizes happen to differ. The fifth, `p_plant_mushroom_02 `, trims onto a name tha
 is not an entry of `shaders.arc` at all; the same name is a `textures.arc`
 entry.
 
+**The exporter renames rather than letting the trim stand.** `gizmo86 export`
+compares candidate names through a fold — `TrimEnd(' ', '.')` then
+`ToUpperInvariant()` — scoped to one category directory at a time, and suffixes
+from `_2`. It never observes the filesystem, so it never claims how a filesystem
+resolves a name: the archive's own name is what gets written, and only a genuine
+collision is suffixed. Nothing is merged and nothing is lost. Over a real
+`--category Shaders` export that fold fired four times, and 2,404 entries produced
+2,404 files. The four pairs, by stored name, with the name the *second* of the
+pair in table order was given:
+
+| Stored name, first in table order | Stored name, collides with it | Written as |
+| --- | --- | --- |
+| `jungle_rt_dirt_path ` | `jungle_rt_dirt_path` | `jungle_rt_dirt_path_2` |
+| `b_kg_dirt overlay ` | `b_kg_dirt overlay` | `b_kg_dirt overlay_2` |
+| `jungle_rt_dirt_path_end` | `jungle_rt_dirt_path_end ` | `jungle_rt_dirt_path_end _2` |
+| `a_kg_palmtr_topbark ` | `a_kg_palmtr_topbark` | `a_kg_palmtr_topbark_2` |
+
+Note where the space lands in that third row: the suffix is appended to the whole
+stored name, so a collision on a *trailing* space produces a space in the
+**middle** of the target. A consumer matching on file names has to expect that.
+Five of the 2,404 files on disk were not verbatim entry names — those four, plus
+`p_plant_mushroom_02`, whose stored name ends in a space that Win32 stripped on
+create.
+
+**The manifest keeps the stored name, and it still resolves — literally.** The
+manifest's `relativePath` is built from the name as stored, so a whole-game
+export leaves 15 of its 16,322 paths ending in a space: one in `Models`, nine in
+`Samples`, four in `Shaders` (`jungle_rt_dirt_path `, `b_kg_dirt overlay `,
+`a_kg_palmtr_topbark ` and `p_plant_mushroom_02 `), and one in `Textures`
+(`Textures/p_plant_mushroom_02 `). The sixteenth trailing-space entry,
+`Shaders/jungle_rt_dirt_path_end `, is the one whose `relativePath` does *not* end
+in a space, because the fold moved its space into the middle as above.
+
+**All 15 resolve, and a consumer must not normalise them.** Verified on Windows:
+`File.Exists` on the literal `relativePath` is true for every one, and the SHA-256
+read *through* the literal path matches the manifest's own `sha256` for every
+one. Win32 strips a trailing space on create and again on open, so the literal
+path lands on the stripped file there; on a filesystem that keeps the name
+verbatim (Linux, macOS) the file is created with the space and the same literal
+path lands there instead. A `relativePath` is therefore literally resolvable on
+every target platform, and trimming or normalising one is a bug, not a
+cleanup.
+
+**One trailing-space name ships in two archives with no partner.**
+`p_plant_mushroom_02 ` is a `shaders.arc` entry (114 B) *and* a `textures.arc`
+entry (32,813 B). Nothing folds onto it in either archive, so it is written
+unsuffixed in both. The trailing space is part of the *stem*, not of the
+extension the exporter appends, so the `textures.arc` entry's decoded artifact is
+`p_plant_mushroom_02 .png` — space, then `.png`.
+
+**The fold's case half is unused on shipped data, and its dot half does not
+collide.** Measured over all 16,322 names: zero within-category pairs differ only
+by case, so the `ToUpperInvariant` half fires on nothing this game ships. It is
+defence for the other platforms, not a fix for a real collision. The 2
+trailing-*dot* names are both `samples.arc` and both 12,521 B
+(`a53_Harry_Falls_wArtifact.` and `cine_a53_Harry_Falls_wArtifact.`), and they do
+*not* collide with each other because their stems differ. Trailing spaces are the
+only one of the fold's three dimensions that this data actually exercises, so do
+not read the other two as covered by a measurement.
+
+**The fold does not trim a *leading* space, and nine names have one.**
+`samples.arc` carries nine names that begin with a space: ` 20_6_STCLAIR_04`,
+` 20_6_STCLAIR_05`, ` 20_6_STCLAIR_06`, ` 20_6_STCLAIR_07`, ` 20_6_STCLAIR_09`,
+` 20_6_STCLAIR_09 alt`, ` 20_6_STCLAIR_10`, ` 20_6_STCLAIR_10 alt2` and
+` 20_6_STCLAIR_11` (there is no `_08`). None of them has a space-less sibling, so
+the gap is not exercised by this data, and Win32 preserves a leading space, so
+exporting them is safe. Two names differing *only* in a leading space would
+**not** be folded, though — `TrimEnd` trims the tail only. Treat that as a known,
+deliberate limit, not as evidence the fold is complete.
+
+Provenance: `GameDataCatalog.Discover` and `AssetExporter.Export` over
+`D:\Games\Pitfall - TLE\Game\data`, measured 2026-09-29; every count above is a
+fresh count over that install, not a copy of an earlier run.
+
 **Reserved device names are clear today.** All 16,322 names are free of the 22
 Win32 reserved device names and of `* ? " < > |`, and no name is `.` or `..`. A
 writer should still check, because a reserved name resolves to a device rather
@@ -255,6 +329,86 @@ than Win32: it rejects the stem before the first dot, so `NUL.txt` is rejected
 even though Windows would create that as an ordinary file. Over-rejecting costs
 nothing when every real name is already clear; under-rejecting hands a writer a
 name that silently behaves as a device.
+
+## Reading an export manifest is a trust boundary
+
+`gizmo86 export` writes a `manifest.json` beside the mirror layout, and reading it
+back is the *intended* use: a consumer joins `relativePath` onto an output
+directory and re-hashes the file that lands there. That makes a read an act on
+the manifest's fields rather than a report of them, so
+`ExportManifestJson.Deserialize` refuses what it cannot interpret instead of
+handing it back.
+
+**This was forced, and the reason is `Path.Combine`.** It discards its first
+argument the moment the second is rooted, so a manifest carrying
+`"relativePath": "C:/elsewhere"` resolves outside the export directory on the very
+platform that would reject it as malformed; a `..` segment is the same escape
+written out by hand. A consumer that trusts either one is handed a
+path-escape primitive by a file it assumed it wrote itself. Every field below is
+in the same position — `sha256` is compared and a silent mismatch reports the
+export as corrupt with no cause, `storedCrc` is a spelling, `size` is arithmetic
+— so the gate refuses by name rather than believing.
+
+Every refusal throws `InvalidDataException` and the message names the offending
+value, so a caller catching one type catches both a truncated file and a
+well-formed wrong document. This mirrors `ModManifestJson`
+(see [`tnt.md`](tnt.md) § Rejection rules), which exists for the same reason on
+the other side of the trust model: a `.TNT` is an untrusted download, an export
+manifest is a file a user may have been handed. The two have the same JSON shape
+and the same kind of checks for opposite reasons; do not "harmonise" them without
+reading both.
+
+| # | Refused | Thrown at |
+| --- | --- | --- |
+| 1 | not valid JSON for a Gizmo86 export (the parser's own path/line/byte is kept as the inner exception) | `ExportManifestJson.cs:49-54` |
+| 2 | a document that is JSON `null` | `ExportManifestJson.cs:56-57` |
+| 3 | a `schemaVersion` other than `1` (the message names both numbers) | `ExportManifestJson.cs:63-67` |
+| 4 | a null `source` | `ExportManifestJson.cs:69-70` |
+| 5 | a null `artifacts` | `ExportManifestJson.cs:72-73` |
+| 6 | a null *element* inside `artifacts` — `[null]` says "an artifact that is null", not "no artifacts" | `ExportManifestJson.cs:81-82` |
+| 7 | an empty `relativePath` | `ExportManifestJson.cs:97-98` |
+| 8 | a **rooted** `relativePath` — a leading `/` or `\`, or any `:` | `ExportManifestJson.cs:99-103` |
+| 9 | a `relativePath` with a `..` segment, on either separator | `ExportManifestJson.cs:105-109` |
+| 10 | a `sha256` that is not 64 lowercase hex characters, or is null | `ExportManifestJson.cs:111-115` |
+| 11 | a `storedCrc` that is not 8 uppercase hex characters, or is null | `ExportManifestJson.cs:117-121` |
+| 12 | a negative `size` | `ExportManifestJson.cs:123-124` |
+
+**Rootedness is judged on every platform, not on the one reading the file.**
+`Path.IsPathRooted` returns `false` for `"C:/elsewhere"` on Linux, so a
+Windows-only check would pass a Windows-rooted path straight through on the other
+target platform. `:` is refused outright rather than pattern-matched as a drive
+letter because `ArcArchiveLayout.ValidateName` already refuses it in an entry
+name, so no path this exporter writes can contain one.
+
+**The gate must not reject what the exporter writes.** Twelve of the thirteen
+refusals are pinned by a test in `ExportManifestJsonTests`, and a null JSON
+document (row 2) is the one code path with no test — a real gap, not a
+deliberate omission. `AcceptsAManifestThisBuildCanInterpret` is the mirror of the
+rest: it reads back a document `Serialize` produced, and
+`WholeTexturesCategoryExportsRawAndPng` (`LiveExportTests.cs:51`) runs the gate
+over a real 3,406-artifact Textures manifest (1,703 raw + 1,703 PNG) written by a
+whole-category export, so the per-artifact loop is exercised against a real
+document rather than a literal — the same loop a 16,322-artifact whole-game
+manifest goes through.
+
+**Known gap, recorded rather than guessed at:** `format` and `conversion` are
+still free text on read. The closed vocabulary lives in `ExportConversions`, and
+refusing a name this build does not write would break a manifest from a later
+exporter that adds one — `schemaVersion` is the gate for that, which is why row 3
+is not optional.
+
+Provenance: `src/Gizmo86.Core/Export/ExportManifestJson.cs` and
+`src/Gizmo86.Core.Tests/Export/ExportManifestJsonTests.cs` as shipped at
+`ed874d2`, plus the gate run over a real 1,703-artifact Textures manifest by
+`WholeTexturesCategoryExportsRawAndPng` on 2026-09-29 against
+`D:\Games\Pitfall - TLE` (read-only). The `Path.Combine` behaviour is
+.NET-documented, not measured here; what the pre-gate build did with an unchecked
+`relativePath` was measured on 2026-09-29 by the branch review's
+`System.Text.Json` probe, reproducing the shipped record shapes: `{"schemaVersion":99,…}`,
+`"source":null`, `"artifacts":null`, a 63-character `sha256`,
+`"storedCrc":"not-a-crc"`, `"size":-5` and `"relativePath":"../escape"` were
+**all accepted** then, and only truncated JSON was refused. Every one of those
+shapes is now refused, by rows 3, 4, 5, 9, 10, 11 and 12 above.
 
 ## Platform variants
 

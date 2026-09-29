@@ -5,9 +5,10 @@ directory of the PC edition of *Pitfall: The Lost Expedition*.
 
 **Status:** read side settled and verified. The whole file is parsed, and every one
 of its 16,326 entries is checked against the archive entry table it describes. A
-writer is **not** specified: whether a content change requires an `index.ind`
-update is now answerable in principle and is the first thing a content-authoring
-ticket must confirm in game. See [the open questions](#open-questions).
+writer is **not** specified yet, but the load-time question now has an empirical
+answer (see [the probe below](#the-probe-verified-this-on-a-disposable-copy)): a
+same-size, same-offset replacement needs no `index.ind` update, and any change
+that moves or resizes an entry does.
 
 Byte order is **not** the same on every platform: the GameCube and Wii files are
 big-endian throughout, the PC and PlayStation 2 files little-endian. See
@@ -226,6 +227,37 @@ change does. And because `storedCrc` is an identity rather than a checksum
 changing payload bytes has nothing to recompute: the field is carried, not
 derived.
 
+## The probe verified this on a disposable copy
+
+A spike harness rebuilt the tiny `fonts.arc` in several ways and launched the
+game against each, screenshotting boot/menu behaviour. The harness and screenshots
+live in `C:\Users\Nick\AppData\Local\Temp\opencode\probe\` (uncommitted; the game
+copy used stays pristine). Probes:
+
+- **baseline** — untouched install: boots to the menu.
+- **samesize** — `fonts.arc` rebuilt with `systemfont` payload bytes altered but
+  the **same size**, `index.ind` untouched: boots like baseline.
+- **grow** — `fonts.arc` rebuilt with `systemfont` grown by 8 bytes,
+  `index.ind` untouched: boot/menu observably different from baseline.
+- **stalesize** — install untouched except one `Fonts` size record in
+  `index.ind` patched to a wrong value (the archives agree with each other, the
+  index does not): boot/menu observably different from baseline.
+- **noindex** — `index.ind` removed: boot/menu observably different.
+
+Two things follow:
+
+- **The game reads `index.ind` at load time.** A manifest that disagrees with its
+  own archives changes boot behaviour even when the archives are intact
+  (`stalesize`) — the strongest evidence so far that the earlier "not enforced at
+  load time" reading, which came only from the tolerated Movies mismatch, needs
+  qualifying. The Movies case still boots, so disagreement is tolerated *within
+  limits*, but an entry whose size or offset is wrong is observable. Any content
+  change that moves or resizes an entry must therefore carry the `index.ind`
+  rewrite alongside the archive rebuild.
+- **The same-size rule holds empirically.** A same-size rebuild with the index
+  untouched behaves like baseline, so a same-size, same-offset replacement needs
+  no index write at all.
+
 ## What the CRC field is, and is not
 
 `storedCrc` here is the **same value the archive stores**, not a hash of anything
@@ -293,17 +325,21 @@ one whose *table* was.
 ## Open questions
 
 1. **Must a writer update `index.ind` when an archive's contents change?**
-   **Answered in principle: only a change that moves or resizes an entry.** A
-   no-change rebuild needs no update, because `storedCrc` is platform-invariant
-   and a rebuild carries offset and size verbatim. What is left is to *test* it —
-   rebuild `textures.arc`, byte-compare the rebuilt `index.ind` against the
-   original, and then check the game accepts the result on a disposable copy.
-2. **Does the game read `index.ind` at all, and does it enforce it?** **Not
-   enforced at load time**, on the evidence that the PC install ships a manifest
-   disagreeing with its own archives by four entries and still runs, while the PS2
-   and GameCube installs match theirs exactly. That is strong evidence, not proof
-   of absence: the game might read it for a purpose that tolerates the mismatch.
-   It is the question that decides whether question 1 matters.
+   **Answered: only a change that moves or resizes an entry.** A no-change or a
+   same-size rebuild needs no update, because `storedCrc` is platform-invariant
+   and a rebuild carries offset and size verbatim. The [disposable-copy
+   probe](#the-probe-verified-this-on-a-disposable-copy) verified this against
+   actual game loads: a same-size rebuild with the index untouched boots like
+   baseline, and a size-changing rebuild or a stale size record observably
+   changes boot/menu. A writer for a resize updates that entry's size record and
+   every downstream offset record in its category.
+2. **Does the game read `index.ind` at all, and does it enforce it?** **Yes, it
+   is read at load time.** The probe shows that a wrong size record
+   (`stalesize`) or a missing file (`noindex`) observably changes boot/menu. The
+   shipped Movies mismatch is tolerated — four entries the disc-1 install does
+   not carry — which is how an install with a disagreeing manifest still boots,
+   so enforcement is bounded rather than total. What exactly the game validates
+   against the manifest is question 4.
 3. **What is `storedCrc` computed over, and is it reproducible?** It is an
    engine-assigned identity used as a cross-archive and cross-platform key, not a
    checksum of the name, the name plus NUL, or the payload. The derivation is
