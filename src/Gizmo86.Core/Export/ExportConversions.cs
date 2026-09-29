@@ -1,8 +1,9 @@
 namespace Gizmo86.Core.Export;
 
 // Two vocabularies, deliberately separate. Format* names the file that was written; the
-// conversion ids name how it was produced. An entry can be written as PNG by two different
-// converters, and the two facts are recorded independently rather than one enum doing both jobs.
+// conversion ids name how it was produced. They are recorded independently rather than one enum
+// doing both jobs, so a converter can be re-versioned without the format it happens to emit
+// moving underneath it.
 public static class ExportConversions
 {
     // The written formats, as they appear in ExportArtifact.Format.

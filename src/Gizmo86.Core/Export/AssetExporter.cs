@@ -166,12 +166,11 @@ public static class AssetExporter
     }
 
     // format is passed rather than inferred from conversion: the two vocabularies are
-    // deliberately separate (ExportConversions), and a conversion id says how a file was
-    // produced, not what was written.
-    // alphaDropped is kept because the manifest writes it under schemaVersion 1 and a
-    // versioned reader contract may not lose a field to carry a constant. Nothing sets it any
-    // more: JPEG was the only writer whose format could not carry alpha, so every caller here
-    // passes false and the field is only ever false in a newly written manifest.
+    // deliberately separate (ExportConversions), and Deserialize treats both as free text, so
+    // the pairing would be a writer convention the reader has no way to check.
+    // alphaDropped is kept because the manifest's written field set is frozen, not because a
+    // reader needs it: nothing sets it any more, since JPEG was the only writer whose format
+    // could not carry alpha, so every caller here passes false.
     private static void WriteDecoded(
         string category, string archiveName, string entryName, string crc, string categoryDirectory,
         string fileName, string format, byte[] content, string conversion, bool alphaDropped,

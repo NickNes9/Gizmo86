@@ -38,7 +38,8 @@ public sealed record ExportArtifact(
 
     // Was true only for JPEG, and only when at least one decoded pixel had alpha below 255, so
     // a lossy format's inability to carry transparency was visible in the manifest rather than
-    // discovered later. JPEG is gone and PNG carries alpha, so this is false on every artifact
-    // written from now on. The field stays: it is part of the schemaVersion 1 reader contract,
-    // and a versioned schema does not lose a field to carry a constant.
+    // discovered later. JPEG is gone and PNG carries alpha, so the field now carries a constant
+    // false on every artifact. It stays because the WRITTEN field set is frozen, not because a
+    // reader needs it: the serializer always emits it, ExportManifestJsonTests pins its position
+    // in the bytes, and a manifest omitting it still parses - the bool would default to false.
     bool AlphaDropped);

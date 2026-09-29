@@ -5,6 +5,8 @@ namespace Gizmo86.Core.Export;
 // PNG is this repository's own BCL writer; DDS wraps the game's DXT payload without touching
 // the pixels. There is no third raster format: BMP and JPEG were removed as unwanted, and the
 // one imaging package this project carried, StbImageWriteSharp, existed only to encode them.
+// WriteManifest stays last and defaulted so a caller wanting only previews can pass two
+// positional flags.
 public sealed record ExportOptions(
     bool WritePng,
     bool WriteDds,

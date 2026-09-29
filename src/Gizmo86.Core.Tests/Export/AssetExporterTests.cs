@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Catalog;
@@ -120,6 +121,28 @@ public sealed class AssetExporterTests : IDisposable
 
         var formats = artifacts.Select(a => a.Format).Distinct().OrderBy(f => f, StringComparer.Ordinal).ToList();
         Assert.Equal(new[] { ExportConversions.FormatDds, ExportConversions.FormatPng, ExportConversions.FormatRaw }, formats);
+    }
+
+    [Fact]
+    public void TheExporterExposesExactlyPngAndDds()
+    {
+        // The output-level guard above only sees formats that are written, so a re-added
+        // WriteBmp flag would pass it as long as nothing requested BMP. This pins the shape:
+        // adding an option or a format id is a deliberate edit, not a byproduct of another one.
+        var options = typeof(ExportOptions)
+            .GetProperties()
+            .Select(p => p.Name)
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(new[] { "WriteDds", "WriteManifest", "WritePng" }, options);
+
+        var ids = typeof(ExportConversions)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .OrderBy(v => v, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(new[] { "dds", "gizmo86-dds-1", "gizmo86-image-1", "png", "raw" }, ids);
     }
 
     [Fact]
