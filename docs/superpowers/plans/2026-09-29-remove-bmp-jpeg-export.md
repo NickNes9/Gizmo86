@@ -187,8 +187,8 @@ namespace Gizmo86.Core.Export;
 // Which decoded formats to produce alongside the raw copy. Raw is not a choice: every entry
 // is always written verbatim, and these flags add artifacts to that rather than replacing it.
 // PNG is this repository's own BCL writer; DDS wraps the game's DXT payload without touching
-// the pixels. There is no third raster format: BMP and JPEG were removed as unwanted, and
-// ImageSharp went with them.
+// the pixels. There is no third raster format: BMP and JPEG were removed as unwanted, and the
+// one imaging package this project carried, StbImageWriteSharp, existed only to encode them.
 public sealed record ExportOptions(
     bool WritePng,
     bool WriteDds,
@@ -229,7 +229,7 @@ Expected: **Core compiles clean.** That is this task's green gate, and the first
 Then run `dotnet build Gizmo86.sln -c Release` and diagnose. The solution is still red, in this order:
 
 1. `Gizmo86.Cli` — constructs the old five-flag `ExportOptions`. Task 3.
-2. `Gizmo86.Core.Tests` — the two files Task 4 deletes, plus every `new ExportOptions(...)` call site. Task 4.
+2. `Gizmo86.Core.Tests` — the two files Task 4 deletes, plus every `new ExportOptions(...)` call site and every use of a removed `ExportConversions` constant. Task 4. The measured inventory, which exceeds what the plan originally listed, is `AssetExporterTests.cs` (16, stale arity), `ImageExporterTests.cs` (12), `LiveImageExporterParityTests.cs` (3), `ExportManifestJsonTests.cs` (2, `FormatJpeg`/`Jpeg`), and **`LiveExportTests.cs` (1, stale arity — easy to miss because its name does not suggest it)**. Task 4's brief says to grep for every call site rather than trust a list.
 
 Confirm the failures are exactly those. If Core itself does not compile, or an error names a symbol this task did not remove, report BLOCKED with the file and line rather than fixing it — an unanticipated caller means the plan's inventory was wrong.
 
@@ -345,7 +345,7 @@ Update the class comment so it says what it now proves, and drop the sentence ab
 
 - [ ] **Step 3: Prune the export tests**
 
-`AssetExporterTests.cs`: delete `JpegExportRecordsAlphaDroppedWhenTransparencyExists`. Every other `new ExportOptions(...)` call in the test tree must be updated to the two-flag shape — grep for `new ExportOptions` and fix each.
+`AssetExporterTests.cs` and `LiveExportTests.cs`: delete `JpegExportRecordsAlphaDroppedWhenTransparencyExists`. Every other `new ExportOptions(...)` call in the test tree must be updated to the two-flag shape — grep for `new ExportOptions` and fix **every** hit, not just the ones in the files you were told about; `LiveExportTests.cs` has one and its name gives no hint that it is affected.
 
 `ExportManifestJsonTests.cs`: the third artifact in the expected JSON uses `"format":"jpeg"`, `gizmo86-jpeg-1` and `"alphaDropped":true`. Replace that artifact with a DDS one using `ExportConversions.FormatDds` and `ExportConversions.Dds`, and update the expected JSON string to match. **The point of this fixture is the reader's strictness**, so keep it exercising all three fields including `alphaDropped` — just with a value that is now honest. Verify the expected string byte-for-byte against what the writer produces.
 
