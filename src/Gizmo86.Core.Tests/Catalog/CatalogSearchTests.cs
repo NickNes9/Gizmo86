@@ -1,0 +1,73 @@
+using Gizmo86.Core.Archives;
+using Gizmo86.Core.Catalog;
+
+namespace Gizmo86.Core.Tests.Catalog;
+
+public sealed class CatalogSearchTests : IDisposable
+{
+    private readonly string _data;
+    private readonly IReadOnlyList<ArchiveDiscovery> _catalog;
+
+    public CatalogSearchTests()
+    {
+        _data = Path.Combine(Path.GetTempPath(), "gizmo-search-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_data);
+        WriteArchive("textures.arc",
+            ("quickclaw_body", 0x10),
+            ("quickclaw_claw", 0x11),
+            ("harold_face", 0x12));
+        WriteArchive("fonts.arc", ("systemfont", 0x13));
+        _catalog = GameDataCatalog.Discover(_data);
+    }
+
+    public void Dispose() { if (Directory.Exists(_data)) Directory.Delete(_data, recursive: true); }
+
+    [Fact]
+    public void FindsNamesByCaseInsensitiveSubstring()
+    {
+        var hits = CatalogSearch.Search(_catalog, text: "quickclaw");
+        Assert.Equal(["quickclaw_body", "quickclaw_claw"], hits.Select(e => e.EntryName).ToArray());
+    }
+
+    [Fact]
+    public void AllowsCategoryFilterThatAlsoAcceptsArchiveStem()
+    {
+        // Textures is a category match, fonts is a bare archive-stem match. The category filter
+        // narrows archives, not entries, so all three texture entries come back for "Textures".
+        Assert.Equal(3, CatalogSearch.Search(_catalog, category: "Textures").Count);
+        Assert.Equal(["quickclaw_body", "quickclaw_claw", "harold_face"],
+                     CatalogSearch.Search(_catalog, category: "Textures").Select(e => e.EntryName).ToArray());
+        Assert.Single(CatalogSearch.Search(_catalog, category: "fonts"));
+    }
+
+    [Fact]
+    public void EmptyTextAndCategoryReturnsEverythingInCatalogOrder()
+    {
+        var all = CatalogSearch.Search(_catalog, limit: int.MaxValue);
+        Assert.Equal(4, all.Count);
+        // Discover orders .arc paths with StringComparer.Ordinal, which is case-sensitive, and
+        // 'f' (0x66) sorts before 't' (0x74): fonts.arc comes before textures.arc.
+        Assert.Equal("systemfont", all[0].EntryName);
+        Assert.Equal("harold_face", all[3].EntryName);
+    }
+
+    [Fact]
+    public void AppliesLimitAfterFiltering()
+    {
+        var hit = CatalogSearch.Search(_catalog, text: "quickclaw", limit: 1);
+        Assert.Equal(["quickclaw_body"], hit.Select(e => e.EntryName).ToArray());
+    }
+
+    [Fact]
+    public void NoMatchReturnsEmptyWithoutThrowing()
+        => Assert.Empty(CatalogSearch.Search(_catalog, text: "zzz_nope"));
+
+    private void WriteArchive(string name, params (string EntryName, long Size)[] items)
+    {
+        var payloads = items.ToDictionary(x => x.EntryName, x => new byte[x.Size]);
+        using var destination = File.Create(Path.Combine(_data, name));
+        ArcArchiveWriter.Write(destination,
+            items.Select(x => new ArcWriteEntry(x.EntryName, x.Size, 0, 0)).ToArray(),
+            blockSize: 1, entryName => new MemoryStream(payloads[entryName], writable: false));
+    }
+}
