@@ -235,8 +235,11 @@ Expected: FAIL on `Gizmo86.Core.Tests.ImageExporterTests.PngBytesComeFromTheBclP
 In `ImageExporter.cs`, replace `EncodePng`:
 
 ```csharp
-    // PNG goes to the BCL writer: adaptive per-row filtering with SmallestSize zlib beats
-    // what any general-purpose library emits, and it keeps the format dependency-free.
+    // PNG goes to the BCL writer, which keeps the format dependency-free. Its adaptive
+    // per-row filtering with SmallestSize zlib comes out smaller than a general-purpose
+    // encoder on flat art, which is what game textures are: 64x64 flat measures 157 B here
+    // against 185 B from ImageSharp, and a 4x4 sample 92 B against 114 B. High-entropy
+    // images are the exception and can land a couple of percent larger.
     public static byte[] EncodePng(int width, int height, ReadOnlySpan<byte> rgba)
     {
         CheckPixelCount(width, height, rgba);
