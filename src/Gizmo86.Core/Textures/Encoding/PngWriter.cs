@@ -59,12 +59,13 @@ public static class PngWriter
         WriteChunk(destination, "IHDR", ihdr);
 
         using var compressed = new MemoryStream();
-        // The compression level is an open trade that predates this work and is not settled
-        // here: SmallestSize measured 2.3x slower than CompressionLevel.Optimal for 1.07%
-        // smaller output over the 1,703 textures this tool exports. Both figures, and the
-        // reasoning, are in docs/formats/txfl.md § Encoders. Changing the level changes every
-        // exported PNG byte and every PNG artifact's manifest hash; raw and DDS are unaffected.
-        using (var zlib = new ZLibStream(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
+        // CompressionLevel.Optimal, not SmallestSize. SmallestSize measured 2.3x slower for
+        // 1.07% smaller output over the 1,703 textures this tool exports, and PNG is written
+        // here to be *read* - by the editor's preview pane and by a human in an image viewer -
+        // not to be shipped as a compressed asset. Paying 2.3x the time for 1% is the wrong
+        // trade for that purpose. The adaptive per-row filtering above does most of the size
+        // work either way; the measurements behind this are in docs/formats/txfl.md.
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
             zlib.Write(filtered);
         // GetBuffer avoids the ToArray copy; the stream must be left open above for this.
         WriteChunk(destination, "IDAT", compressed.GetBuffer().AsSpan(0, (int)compressed.Length));
