@@ -5,10 +5,11 @@ namespace Gizmo86.Core.Textures.Encoding;
 public static class ImageExporter
 {
     // PNG goes to the BCL writer, which keeps the format dependency-free. Its adaptive
-    // per-row filtering with SmallestSize zlib comes out smaller than a general-purpose
-    // encoder on flat art, which is what game textures are: 64x64 flat measures 157 B here
-    // against 185 B from ImageSharp, and a 4x4 sample 92 B against 114 B. High-entropy
-    // images are the exception and can land a couple of percent larger.
+    // per-row filtering with SmallestSize zlib squeezes low-entropy images hard: a 64x64
+    // buffer of one constant colour encodes to 157 B and a 4x4 one to 78 B, from 16,384 and
+    // 64 B of RGBA. SmallestSize costs about 3.3x Optimal on the zlib pass alone to gain
+    // 1.07% over the 1,703 textures this tool exports; both figures are measured in
+    // docs/formats/txfl.md.
     public static byte[] EncodePng(int width, int height, ReadOnlySpan<byte> rgba)
     {
         CheckPixelCount(width, height, rgba);
