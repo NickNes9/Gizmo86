@@ -373,6 +373,58 @@ alpha byte, so a translucent pixel written to one comes back fully opaque, and
 this project no longer writes bitmaps at all. The repeatable in-game check this
 project reserves for every asset type has not been run for these two files.
 
+## The four non-archives are exported, and what that costs the manifest
+
+`gizmo86 export` used to write 16,322 raw files and silently drop all four of
+`brush.arc`, `Splash.arc`, `damp.arc` and `fade.arc`. The exporter kept only
+discoveries with a non-null category, and `GameDataCatalog` can only produce a
+category by reading an archive's entry table — which is exactly what these four
+files do not have. The filter worked as written; the filter was wrong about what
+the data directory holds, and the four files it lost are the ones a person opens
+the tool to see.
+
+They are now copied whole — never parsed as an archive, never decoded, never
+re-encoded — and filed under one category, **`Images`**. One category rather than
+one per format, on the "where the game uses the file" reading of a category: all
+four are standalone display images the game loads by name, so one name for the
+same thing beats two nearly empty directories.
+
+A whole-game raw export is therefore **16,326** artifacts, not 16,322. Measured
+2026-09-30 against the installed `D:\Games\Pitfall - TLE`, read only: each of
+the four written files is SHA-256 identical to the install, and each `storedCrc`
+below is the CRC-32/ISO-HDLC of those same bytes.
+
+| | `brush.arc` | `Splash.arc` | `damp.arc` | `fade.arc` |
+| --- | --- | --- | --- | --- |
+| Bytes | 12,342 | 786,486 | 16,428 | 16,428 |
+| Format | 24-bit `BI_RGB` BMP, 64x64 | 24-bit `BI_RGB` BMP, 512x512 | 8-bit Targa 2.0, 128x128 | 8-bit Targa 2.0, 128x128 |
+| SHA-256, first 16 hex | `78947ae35cdf2f1d` | `bcb4f821d1f3972d` | `924b04f7ff3ff3ba` | `65efb843f2ce4c8e` |
+| `storedCrc` | `606C50FD` | `CEF57ABF` | `55ECD355` | `AA4E8564` |
+
+The four `storedCrc` values were confirmed against an independent `zlib.crc32`
+and not only against this repository's own implementation, because a value in
+that column is read as an archive's.
+
+**`storedCrc` on a non-archive artifact is the file's own CRC-32, and a reader
+has to know that.** A non-archive has no entry table and so no stored CRC. The
+column is `string`, not `string?`, and `Deserialize` refuses anything that is not
+8 uppercase hex, so `null` is not reachable without a schema change — which the
+manifest's own versioning treats as a separate, deliberate decision, not
+something to slip in while adding a file. What goes in is therefore the CRC-32 of
+the copied file's whole content: a measurement of the copy, not a stand-in for an
+archive's field. **Do not compare it against an archive's entry table.** The file
+is its own archive — `archive` and `entryName` are both the file's own name, and
+`conversion` is `null` because the bytes were copied rather than converted.
+
+**A file that is neither a readable archive nor one of these four is still
+dropped.** The category is keyed by file name
+(`AssetCategory.ForStandaloneImageFileName`), not sniffed, so a corrupt `.arc`
+cannot come back as a raw copy under an invented category. Name-keyed because an
+`.arc` opens with a little-endian entry count and no leading bytes rule out a
+file that merely begins `BM`; a recogniser that can tell these four apart belongs
+with the codecs that read them, which is where the missing `AssetFormatDetector`
+BMP and Targa cases [above](#the-games-own-bmps) already say it belongs.
+
 ## Reading an export manifest is a trust boundary
 
 `gizmo86 export` writes a `manifest.json` beside the mirror layout, and reading it

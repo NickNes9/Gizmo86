@@ -31,13 +31,22 @@ public static class AssetExporter
         // `export --category Movies` fail as "not found", left a whole-game export one directory
         // short of the categories it can actually name, and made the "catalog holds" list below
         // undercount itself. An empty archive contributes no artifacts, so nothing else moves.
-        var readable = discoveries.Where(d => d.Category is not null).ToArray();
+        //
+        // A file the catalog could not read as an archive gets a second chance, because the data
+        // directory holds four images that are not archives and the filter dropped them: a
+        // whole-game raw export wrote 16,322 files and none of those four were among them, which
+        // lost the files a person opens the tool to see. A file that is neither a readable archive
+        // nor one of the four still resolves to no category, so a directory of unreadable bytes is
+        // still refused below rather than turned into a directory of raw copies.
+        var readable = discoveries.Where(d => CategoryOf(d) is not null).ToArray();
         var selected = readable
             .Where(d => category is null || MatchesCategory(d, category))
             .ToArray();
         if (selected.Length == 0)
         {
-            string known = string.Join(", ", readable.Select(d => d.Category).Order(StringComparer.Ordinal));
+            // Distinct because the sentence is a list of names a caller can pass to --category,
+            // and four files sharing the Images category would otherwise print it four times.
+            string known = string.Join(", ", readable.Select(d => CategoryOf(d)).Distinct().Order(StringComparer.Ordinal));
             throw new ArgumentException(category is null
                 ? $"No readable archives were found in {dataDirectory}."
                 : $"Category '{category}' not found. The catalog holds: {known}.", nameof(category));
@@ -49,9 +58,23 @@ public static class AssetExporter
 
         foreach (ArchiveDiscovery discovery in selected)
         {
-            string categoryName = discovery.Category!;
+            string categoryName = CategoryOf(discovery)!;
             string categoryDirectory = Path.Combine(outputDirectory, categoryName);
             Directory.CreateDirectory(categoryDirectory);
+
+            // A null category on a discovery that got past the filter means AssetCategory named
+            // the file, so it is one of the four that is not an archive. There is no entry table
+            // to read and no ArcArchiveReader that would accept a bitmap, so the file is its own
+            // payload and the whole of it is copied.
+            if (discovery.Category is null)
+            {
+                if (entryName is not null && !string.Equals(discovery.Archive, entryName, StringComparison.Ordinal))
+                    continue;
+                matchedEntry = true;
+                ExportWholeFile(Path.Combine(dataDirectory, discovery.Archive), categoryName,
+                    discovery.Archive, categoryDirectory, artifacts);
+                continue;
+            }
 
             // Per category directory, not per run: two categories may each hold an entry
             // called "readme", and neither is a collision with the other. One shared set
@@ -88,13 +111,20 @@ public static class AssetExporter
         return artifacts;
     }
 
+    // The category a discovery is filed under: the one the catalog read out of the archive table,
+    // or, for a file that is not an archive, the one AssetCategory names it by. Null means the
+    // file is neither, and the filter above has already refused it.
+    private static string? CategoryOf(ArchiveDiscovery discovery)
+        => discovery.Category ?? AssetCategory.ForStandaloneImageFileName(discovery.Archive);
+
     // A caller may name a category canonically ("Textures"), by the archive file ("textures.arc"),
     // or by the bare eight-character stem the game actually uses ("characte", which maps to
     // "Characters"). The stem is not derivable from the category, so it is a third accepted
     // spelling rather than a special case: without it the truncated names the game's own
-    // archives carry would be unaddressable.
+    // archives carry would be unaddressable. The same three spellings reach the four standalone
+    // images, because the first clause asks for a category and they have one.
     private static bool MatchesCategory(ArchiveDiscovery discovery, string category)
-        => string.Equals(discovery.Category, category, StringComparison.OrdinalIgnoreCase)
+        => string.Equals(CategoryOf(discovery), category, StringComparison.OrdinalIgnoreCase)
         || string.Equals(discovery.Archive, category, StringComparison.OrdinalIgnoreCase)
         || string.Equals(Path.GetFileNameWithoutExtension(discovery.Archive), category, StringComparison.OrdinalIgnoreCase);
 
@@ -163,6 +193,50 @@ public static class AssetExporter
                 note?.Invoke($"SKIP dds {category}/{entry.Name}: {error.Message}");
             }
         }
+    }
+
+    // The file's own bytes are the whole payload, so they are copied rather than decoded. Nothing
+    // is re-encoded on the way: a bitmap or a Targa that came back out of an encoder would be a
+    // different file from the one the game ships, and this path has no codec to do it with
+    // anyway. Read whole because the four files are 12,342 to 786,486 bytes as installed, and
+    // because the size, the SHA-256 and the CRC-32 then all describe one buffer instead of three
+    // passes over the file.
+    //
+    // No name resolution here, unlike the entry loop: the name came from a directory listing and
+    // a directory cannot hold two files under one name.
+    private static void ExportWholeFile(
+        string sourcePath, string category, string fileName, string categoryDirectory,
+        List<ExportArtifact> artifacts)
+    {
+        byte[] bytes = File.ReadAllBytes(sourcePath);
+        File.WriteAllBytes(Path.Combine(categoryDirectory, fileName), bytes);
+
+        // The file is its own archive and its own entry: the bytes came from fileName, and the
+        // only name that file has is fileName. storedCrc is the one field with nothing honest to
+        // put in it - a non-archive has no entry table and so no stored CRC - and the column is
+        // neither nullable nor readable without eight uppercase hex. What goes there is therefore
+        // the CRC-32 of the file's own bytes, which is a measurement of the copy rather than a
+        // stand-in for an archive's, and ExportArtifact.StoredCrc says so for a reader.
+        artifacts.Add(new ExportArtifact(category, fileName, fileName, ExportConversions.FormatRaw,
+            Relative(category, fileName), bytes.Length,
+            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
+            Crc32(bytes).ToString("X8"), null, false));
+    }
+
+    // Reflected CRC-32 over polynomial 0xEDB88320, initial and final complement 0xFFFFFFFF: the
+    // CRC-32/ISO-HDLC that PNG chunks and zip both use. Written out rather than borrowed from
+    // PngWriter, whose copy folds a running value across the parts of one PNG chunk and never
+    // complements, so it is not a whole-file digest.
+    private static uint Crc32(ReadOnlySpan<byte> data)
+    {
+        uint value = 0xFFFFFFFF;
+        foreach (byte b in data)
+        {
+            value ^= b;
+            for (int bit = 0; bit < 8; bit++)
+                value = (value & 1) != 0 ? (value >> 1) ^ 0xEDB88320u : value >> 1;
+        }
+        return value ^ 0xFFFFFFFF;
     }
 
     // format is passed rather than inferred from conversion: the two vocabularies are

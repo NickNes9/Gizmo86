@@ -1,5 +1,7 @@
+using System.Buffers.Binary;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Catalog;
 using Gizmo86.Core.Export;
@@ -32,8 +34,10 @@ public sealed class AssetExporterTests : IDisposable
     // The category the empty archive is filed under, read back out of the catalog rather than
     // written here: the name comes from AssetCategory's table, and hardcoding "Movies" would make
     // the tests below fail (or worse, pass for the wrong reason) if that table ever changes.
+    // "Read without a note" is what separates it from a file the catalog could not read: one of
+    // those also holds no entries, and it holds none because it is not an archive at all.
     private string EmptyCategory => GameDataCatalog.Discover(_data)
-        .Single(d => d.Entries.Count == 0).Category!;
+        .Single(d => d.Note is null && d.Entries.Count == 0).Category!;
 
     private static byte[] Txfl(int w, int h, bool writeAlpha)
     {
@@ -258,14 +262,21 @@ public sealed class AssetExporterTests : IDisposable
     public void TheUnknownCategoryMessageNamesEveryCategoryIncludingTheEmptyOne()
     {
         const string prefix = "Category 'nosuchcategory' not found. The catalog holds: ";
+        // Written before the export, because the message is built from the directory the export
+        // read and the expectation is a second scan of the same one.
+        WriteTheFourNonArchiveImages();
         var error = Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out,
             new ExportOptions(false, false), category: "nosuchcategory"));
 
         // The whole list, not a prefix of it: this is the sentence a user reads to learn what the
         // tool can export, so an archive that was dropped from it is a category they cannot name.
+        // Distinct, because the sentence is a list of names a caller can pass to --category and the
+        // four non-archive images share one: printing it once per file would say "Images" four
+        // times and read as four categories.
         string expected = string.Join(", ", GameDataCatalog.Discover(_data)
-            .Where(d => d.Category is not null)
-            .Select(d => d.Category)
+            .Select(d => d.Category ?? AssetCategory.ForStandaloneImageFileName(d.Archive))
+            .OfType<string>()
+            .Distinct()
             .Order(StringComparer.Ordinal));
         Assert.StartsWith(prefix, error.Message);
         // ArgumentException appends "(Parameter 'category')" to Message, so the list ends there
@@ -304,6 +315,106 @@ public sealed class AssetExporterTests : IDisposable
         Assert.False(Directory.Exists(junkOut));
     }
 
+    [Fact]
+    public void TheGamesFourNonArchiveImagesLandInAnUnfilteredExport()
+    {
+        // The data directory holds four files that are not archives: brush.arc and Splash.arc are
+        // 24-bit BMPs, damp.arc and fade.arc are 8-bit Targa 2.0. The catalog cannot read them as
+        // archives, so it gives them no category, and the exporter's category filter dropped them:
+        // a whole-game raw export wrote 16,322 files and none of these four were among them. All
+        // four are pinned here rather than only the two BMPs, because the other two are a
+        // different format and the point of the test is that neither format is lost.
+        WriteTheFourNonArchiveImages();
+
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false));
+
+        // Ordinal, so "Splash.arc" sorts ahead of the three lower-case names.
+        Assert.Equal(["Splash.arc", "brush.arc", "damp.arc", "fade.arc"],
+            artifacts.Where(a => a.Category == "Images")
+                     .Select(a => a.Archive)
+                     .Order(StringComparer.Ordinal)
+                     .ToArray());
+    }
+
+    [Fact]
+    public void ANonArchiveImageIsCopiedByteForByteAndNothingIsDecodedFromIt()
+    {
+        WriteTheFourNonArchiveImages();
+        // PNG and DDS both requested: an image has no TXFL header, so anything that tried to
+        // decode these would either fail the run or leave a note. Neither is acceptable, and
+        // neither is possible - the copy is the whole of what this path knows how to do.
+        var notes = new List<string>();
+
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, WriteDds: true),
+            category: "Images", note: notes.Add);
+
+        Assert.Empty(notes);
+        Assert.Equal(4, artifacts.Count);
+        Assert.All(artifacts, a => Assert.Equal(ExportConversions.FormatRaw, a.Format));
+        Assert.All(artifacts, a => Assert.Null(a.Conversion));
+        Assert.All(artifacts, a => Assert.False(a.AlphaDropped));
+
+        var brush = Assert.Single(artifacts, a => a.Archive == "brush.arc");
+        // The file is its own archive and its own entry: the bytes came from brush.arc, and the
+        // only name that file has is brush.arc.
+        Assert.Equal("brush.arc", brush.EntryName);
+        Assert.Equal("Images/brush.arc", brush.RelativePath);
+        Assert.Equal("Images", brush.Category);
+
+        byte[] source = File.ReadAllBytes(Path.Combine(_data, "brush.arc"));
+        byte[] written = File.ReadAllBytes(Path.Combine(_out, "Images", "brush.arc"));
+        Assert.Equal(source, written);                       // verbatim: no re-encode of any kind
+        Assert.Equal(source.Length, brush.Size);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(source)).ToLowerInvariant(), brush.Sha256);
+    }
+
+    [Fact]
+    public void ANonArchiveImageCrcIsTheFilesOwnCrcNotAnArchiveStoredCrc()
+    {
+        // A non-archive has no entry table, so the archive CRC the column normally carries does
+        // not exist for it. The column is not nullable and the manifest's reader gate requires
+        // eight uppercase hex, so what goes there is the CRC-32 of the file's own bytes. It is
+        // pinned here because a value in that column is read as an archive's, and the only thing
+        // that stops it being mistaken for one is that it is a CRC of the file, not of an entry.
+        WriteTheFourNonArchiveImages();
+
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false),
+            category: "Images");
+
+        foreach (var artifact in artifacts)
+        {
+            byte[] source = File.ReadAllBytes(Path.Combine(_data, artifact.Archive));
+            Assert.Equal(StandardCrc32(source).ToString("X8"), artifact.StoredCrc);
+        }
+    }
+
+    [Fact]
+    public void TheCrcTheNonArchiveColumnCarriesIsTheStandardCrc32()
+    {
+        // "CRC-32" on its own names more than one algorithm, and this column is read as an
+        // archive's. The published check vector for CRC-32/ISO-HDLC is what makes the value below
+        // the standard one rather than merely a consistent one.
+        Assert.Equal(0xCBF43926u, StandardCrc32("123456789"u8.ToArray()));
+    }
+
+    [Fact]
+    public void AFileThatIsNeitherAnArchiveNorAGameImageIsStillSkipped()
+    {
+        // The other side of the same boundary. The four images are named in AssetCategory, so they
+        // can be filed; this file is not, so it has no category to file it under and it is dropped
+        // exactly as before. Copying every unreadable .arc would turn a corrupt archive into a
+        // raw file with a made-up category and no note, which is the one outcome worse than
+        // losing it: a whole-game export that quietly claims to have preserved everything.
+        WriteNonArchive("junk.arc", [0x01, 0x02, 0x03, 0x04, 0x05]);
+
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false));
+
+        Assert.DoesNotContain(artifacts, a => a.Archive == "junk.arc");
+        Assert.Equal(2, artifacts.Count);   // the fixture's two archives, one entry each
+        Assert.False(File.Exists(Path.Combine(_out, "junk.arc")));
+        Assert.False(Directory.Exists(Path.Combine(_out, "junk")));
+    }
+
     // fixture helpers -------------------------------------------------------------
 
     // Save emits the exact wire header, so a probe that is "a header Parse accepts, with a body
@@ -323,6 +434,73 @@ public sealed class AssetExporterTests : IDisposable
         ArcArchiveWriter.Write(destination,
             items.Select(x => new ArcWriteEntry(x.EntryName, x.Payload.Length, x.Crc, 0)).ToArray(),
             blockSize: 1, entryName => new MemoryStream(items.Single(x => x.EntryName == entryName).Payload, writable: false));
+    }
+
+    // The exporter's four non-archive files, at 2x2 so the fixture stays small. The category comes
+    // from the file name, so the bytes are not what makes them land - these builders exist so the
+    // fixture is not a lie about what the four names mean, and so a future recogniser that reads
+    // the leading bytes still classifies them as the shapes they claim to be.
+    private void WriteTheFourNonArchiveImages()
+    {
+        WriteNonArchive("brush.arc", Bmp24(2, 2));
+        WriteNonArchive("Splash.arc", Bmp24(2, 2));
+        WriteNonArchive("damp.arc", Targa8(2, 2));
+        WriteNonArchive("fade.arc", Targa8(2, 2));
+    }
+
+    private void WriteNonArchive(string name, byte[] content)
+        => File.WriteAllBytes(Path.Combine(_data, name), content);
+
+    // 14-byte file header, 40-byte BITMAPINFOHEADER, then the rows, each padded up to a four-byte
+    // boundary as a BMP requires, so the pixel offset is 54 and the rows begin where the header
+    // ends. Brush and Splash are BI_RGB and uncompressed, so the header says so.
+    private static byte[] Bmp24(int width, int height)
+    {
+        int rowBytes = (width * 3 + 3) & ~3;
+        int pixelBytes = rowBytes * height;
+        var bytes = new byte[14 + 40 + pixelBytes];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(2), bytes.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(10), 14 + 40);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(14), 40);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(18), width);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(22), height);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(26), 1);      // planes
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(28), 24);     // bits per pixel
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(30), 0);       // BI_RGB
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(34), pixelBytes);
+        return bytes;
+    }
+
+    // 18-byte header, the rows, then a footer carrying the 16-byte TRUEVISION-XFILE. signature,
+    // which lands at length-18 - the same offset it is at in both damp.arc and fade.arc as
+    // installed, and it is absent from brush.arc and Splash.arc. The signature, not the .arc
+    // extension, is what tells these two apart.
+    private static byte[] Targa8(int width, int height)
+    {
+        var bytes = new byte[18 + width * height + 26];
+        bytes[2] = 2;                                                       // uncompressed true-colour
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(12), (ushort)width);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(14), (ushort)height);
+        bytes[16] = 8;                                                      // bits per pixel
+        Encoding.ASCII.GetBytes("TRUEVISION-XFILE.").CopyTo(bytes, bytes.Length - 18);
+        return bytes;
+    }
+
+    // Reflected CRC-32 over 0xEDB88320 with the initial and final complement, written out here
+    // rather than shared with the exporter. Sharing it would make the comparison below true by
+    // construction; the published check vector is what makes it a comparison.
+    private static uint StandardCrc32(byte[] data)
+    {
+        uint value = 0xFFFFFFFF;
+        foreach (byte b in data)
+        {
+            value ^= b;
+            for (int bit = 0; bit < 8; bit++)
+                value = (value & 1) != 0 ? (value >> 1) ^ 0xEDB88320u : value >> 1;
+        }
+        return value ^ 0xFFFFFFFF;
     }
 
     private static byte[] byte2(byte b) => new[] { b, b };

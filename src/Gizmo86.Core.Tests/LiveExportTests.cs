@@ -11,6 +11,10 @@ public sealed class LiveExportTests
     [GameFact]
     public void CatalogCoversAllSixteenCategoriesAndSkipsTheImages()
     {
+        // The catalog reads the archive table, so a file that is not an archive has no category to
+        // give it and is reported with a note instead. That is still what it does, and it is not
+        // the exporter: AssetExporter names these four by file and files them under "Images", so
+        // no category in this list is a category a file cannot be exported under.
         var fixture = GameFixture.Discover();
         var dataDirectory = Path.Combine(fixture.Root!, "Game", "data");
         var discoveries = GameDataCatalog.Discover(dataDirectory);
@@ -64,6 +68,47 @@ public sealed class LiveExportTests
             var texture = TxflCodec.Decode(rawBytes);
             Assert.Equal((texture.Header.Width, texture.Header.Height), (w, h));
             Assert.Equal(texture.Rgba32, decoded);
+        }
+        finally
+        {
+            if (Directory.Exists(outDirectory)) Directory.Delete(outDirectory, recursive: true);
+        }
+    }
+
+    [GameFact]
+    public void TheFourNonArchiveImagesExportByteIdenticalToTheInstall()
+    {
+        // The data-loss case, against the real files. All four are copies, so SHA-256 against the
+        // install is the whole check: any re-encode, any truncation, any decode on the way out
+        // changes it. Read-only on the install throughout - the exporter is handed the data
+        // directory and opens it for reading, and every byte it writes lands under the temp root.
+        var fixture = GameFixture.Discover();
+        var dataDirectory = Path.Combine(fixture.Root!, "Game", "data");
+        string outDirectory = Path.Combine(Path.GetTempPath(), "gizmo-live-images-" + Guid.NewGuid().ToString("N"));
+        string[] images = ["brush.arc", "Splash.arc", "damp.arc", "fade.arc"];
+        try
+        {
+            var artifacts = AssetExporter.Export(dataDirectory, outDirectory,
+                new ExportOptions(WritePng: false, WriteDds: false), category: AssetCategory.ImagesCategory);
+
+            Assert.Equal(images.Length, artifacts.Count);
+            Assert.All(artifacts, a => Assert.Equal(ExportConversions.FormatRaw, a.Format));
+            Assert.All(artifacts, a => Assert.Null(a.Conversion));
+
+            foreach (string image in images)
+            {
+                var artifact = Assert.Single(artifacts, a => a.Archive == image);
+                string installed = Path.Combine(dataDirectory, image);
+                byte[] source = File.ReadAllBytes(installed);
+                byte[] written = File.ReadAllBytes(Path.Combine(outDirectory, artifact.RelativePath));
+
+                Assert.Equal(source, written);
+                Assert.Equal(source.Length, artifact.Size);
+                Assert.Equal(Convert.ToHexString(SHA256.HashData(source)).ToLowerInvariant(), artifact.Sha256);
+                // The file is filed under its own name, extension and all: nothing here decodes
+                // it, so there is nothing that would rename it.
+                Assert.Equal($"{AssetCategory.ImagesCategory}/{image}", artifact.RelativePath);
+            }
         }
         finally
         {

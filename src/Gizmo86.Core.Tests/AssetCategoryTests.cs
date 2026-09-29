@@ -54,7 +54,48 @@ public class AssetCategoryTests
     [InlineData(null)]
     public void DoesNotInventACategoryForSomethingThatIsNotAnArchive(string? fileName)
     {
+        // The four .arc images are not archives, so this table must not claim them: it maps
+        // archive file names to the category the archive holds, and there is no table to read.
+        // They are filed under Images by ForStandaloneImageFileName below instead, and the
+        // catalog still reports no category for any of them.
         Assert.Null(AssetCategory.ForArchiveFileName(fileName));
+    }
+
+    [Theory]
+    [InlineData("brush.arc")]
+    [InlineData("Splash.arc")]
+    [InlineData("SPLASH.ARC")]
+    [InlineData("damp.arc")]
+    [InlineData("fade.arc")]
+    [InlineData("brush")]        // bare stem, as ForArchiveFileName accepts
+    public void FilesTheDataDirectoryHoldsThatAreNotArchivesGetTheImagesCategory(string fileName)
+    {
+        Assert.Equal(AssetCategory.ImagesCategory, AssetCategory.ForStandaloneImageFileName(fileName));
+    }
+
+    [Theory]
+    [InlineData("textures.arc")]
+    [InlineData("textures")]
+    [InlineData("junk.arc")]
+    [InlineData("index.ind")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void NothingElseInTheDataDirectoryIsAStandaloneImage(string? fileName)
+    {
+        // The bound on the table above. Widened to every .arc the catalog could not read, a
+        // corrupt archive would come back as a raw copy under a category, indistinguishable from
+        // a file the game ships.
+        Assert.Null(AssetCategory.ForStandaloneImageFileName(fileName));
+    }
+
+    [Fact]
+    public void TheImagesCategoryIsNotOneOfTheSixteenArchiveCategories()
+    {
+        // "Images" is filed by name, not by archive, so it is deliberately outside the table the
+        // other sixteen come from: ArchiveFileNameFor must not invent an archive for it.
+        Assert.Equal("Images", AssetCategory.ImagesCategory);
+        Assert.Null(AssetCategory.ArchiveFileNameFor(AssetCategory.ImagesCategory));
+        Assert.DoesNotContain(AssetCategory.All, pair => pair.Name == AssetCategory.ImagesCategory);
     }
 
     [Fact]

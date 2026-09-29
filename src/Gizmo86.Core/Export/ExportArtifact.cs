@@ -30,6 +30,12 @@ public sealed record ExportArtifact(
 
     // The archive entry's stored CRC, 8 uppercase hex, kept for identity only. It is never
     // resolved to a name and never a substitute for Sha256.
+    //
+    // An artifact copied from a file that is not an archive has no entry table and so no stored
+    // CRC, and the column is not nullable, so those artifacts carry the CRC-32 of the copied
+    // file's own bytes instead - CRC-32/ISO-HDLC over the whole file, not an archive's field. A
+    // reader must not compare it against an archive's entry table: the file is the archive it
+    // came from, and the value is a checksum of the file rather than of an entry within one.
     string StoredCrc,
 
     // The conversion that produced this file, or null when the archive bytes were copied raw.
