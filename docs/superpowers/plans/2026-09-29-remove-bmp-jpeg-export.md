@@ -70,9 +70,13 @@ Add to `PngWriterTests`:
     {
         // The argument contract has to survive the move, and the height case matters
         // separately from the width case: ValidateArguments picks which of the two to name
-        // in ParamName, and only the width half is covered elsewhere in this file.
-        Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.Encode(0, 4, new byte[16]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.Encode(4, 0, new byte[16]));
+        // in ParamName, and only the width half is covered elsewhere in this file. The
+        // ParamName is asserted, not just the exception type: Assert.Throws<T> matches the
+        // type only, so without it a ValidateArguments that always named "width" would pass.
+        var width = Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.Encode(0, 4, new byte[16]));
+        Assert.Equal("width", width.ParamName);
+        var height = Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.Encode(4, 0, new byte[16]));
+        Assert.Equal("height", height.ParamName);
         Assert.Throws<ArgumentException>(() => PngWriter.Encode(4, 4, new byte[15]));
     }
 ```
@@ -124,7 +128,7 @@ Expected: the solution does **not** compile, and it is not a single-task fixable
 
 Your check is therefore: **every error is `CS0103: The name 'ImageExporter' does not exist`, and every one of them is either in `AssetExporter.cs` or in one of the two test files.** If any error names a different missing symbol, or appears in a file outside those three, you have found a caller this task did not anticipate — stop and report BLOCKED with the file and line.
 
-Expect roughly 18 errors in total: 3 in `AssetExporter.cs` (the BMP and JPEG branches) and 15 in the two test files. **The two test files will not appear in a build at all**, because their project is downstream of the red Core project — so get their count from `git grep -c ImageExporter -- src/Gizmo86.Core.Tests/`, and label it as a grep count rather than a build result. Do not present a grep count as a build tally.
+Expect roughly 18 errors in total: 3 in `AssetExporter.cs` (the BMP and JPEG branches) and 15 in the two test files. **The two test files will not appear in a build at all**, because their project is downstream of the red Core project — so get their count from `git grep -n ImageExporter -- src/Gizmo86.Core.Tests/ | Measure-Object -Line`, and label it as a grep count rather than a build result. Do not present a grep count as a build tally. (That grep also matches the class declaration and comment lines, so subtract them rather than quoting its raw total.)
 
 You cannot run the test suite this task, so you cannot demonstrate the new `PngWriterTests` facts passing in-tree. Prove them another way — a scratch copy of the sources outside the repo is acceptable — and record the evidence in your report. The green gate for the suite is Task 4.
 
