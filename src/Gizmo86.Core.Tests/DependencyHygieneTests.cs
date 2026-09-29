@@ -85,6 +85,8 @@ public sealed class DependencyHygieneTests
     private static IEnumerable<string> EnumerateSources(string root) =>
         EnumerateFiles(root, "*.cs");
 
+    // bin/obj hold restored copies of the old assets, .git is not a work tree, and the rest
+    // are scratch or output directories, so a pruned walk is both correct and fast.
     private static IEnumerable<string> EnumerateFiles(string root, string pattern)
     {
         string[] skipped = { "bin", "obj", ".git", ".superpowers", "artifacts", "TestResults", "docs" };
