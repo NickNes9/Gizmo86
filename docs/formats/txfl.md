@@ -227,6 +227,7 @@ gizmo86 texture info <file>
 gizmo86 texture decode <file> <out.rgba> [<out.ppm>]
 gizmo86 texture export <file> <out.png>
 gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> [--no-alpha]
+gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,jpeg,bmp,dds] [--no-manifest] [--dry-run] [--search <text>]
 ```
 
 - `info` prints the dimensions, the format id in hex and by name, `subFormat`,
@@ -250,6 +251,35 @@ gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> 
   deliberately.
 - Encode always writes a canonical header: `subFormat` 0, `flags` 0 with the mip
   bit clear, `mipmaps` 0, and zeros in both reserved blocks.
+
+## Decoded outputs
+
+`gizmo86 export` writes the raw archive bytes for every entry, always, and adds
+decoded artifacts beside them for whichever of `png`, `jpeg`, `bmp` and `dds`
+`--formats` names. Raw is not a format choice: it is the archive's own block, so a
+decoded artifact is a convenience next to it, never a replacement for it.
+
+- **PNG and BMP** are re-encoded from the decoded RGBA by ImageSharp (`ImageExporter`,
+  converter id `gizmo86-image-1`). PNG is lossless, so an exported PNG holds exactly
+  the pixels the codec decoded.
+- **JPEG** (`gizmo86-jpeg-1`) flattens alpha onto black, and the manifest's
+  `alphaDropped` is set only when at least one decoded pixel had alpha below 255.
+- **DDS** (`gizmo86-dds-1`) is a passthrough, not an encode: for a non-mipmapped
+  DXT1 or DXT3 texture the `TXFL` block body is carried verbatim after a
+  128-byte header, so no transcoding happens in either direction. See
+  [dds.md](dds.md) for the layout and the caveats.
+
+Every other texture is skipped for DDS with a note, never an error: 892 of the
+1,703 entries in a `--formats raw,dds` export over `textures.arc`, being 746
+BytePalette, 136 mipmapped, and 10 RGBA32. That leaves **811 exported `.dds` —
+795 DXT1 and 16 DXT3**. The 16 DXT3 are `a_dr_a02b_sky_bkground`,
+`book_map_icon_normal_inside`, `book_overlay_null`, `bt_nightsky_bkground`, the ten
+`harry_run_01`..`harry_run_10`, `wall_stone_brace`, and `___null`.
+
+**Exporting a `.dds` is not evidence that a viewer accepts it.** The 811 headers
+parse clean against the layout in [dds.md](dds.md) and every payload is byte-identical
+to the raw block, but none has been opened in an external viewer. That check needs a
+human and is still outstanding.
 
 ## Unresolved fields
 
