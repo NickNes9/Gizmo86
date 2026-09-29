@@ -137,7 +137,84 @@ public sealed class AssetExporterTests : IDisposable
         Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false), category: "Textures", entryName: "missing"));
     }
 
+    [Fact]
+    public void EntryNameFilterRequiresCategory()
+    {
+        // The entry name is matched inside a category directory, so a bare entry filter has no
+        // directory to search. Refused before the catalog is read, so nothing is written.
+        Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false), entryName: "quickclaw_body"));
+        Assert.False(Directory.Exists(_out));
+    }
+
+    [Fact]
+    public void DdsExportWritesDdsArtifactForDxtTexture()
+    {
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, WriteDds: true),
+            category: "Textures");
+        var dds = Assert.Single(artifacts, a => a.Format == ExportConversions.FormatDds);
+        Assert.Equal(ExportConversions.Dds, dds.Conversion);
+        Assert.Equal("Textures/quickclaw_body.dds", dds.RelativePath);
+        Assert.False(dds.AlphaDropped);
+
+        byte[] written = File.ReadAllBytes(Path.Combine(_out, "Textures", "quickclaw_body.dds"));
+        // The "DDS " magic, then the 128-byte header the writer emits, then the TXFL DXT1 body
+        // verbatim: 8x8 is four blocks of eight bytes. Passthrough, so no re-encoding is possible.
+        Assert.Equal(new byte[] { 0x44, 0x44, 0x53, 0x20 }, written.Take(4));
+        Assert.Equal(128 + 8 * 8 / 2, written.Length);
+    }
+
+    [Fact]
+    public void DdsExportNotesNonDxtAndMipmapped()
+    {
+        // Both skip notes are decided from header fields alone, so the payloads behind them are
+        // never read: a zero body is enough to reach the guard, and nothing here can be
+        // mistaken for a real texture.
+        WriteArchive("probe.arc",
+            ("rgba_probe", TxflBytes(new TxflHeader("rgba_probe", TxflPixelFormat.Rgba32, 4, 4, 0, 0, 0),
+                new byte[4 * 4 * 4]), 1u),
+            ("mip_probe", TxflBytes(new TxflHeader("mip_probe", TxflPixelFormat.Dxt1, 8, 8, 0, 0x20, 1),
+                new byte[8 * 8 / 2]), 2u));
+        var notes = new List<string>();
+        // "probe" is neither a canonical category nor an archive file name; it matches the stem,
+        // the same third clause the "characte" test above pins.
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, WriteDds: true),
+            category: "probe", note: notes.Add);
+        Assert.Equal(2, artifacts.Count);   // raw only: neither probe produced a .dds
+        Assert.All(artifacts, a => Assert.Equal(ExportConversions.FormatRaw, a.Format));
+        Assert.Contains(notes, n => n.Contains("SKIP dds probe/rgba_probe") && n.Contains("Rgba32") && n.Contains("PNG only"));
+        Assert.Contains(notes, n => n.Contains("SKIP dds probe/mip_probe") && n.Contains("mipmapped"));
+    }
+
+    [Fact]
+    public void DdsExportCatchesInvalidBodyAsANote()
+    {
+        // A header TxflHeader.Parse accepts and DdsWriter.BuildDds refuses: 8x8 DXT1 wants a
+        // 32-byte body. DdsWriter guards with ArgumentException, not TxflException, so this is
+        // the case a catch (TxflException) alone lets out of Export and kills the run.
+        WriteArchive("badbody.arc", ("badbody",
+            TxflBytes(new TxflHeader("badbody", TxflPixelFormat.Dxt1, 8, 8, 0, 0, 0), new byte[] { 0xAA }), 1u));
+        var notes = new List<string>();
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, WriteDds: true),
+            category: "badbody", note: notes.Add);
+        var raw = Assert.Single(artifacts);   // the run finished: raw only, no .dds half-written
+        Assert.Equal(ExportConversions.FormatRaw, raw.Format);
+        Assert.Equal("badbody/badbody", raw.RelativePath);
+        Assert.Contains(notes, n => n.Contains("SKIP dds badbody/badbody") && n.Contains("must be 32 bytes"));
+    }
+
     // fixture helpers -------------------------------------------------------------
+
+    // Save emits the exact wire header, so a probe that is "a header Parse accepts, with a body
+    // the encoder would never have produced" is one line instead of a hand-counted byte array.
+    private static byte[] TxflBytes(TxflHeader header, byte[] payload)
+    {
+        byte[] saved = header.Save(header.Name);
+        var result = new byte[saved.Length + payload.Length];
+        saved.CopyTo(result, 0);
+        payload.CopyTo(result, saved.Length);
+        return result;
+    }
+
     private void WriteArchive(string name, params (string EntryName, byte[] Payload, uint Crc)[] items)
     {
         using var destination = File.Create(Path.Combine(_data, name));

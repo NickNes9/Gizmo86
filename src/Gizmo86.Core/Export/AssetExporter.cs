@@ -161,7 +161,14 @@ public static class AssetExporter
                         DdsWriter.BuildDds(header, bytes.AsSpan(payloadOffset)),
                         ExportConversions.Dds, alphaDropped: false, artifacts, writtenKeys);
             }
-            catch (TxflException error) { note?.Invoke($"SKIP dds {category}/{entry.Name}: {error.Message}"); }
+            // Exactly the two types this block can throw: TxflException from TxflHeader.Parse, and
+            // ArgumentException from DdsWriter.BuildDds's dimension and body-length guards, which
+            // the header checks above do not cover. Widening no further - an IOException or a
+            // decode failure here is not a texture problem, and the note must stay legible.
+            catch (Exception error) when (error is TxflException or ArgumentException)
+            {
+                note?.Invoke($"SKIP dds {category}/{entry.Name}: {error.Message}");
+            }
         }
     }
 
