@@ -37,6 +37,30 @@ public sealed class DependencyHygieneTests
         Assert.True(offenders.Count == 0, "Six Labors may not come back. Offending files: " + string.Join(", ", offenders));
     }
 
+    // The other two facts read source, so they cannot see a package arriving transitively:
+    // nothing in this repository would name SixLabors, yet a restored, non-redistributable DLL
+    // would still land in the output and ship. This checks what actually got copied, which is
+    // the thing that matters for licensing. It also catches a stale DLL left in bin/ by an
+    // old restore, which is why a clean may be needed after a deliberate downgrade experiment.
+    [Fact]
+    public void NoBuildOutputCarriesTheImageSharpAssembly()
+    {
+        string projectRoot = RepositoryRoot();
+        foreach (string project in new[] { "Gizmo86.Core", "Gizmo86.Core.Tests", "Gizmo86.Cli", "Gizmo86.Desktop" })
+        {
+            string output = Path.Combine(projectRoot, "src", project, "bin");
+            if (!Directory.Exists(output)) continue;
+
+            var found = Directory
+                .EnumerateFiles(output, "SixLabors*.dll", SearchOption.AllDirectories)
+                .ToList();
+            Assert.True(
+                found.Count == 0,
+                $"{project} ships a Six Labors assembly: {string.Join(", ", found.Select(Path.GetFileName))}. " +
+                "Delete the stale bin folder (a leftover from an old restore fails this too) and find what pulled it in.");
+        }
+    }
+
     private static string RepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -46,10 +70,17 @@ public sealed class DependencyHygieneTests
             ?? throw new InvalidOperationException("Could not find Gizmo86.sln above " + AppContext.BaseDirectory);
     }
 
-    // bin/obj hold restored copies of the old assets, .git is not a work tree, and the rest
-    // are scratch or output directories, so a pruned walk is both correct and fast.
-    private static IEnumerable<string> EnumerateProjects(string root) =>
-        EnumerateFiles(root, "*.csproj");
+    // Central Package Management and shared build props can carry a reference without any
+    // .csproj naming it, so they are scanned alongside the project files.
+    private static IEnumerable<string> EnumerateProjects(string root)
+    {
+        foreach (string file in EnumerateFiles(root, "*.csproj")) yield return file;
+        foreach (string name in new[] { "Directory.Packages.props", "Directory.Build.props", "Directory.Build.targets", "packages.lock.json" })
+        {
+            string path = Path.Combine(root, name);
+            if (File.Exists(path)) yield return path;
+        }
+    }
 
     private static IEnumerable<string> EnumerateSources(string root) =>
         EnumerateFiles(root, "*.cs");
