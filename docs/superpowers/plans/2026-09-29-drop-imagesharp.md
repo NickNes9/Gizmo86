@@ -67,6 +67,21 @@ Add to `PngWriterTests`, after `OverwritesAnExistingExplicitlyNamedOutput`:
     }
 
     [Fact]
+    public void ARejectedCallLeavesAnExistingFileUntouched()
+    {
+        // FileMode.Create truncates, so the argument checks have to run before the file is
+        // opened. Without this, a bad call to a path that already holds a good PNG destroys it
+        // and then throws.
+        string path = PathFor("existing.png");
+        PngWriter.WritePng(path, 2, 2, new byte[2 * 2 * 4]);
+        byte[] before = File.ReadAllBytes(path);
+        Assert.NotEmpty(before);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.WritePng(path, 0, 2, new byte[0]));
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
     public void StreamOverloadLeavesTheStreamOpenAndWritesAtTheCurrentPosition()
     {
         using var buffer = new MemoryStream();
@@ -95,6 +110,9 @@ In `PngWriter.cs`, replace the current `WritePng(string path, …)` method (line
     public static void WritePng(string path, int width, int height, ReadOnlySpan<byte> rgba32)
     {
         ArgumentNullException.ThrowIfNull(path);
+        // Validate before opening the file, not after: FileMode.Create truncates whatever is
+        // at the path, so a rejected call must leave an existing file there untouched.
+        ValidateArguments(width, height, rgba32);
         using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         WritePng(output, width, height, rgba32);
     }
@@ -102,10 +120,7 @@ In `PngWriter.cs`, replace the current `WritePng(string path, …)` method (line
     public static void WritePng(Stream destination, int width, int height, ReadOnlySpan<byte> rgba32)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        if (width <= 0 || height <= 0)
-            throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height), width <= 0 ? width : height, "A PNG must be at least 1x1.");
-        if (rgba32.Length != checked(width * height) * 4)
-            throw new ArgumentException($"The RGBA buffer length {rgba32.Length} does not match {width}x{height}.", nameof(rgba32));
+        ValidateArguments(width, height, rgba32);
 
         int stride = checked(width * 4);
         int filteredHeight = checked(height * (stride + 1));
@@ -149,7 +164,19 @@ In `PngWriter.cs`, replace the current `WritePng(string path, …)` method (line
     }
 ```
 
-Note what changed and what did not: the row-filter loop and `WriteChunk` are untouched, and `WriteChunk(Stream, …)` already accepted a `Stream`, so no other method needs editing. The only removed line is the `using var output = new FileStream(…)`, which moved into the path overload.
+Note what changed and what did not: the row-filter loop and `WriteChunk` are untouched, and `WriteChunk(Stream, …)` already accepted a `Stream`, so no other method needs editing. The checks move into `ValidateArguments` so both overloads share one copy of them; the path overload calls it before opening its `FileStream` and the stream overload calls it after the null-check. The only removed line is the `using var output = new FileStream(…)`, which moved into the path overload.
+
+Add the shared helper next to `WriteChunk`:
+
+```csharp
+    private static void ValidateArguments(int width, int height, ReadOnlySpan<byte> rgba32)
+    {
+        if (width <= 0 || height <= 0)
+            throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height), width <= 0 ? width : height, "A PNG must be at least 1x1.");
+        if (rgba32.Length != checked(width * height) * 4)
+            throw new ArgumentException($"The RGBA buffer length {rgba32.Length} does not match {width}x{height}.", nameof(rgba32));
+    }
+```
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
