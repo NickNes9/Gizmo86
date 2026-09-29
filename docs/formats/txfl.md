@@ -362,23 +362,27 @@ measurement rather than chosen to pass.
 
 **A whole-category export, same day.** `--category Textures --formats png,bmp,jpeg` wrote
 **1,703 of each format** and recorded 6,812 artifacts in the manifest — 1,703 raw plus
-5,109 decoded. No entry failed to decode: all 1,701 `textures.arc` entries at or above the
-test's 64-byte floor decode, and the two below it are skipped before the decoder is
-called. The **892** quoted elsewhere in this document is *not* a decode-failure count — it
-is the number of entries that are not **DDS**-eligible (746 BytePalette, 136 mipmapped, 10
-RGBA32), a different filter at a different point in `AssetExporter.ExportEntry`.
+5,109 decoded. No entry failed to decode. Every one of the 1,703 `textures.arc` entries
+decoded, because `AssetExporter` applies no size floor; the 64-byte floor at
+`LiveImageExporterParityTests.cs:29` is that test's own, to skip directory noise, and the two
+entries under it are the only ones it declines to look at. The **892** quoted elsewhere in this
+document is *not* a decode-failure count — it is the number of entries that are not **DDS**-
+eligible (746 BytePalette, 136 mipmapped, 10 RGBA32), a different filter at a different point
+in `AssetExporter.ExportEntry`.
 
 **The PNG encode is the whole cost of an export, and that is a compression-level
 choice.** Same command shape, one format at a time, Release build, warm file cache, on
 this machine: raw only **2.1 s**, raw + BMP **2.5 s**, raw + JPEG **4.5 s**, raw + PNG
-**~36 s**. The pre-change baseline recorded 1,703 PNGs in 13.8 s, so `PngWriter` costs
-about 2.9× what the ImageSharp path did. Timing the writer's two stages over the same
+**~36 s**. The pre-change baseline recorded 1,703 PNGs in 13.8 s, so `PngWriter` costs about
+**2.6×** what the ImageSharp path did (36 ÷ 13.8). Timing the writer's two stages over the same
 1,703 textures puts the adaptive filter search at **5.95 s** and the zlib pass at about
 **24 s** of that ~34 s; the remainder is chunk framing and the byte-at-a-time CRC32 over
-the IDAT. Re-measuring with `CompressionLevel.Optimal` instead of `SmallestSize`: **13.35 s
-against 30.30 s** end to end, for **69,418,548 B against 68,680,031 B** — 1.07% more output
-for 2.3× the time, or 3.3× for the zlib pass alone. **Whether to keep level 9 is an open
-trade, not a settled one**, and it is written down here so a future session does not have
+the IDAT. Re-measuring the same export with `CompressionLevel.Optimal` instead of
+`SmallestSize`: **13.35 s against 30.30 s**, for **69,418,548 B against 68,680,031 B** — so
+`Optimal` is **2.3× faster and 1.07% larger** (the zlib pass alone is 3.3× faster). The level
+is a straight time-for-size trade, and level 9 currently buys 1.07% of file size for 2.3× the
+time. **Whether to keep level 9 is an open trade, not a settled one**, and it is written down
+here so a future session does not have
 to re-measure it to decide.
 
 ## Unresolved fields

@@ -45,7 +45,7 @@ All figures below were measured against the installed PC game, read-only, at `D:
 
 1,703 entries. Decoded dimensions range from 8x8 to 512x512: 492 are 256x256, 359 are 128x128, 250 are 64x64, 238 are 32x32, 92 are 128x64, 75 are 256x128, 58 are 8x8, 35 are 512x512, 34 are 16x16, 30 are 64x32, 17 are 512x256, 7 are 64x128. Median decoded PNG is 21,124 bytes; largest is 452,997 bytes.
 
-892 of 1,703 cannot be decoded by the current codec: 746 BytePalette, 136 mipmapped DXT, 10 RGBA32. A third of the texture category therefore needs an honest "cannot preview" state rather than a broken pane.
+892 of the 1,703 are not **DDS**-eligible — 746 BytePalette, 136 mipmapped DXT, 10 RGBA32 — but every entry *decodes*: the live export wrote 1,703 PNGs, 1,703 BMPs and 1,703 JPEGs with no decode failures. A future format the codec cannot read (or a variant install that fails it) still needs an honest "cannot preview" state rather than a broken pane, so the pane is built to carry one.
 
 A full raw export of all 16,322 entries took 12.5 s. A textures-only export producing 1,703 raw plus 1,703 decoded PNGs took 13.8 s, roughly 8 ms per texture. A single on-demand preview is therefore effectively instant, while an uncached 1,703-item thumbnail sweep is about 14 s of work.
 
@@ -192,7 +192,7 @@ Virtualization is not optional: 1,703 rows in the texture category, and 3,584 in
 | Four non-ARC `.arc` files | Sniffed and labelled by what they are; not styled as errors |
 | `movies.arc`, 0 entries | "Empty archive" state, not an error |
 | Archive cannot be read | Inline red note on the tree node |
-| 892 undecodable textures | The decoder's own message in the pane; a neutral placeholder in the grid cell |
+| A texture the codec cannot read | The decoder's own message in the pane; a neutral placeholder in the grid cell (no such texture exists in the PC install today — all 1,703 decode) |
 | Format with no provider | "No preview available for *X*" |
 | Cancellation mid-discovery | Status "Cancelled" and the partial tree discarded, never left half-built |
 | Stale async decode | Generation guard; last selection wins |
