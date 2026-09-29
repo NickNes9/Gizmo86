@@ -6,17 +6,24 @@ public static class GameInstallScanner
 {
     private const string ExecutableName = "PITFALL The Lost Expedition.exe";
 
-    public static GameInstallSnapshot Scan(string selectedPath)
+    // Resolves the PC game folder or its "Game" subfolder down to the data directory.
+    // Does no existence checks; callers (Scan, the export CLI) validate what they need.
+    public static string ResolveDataDirectory(string selectedPath)
     {
         if (string.IsNullOrWhiteSpace(selectedPath))
             throw new ArgumentException("Choose a game folder.", nameof(selectedPath));
-
         var selected = Path.GetFullPath(selectedPath);
         var gameDirectory = File.Exists(Path.Combine(selected, ExecutableName))
             ? selected
             : Path.Combine(selected, "Game");
+        return Path.Combine(gameDirectory, "data");
+    }
+
+    public static GameInstallSnapshot Scan(string selectedPath)
+    {
+        var dataDirectory = ResolveDataDirectory(selectedPath);
+        var gameDirectory = Path.GetDirectoryName(dataDirectory)!;
         var executable = Path.Combine(gameDirectory, ExecutableName);
-        var dataDirectory = Path.Combine(gameDirectory, "data");
         var index = Path.Combine(dataDirectory, "index.ind");
 
         if (!File.Exists(executable))

@@ -1,0 +1,134 @@
+using System.Security.Cryptography;
+using Gizmo86.Core.Archives;
+using Gizmo86.Core.Catalog;
+
+namespace Gizmo86.Core.Tests.Catalog;
+
+public sealed class GameDataCatalogTests : IDisposable
+{
+    private readonly string _root;
+    private readonly string _data;
+
+    public GameDataCatalogTests()
+    {
+        // _data must live under _root so the tests that build the full layout (MapsAllSixteen)
+        // and the resolver test can find it; a field initializer cannot reference _root, so both
+        // are assigned here.
+        _root = Path.Combine(Path.GetTempPath(), "gizmo-catalog-" + Guid.NewGuid().ToString("N"));
+        _data = Path.Combine(_root, "Game", "data");
+        Directory.CreateDirectory(_data);
+        WriteArchive("textures.arc",
+            ("quickclaw_body", new byte[] { 0x54, 0x58, 0x46, 0x4C, 1, 2, 3 }, 0x5BD8A6CC));
+        WriteArchive("fonts.arc",
+            ("systemfont", new byte[] { 9, 8, 7, 6 }, 0x87764092),
+            ("pitfall_harry", new byte[] { 1, 1, 1 }, 0x12345678));
+        WriteGarbage("bedrock.bmp.arc");   // an image behind an .arc name, like the real data dir
+    }
+
+    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); }
+
+    [Fact]
+    public void DiscoversReadableArchivesWithExactStoredNames()
+    {
+        var discoveries = GameDataCatalog.Discover(_data);
+
+        var textures = Assert.Single(discoveries.Where(d => d.Archive == "textures.arc"));
+        Assert.Equal("Textures", textures.Category);
+        Assert.Null(textures.Note);
+        var entry = Assert.Single(textures.Entries);
+        Assert.Equal("quickclaw_body", entry.EntryName);          // the real name, verbatim
+        Assert.Equal(7, entry.PayloadSize);
+        Assert.Equal(0x5BD8A6CCu, entry.StoredCrc);               // identity is a field, not the name
+        Assert.Equal("Textures", entry.Category);
+        Assert.Equal("textures.arc", entry.Archive);
+    }
+
+    [Fact]
+    public void MapsAllSixteenCanonicalCategories()
+    {
+        var data = Path.Combine(_root, "Game", "data");
+        string[] canonical = ["Levels", "QuickDatas", "Characters", "Models", "Animations", "Fonts",
+                              "Movies", "ParticleTypes", "Shaders", "Textures", "Sounds", "Binaries",
+                              "Samples", "AudioStreams", "Scripts", "Datasets"];
+        foreach (string category in canonical)
+            WriteArchiveFirst(AssetCategory.ArchiveFileNameFor(category)!);
+
+        var discovered = GameDataCatalog.Discover(data);
+        Assert.Equal(canonical.Order(StringComparer.Ordinal).ToArray(),
+                     discovered.Where(d => d.Note is null).Select(d => d.Category).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public void MapsTheEightCharacterArchiveStemToItsCategory()
+    {
+        WriteArchiveFirst("animatio.arc");
+        var animations = GameDataCatalog.Discover(_data).Single(d => d.Archive == "animatio.arc");
+        Assert.Equal("Animations", animations.Category);
+    }
+
+    [Fact]
+    public void SkipsNonArchiveArcFilesWithANote()
+    {
+        var skipped = GameDataCatalog.Discover(_data).Single(d => d.Archive == "bedrock.bmp.arc");
+        Assert.Null(skipped.Category);
+        Assert.Empty(skipped.Entries);
+        Assert.NotNull(skipped.Note);
+        Assert.Contains("bedrock.bmp.arc", skipped.Note);
+    }
+
+    [Fact]
+    public void StoredCrcIsNeverSynthesizedIntoAName()
+    {
+        // The one place a hex-looking string is legitimate: it is the archive's *stored* name.
+        WriteArchiveFirst("samples.arc", ("003970b6", new byte[] { 4, 4 }, 0x000DEF01));
+        var samples = GameDataCatalog.Discover(_data).Single(d => d.Archive == "samples.arc");
+        var entry = Assert.Single(samples.Entries);
+        Assert.Equal("003970b6", entry.EntryName);      // stored verbatim
+        Assert.Equal(0x000DEF01u, entry.StoredCrc);     // never substituted for the name
+    }
+
+    [Fact]
+    public void MissingDataDirectoryThrowsDirectoryNotFound()
+    {
+        Assert.Throws<DirectoryNotFoundException>(() =>
+            GameDataCatalog.Discover(Path.Combine(_root, "nope")));
+    }
+
+    [Fact]
+    public void ResolveDataDirectoryFindsDataUnderSelectedOrGameFolder()
+    {
+        string selected = Path.Combine(_root, "selected");
+        Directory.CreateDirectory(selected);
+        string underSelected = Path.Combine(selected, "data");
+        Directory.CreateDirectory(underSelected);
+        string underGame = Path.Combine(selected, "Game", "data");
+        Directory.CreateDirectory(underGame);
+        File.WriteAllBytes(Path.Combine(underSelected, "probe.arc"), [1]);
+
+        // With "PITFALL The Lost Expedition.exe" in selected, the data dir is selected\data,
+        // not selected\Game\data.
+        File.WriteAllBytes(Path.Combine(selected, "PITFALL The Lost Expedition.exe"), [1]);
+        Assert.Equal(underSelected, GameInstallScanner.ResolveDataDirectory(selected));
+        Assert.Equal(underSelected, GameInstallScanner.ResolveDataDirectory(selected));
+        // Delete it to force the Game subfolder branch.
+        File.Delete(Path.Combine(selected, "PITFALL The Lost Expedition.exe"));
+        Assert.Equal(underGame, GameInstallScanner.ResolveDataDirectory(selected));
+    }
+
+    private void WriteArchive(string name, params (string EntryName, byte[] Payload, uint Crc)[] items)
+    {
+        var entries = items.Select(x => new ArcWriteEntry(x.EntryName, x.Payload.Length, x.Crc, 0)).ToArray();
+        using var destination = File.Create(Path.Combine(_data, name));
+        ArcArchiveWriter.Write(destination, entries, blockSize: 1,
+            entryName => new MemoryStream(items.Single(x => x.EntryName == entryName).Payload, writable: false));
+    }
+
+    private void WriteArchiveFirst(string name, params (string EntryName, byte[] Payload, uint Crc)[] items)
+    {
+        if (name.Contains("textures") || name.Contains("fonts")) return; // already written above
+        int files = Directory.EnumerateFiles(_data, name).Count();
+        if (files == 0) WriteArchive(name, items.Length == 0 ? [("probe", new byte[] { 0, 1 }, 0u)] : items);
+    }
+
+    private void WriteGarbage(string name) => File.WriteAllBytes(Path.Combine(_data, name), new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+}
