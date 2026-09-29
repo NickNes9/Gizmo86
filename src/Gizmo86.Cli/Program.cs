@@ -136,7 +136,7 @@ Console.Error.WriteLine("  gizmo86 index list <index.ind>");
 Console.Error.WriteLine("  gizmo86 index verify <index.ind> --against <data-dir>");
 Console.Error.WriteLine("  gizmo86 package build <out.TNT> --game <dir> --recipe <path>");
 Console.Error.WriteLine("  gizmo86 package inspect <file.TNT>");
-Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,jpeg,bmp,dds] [--no-manifest] [--dry-run] [--search <text>]");
+Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds] [--no-manifest] [--dry-run] [--search <text>]");
 return 2;
 
 int Scan(string path)
@@ -1168,9 +1168,9 @@ int ExportCommand(string[] args)
                 if (!TryTakeValue(ref i, out string formats)) return 2;
                 foreach (string part in formats.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
                 {
-                    if (part is not ("raw" or "png" or "jpeg" or "bmp" or "dds"))
+                    if (part is not ("raw" or "png" or "dds"))
                     {
-                        Console.Error.WriteLine($"--formats takes raw,png,jpeg,bmp,dds but got '{part}'.");
+                        Console.Error.WriteLine($"--formats takes raw,png,dds but got '{part}'.");
                         return 2;
                     }
                     if (part != "raw") requested.Add(part);
@@ -1180,7 +1180,7 @@ int ExportCommand(string[] args)
             case "--dry-run": dryRun = true; break;
             default:
                 Console.Error.WriteLine($"Unknown argument '{args[i]}'.");
-                Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,jpeg,bmp,dds] [--no-manifest] [--dry-run] [--search <text>]");
+                Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds] [--no-manifest] [--dry-run] [--search <text>]");
                 return 2;
         }
     }
@@ -1243,8 +1243,6 @@ int ExportCommand(string[] args)
 
         var options = new ExportOptions(
             WritePng: requested.Contains("png"),
-            WriteJpeg: requested.Contains("jpeg"),
-            WriteBmp: requested.Contains("bmp"),
             WriteDds: requested.Contains("dds"),
             WriteManifest: !noManifest);
 
