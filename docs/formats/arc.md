@@ -336,8 +336,8 @@ Two files in `Game\data` are bitmaps wearing an `.arc` extension:
 `brush.arc` (12,342 bytes) and `Splash.arc` (786,486 bytes). They are the
 `brush.arc` and `Splash.arc` rows of the [archive
 inventory](#archive-inventory) above, and they are the game's data, not this
-project's output. Read from the first 54 bytes of each on 2026-09-29, against the
-installed `D:\Games\Pitfall - TLE`:
+project's output. Read from the first 54 bytes of each on 2026-09-29 against the
+installed `D:\Games\Pitfall - TLE`, and the last three rows re-read 2026-09-30:
 
 | | `brush.arc` | `Splash.arc` |
 | --- | --- | --- |
@@ -349,29 +349,71 @@ installed `D:\Games\Pitfall - TLE`:
 | Planes | 1 | 1 |
 | Bit depth | **24** | **24** |
 | Compression | 0 (`BI_RGB`) | 0 (`BI_RGB`) |
+| `biSizeImage` | **12,288** (its exact payload) | **0** (its payload is 786,432) |
+| Pixels per metre | 3,779 both ways (96 dpi truncated) | 0 both ways |
+| `biClrUsed` / `biClrImportant` | 0 / 0 | 0 / 0 |
 
 So the payload is `BGR`, bottom-up, three bytes per pixel, with **no alpha
 channel and no channel masks**. 54 + 64·64·3 = 12,342 and 54 + 512·512·3 =
 786,486, which is both files' exact length: there is no palette and no trailing
-data, so the arithmetic closes on the sizes without a further assumption.
+data, so the arithmetic closes on the sizes without a further assumption. At
+both widths the row is 192 and 1536 bytes, and **neither is padded to a
+four-byte boundary because neither needs to be** — the padding rule is real
+(3 wide pads a 9-byte row to 12) and neither game file exercises it.
+
+The last three rows are the reason a writer has to be careful. `brush.arc`
+declares its true payload size and a resolution; `Splash.arc` declares zero for
+both, and a writer that recomputes those fields produces a file that differs
+from the shipped one first at **byte 36**. These are the game's data, so
+`BmpImage`/`BmpWriter` read those three fields and write back what the file
+says, and only `BmpImage.Create` — a bitmap this repository has not read from
+disk — declares a computed size. See [§ This repository's own BMP
+codec](#this-repositorys-own-bmp-codec).
+
+## This repository's own BMP codec
+
+`Gizmo86.Core.Images` decodes and writes these two files with the BCL alone:
+`BmpImage.Decode`, `BmpWriter.Write24` (also reachable as `BmpImage.Encode`),
+and `BmpImage.Create` for an image that did not come from a file. It handles
+**24-bit `BI_RGB` and nothing else**, and every guard names the field, its offset
+and the value it found: a wrong magic, a `bfSize` that is not the file's own
+length, a pixel offset other than 54, a DIB header that is not the 40-byte
+`BITMAPINFOHEADER`, a non-positive width, a zero or negative height (a negative
+one is how a bitmap declares top-down rows), more or fewer than one plane, any
+bit depth but 24, any compression but 0, a non-zero `biClrUsed` or
+`biClrImportant`, a file too short for its own headers, and a payload shorter
+than `height · stride`. Between them those guards are also what makes the
+round-trip unconditional: every field the writer emits is either derived from
+the pixels or checked against what the file said, so a file this codec accepts is
+a file it can write back unchanged.
+
+`LiveBmpRoundTripTests` is the acceptance criterion and it is a byte-equality
+test: decode `brush.arc` or `Splash.arc` and re-encode it, and the result is
+compared to the installed file byte for byte. Both pass, which is a stronger
+statement than "the pixels survive" — it means the header, the row order, the
+byte order and the padding all agree with the bytes the game wrote. Verified
+2026-09-30 against the installed `D:\Games\Pitfall - TLE`, read only.
+
+Neither file is **replaceable** yet, and this codec does not change that. A
+24-bit `BI_RGB` bitmap has no alpha byte, so a translucent pixel written to one
+comes back fully opaque, and the repeatable in-game check this project reserves
+for every asset type has not been run against a bitmap the game loads.
 
 **BMP export was removed; decoding these is kept.** The tool no longer writes a
-bitmap of any kind — see [txfl.md](txfl.md#encoders) — but a tool for this game
-should be able to *show* the bitmaps the game ships, and nothing else in the tree
-decodes BMP. `StbImageSharp` 2.30.16 (Public Domain / Unlicense, a pure-managed
-port of `stb_image.h` with no dependencies) is the package `Gizmo86.Core` carries
-for that, and it has no caller until the preview pane that will display them.
+bitmap as an *export format* — see [txfl.md](txfl.md#encoders) — but a tool for
+this game should be able to *show* the bitmaps the game ships, and
+`StbImageSharp` 2.30.16 (Public Domain / Unlicense, a pure-managed port of
+`stb_image.h` with no dependencies) is the package `Gizmo86.Core` carries for
+that, and it has no caller until the preview pane that will display them. The
+codec above now reads both files without it, so that package is no longer
+load-bearing for BMP; removing it, and the `DependencyHygieneTests` fact that
+guards it, is a separate decision this change does not make.
 
 **Known gap, stated rather than assumed:** `AssetFormatDetector` recognises
 `TXFL`, PNG, VAG, RIFF/WAVE and a few structural shapes, and **has no BMP case**,
 so a content-sniffed listing calls both of these files `data` / `Unknown` today.
 Only their extension and the inventory rows above identify them. Adding a
 recognizer is a deliberate edit, not a byproduct of keeping the decoder.
-
-**Nothing here claims a BMP is replaceable.** A 24-bit `BI_RGB` bitmap has no
-alpha byte, so a translucent pixel written to one comes back fully opaque, and
-this project no longer writes bitmaps at all. The repeatable in-game check this
-project reserves for every asset type has not been run for these two files.
 
 ## The four non-archives are exported, and what that costs the manifest
 
