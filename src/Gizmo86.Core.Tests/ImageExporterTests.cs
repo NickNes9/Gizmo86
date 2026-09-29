@@ -1,6 +1,4 @@
 using Gizmo86.Core.Textures.Encoding;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 
 namespace Gizmo86.Core.Tests;
 
