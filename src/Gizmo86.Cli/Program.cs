@@ -1118,27 +1118,55 @@ int ExportCommand(string[] args)
     var requested = new List<string> { "raw" };
     bool noManifest = false, dryRun = false;
 
-    for (int i = 2; i < args.Length; i++)
+    // One place decides what counts as a value for the five value-taking flags, and every case
+    // below reads its value only through it, so the two ways of getting that wrong - nothing
+    // after the flag, or another flag after it - cannot drift apart between call sites. They are
+    // the same typo, and this verb already treated the first as a usage error: left to `args[++i]`,
+    // `--out --dry-run` takes the flag as a relative output directory, exports the whole game
+    // into a folder named after it, and reports success. A bad flag returns 2 everywhere else in
+    // this file (see the --block-size branch above, which parses its value for this reason) and
+    // does so here for a flag supplied where a value belongs, whichever flag that is.
+    bool TryTakeValue(ref int index, out string value)
     {
-        // Checked before the switch rather than in each case, so a flag left dangling at the end of
-        // the command line is reported as the usage error it is. Left to `args[++i]` it would throw
-        // IndexOutOfRangeException out of the top-level statement - a stack trace and a
-        // runtime-failure exit code, where every other verb in this file reports a bad flag and
-        // returns 2 (see the --block-size branch above, which parses its value for this reason).
-        if (i + 1 >= args.Length && args[i] is "--out" or "--category" or "--entry" or "--search" or "--formats")
+        value = string.Empty;
+        if (index + 1 >= args.Length)
         {
-            Console.Error.WriteLine($"{args[i]} needs a value.");
-            return 2;
+            Console.Error.WriteLine($"{args[index]} needs a value.");
+            return false;
         }
 
+        // Keyed on the two dashes rather than one, because a single-dash path is a legal value in
+        // this grammar and every flag in it carries both.
+        string candidate = args[index + 1];
+        if (candidate.StartsWith("--", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine($"{args[index]} needs a value, not '{candidate}'.");
+            return false;
+        }
+
+        value = args[++index];
+        return true;
+    }
+
+    for (int i = 2; i < args.Length; i++)
+    {
         switch (args[i])
         {
-            case "--out": outDirectory = args[++i]; break;
-            case "--category": category = args[++i]; break;
-            case "--entry": entry = args[++i]; break;
-            case "--search": search = args[++i]; break;
+            case "--out":
+                if (!TryTakeValue(ref i, out outDirectory)) return 2;
+                break;
+            case "--category":
+                if (!TryTakeValue(ref i, out category)) return 2;
+                break;
+            case "--entry":
+                if (!TryTakeValue(ref i, out entry)) return 2;
+                break;
+            case "--search":
+                if (!TryTakeValue(ref i, out search)) return 2;
+                break;
             case "--formats":
-                foreach (string part in args[++i].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                if (!TryTakeValue(ref i, out string formats)) return 2;
+                foreach (string part in formats.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (part is not ("raw" or "png" or "jpeg" or "bmp" or "dds"))
                     {
@@ -1182,10 +1210,21 @@ int ExportCommand(string[] args)
         {
             if (search is not null)
             {
-                var hits = CatalogSearch.Search(discoveries, text: search, category: category);
+                // One hit beyond the cap, so a cut is distinguishable from a catalog that happens
+                // to end exactly at it - the reason the name-difference and note listings above
+                // state what they left out rather than just bounding themselves. `hitsOmitted` is
+                // a lower bound, because the search stops at the limit and cannot report a
+                // larger remainder, so the line below never understates what is missing; the
+                // headline stays the count of the entries this output is listing.
+                var hits = CatalogSearch.Search(discoveries, text: search, category: category, limit: CatalogSearch.DefaultLimit + 1);
+                int hitsOmitted = hits.Count - CatalogSearch.DefaultLimit;
+                if (hitsOmitted > 0) hits = hits.Take(CatalogSearch.DefaultLimit).ToArray();
+
                 Console.WriteLine($"{hits.Count:N0} entr{(hits.Count == 1 ? "y" : "ies")} matching \"{search}\"{(category is null ? "" : $" in {category}")}");
                 foreach (var hit in hits)
                     Console.WriteLine($"  {hit.Category}/{hit.EntryName}");
+                if (hitsOmitted > 0)
+                    Console.WriteLine($"  and {hitsOmitted:N0} more not shown");
                 return 0;
             }
 
