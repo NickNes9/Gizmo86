@@ -9,9 +9,9 @@ public class LivePngExportParityTests
     // PNG over real decoded game textures, which is the only evidence that matters for the
     // writer the exporter's decoded artifacts come from. PngWriterTests works on synthetic
     // buffers, so the lossless claim is pinned only here, against the game's own pixels. The
-    // loop takes the first twelve textures.arc entries by name of at least 64 bytes, and skips
-    // an entry that fails to decode rather than failing on it, so the count assertion after the
-    // loop is what stops this passing having checked nothing. Measured 2026-09-29, a
+    // loop walks textures.arc in name order, skipping entries under 64 bytes and any entry
+    // that fails to decode, and stops after twelve, so the count assertion after the loop is
+    // what stops this passing having checked nothing. Measured 2026-09-29, a
     // whole-category Textures export turned every one of its 1,703 entries into a PNG with no
     // decode note at all, so that tolerance is not hiding a known-bad entry.
     [GameFact]

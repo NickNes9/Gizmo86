@@ -295,8 +295,9 @@ over `D:\Games\Pitfall - TLE` with `category: "Textures"` and `WritePng` +
 printed: **1,703 raw artifacts, 1,703 PNG artifacts, 811 DDS artifacts, 4,217 in
 the manifest**, and **892 notes, none of them a decode note** — 136 carrying
 `mipmapped`, 746 carrying `BytePalette textures export as PNG only`, 10 carrying
-`RGBA32 textures export as PNG only`. Reading the fourCC at offset 84 of all 811
-`.dds` files the run wrote reproduces the **795 DXT1 / 16 DXT3** split above. The
+`Rgba32 textures export as PNG only` — the last two are the real note text, with
+`TxflPixelFormat` rendered by its enum member name. Reading the fourCC at offset 84 of
+all 811 `.dds` files the run wrote reproduces the **795 DXT1 / 16 DXT3** split above. The
 zero decode notes matter as much as the split: they are why the 892 is a
 DDS-eligibility count and not a decode-failure count, and they are the reason the
 whole `--formats png` figure is 1,703 rather than fewer.

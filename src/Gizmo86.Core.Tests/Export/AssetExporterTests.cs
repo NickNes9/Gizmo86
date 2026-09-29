@@ -127,8 +127,9 @@ public sealed class AssetExporterTests : IDisposable
     public void TheExporterExposesExactlyPngAndDds()
     {
         // The output-level guard above only sees formats that are written, so a re-added
-        // WriteBmp flag would pass it as long as nothing requested BMP. This pins the shape:
-        // adding an option or a format id is a deliberate edit, not a byproduct of another one.
+        // output flag would pass it as long as nothing requested that format. This pins the
+        // shape: adding an option or a format id is a deliberate edit, not a byproduct of
+        // another one.
         var options = typeof(ExportOptions)
             .GetProperties()
             .Select(p => p.Name)
