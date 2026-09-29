@@ -584,7 +584,7 @@ Run: `dotnet test src/Gizmo86.Core.Tests`
 
 Expected: FAIL, reporting the measured worst. Replace the `0` with that value, replace the placeholder comment with the real measurement, and re-run to green.
 
-**If the measured worst is unacceptable** — and "unacceptable" means the stb encoder visibly damages game textures, not merely that it differs from ImageSharp — that is the spec's JPEG escape hatch. Stop and report it. Do not revert JPEG to ImageSharp on your own: putting the package back means Task 5's guard test has to be scoped down to allow it, and the slice's goal is abandoned in part. That is a decision for the person who wrote the spec, not for the implementer.
+**There is no fallback encoder for JPEG.** Whatever this measures is what ships, because the point of the slice is that Six Labors never comes back, and an ImageSharp path for one format would mean both the dependency and a scoped-down guard test. If the number is poor, the response is a lower `quality` argument, not a different library — try 90 and 80 and take the best measured worst, then record which value was chosen and what the alternatives measured. Game textures are flat-shaded and low-frequency, so a generous budget here is the expected result, not a lucky one.
 
 - [ ] **Step 6: Commit**
 

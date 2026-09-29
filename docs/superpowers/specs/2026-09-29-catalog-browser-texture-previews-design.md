@@ -116,10 +116,10 @@ Changes:
 | Alpha probe | `ImageExporter.HasNonOpaqueAlpha` | unchanged; already pure BCL |
 | Test verification | `Image.Load<Rgba32>` | `ImageResult.FromStream`; PNG continues to be verified by the existing independent `TestPngReader` |
 
-Escape hatches, decided by test evidence rather than assumption:
+Escape hatches, decided by test evidence rather than assumption. The goal is zero license exposure, not a particular library, but the fallback library is the BCL:
 
 - If stb's BMP writer does not emit a real 32-bit alpha byte, write a small BCL BMP writer instead of shipping silently opaque BMPs.
-- If re-verification shows stb's baseline JPEG degrades output unacceptably, JPEG keeps ImageSharp and this document records why. The goal is zero license exposure, not a specific library.
+- There is **no** fallback encoder for JPEG. Whatever stb's baseline output measures is what ships; if the quality is poor the fix is a different `quality` argument, not a different library.
 - A test asserts that no `SixLabors` reference remains anywhere in the repository, so it cannot creep back.
 
 ## Slice 1 — architecture
