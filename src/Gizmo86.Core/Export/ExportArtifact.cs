@@ -36,7 +36,9 @@ public sealed record ExportArtifact(
     // Null is a statement - "no conversion" - so it is written, not omitted.
     string? Conversion,
 
-    // True only for JPEG, and only when at least one decoded pixel had alpha below 255, so a
-    // lossy format's inability to carry transparency is visible in the manifest rather than
-    // discovered later.
+    // Was true only for JPEG, and only when at least one decoded pixel had alpha below 255, so
+    // a lossy format's inability to carry transparency was visible in the manifest rather than
+    // discovered later. JPEG is gone and PNG carries alpha, so this is false on every artifact
+    // written from now on. The field stays: it is part of the schemaVersion 1 reader contract,
+    // and a versioned schema does not lose a field to carry a constant.
     bool AlphaDropped);

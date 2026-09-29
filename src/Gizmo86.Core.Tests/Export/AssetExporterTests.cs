@@ -111,14 +111,15 @@ public sealed class AssetExporterTests : IDisposable
     }
 
     [Fact]
-    public void JpegExportRecordsAlphaDroppedWhenTransparencyExists()
+    public void EveryWrittenFormatIsOneOfRawPngDds()
     {
-        WriteArchive("samples.arc", ("trans", Txfl(4, 4, writeAlpha: true), 3u));
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, WriteJpeg: true, false, false), category: "samples");
-        // Raw is always written, so the run produces two artifacts: select the jpeg one.
-        var jpeg = artifacts.Single(a => a.Format == ExportConversions.FormatJpeg);
-        Assert.Equal(ExportConversions.Jpeg, jpeg.Conversion);
-        Assert.True(jpeg.AlphaDropped);
+        // The tool writes raw, PNG and DDS only. A format creeping back in would show up
+        // here as a fourth value, which is the point: this is a guard on the shape of the
+        // output, not on any particular encoder.
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, WriteDds: true), category: "Textures");
+
+        var formats = artifacts.Select(a => a.Format).Distinct().OrderBy(f => f, StringComparer.Ordinal).ToList();
+        Assert.Equal(new[] { ExportConversions.FormatDds, ExportConversions.FormatPng, ExportConversions.FormatRaw }, formats);
     }
 
     [Fact]

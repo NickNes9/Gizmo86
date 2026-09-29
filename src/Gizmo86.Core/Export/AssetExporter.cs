@@ -115,7 +115,7 @@ public static class AssetExporter
                 Relative(category, target), size, hash, crc, null, false));
         }
 
-        bool decodeWanted = options.WritePng || options.WriteJpeg || options.WriteBmp || options.WriteDds;
+        bool decodeWanted = options.WritePng || options.WriteDds;
         if (!decodeWanted)
             return;
 
@@ -127,28 +127,16 @@ public static class AssetExporter
             bytes = buffer.ToArray();
         }
 
-        if (options.WritePng || options.WriteJpeg || options.WriteBmp)
+        if (options.WritePng)
         {
             TxflTexture texture;
             try { texture = TxflCodec.Decode(bytes); }
             catch (TxflException error) { note?.Invoke($"SKIP decode {category}/{entry.Name}: {error.Message}"); return; }
 
-            if (options.WritePng)
-                WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".png",
-                    ExportConversions.FormatPng,
-                    PngWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32),
-                    ExportConversions.Raster, alphaDropped: false, artifacts, writtenKeys);
-            if (options.WriteBmp)
-                WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".bmp",
-                    ExportConversions.FormatBmp,
-                    ImageExporter.EncodeBmp(texture.Header.Width, texture.Header.Height, texture.Rgba32),
-                    ExportConversions.Raster, alphaDropped: false, artifacts, writtenKeys);
-            if (options.WriteJpeg)
-                WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".jpg",
-                    ExportConversions.FormatJpeg,
-                    ImageExporter.EncodeJpeg(texture.Header.Width, texture.Header.Height, texture.Rgba32),
-                    ExportConversions.Jpeg,
-                    ImageExporter.HasNonOpaqueAlpha(texture.Rgba32), artifacts, writtenKeys);
+            WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".png",
+                ExportConversions.FormatPng,
+                PngWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32),
+                ExportConversions.Raster, alphaDropped: false, artifacts, writtenKeys);
         }
 
         if (options.WriteDds)
@@ -178,8 +166,12 @@ public static class AssetExporter
     }
 
     // format is passed rather than inferred from conversion: the two vocabularies are
-    // deliberately separate (ExportConversions), and "Raster" covers both PNG and BMP, so
-    // nothing but the call site knows which of the two it asked for.
+    // deliberately separate (ExportConversions), and a conversion id says how a file was
+    // produced, not what was written.
+    // alphaDropped is kept because the manifest writes it under schemaVersion 1 and a
+    // versioned reader contract may not lose a field to carry a constant. Nothing sets it any
+    // more: JPEG was the only writer whose format could not carry alpha, so every caller here
+    // passes false and the field is only ever false in a newly written manifest.
     private static void WriteDecoded(
         string category, string archiveName, string entryName, string crc, string categoryDirectory,
         string fileName, string format, byte[] content, string conversion, bool alphaDropped,
