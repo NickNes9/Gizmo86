@@ -42,23 +42,30 @@ public sealed class DependencyHygieneTests
     // would still land in the output and ship. This checks what actually got copied, which is
     // the thing that matters for licensing. It also catches a stale DLL left in bin/ by an
     // old restore, which is why a clean may be needed after a deliberate downgrade experiment.
+    //
+    // The output directories are discovered rather than listed by project name, because the two
+    // projects that actually ship an editor are the ones a test run never builds. A hardcoded
+    // list plus a skip-when-absent would let this pass green having checked neither of them.
+    // Discovering also means a fifth project is covered without editing the guard.
     [Fact]
     public void NoBuildOutputCarriesTheImageSharpAssembly()
     {
-        string projectRoot = RepositoryRoot();
-        foreach (string project in new[] { "Gizmo86.Core", "Gizmo86.Core.Tests", "Gizmo86.Cli", "Gizmo86.Desktop" })
-        {
-            string output = Path.Combine(projectRoot, "src", project, "bin");
-            if (!Directory.Exists(output)) continue;
+        string sourceRoot = Path.Combine(RepositoryRoot(), "src");
+        Assert.True(Directory.Exists(sourceRoot), $"No src directory at {sourceRoot}.");
 
-            var found = Directory
-                .EnumerateFiles(output, "SixLabors*.dll", SearchOption.AllDirectories)
-                .ToList();
-            Assert.True(
-                found.Count == 0,
-                $"{project} ships a Six Labors assembly: {string.Join(", ", found.Select(Path.GetFileName))}. " +
-                "Delete the stale bin folder (a leftover from an old restore fails this too) and find what pulled it in.");
-        }
+        var outputs = Directory
+            .EnumerateDirectories(sourceRoot, "bin", SearchOption.AllDirectories)
+            .ToList();
+
+        var found = outputs
+            .SelectMany(output => Directory.EnumerateFiles(output, "SixLabors*.dll", SearchOption.AllDirectories))
+            .ToList();
+
+        Assert.True(
+            found.Count == 0,
+            "A Six Labors assembly is in the build output: " +
+            string.Join(", ", found.Select(path => Path.GetRelativePath(sourceRoot, path))) +
+            ". Delete the stale bin folder (a leftover from an old restore fails this too) and find what pulled it in.");
     }
 
     private static string RepositoryRoot()
@@ -71,7 +78,9 @@ public sealed class DependencyHygieneTests
     }
 
     // Central Package Management and shared build props can carry a reference without any
-    // .csproj naming it, so they are scanned alongside the project files.
+    // .csproj naming it, so they are scanned alongside the project files. Directory.Build.props
+    // and Directory.Build.targets are imported from any ancestor directory, not only the root,
+    // so they are found by the same walk; packages.lock.json lives beside a project file.
     private static IEnumerable<string> EnumerateProjects(string root)
     {
         foreach (string file in EnumerateFiles(root, "*.csproj")) yield return file;
