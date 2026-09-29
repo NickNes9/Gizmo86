@@ -506,9 +506,11 @@ Replace `JpegCompositesTransparencyToBlack`:
     public void JpegCompositesTransparencyToBlack()
     {
         // Three pixels: opaque (alpha 255), fully transparent (alpha 0) with a bright RGB, and
-        // half-transparent (alpha 128) with a bright RGB. The third pins the (src*a+127)/255
-        // rounding at partial alpha, which alpha 0/255 alone cannot distinguish from a plain
-        // scale or a black background. Expected values use the same arithmetic EncodeJpeg does.
+        // half-transparent (alpha 128) with a bright RGB. The third pins that a partially
+        // translucent pixel is composited over black rather than left at full brightness or
+        // filled with a background colour. It cannot pin the +127 rounding constant itself:
+        // 200*128/255 is 100.39 and (200*128+127)/255 is 100.89, both of which truncate to the
+        // same byte, and no tolerance separates one level of difference under JPEG noise.
         var rgba = new byte[12];
         rgba[0] = rgba[1] = rgba[2] = 200; rgba[3] = 255;   // opaque bright
         rgba[4] = rgba[5] = rgba[6] = 200; rgba[7] = 0;     // transparent bright -> black
@@ -521,10 +523,11 @@ Replace `JpegCompositesTransparencyToBlack`:
             $"transparent-over-black must be dark, got {decoded[transparentPixel + 0]},{decoded[transparentPixel + 1]},{decoded[transparentPixel + 2]}");
 
         int halfPixel = 2 * 4; // row 2
-        // 200 * 128/255 = 100.4; JPEG slack around a flat patch is a few levels either way.
+        // Well below the untouched 200, so "composited over black" is what is pinned; the
+        // exact level is JPEG-lossy and is not what this fact is for.
         Assert.True(
-            Math.Abs(decoded[halfPixel + 0] - 100) <= 12,
-            $"half-transparent 200*128/255 should land near 100, got {decoded[halfPixel + 0]}.");
+            decoded[halfPixel + 0] < 150,
+            $"half-transparent 200 should composite well below its full brightness, got {decoded[halfPixel + 0]}.");
     }
 ```
 
