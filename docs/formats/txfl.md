@@ -386,11 +386,16 @@ baseline recorded 1,703 PNGs in 13.8 s, so `PngWriter` costs about
 **24 s** of that ~34 s; the remainder is chunk framing and the byte-at-a-time CRC32 over
 the IDAT. Re-measuring the same export with `CompressionLevel.Optimal` instead of
 `SmallestSize`: **13.35 s against 30.30 s**, for **69,418,548 B against 68,680,031 B** — so
-`Optimal` is **2.3× faster and 1.07% larger** (the zlib pass alone is 3.3× faster). The level
-is a straight time-for-size trade, and level 9 currently buys 1.07% of file size for 2.3× the
-time. **Whether to keep level 9 is an open trade, not a settled one**, and it is written down
-here so a future session does not have
-to re-measure it to decide.
+`Optimal` is **2.3× faster and 1.07% larger** (the zlib pass alone is 3.3× faster).
+
+**Settled: `PngWriter` now uses `CompressionLevel.Optimal`.** These PNGs exist to be *read* —
+by the editor's preview pane, and by a human opening one in an image viewer — not to be shipped
+as compressed assets, so paying 2.3× the time for 1.07% of file size is the wrong trade for the
+purpose. Confirmed on the real data after the change: a `--category Textures --formats raw,png`
+run wrote 1,703 PNGs totalling **66.3 MB**, against 65.5 MB at `SmallestSize` — 1.2% larger,
+matching the measured 1.07%. The adaptive per-row filtering does most of the size work either
+way; the zlib level is the last 1%. Anyone who needs the last percent has the measurement above
+to decide from.
 
 ## Unresolved fields
 
