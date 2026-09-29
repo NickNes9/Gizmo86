@@ -751,10 +751,11 @@ public sealed class DependencyHygieneTests
 
     // Central Package Management and shared build props can carry a reference without any
     // .csproj naming it, so the root-level ones are scanned alongside the project files. This
-    // is deliberately shallow: it does not follow Directory.Build.props/.targets or
-    // packages.lock.json that sit in a nested or per-project directory. The output-level fact
-    // below is the backstop for the transitive case; a reference smuggled in through a nested
-    // shared-props file is a known gap, and the fix is to widen this walk if one ever appears.
+    // is deliberately shallow: the four names are looked for at the repository root only, so a
+    // Directory.Build.props in a nested or per-project directory, or a packages.lock.json beside
+    // a project, is not scanned. The output-level fact below is the backstop for the transitive
+    // case; a reference smuggled in through a nested shared-props file is a known gap, and the
+    // fix is to widen this walk if one ever appears.
     private static IEnumerable<string> EnumerateProjects(string root)
     {
         foreach (string file in EnumerateFiles(root, "*.csproj")) yield return file;
