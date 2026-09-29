@@ -43,6 +43,8 @@ lives instead of re-deriving or re-researching it.
 | `storedCrc`: global asset identity, not a checksum; name evidence | `docs/formats/index.md` (§ What the CRC field is), `docs/formats/assets.md` | settled |
 | TXFL: header, DXT1/DXT3/BytePalette payloads, mipmap flag | `docs/formats/txfl.md`, `docs/superpowers/specs/2026-09-28-txfl-codec-design.md` | codec done |
 | Whole-game `gizmo86 export`: 20 archives / 16 with entries / 4 skipped, 16,322 entries, the decoded-output format matrix, and the 811-`.dds` check | `docs/formats/txfl.md` (§ Decoded outputs, § How these claims were verified), `docs/formats/dds.md` | read side closed; the external-viewer `.dds` check is outstanding |
+| Encoded outputs: which library encodes PNG, BMP and JPEG, why Six Labors was removed, what verifies each, the measured JPEG bound, and the PNG compression-level trade | `docs/formats/txfl.md` (§ Encoders) | settled, live-verified 2026-09-29 |
+| BMP shape: the 32bpp `BI_BITFIELDS` file `EncodeBmp` emits, set against the 24-bit `BI_RGB` BMPs `brush.arc` and `Splash.arc` ship, and why they differ | `docs/formats/arc.md` (§ What the BMP writer emits) | writer settled; whether the game's own decoder accepts our shape is untested |
 | Byte order per platform (PC/PS2 little-endian, GC/Wii big-endian) | `docs/formats/platforms.md` | settled |
 | Asset categories list, entry counts, per-format notes | `docs/formats/assets.md` | settled |
 | Movies discrepancy (index lists 4, `movies.arc` is 0 bytes) | `docs/formats/index.md` (§ The Movies discrepancy is real) | settled |

@@ -75,11 +75,13 @@ Two of these are bitmap images being reported as broken archives, which is simpl
 
 ### ImageSharp exposure
 
-ImageSharp is referenced in exactly two projects and used in exactly two files: `src/Gizmo86.Core/Textures/Encoding/ImageExporter.cs` (providing `EncodePng`, `EncodeBmp`, `EncodeJpeg`, `HasNonOpaqueAlpha`) and `src/Gizmo86.Core.Tests/ImageExporterTests.cs` (as the independent decoder that verifies the first). `Gizmo86.Desktop` does not reference it at all.
+At the time of writing, ImageSharp was referenced in exactly two projects and used in exactly two files: `src/Gizmo86.Core/Textures/Encoding/ImageExporter.cs` (providing `EncodePng`, `EncodeBmp`, `EncodeJpeg`, `HasNonOpaqueAlpha`) and `src/Gizmo86.Core.Tests/ImageExporterTests.cs` (as the independent decoder that verifies the first). `Gizmo86.Desktop` did not reference it at all. Slice 0 removed both references; `HasNonOpaqueAlpha` survives because it was already pure BCL.
 
-`Gizmo86.Core` is pinned to `SixLabors.ImageSharp` 3.1.12, which is licensed under the Six Labors Split License v1.0: Apache 2.0 applies when consumed in open-source or source-available software, as a transitive package dependency, by a for-profit party with under 1M USD annual gross revenue, or by a non-profit; otherwise a paid commercial license is required. From ImageSharp 4.0.0 onward, projects that directly depend on it require a valid Six Labors license key at build time, so an unattended version bump is a build-breaking hazard.
+`Gizmo86.Core` was pinned to `SixLabors.ImageSharp` 3.1.12, which is licensed under the Six Labors Split License v1.0: Apache 2.0 applies when consumed in open-source or source-available software, as a transitive package dependency, by a for-profit party with under 1M USD annual gross revenue, or by a non-profit; otherwise a paid commercial license is required. Slice 0 has since removed that reference — the licence facts above are why, and `DependencyHygieneTests` now fails if `SixLabors` returns to a project file, a source file, or a build output directory. From ImageSharp 4.0.0 onward, projects that directly depend on it require a valid Six Labors license key at build time, so an unattended version bump would have been a build-breaking hazard too.
 
-Separately, `PngWriter.WritePng` is currently exercised only by tests. `AssetExporter` routes PNG output through `ImageExporter.EncodePng`, so the 1,703 live-verified PNGs came from ImageSharp, not from this repository's own writer.
+Those two paragraphs record the state this design was written against. Slice 0 shipped: `ImageExporter` keeps its three signatures, PNG now goes through `PngWriter`, BMP and JPEG through `StbImageWriteSharp`, and no `SixLabors` reference remains. What each format is verified by, and the measured JPEG bound, are in `docs/formats/txfl.md` § Encoders.
+
+A third finding drove slice 0: `PngWriter.WritePng` was exercised only by tests. `AssetExporter` routed PNG output through `ImageExporter.EncodePng`, so the 1,703 live-verified PNGs came from ImageSharp, not from this repository's own writer. That is no longer true — `ImageExporter.EncodePng` is a façade over `PngWriter.WritePng`, so every exported PNG comes from it, and `LiveImageExporterParityTests` proves the round trip on real decoded game textures.
 
 ## Decisions
 

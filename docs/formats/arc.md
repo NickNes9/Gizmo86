@@ -330,6 +330,52 @@ even though Windows would create that as an ordinary file. Over-rejecting costs
 nothing when every real name is already clear; under-rejecting hands a writer a
 name that silently behaves as a device.
 
+## What the BMP writer emits
+
+`ImageExporter.EncodeBmp` — reached by `gizmo86 export --formats bmp` — writes a
+**32bpp `BI_BITFIELDS` bitmap**, not a 24-bit one. That is a deliberate difference
+from the BMPs this document already describes above, and the two are not the same
+thing, so they are set side by side here rather than reconciled into one claim.
+
+| | The game's `brush.arc` / `Splash.arc` | What `EncodeBmp` emits |
+| --- | --- | --- |
+| `BITMAPFILEHEADER` + DIB size | `BM`, DIB 40 bytes | `BM`, DIB **108** bytes (`BITMAPV4HEADER`) |
+| Pixel offset | 54 | **122** (14 + 108) |
+| Dimensions | 64x64 and 512x512 | the texture's own |
+| Bit depth | **24** | **32** |
+| Compression | 0 (`BI_RGB`) | **3** (`BI_BITFIELDS`) |
+| Channel masks | none | `R=0x00FF0000`, `G=0x0000FF00`, `B=0x000000FF`, `A=0xFF000000` |
+| Payload order | `BGR`, bottom-up | `BGRX`, bottom-up, **X is the real alpha** |
+| Alpha | none | one byte per pixel |
+
+The game's side of that table is the `brush.arc` and `Splash.arc` rows of the
+[archive inventory](#archive-inventory) above, re-measured on 2026-09-29 from the
+installed `D:\Games\Pitfall - TLE\Game\data` by reading the 54-byte prefix of each
+file directly. The writer's side was measured the same day by reading the header and
+the payload of an actual export (`0_jm_rain splasha.bmp`, 1,146 bytes) out of a
+`--category Textures --formats bmp` run. Bottom-up was confirmed rather than assumed:
+with the positive height in the header, the payload row carrying `0_jm_rain splasha`'s
+image row 4 sits at payload row 11 = `height - 1 - 4`.
+
+**The 32bpp shape is ours, not the game's, and why it is 32bpp is a data question.**
+A 24-bit BMP has no alpha byte, so a translucent pixel exported to one decodes as
+fully opaque. All four `TXFL` formats carry alpha in some form — a BC1 one-bit test,
+BC2's 4 bits, a palette entry, a direct byte — and the palette-alpha particle sheets
+are mostly translucent, so a 24-bit export would quietly flatten a sprite against its
+own silhouette. `ImageExporter.EncodeBmp` therefore hands
+`StbImageWriteSharp.ImageWriter.WriteBmp` **four** components; three components produce
+the 24-bit `BI_RGB` shape the game itself ships.
+
+**The open question is what reads these back, and it is not answered.** An exported
+BMP is only worth its alpha if something consumes the alpha mask. `StbImageSharp`
+does, which is why `BmpRoundTripsPixelsExactly` and `LiveImageExporterParityTests` can
+assert an exact RGBA equality; the **game's own decoder has never been pointed at
+one**. The live check in [txfl.md](txfl.md#encoders) proves our writer and an
+independent decoder agree. It says nothing about whether the game accepts a 32bpp
+`BI_BITFIELDS` bitmap it has never been handed, and that needs the repeatable in-game
+check this project reserves for exactly this. **Do not read the two BMP shapes as a
+contradiction, and do not read either as replaceable.**
+
 ## Reading an export manifest is a trust boundary
 
 `gizmo86 export` writes a `manifest.json` beside the mirror layout, and reading it
