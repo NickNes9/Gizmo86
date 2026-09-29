@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Gizmo86.Core.Export;
 
 namespace Gizmo86.Core.Tests.Export;
@@ -71,5 +72,170 @@ public sealed class ExportManifestJsonTests
         const string prefix = "{\"schemaVersion\":1,\"exportVersion\":\"gizmo86-export-1\",\"source\":";
         string json = Encoding.UTF8.GetString(ExportManifestJson.Serialize(Sample()));
         Assert.StartsWith(prefix, json);
+    }
+
+    // The read boundary ------------------------------------------------------------
+    //
+    // A manifest is read back off disk, and a consumer joins relativePath onto an output
+    // directory and re-hashes the file it finds there, so every field below is a claim the
+    // reader acts on rather than a value it merely reports. Each test here is a shape the
+    // serializer can never produce, and each message has to name the value that was rejected:
+    // "invalid manifest" tells the reader nothing about which of a hundred fields is wrong.
+
+    // One artifact with the canonical shape, so a test below varies exactly one field and the
+    // difference between a rejected manifest and a valid one is the value in the failure.
+    private static string ArtifactJson(
+        string relativePath = "Textures/quickclaw_body", string sha256 = Sha64,
+        string storedCrc = "5BD8A6CC", long size = 123)
+        => "{\"category\":\"Textures\",\"archive\":\"textures.arc\",\"entryName\":\"quickclaw_body\"," +
+           "\"format\":\"raw\",\"relativePath\":\"" + relativePath + "\",\"size\":" + size +
+           ",\"sha256\":\"" + sha256 + "\",\"storedCrc\":\"" + storedCrc +
+           "\",\"conversion\":null,\"alphaDropped\":false}";
+
+    private static byte[] ManifestJson(string artifacts, int schemaVersion = ExportManifestJson.SchemaVersion)
+        => Encoding.UTF8.GetBytes(
+            "{\"schemaVersion\":" + schemaVersion +
+            ",\"exportVersion\":\"" + ExportManifestJson.ExportVersion + "\"" +
+            ",\"source\":{\"dataDirectory\":\"C:/Game/data\"}" +
+            ",\"artifacts\":" + artifacts + "}");
+
+    private static byte[] ValidManifestJson => ManifestJson("[" + ArtifactJson() + "]");
+
+    [Fact]
+    public void AcceptsAManifestThisBuildCanInterpret()
+    {
+        // The mirror of every test below: the gate must reject what it cannot read without
+        // rejecting what it wrote. This is the same document Serialize produced.
+        var manifest = ExportManifestJson.Deserialize(ValidManifestJson);
+        var artifact = Assert.Single(manifest.Artifacts);
+        Assert.Equal("Textures/quickclaw_body", artifact.RelativePath);
+    }
+
+    [Fact]
+    public void RejectsMalformedJson()
+    {
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ExportManifestJson.Deserialize(Encoding.UTF8.GetBytes("{\"schemaVersion\":1,\"artifacts\":[")));
+
+        Assert.Contains("not valid JSON", error.Message);
+        Assert.IsType<JsonException>(error.InnerException);   // the parser's own account of where
+    }
+
+    [Fact]
+    public void RejectsAForeignSchemaVersion()
+    {
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ExportManifestJson.Deserialize(ManifestJson("[]", schemaVersion: 99)));
+
+        Assert.Contains("99", error.Message);                 // what the file declared...
+        Assert.Contains(ExportManifestJson.SchemaVersion.ToString(), error.Message);   // ...and what is required
+    }
+
+    [Fact]
+    public void RejectsANullSource()
+    {
+        // "source": null satisfies the compiler's non-nullable record and still nulls the
+        // property at runtime, which a consumer then dereferences.
+        var error = Assert.Throws<InvalidDataException>(() => ExportManifestJson.Deserialize(
+            Encoding.UTF8.GetBytes("{\"schemaVersion\":1,\"exportVersion\":\"gizmo86-export-1\"," +
+                                   "\"source\":null,\"artifacts\":[]}")));
+
+        Assert.Contains("source", error.Message);
+    }
+
+    [Fact]
+    public void RejectsNullArtifacts()
+    {
+        var error = Assert.Throws<InvalidDataException>(() => ExportManifestJson.Deserialize(
+            Encoding.UTF8.GetBytes("{\"schemaVersion\":1,\"exportVersion\":\"gizmo86-export-1\"," +
+                                   "\"source\":{\"dataDirectory\":\"C:/Game/data\"},\"artifacts\":null}")));
+
+        Assert.Contains("artifacts", error.Message);
+    }
+
+    [Fact]
+    public void RejectsANullArtifactEntry()
+    {
+        // A null ELEMENT is a different statement from a null collection: "artifacts": null could
+        // mean "none", but [null] means "an artifact that is null", and reporting the wrong one
+        // sends the reader looking for a missing field instead of a malformed entry.
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ExportManifestJson.Deserialize(ManifestJson("[null]")));
+
+        Assert.Contains("null entry", error.Message);
+    }
+
+    [Fact]
+    public void RejectsAnEmptyRelativePath()
+    {
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ExportManifestJson.Deserialize(ManifestJson("[" + ArtifactJson(relativePath: "") + "]")));
+
+        Assert.Contains("relativePath", error.Message);
+    }
+
+    [Fact]
+    public void RejectsARootedRelativePath()
+    {
+        // Path.Combine(outputDirectory, "C:/elsewhere") IS "C:/elsewhere": a rooted second
+        // argument discards the first, so this is the one field a consumer cannot sanity-check
+        // after the fact - it has to be refused here or not at all.
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ExportManifestJson.Deserialize(ManifestJson("[" + ArtifactJson(relativePath: "C:/elsewhere") + "]")));
+
+        Assert.Contains("C:/elsewhere", error.Message);
+    }
+
+    [Fact]
+    public void RejectsARelativePathThatClimbsOutOfTheExportDirectory()
+    {
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ExportManifestJson.Deserialize(ManifestJson("[" + ArtifactJson(relativePath: "../elsewhere") + "]")));
+
+        Assert.Contains("../elsewhere", error.Message);
+    }
+
+    [Fact]
+    public void RejectsATruncatedSha256()
+    {
+        // The producer writes 64 lowercase hex digits; a 63-character hash is the shape a
+        // truncation or a wrong slicing produces, and it is what a consumer would then compare
+        // a re-hashed file against and never match.
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ExportManifestJson.Deserialize(ManifestJson("[" + ArtifactJson(sha256: Sha64[..63]) + "]")));
+
+        Assert.Contains(Sha64[..63], error.Message);
+    }
+
+    [Fact]
+    public void RejectsAnUppercaseSha256()
+    {
+        // Same value, other case. The comparison a consumer makes is a case-sensitive one against
+        // the lowercase hex its own hash library produces, so this fails at the first artifact.
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ExportManifestJson.Deserialize(ManifestJson("[" + ArtifactJson(sha256: Sha64.ToUpperInvariant()) + "]")));
+
+        Assert.Contains(Sha64.ToUpperInvariant(), error.Message);
+    }
+
+    [Fact]
+    public void RejectsALowercaseStoredCrc()
+    {
+        // The stored CRC is 8 uppercase hex, which is how the archive table spells it
+        // (entry.StoredCrc.ToString("X8")). Lowercase is the same number in another spelling, so
+        // the reader refuses it rather than quietly accepting two spellings of one field.
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ExportManifestJson.Deserialize(ManifestJson("[" + ArtifactJson(storedCrc: "5bd8a6cc") + "]")));
+
+        Assert.Contains("5bd8a6cc", error.Message);
+    }
+
+    [Fact]
+    public void RejectsANegativeSize()
+    {
+        var error = Assert.Throws<InvalidDataException>(() =>
+            ExportManifestJson.Deserialize(ManifestJson("[" + ArtifactJson(size: -5) + "]")));
+
+        Assert.Contains("-5", error.Message);
     }
 }

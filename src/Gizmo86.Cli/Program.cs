@@ -1248,8 +1248,22 @@ int ExportCommand(string[] args)
             WriteDds: requested.Contains("dds"),
             WriteManifest: !noManifest);
 
-        var artifacts = AssetExporter.Export(dataDirectory, outDirectory!, options, category, entry,
-            note => Console.WriteLine($"  {note}"));
+        // The exporter's note stream is unbounded by contract: one note per entry it could not
+        // decode, so `--category Scripts --formats raw,png` produces 3,584 of them. Capped like
+        // every other listing in this file, with the omitted count stated, because a run that
+        // prints thousands of identical SKIP lines and then stops has said nothing a reader can
+        // use. Collecting them also means the cap is exact, where the --search cap above is a
+        // lower bound only because the search itself stops early. The two counters below are
+        // computed from the artifacts, not from what was printed, so they stay exact either way.
+        var notes = new List<string>();
+        var artifacts = AssetExporter.Export(dataDirectory, outDirectory!, options, category, entry, notes.Add);
+
+        const int ExportNotesShown = 20;
+        foreach (string note in notes.Take(ExportNotesShown))
+            Console.WriteLine($"  {note}");
+        int notesOmitted = notes.Count - ExportNotesShown;
+        if (notesOmitted > 0)
+            Console.WriteLine($"  and {notesOmitted:N0} more note(s) not shown");
 
         int rawCount = artifacts.Count(a => a.Format == ExportConversions.FormatRaw);
         Console.WriteLine($"exported {rawCount:N0} raw {(rawCount == 1 ? "file" : "files")} and {artifacts.Count - rawCount:N0} decoded artifact(s) -> {Path.GetFullPath(outDirectory!)}");

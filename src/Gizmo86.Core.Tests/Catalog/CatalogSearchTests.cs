@@ -79,6 +79,27 @@ public sealed class CatalogSearchTests : IDisposable
     }
 
     [Fact]
+    public void CategoryFilterIsCaseInsensitive()
+    {
+        // The three comparisons at CatalogSearch.cs:23-25 are the only case-insensitive ones, and
+        // every other test in this file passes a spelling that compares equal, so an Ordinal
+        // mutant on any of the three lines left the whole suite green. Each assert below differs
+        // from the one value it must match in case alone, and each is a spelling only one of the
+        // three clauses can answer - which is what characte.arc is for: in _data every category
+        // is spelled as its own stem, so "FONTS" would be answered by the Category clause and
+        // "CHARACTE" by the stem alone, which is what tells the two apart.
+        WriteArchive("characte.arc", ("Head", 0x14));
+        var catalog = GameDataCatalog.Discover(_data);
+
+        Assert.Equal(["Head"], SearchNames(catalog, "CHARACTERS"));     // category "Characters" - not the stem "characte"
+        Assert.Equal(["Head"], SearchNames(catalog, "CHARACTE"));       // stem of characte.arc - neither of the other two spellings
+        Assert.Equal(["systemfont"], SearchNames(catalog, "FONTS.ARC")); // archive file name - neither of the other two spellings
+    }
+
+    private static string[] SearchNames(IReadOnlyList<ArchiveDiscovery> catalog, string category) =>
+        CatalogSearch.Search(catalog, category: category).Select(e => e.EntryName).ToArray();
+
+    [Fact]
     public void NoMatchReturnsEmptyWithoutThrowing()
         => Assert.Empty(CatalogSearch.Search(_catalog, text: "zzz_nope"));
 
