@@ -43,10 +43,11 @@ public static class ImageExporter
             rgb[d + 1] = (byte)((rgba[s + 1] * a + 127) / 255);
             rgb[d + 2] = (byte)((rgba[s + 2] * a + 127) / 255);
         }
-        // 94 is the same quality the ImageSharp path used, and stb's public quality argument is
-        // the familiar 1-100 scale; it maps to its own baseline table internally. The argument
-        // is coarse rather than scaled: 92 and 91 measure a worst-case error of 26, but 90 jumps
-        // to 160 and 80 to 175, while 100 measures 3 at 40% more bytes.
+        // 94 is the same quality the ImageSharp path used, and it stays above stb's 90 boundary:
+        // stb_image_write.h switches to 4:2:0 chroma subsampling at quality <= 90 (the SOF sampling
+        // byte reads 0x22), which is what makes the error jump. The quantisation table is scaled
+        // either way, so the lever is staying in 4:4:4, not a "high quality table". Measured worst
+        // per channel on a 16x16 high-frequency buffer: 94->18, 95->15, 92->26, 90->160.
         using var buffer = new MemoryStream();
         new ImageWriter().WriteJpg(rgb, width, height, ColorComponents.RedGreenBlue, buffer, 94);
         return buffer.ToArray();

@@ -59,7 +59,7 @@ public sealed class ImageExporterTests
     }
 
     [Fact]
-    public void JpegPreservesOpaquePixelsWithinTolerance()
+    public void JpegEncodesAStreamStbCanDecode()
     {
         byte[] jpeg = ImageExporter.EncodeJpeg(4, 4, SampleRgba());
         Assert.Equal((byte)0xFF, jpeg[0]);
@@ -75,16 +75,26 @@ public sealed class ImageExporterTests
     [Fact]
     public void JpegCompositesTransparencyToBlack()
     {
-        // Two pixels: opaque (alpha 255) and transparent (alpha 0) with a bright RGB.
-        var rgba = new byte[8];
+        // Three pixels: opaque (alpha 255), fully transparent (alpha 0) with a bright RGB, and
+        // half-transparent (alpha 128) with a bright RGB. The third pins the (src*a+127)/255
+        // rounding at partial alpha, which alpha 0/255 alone cannot distinguish from a plain
+        // scale or a black background. Expected values use the same arithmetic EncodeJpeg does.
+        var rgba = new byte[12];
         rgba[0] = rgba[1] = rgba[2] = 200; rgba[3] = 255;   // opaque bright
-        rgba[4] = rgba[5] = rgba[6] = 200; rgba[7] = 0;     // transparent bright -> must darken to black
-        var (_, _, decoded) = StbImages.Decode(ImageExporter.EncodeJpeg(1, 2, rgba));
+        rgba[4] = rgba[5] = rgba[6] = 200; rgba[7] = 0;     // transparent bright -> black
+        rgba[8] = rgba[9] = rgba[10] = 200; rgba[11] = 128; // half -> 200*128/255 ~ 100
+        var (_, _, decoded) = StbImages.Decode(ImageExporter.EncodeJpeg(1, 3, rgba));
 
-        int transparentPixel = 1 * 4; // row 1 of a 1x2 image
+        int transparentPixel = 1 * 4; // row 1
         Assert.True(
             decoded[transparentPixel + 0] < 120 && decoded[transparentPixel + 1] < 120 && decoded[transparentPixel + 2] < 120,
             $"transparent-over-black must be dark, got {decoded[transparentPixel + 0]},{decoded[transparentPixel + 1]},{decoded[transparentPixel + 2]}");
+
+        int halfPixel = 2 * 4; // row 2
+        // 200 * 128/255 = 100.4; JPEG slack around a flat patch is a few levels either way.
+        Assert.True(
+            Math.Abs(decoded[halfPixel + 0] - 100) <= 12,
+            $"half-transparent 200*128/255 should land near 100, got {decoded[halfPixel + 0]}.");
     }
 
     [Fact]
@@ -101,15 +111,6 @@ public sealed class ImageExporterTests
         translucent[4] = 10; translucent[5] = 220; translucent[6] = 30; translucent[7] = 128;   // translucent, raw RGB
         AssertSamePixels(translucent, StbImages.Decode(ImageExporter.EncodeBmp(1, 2, translucent)), 1, 2);
     }
-
-    // Measured, not chosen: on the 16x16 high-frequency buffer below, opaque, stb baseline JPEG
-    // at quality 94, the worst per-channel error is 18 of 255. The encode is deterministic and
-    // the buffer is a literal, so this is a fixed constant of (buffer x encoder) with no
-    // variation to absorb, and any change to either moves the worst case by more than a level
-    // or two. stb's quality argument is coarse rather than scaled, which is why 94 is the
-    // value: 92 and 91 measure 26, but 90 jumps to 160 and 80 to 175, and 100 measures 3 only
-    // by costing 40% more bytes (1607 B against 1152 B on this buffer).
-    private const int WorstJpegChannelError = 18;
 
     [Fact]
     public void JpegErrorOnAHighFrequencyImageStaysWithinBudget()
@@ -134,6 +135,12 @@ public sealed class ImageExporterTests
 
         Assert.True(worst <= WorstJpegChannelError, $"worst per-channel JPEG error is {worst} (budget {WorstJpegChannelError}).");
     }
+
+    // Measured on the 16x16 high-frequency buffer above, opaque, stb baseline JPEG at
+    // quality 94, worst per-channel delta. It doubles as the guard against a lower quality:
+    // the error is 22 at 93, 26 at 92/91 and 160 at 90, where stb drops to 4:2:0 chroma
+    // subsampling (stb_image_write.h, quality <= 90). Any literal below 94 fails this fact.
+    private const int WorstJpegChannelError = 18;
 
     [Fact]
     public void HasNonOpaqueAlphaDetectsAnyTranslucentPixel()
