@@ -383,9 +383,20 @@ one is how a bitmap declares top-down rows), more or fewer than one plane, any
 bit depth but 24, any compression but 0, a non-zero `biClrUsed` or
 `biClrImportant`, a file too short for its own headers, and a payload shorter
 than `height · stride`. Between them those guards are also what makes the
-round-trip unconditional: every field the writer emits is either derived from
-the pixels or checked against what the file said, so a file this codec accepts is
-a file it can write back unchanged.
+round-trip unconditional for the **header**: every header field the writer emits is
+either derived from the pixels or carried from what the file declared, so a file this
+codec accepts has a header it can write back unchanged.
+
+Two things in the file body are deliberately not carried, and "header" is doing real
+work in the sentence above. The 4-byte reserved word at offset 6 is required to be zero
+and is written as zero, and row padding bytes are skipped on read and zero-filled on
+write, because their content is legally undefined. Both are zero in the game's own
+files, so the byte-exact round trip below holds — but a BMP that stored something in
+either place would come back with zeros rather than intact. `biSizeImage` is the field
+that makes the point sharpest: `brush.arc` declares its true payload (12,288) and
+`Splash.arc` declares **0**, so the writer reproduces whatever was declared rather
+than recomputing it, and `BmpImage.Create` — for an image that did not come from a file —
+declares the real size.
 
 `LiveBmpRoundTripTests` is the acceptance criterion and it is a byte-equality
 test: decode `brush.arc` or `Splash.arc` and re-encode it, and the result is

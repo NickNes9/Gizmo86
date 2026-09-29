@@ -2,11 +2,13 @@ namespace Gizmo86.Core.Tests;
 
 public sealed class DependencyHygieneTests
 {
-    // StbImageSharp is Core's only imaging dependency and is deliberately unused until the
-    // catalog browser's preview pane decodes the game's own brush.arc and Splash.arc with it.
-    // It is Public Domain / Unlicense, pure managed, and has no dependencies, so carrying it
-    // costs nothing. Without this guard it looks like dead weight, and an ordinary
-    // "remove unused packages" pass would delete slice 1's prerequisite.
+    // StbImageSharp is Core's one imaging dependency. It is deliberately unused as of this
+    // commit: the game's two BMPs are decoded and written back by Gizmo86.Core.Images in BCL,
+    // because a codec we intend to re-encode with has to be ours rather than a general-purpose
+    // reader's. It is Public Domain / Unlicense, pure managed, and has no dependencies, so
+    // carrying it costs nothing, and it stays as the decoder for the next slice's preview
+    // provider. Without this guard it looks like dead weight, and an ordinary "remove unused
+    // packages" pass would delete it.
     [Fact]
     public void CoreKeepsTheDecodeOnlyStbDependency()
     {
@@ -17,9 +19,10 @@ public sealed class DependencyHygieneTests
         Assert.True(File.Exists(core), $"No {core}.");
         Assert.True(
             File.ReadAllText(core).Contains("\"StbImageSharp\""),
-            "Gizmo86.Core must reference StbImageSharp: it is the only thing that can decode the " +
-            "game's 24-bit BMPs, and slice 1's preview pane needs it. If it has been removed " +
-            "deliberately, delete this fact at the same time.");
+            "Gizmo86.Core must keep its StbImageSharp reference: the game image formats are " +
+            "encoded in BCL, but a general-purpose decoder is still the right tool for reading " +
+            "arbitrary image bytes in the catalog browser. If it is removed deliberately, remove " +
+            "this fact in the same change.");
         Assert.True(
             !File.ReadAllText(tests).Contains("\"StbImageSharp\""),
             "The test project must reach StbImageSharp transitively through Gizmo86.Core, not by " +

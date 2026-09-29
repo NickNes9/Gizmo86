@@ -99,13 +99,18 @@ public class BmpCodecTests
     }
 
     // One rejection per field the game sets, each with the offset that field occupies and the
-    // value a reader has to be able to see. A decoder that says "unsupported" without naming what
-    // it found leaves the next person reading the file to work out which field is wrong. Every
-    // field the writer cannot derive is in here, so a file this codec accepts is a file it can
-    // write back unchanged.
+      // value a reader has to be able to see. A decoder that says "unsupported" without naming what
+      // it found leaves the next person reading the file to work out which field is wrong. Every
+      // header field the writer cannot derive is in here, so a file this codec accepts is a file
+      // whose header it can write back unchanged.
+      //
+      // "Every header field" is load-bearing and is not the same as "the whole file": the 4-byte
+      // reserved word at offset 6 is required to be zero and is written as zero, and row padding
+      // bytes are skipped on read and zero-filled on write, since their content is legally
+      // undefined. Both are zero in the game's own files, which is why the byte-exact round trip
+      // holds, but a BMP that put something there would come back with zeros rather than intact.
     [Theory]
     [InlineData("bfType", 0, "bfType", "4241")]            // "BA" instead of "BM"
-    [InlineData("bfSize", 2, "bfSize", "79")]
     [InlineData("bfOffBitsPastEnd", 10, "bfOffBits", "4096")]
     [InlineData("bfOffBitsInsideHeader", 10, "bfOffBits", "8")]
     [InlineData("bfOffBitsAfterHeader", 10, "bfOffBits", "62")]
@@ -127,9 +132,8 @@ public class BmpCodecTests
         byte[] file = AValidFourByTwoBitmap();
         switch (field)
         {
-            case "bfType": file[1] = (byte)'A'; break;
-            case "bfSize": BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(2), 79); break;
-            case "bfOffBitsPastEnd": BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(10), 4096); break;
+              case "bfType": file[1] = (byte)'A'; break;
+              case "bfOffBitsPastEnd": BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(10), 4096); break;
             case "bfOffBitsInsideHeader": BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(10), 8); break;
             case "bfOffBitsAfterHeader": BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(10), 62); break;
             case "biSize": BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(14), 12); break;
@@ -157,6 +161,36 @@ public class BmpCodecTests
         Assert.Equal(expectedOffset, error.Offset);
         Assert.Contains(expectedField, error.Message, StringComparison.Ordinal);
         Assert.Contains(expectedValue, error.Message, StringComparison.Ordinal);
+    }
+
+    // bfSize and biSizeImage are declared fields, not derived ones, and the game uses them
+    // inconsistently: brush.arc states its true payload in biSizeImage (12,288) while
+    // Splash.arc states 0. A codec meant to write files back therefore reproduces whatever was
+    // declared instead of correcting it - correcting would silently rewrite the file it was asked
+    // to preserve. These two cases are the ones the old rejection theory used to cover, inverted
+    // from "refused" to "carried".
+    [Theory]
+    [InlineData(0)]
+    [InlineData(999_999)]
+    public void ADeclaredFileSizeIsCarriedRatherThanCorrected(int declared)
+    {
+        byte[] file = AValidFourByTwoBitmap();
+        BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(2), declared);
+
+        var image = BmpImage.Decode(file);
+
+        Assert.Equal(declared, image.FileSize);
+        Assert.Equal(file, BmpWriter.Write24(image));
+    }
+
+    [Fact]
+    public void AnImageWithNoDeclaredFileSizeEmitsTheLengthItBuilt()
+    {
+        var image = BmpImage.Create(4, 2, new byte[4 * 2 * 4]);
+
+        byte[] file = BmpWriter.Write24(image);
+
+        Assert.Equal(file.Length, BinaryPrimitives.ReadInt32LittleEndian(file.AsSpan(2)));
     }
 
     // A 4x2 24-bit BI_RGB bitmap written field by field from the BITMAPINFOHEADER layout rather

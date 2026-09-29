@@ -8,7 +8,7 @@ namespace Gizmo86.Core.Images;
 // three values cannot reproduce the file it was given.
 public sealed class BmpImage
 {
-    public BmpImage(int width, int height, byte[] rgba, uint sizeImage, int xPixelsPerMeter, int yPixelsPerMeter)
+    public BmpImage(int width, int height, byte[] rgba, uint sizeImage, int xPixelsPerMeter, int yPixelsPerMeter, int fileSize = 0, bool declaresFileSize = false)
     {
         ArgumentNullException.ThrowIfNull(rgba);
         if (width <= 0 || height <= 0)
@@ -24,11 +24,24 @@ public sealed class BmpImage
         SizeImage = sizeImage;
         XPixelsPerMeter = xPixelsPerMeter;
         YPixelsPerMeter = yPixelsPerMeter;
+        FileSize = fileSize;
+        DeclaresFileSize = declaresFileSize;
     }
 
     public int Width { get; }
 
     public int Height { get; }
+
+    // bfSize as the source declared it: 12,342 and 786,486 in the game's two files, which are
+    // the exact lengths. The field is legally 0 in a bitmap, so this is carried rather than
+    // checked, for the same reason SizeImage is. DeclaresFileSize is a separate flag because 0
+    // is itself a legal declaration, and using the value as its own sentinel would make a file
+    // that declares 0 indistinguishable from one that declares nothing.
+    public int FileSize { get; }
+
+    // False only for an image this repository built rather than read, where there is no
+    // declaration to reproduce and the writer should emit the length of what it produced.
+    public bool DeclaresFileSize { get; }
 
     // Four bytes per pixel, red first, the first row the top one. A 24-bit bitmap carries no
     // alpha byte, so every decoded pixel is opaque and a caller that sets one here is writing
@@ -54,15 +67,18 @@ public sealed class BmpImage
         if (file.Length < BmpWriter.PixelOffset)
             throw new BmpFormatException(0, $"A bitmap needs its {BmpWriter.FileHeaderLength}-byte file header and its {BmpWriter.InfoHeaderLength}-byte info header ({BmpWriter.PixelOffset} bytes) before it has a single pixel, and this one is {file.Length} bytes long.");
 
-        int declaredSize = BinaryPrimitives.ReadInt32LittleEndian(file.Slice(2));
-        if (declaredSize != file.Length)
-            throw new BmpFormatException(2, $"bfSize is {declaredSize}, but the file is {file.Length} bytes. The writer emits the length of what it built, so a file disagreeing here would be corrected rather than reproduced.");
-
         if (file[0] != (byte)'B' || file[1] != (byte)'M')
         {
             string text = System.Text.Encoding.Latin1.GetString(file[..2]);
             throw new BmpFormatException(0, $"bfType is 0x{Convert.ToHexString(file[..2])} ('{text}'), not the \"BM\" a bitmap starts with.");
         }
+
+        // bfSize is carried, not checked, for the same reason biSizeImage is: the game declares
+        // 12,342 and 786,486 in both files, but the field is legally 0 in a bitmap and some
+        // writers append trailing data the format does not describe. Reproducing what was
+        // declared is what keeps a decode/encode pair honest; correcting it would silently
+        // rewrite the file. BmpImage.Create declares the real length.
+        int declaredSize = BinaryPrimitives.ReadInt32LittleEndian(file.Slice(2));
 
         int pixelOffset = BinaryPrimitives.ReadInt32LittleEndian(file.Slice(10));
         if (pixelOffset != BmpWriter.PixelOffset)
@@ -138,7 +154,7 @@ public sealed class BmpImage
             }
         }
 
-        return new BmpImage(width, height, rgba, sizeImage, xPixelsPerMeter, yPixelsPerMeter);
+        return new BmpImage(width, height, rgba, sizeImage, xPixelsPerMeter, yPixelsPerMeter, declaredSize, declaresFileSize: true);
     }
 
     // Decode's mirror, named for callers that think of the codec as one thing. The writer is where

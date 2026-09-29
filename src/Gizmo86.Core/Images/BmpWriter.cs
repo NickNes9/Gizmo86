@@ -26,10 +26,11 @@ public static class BmpWriter
 
         file[0] = (byte)'B';
         file[1] = (byte)'M';
-        // bfSize is this file's own length, and it is the one size field the writer does compute:
-        // it is the length of the buffer being filled. Measured, both game files state their own
-        // exact length here - 12,342 and 786,486 - so computing it agrees with them.
-        BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(2), file.Length);
+    // bfSize is reproduced from the source when the image came from a file, because that is what
+    // "declared, not recomputed" means and because the field is legally 0 in a bitmap. Both game
+    // files state their own exact length - 12,342 and 786,486 - so this agrees with computing it,
+    // and BmpImage.Create leaves FileSize at 0 to mean "emit the length of what was built".
+    BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(2), image.DeclaresFileSize ? image.FileSize : file.Length);
         // Bytes 6..9 are the two reserved words and stay zero: both game files have them zero and
         // nothing in the format gives them a meaning.
         BinaryPrimitives.WriteInt32LittleEndian(file.AsSpan(10), PixelOffset);
