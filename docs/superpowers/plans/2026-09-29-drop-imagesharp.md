@@ -481,11 +481,11 @@ Same verifier-first ordering as Task 3: establish that `StbImageSharp` can judge
 
 - [ ] **Step 1: Move the JPEG verifier off ImageSharp, before touching the encoder**
 
-Replace `JpegPreservesOpaquePixelsWithinTolerance`:
+Replace `JpegPreservesOpaquePixelsWithinTolerance`, and rename it — the old name claims a tolerance the fact does not assert:
 
 ```csharp
     [Fact]
-    public void JpegPreservesOpaquePixelsWithinTolerance()
+    public void JpegEncodesAStreamStbCanDecode()
     {
         byte[] jpeg = ImageExporter.EncodeJpeg(4, 4, SampleRgba());
         Assert.Equal((byte)0xFF, jpeg[0]);
