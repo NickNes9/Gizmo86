@@ -115,7 +115,7 @@ Consequences recorded here so they are not re-litigated:
 | Entry pane | Both a details list and a thumbnail grid, behind a toolbar toggle | 512x512 sheets are unrecognisable at thumbnail size, so a full-size preview pane is required in both modes; the list is still needed for offset and CRC. |
 | Preview decode path | In-process through `Gizmo86.Core` | Reuses the decode path already verified live against the game, and keeps Avalonia out of Core. |
 | Imaging dependency | One decode-only Public Domain package in Core (`StbImageSharp`); PNG written by the BCL `PngWriter` | `PngWriter` already covers PNG writing, so the package earns its place only by decoding the game's own BMPs. No image *writer* dependency. |
-| Exported formats | raw, PNG, DDS — **not** BMP or JPEG | BMP and JPEG were never wanted, and removing them removed the only reason any imaging package was added. DDS stays: it converts no pixels. |
+| Exported formats | raw, PNG, DDS — **not** BMP or JPEG | BMP and JPEG were never wanted, and removing them removed the only reason any imaging **writer** package was added. The decode-only `StbImageSharp` remains, to read the game's own BMPs. DDS stays: it converts no pixels. |
 | Architecture | Codecs in Core, Avalonia-free view model in `Gizmo86.Desktop`, tests reference the Desktop project | Fixes the existing testability gap without adding a project. |
 | Preview extensibility | Provider interface with one implementation | Audio, 3D models, fonts and movies are all future needs; a hardcoded TXFL path would be rewritten. |
 | Mis-named archives | Sniff and label honestly | Two of the four are viewable images. |

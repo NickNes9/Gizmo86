@@ -2,6 +2,30 @@ namespace Gizmo86.Core.Tests;
 
 public sealed class DependencyHygieneTests
 {
+    // StbImageSharp is Core's only imaging dependency and is deliberately unused until the
+    // catalog browser's preview pane decodes the game's own brush.arc and Splash.arc with it.
+    // It is Public Domain / Unlicense, pure managed, and has no dependencies, so carrying it
+    // costs nothing. Without this guard it looks like dead weight, and an ordinary
+    // "remove unused packages" pass would delete slice 1's prerequisite.
+    [Fact]
+    public void CoreKeepsTheDecodeOnlyStbDependency()
+    {
+        string root = RepositoryRoot();
+        string core = Path.Combine(root, "src", "Gizmo86.Core", "Gizmo86.Core.csproj");
+        string tests = Path.Combine(root, "src", "Gizmo86.Core.Tests", "Gizmo86.Core.Tests.csproj");
+
+        Assert.True(File.Exists(core), $"No {core}.");
+        Assert.True(
+            File.ReadAllText(core).Contains("\"StbImageSharp\""),
+            "Gizmo86.Core must reference StbImageSharp: it is the only thing that can decode the " +
+            "game's 24-bit BMPs, and slice 1's preview pane needs it. If it has been removed " +
+            "deliberately, delete this fact at the same time.");
+        Assert.True(
+            !File.ReadAllText(tests).Contains("\"StbImageSharp\""),
+            "The test project must reach StbImageSharp transitively through Gizmo86.Core, not by " +
+            "declaring it again. A redundant direct reference is what rots first.");
+    }
+
     // Six Labors ImageSharp is under a Six Labors Split License, not MIT, and v3 is not
     // redistributable at all; the whole reason this slice exists is to keep that dependency
     // out of a project that reads the game's own bytes. A guard test is the only thing that

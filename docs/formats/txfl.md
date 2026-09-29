@@ -539,7 +539,8 @@ This is expected, not a defect. A
   the documented layout. Nothing committed does that today.
 - **The PNG encoder over real game data.**
   `LivePngExportParityTests.EveryFormatSurvivesARealGameTexture` (`[GameFact]`)
-  takes the twelve alphabetically-first decodable textures of `textures.arc` and
+  walks `textures.arc` in name order, taking the first twelve decodable entries of at least
+  64 bytes, and
   asserts PNG as an exact RGBA equality, with a count assertion at the end so it
   cannot pass having checked nothing. The whole-category export it sits alongside,
   and the 811/892 DDS split, are in [Decoded outputs](#decoded-outputs) and

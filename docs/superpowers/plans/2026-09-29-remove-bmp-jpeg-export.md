@@ -387,7 +387,7 @@ git commit -m "feat(cli): export raw, PNG and DDS only"
 
 **Interfaces:**
 - Consumes: everything from Tasks 1-3.
-- Produces: a suite that compiles, with no Stb dependency.
+- Produces: a suite that compiles, with no Stb **verifier** left in the test project. `StbImageSharp` remains, as a direct reference in `Gizmo86.Core` and a transitive one in the test project.
 
 - [ ] **Step 1: Delete the dead files**
 
@@ -501,7 +501,7 @@ Delete § "What the BMP writer emits" — it describes a 108-byte V4 `BI_BITFIEL
 
 - [ ] **Step 4: `docs/ROADMAP.md` and `docs/RESEARCH.md`**
 
-Ticket 3e names the encoders and the `StbImageWriteSharp` rationale. Rewrite it to say what is true: PNG via this repository's own BCL `PngWriter`, DDS as a verbatim DXT payload wrapper, raw always, no imaging package in `Gizmo86.Core`, and `DependencyHygieneTests` failing if Six Labors returns. Keep the DDS caveat — no exported `.dds` has been opened in an external viewer, so DDS is still not declared replaceable-in-viewer. That is still true and is not this plan's business to resolve.
+Ticket 3e names the encoders and the `StbImageWriteSharp` rationale. Rewrite it to say what is true: PNG via this repository's own BCL `PngWriter`, DDS as a verbatim DXT payload wrapper, raw always, **no imaging *encoder* package in `Gizmo86.Core`** — the decode-only `StbImageSharp` is present and named as the dependency it is — and `DependencyHygieneTests` failing if Six Labors returns. Keep the DDS caveat — no exported `.dds` has been opened in an external viewer, so DDS is still not declared replaceable-in-viewer. That is still true and is not this plan's business to resolve.
 
 Update the `docs/RESEARCH.md` index row so it points at sections that exist after the edits above.
 
@@ -525,7 +525,8 @@ git commit -m "docs: record that the tool exports raw, PNG and DDS only"
 
 - [ ] `dotnet build Gizmo86.sln -c Release` — clean, 0 errors, no new warnings.
 - [ ] `dotnet test src/Gizmo86.Core.Tests` — all pass, no unexplained skips.
-- [ ] `git grep -n "StbImage" -- src` — no output.
+- [ ] `git grep -n "StbImageWriteSharp" -- src` — no output. **Not** `git grep "StbImage"`: `StbImageSharp` is deliberately present in `Gizmo86.Core.csproj` as a decode-only dependency, and a gate asserting otherwise would delete slice 1's prerequisite.
+- [ ] `dotnet list src/Gizmo86.Core/Gizmo86.Core.csproj package` — exactly one entry, `StbImageSharp` 2.30.16.
 - [ ] `git grep -n SixLabors -- src` — only the guard naming itself.
 - [ ] `git grep -n -i "ImageExporter" -- src` — no output.
 - [ ] `dotnet run --project src/Gizmo86.Cli -- export 'D:\Games\Pitfall - TLE' --out "$env:TEMP\gizmo86-final" --category Textures --formats raw,png,dds` — 1,703 raw and 1,703 PNG, and 811 DDS.
