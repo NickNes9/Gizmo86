@@ -60,6 +60,19 @@ public sealed class ImageExporterTests
     }
 
     [Fact]
+    public void PngBytesComeFromTheBclPngWriter()
+    {
+        // ImageSharp's PNG also round-trips through TestPngReader, so the round-trip test
+        // cannot show which encoder ran. Pinning the bytes to PngWriter is what makes this
+        // a real check that the ImageSharp dependency is gone from the PNG path.
+        byte[] rgba = SampleRgba();
+        using var buffer = new MemoryStream();
+        PngWriter.WritePng(buffer, 4, 4, rgba);
+
+        Assert.Equal(buffer.ToArray(), ImageExporter.EncodePng(4, 4, rgba));
+    }
+
+    [Fact]
     public void JpegPreservesOpaquePixelsWithinTolerance()
     {
         byte[] jpeg = ImageExporter.EncodeJpeg(4, 4, SampleRgba());

@@ -1,18 +1,19 @@
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Bmp;
 using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.PixelFormats;
 
 namespace Gizmo86.Core.Textures.Encoding;
 
 public static class ImageExporter
 {
+    // PNG goes to the BCL writer: adaptive per-row filtering with SmallestSize zlib beats
+    // what any general-purpose library emits, and it keeps the format dependency-free.
     public static byte[] EncodePng(int width, int height, ReadOnlySpan<byte> rgba)
     {
-        using var image = LoadRgba(width, height, rgba);
+        CheckPixelCount(width, height, rgba);
         using var buffer = new MemoryStream();
-        image.SaveAsPng(buffer);
+        PngWriter.WritePng(buffer, width, height, rgba);
         return buffer.ToArray();
     }
 
