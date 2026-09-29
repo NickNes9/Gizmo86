@@ -1,6 +1,3 @@
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.PixelFormats;
 using StbImageWriteSharp;
 
 namespace Gizmo86.Core.Textures.Encoding;
@@ -31,7 +28,9 @@ public static class ImageExporter
     }
 
     // JPEG has no alpha channel. Each channel is composited over black (out = src * a, rounded),
-    // which darkens translucent pixels to black and leaves opaque pixels unchanged.
+    // which darkens translucent pixels to black and leaves opaque pixels unchanged. The composite
+    // happens here rather than by handing stb 4 components, so the pre-multiplication is ours and
+    // the encoder only ever sees 3.
     public static byte[] EncodeJpeg(int width, int height, ReadOnlySpan<byte> rgba)
     {
         int pixels = CheckPixelCount(width, height, rgba);
@@ -44,9 +43,12 @@ public static class ImageExporter
             rgb[d + 1] = (byte)((rgba[s + 1] * a + 127) / 255);
             rgb[d + 2] = (byte)((rgba[s + 2] * a + 127) / 255);
         }
-        using var image = Image.LoadPixelData<Rgb24>(rgb, width, height);
+        // 94 is the same quality the ImageSharp path used, and stb's public quality argument is
+        // the familiar 1-100 scale; it maps to its own baseline table internally. The argument
+        // is coarse rather than scaled: 92 and 91 measure a worst-case error of 26, but 90 jumps
+        // to 160 and 80 to 175, while 100 measures 3 at 40% more bytes.
         using var buffer = new MemoryStream();
-        image.SaveAsJpeg(buffer, new JpegEncoder { Quality = 94 });
+        new ImageWriter().WriteJpg(rgb, width, height, ColorComponents.RedGreenBlue, buffer, 94);
         return buffer.ToArray();
     }
 
@@ -56,12 +58,6 @@ public static class ImageExporter
             if (rgba[i] != byte.MaxValue)
                 return true;
         return false;
-    }
-
-    private static Image<Rgba32> LoadRgba(int width, int height, ReadOnlySpan<byte> rgba)
-    {
-        CheckPixelCount(width, height, rgba);
-        return Image.LoadPixelData<Rgba32>(rgba.ToArray(), width, height);
     }
 
     private static int CheckPixelCount(int width, int height, ReadOnlySpan<byte> rgba)

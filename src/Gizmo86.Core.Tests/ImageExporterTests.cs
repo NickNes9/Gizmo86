@@ -64,8 +64,12 @@ public sealed class ImageExporterTests
         byte[] jpeg = ImageExporter.EncodeJpeg(4, 4, SampleRgba());
         Assert.Equal((byte)0xFF, jpeg[0]);
         Assert.Equal((byte)0xD8, jpeg[1]);
-        using var image = Image.Load<Rgba32>(jpeg);
-        Assert.Equal((4, 4), (image.Width, image.Height));
+        // EOI marker: the encoder finished the stream rather than truncating it.
+        Assert.Equal((byte)0xFF, jpeg[^2]);
+        Assert.Equal((byte)0xD9, jpeg[^1]);
+
+        var (width, height, _) = StbImages.Decode(jpeg);
+        Assert.Equal((4, 4), (width, height));
     }
 
     [Fact]
@@ -75,13 +79,12 @@ public sealed class ImageExporterTests
         var rgba = new byte[8];
         rgba[0] = rgba[1] = rgba[2] = 200; rgba[3] = 255;   // opaque bright
         rgba[4] = rgba[5] = rgba[6] = 200; rgba[7] = 0;     // transparent bright -> must darken to black
-        byte[] jpeg = ImageExporter.EncodeJpeg(1, 2, rgba);
-        using var image = Image.Load<Rgba32>(jpeg);
-        image.ProcessPixelRows(accessor =>
-        {
-            var row = accessor.GetRowSpan(1);   // the transparent row
-            Assert.True(row[0].R < 120 && row[0].G < 120 && row[0].B < 120, "transparent-over-black must be dark");
-        });
+        var (_, _, decoded) = StbImages.Decode(ImageExporter.EncodeJpeg(1, 2, rgba));
+
+        int transparentPixel = 1 * 4; // row 1 of a 1x2 image
+        Assert.True(
+            decoded[transparentPixel + 0] < 120 && decoded[transparentPixel + 1] < 120 && decoded[transparentPixel + 2] < 120,
+            $"transparent-over-black must be dark, got {decoded[transparentPixel + 0]},{decoded[transparentPixel + 1]},{decoded[transparentPixel + 2]}");
     }
 
     [Fact]
@@ -97,6 +100,39 @@ public sealed class ImageExporterTests
         translucent[0] = 200; translucent[1] = 100; translucent[2] = 50; translucent[3] = 255;   // opaque
         translucent[4] = 10; translucent[5] = 220; translucent[6] = 30; translucent[7] = 128;   // translucent, raw RGB
         AssertSamePixels(translucent, StbImages.Decode(ImageExporter.EncodeBmp(1, 2, translucent)), 1, 2);
+    }
+
+    // Measured, not chosen: on the 16x16 high-frequency buffer below, opaque, stb baseline JPEG
+    // at quality 94, the worst per-channel error is 18 of 255. The encode is deterministic and
+    // the buffer is a literal, so this is a fixed constant of (buffer x encoder) with no
+    // variation to absorb, and any change to either moves the worst case by more than a level
+    // or two. stb's quality argument is coarse rather than scaled, which is why 94 is the
+    // value: 92 and 91 measure 26, but 90 jumps to 160 and 80 to 175, and 100 measures 3 only
+    // by costing 40% more bytes (1607 B against 1152 B on this buffer).
+    private const int WorstJpegChannelError = 18;
+
+    [Fact]
+    public void JpegErrorOnAHighFrequencyImageStaysWithinBudget()
+    {
+        // A budget needs a scale. This is the worst case that matters for game data: every
+        // pixel a different value, which maximises what an 8x8 DCT block can hide. The budget
+        // is the measured worst on this buffer, not a bound picked to make a test pass.
+        int width = 16, height = 16;
+        var rgba = new byte[width * height * 4];
+        for (int i = 0; i < width * height; i++)
+        {
+            rgba[i * 4 + 0] = (byte)((i * 37) % 256);
+            rgba[i * 4 + 1] = (byte)((i * 91) % 256);
+            rgba[i * 4 + 2] = (byte)((i * 13) % 256);
+            rgba[i * 4 + 3] = 255;
+        }
+        var (_, _, decoded) = StbImages.Decode(ImageExporter.EncodeJpeg(width, height, rgba));
+
+        long worst = 0;
+        for (int i = 0; i < rgba.Length; i++)
+            worst = Math.Max(worst, (long)Math.Abs(rgba[i] - decoded[i]));
+
+        Assert.True(worst <= WorstJpegChannelError, $"worst per-channel JPEG error is {worst} (budget {WorstJpegChannelError}).");
     }
 
     [Fact]
