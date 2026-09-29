@@ -869,9 +869,11 @@ public class LiveImageExporterParityTests
 {
     // The three encoders over real decoded game textures, which is the only evidence that
     // matters for replacing a library: synthetic buffers never contain the 1x1 and DXT3
-    // edge cases the game's own data does. 892 of the 1703 textures in textures.arc do not
-    // decode, so an entry that throws is skipped rather than failed, and the count assertion
-    // at the end is what stops this passing having checked nothing.
+    // edge cases the game's own data does. An entry that fails to decode is skipped rather
+    // than failed, and the count assertion at the end is what stops this passing having checked
+    // nothing. Measured: every one of the 1,701 entries above the 64-byte floor decodes, so no
+    // entry is ever skipped. (The often-quoted 892 is the DDS-ineligible count from a different
+    // task, not a decode-failure count.)
     [GameFact]
     public void EveryFormatSurvivesARealGameTexture()
     {
@@ -993,7 +995,7 @@ dotnet run --project src/Gizmo86.Cli -- export 'D:\Games\Pitfall - TLE' --out $o
 
 The verb's grammar is `export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,jpeg,bmp,dds] [--no-manifest] [--dry-run] [--search <text>]`; there are no `--png`/`--bmp`/`--jpeg` flags.
 
-Expected: the run reports 1,703 textures written for each of the three formats, with the same 892 decode failures the pre-change baseline reported. The count is the thing to check here: the previous session measured 1,703 PNGs in 13.8 seconds, so a large regression in time means a codec problem, not a slower machine. `--no-manifest` is deliberately not passed, so the manifest still gates on a read.
+Expected: the run reports 1,703 textures written for each of the three formats. All 1,701 entries above the decode floor succeed, so expect no decode-failure notes. The count is the thing to check here: the pre-change baseline recorded 1,703 PNGs in 13.8 s, so a large regression in time means a codec problem, not a slower machine. Be aware that the PNG path is expected to be *slower* than that baseline now — `PngWriter` compresses with `ZLibStream(CompressionLevel.SmallestSize)`, and the whole-game PNG export was measured at ~30 s (36 s including build) against the baseline's 13.8 s. That trade is recorded in `docs/formats/txfl.md`; it is a known characteristic of the BCL writer, not a defect to fix here. `--no-manifest` is deliberately not passed, so the manifest still gates on a read.
 
 Write the output to `$env:TEMP` and delete it when you are done. The game directory is read-only and must not be touched.
 

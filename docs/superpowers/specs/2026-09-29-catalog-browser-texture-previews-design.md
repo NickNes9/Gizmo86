@@ -188,7 +188,7 @@ Virtualization is not optional: 1,703 rows in the texture category, and 3,584 in
 |---|---|
 | stb throws on malformed pixel data | `ImageExporter` wraps it and surfaces the exception types `AssetExporter` already catches; nothing escapes as an unhandled exception |
 | stb BMP loses alpha | Fall back to a small BCL BMP writer |
-| stb JPEG degrades output | Keep ImageSharp for JPEG only, and record why here |
+| stb JPEG degrades output | There is no fallback. Adjust `quality` (the cliff is 4:2:0 chroma subsampling at `quality <= 90`) and record the measurement |
 | Four non-ARC `.arc` files | Sniffed and labelled by what they are; not styled as errors |
 | `movies.arc`, 0 entries | "Empty archive" state, not an error |
 | Archive cannot be read | Inline red note on the tree node |
