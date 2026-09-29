@@ -30,12 +30,17 @@ public static class DdsWriter
         BinaryPrimitives.WriteUInt32LittleEndian(dds.AsSpan(12), header.Height);
         BinaryPrimitives.WriteUInt32LittleEndian(dds.AsSpan(16), header.Width);
         BinaryPrimitives.WriteUInt32LittleEndian(dds.AsSpan(20), (uint)expected); // dwPitchOrLinearSize
-        BinaryPrimitives.WriteUInt32LittleEndian(dds.AsSpan(64), 32);        // pixel format size
-        BinaryPrimitives.WriteUInt32LittleEndian(dds.AsSpan(68), 0x4);       // DDPF_FOURCC
+        // Field offsets are the ones Microsoft's DDS_HEADER prescribes for the 128-byte file:
+        // 4 magic + 124 header, dwReserved1[11] spans 32..75, so DDS_PIXELFORMAT starts at 76
+        // (dwSize 76, dwFlags 80, dwFourCC 84) and dwCaps is at 108. A reader validating
+        // "DDS_PIXELFORMAT size is 32" reads whatever sits at 76, so a pixel format written
+        // anywhere else makes the file unloadable.
+        BinaryPrimitives.WriteUInt32LittleEndian(dds.AsSpan(76), 32);        // ddspf.dwSize
+        BinaryPrimitives.WriteUInt32LittleEndian(dds.AsSpan(80), 0x4);       // DDPF_FOURCC
         // Fully qualified: inside this namespace the name "Encoding" binds to the enclosing
         // Gizmo86.Core.Textures.Encoding namespace, not to System.Text.Encoding.
-        System.Text.Encoding.ASCII.GetBytes(header.Format == TxflPixelFormat.Dxt1 ? "DXT1" : "DXT3").CopyTo(dds.AsSpan(72));
-        BinaryPrimitives.WriteUInt32LittleEndian(dds.AsSpan(92), 0x1000);    // DDSCAPS_TEXTURE
+        System.Text.Encoding.ASCII.GetBytes(header.Format == TxflPixelFormat.Dxt1 ? "DXT1" : "DXT3").CopyTo(dds.AsSpan(84));
+        BinaryPrimitives.WriteUInt32LittleEndian(dds.AsSpan(108), 0x1000);   // dwCaps = DDSCAPS_TEXTURE
         body.CopyTo(dds.AsSpan(128));
         return dds;
     }

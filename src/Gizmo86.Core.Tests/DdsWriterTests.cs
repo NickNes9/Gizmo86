@@ -23,7 +23,10 @@ public sealed class DdsWriterTests
         Assert.Equal(8u, BinaryPrimitives.ReadUInt32LittleEndian(dds.AsSpan(12)));                    // height
         Assert.Equal(8u, BinaryPrimitives.ReadUInt32LittleEndian(dds.AsSpan(16)));                    // width
         Assert.Equal((uint)txfl.Length - (uint)payloadOffset, BinaryPrimitives.ReadUInt32LittleEndian(dds.AsSpan(20))); // linear size
-        Assert.Equal("DXT1", Encoding.ASCII.GetString(dds, 72, 4));
+        Assert.Equal(32u, BinaryPrimitives.ReadUInt32LittleEndian(dds.AsSpan(76)));                    // ddspf.dwSize
+        Assert.Equal(0x4u, BinaryPrimitives.ReadUInt32LittleEndian(dds.AsSpan(80)));                   // DDPF_FOURCC
+        Assert.Equal("DXT1", Encoding.ASCII.GetString(dds, 84, 4));                                    // ddspf.dwFourCC
+        Assert.Equal(0x1000u, BinaryPrimitives.ReadUInt32LittleEndian(dds.AsSpan(108)));              // dwCaps = DDSCAPS_TEXTURE
         Assert.Equal(128u + txfl.Length - (uint)payloadOffset, (uint)dds.Length);
         Assert.True(txfl.AsSpan(payloadOffset).SequenceEqual(dds.AsSpan(128)));                      // body copied verbatim
     }
