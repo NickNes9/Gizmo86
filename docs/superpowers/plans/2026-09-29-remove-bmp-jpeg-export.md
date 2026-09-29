@@ -65,7 +65,9 @@ Add to `PngWriterTests`:
         PngWriter.WritePng(buffer, width, height, rgba);
 
         Assert.Equal(buffer.ToArray(), PngWriter.Encode(width, height, rgba));
-    }    [Fact]
+    }
+
+    [Fact]
     public void EncodeRejectsBadArguments()
     {
         // The argument contract has to survive the move, and the height case matters
@@ -73,10 +75,8 @@ Add to `PngWriterTests`:
         // in ParamName, and only the width half is covered elsewhere in this file. The
         // ParamName is asserted, not just the exception type: Assert.Throws<T> matches the
         // type only, so without it a ValidateArguments that always named "width" would pass.
-        var width = Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.Encode(0, 4, new byte[16]));
-        Assert.Equal("width", width.ParamName);
-        var height = Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.Encode(4, 0, new byte[16]));
-        Assert.Equal("height", height.ParamName);
+        Assert.Throws<ArgumentOutOfRangeException>("width", () => PngWriter.Encode(0, 4, new byte[16]));
+        Assert.Throws<ArgumentOutOfRangeException>("height", () => PngWriter.Encode(4, 0, new byte[16]));
         Assert.Throws<ArgumentException>(() => PngWriter.Encode(4, 4, new byte[15]));
     }
 ```
@@ -104,7 +104,7 @@ In `PngWriter.cs`, add next to the two `WritePng` overloads:
 
 Validation happens inside `WritePng`, so `Encode` inherits it — that is what makes the second test pass without duplicating the checks.
 
-The compression level is an open trade that predates this work and is not settled here: `WritePng` uses `ZLibStream(CompressionLevel.SmallestSize)`, which measured 2.3x slower than `CompressionLevel.Optimal` for 1.07% smaller output over the 1,703 textures this tool exports. Both figures, and the reasoning, are in `docs/formats/txfl.md` § Encoders. If you change the level, every exported byte and every manifest hash changes.
+The compression level is an open trade that predates this work and is not settled here: `WritePng` uses `ZLibStream(CompressionLevel.SmallestSize)`, which measured 2.3x slower than `CompressionLevel.Optimal` for 1.07% smaller output over the 1,703 textures this tool exports. Both figures, and the reasoning, are in `docs/formats/txfl.md` § Encoders. If you change the level, every exported PNG byte and every PNG artifact's manifest hash changes; raw and DDS artifacts are byte-for-byte unaffected.
 
 - [ ] **Step 4: Point `AssetExporter` at it and delete `ImageExporter`**
 
