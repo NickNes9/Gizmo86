@@ -37,6 +37,10 @@ public sealed class GameDataCatalogTests : IDisposable
         Assert.Null(textures.Note);
         var entry = Assert.Single(textures.Entries);
         Assert.Equal("quickclaw_body", entry.EntryName);          // the real name, verbatim
+        // 4, not 0: Compute seeds previousEnd = 4 and the first payload is aligned, so
+        // RoundUp(4, blockSize: 1) == 4. Offset and Size are positionally adjacent in the
+        // record; only this assert tells a swap of the two apart.
+        Assert.Equal(4, entry.PayloadOffset);
         Assert.Equal(7, entry.PayloadSize);
         Assert.Equal(0x5BD8A6CCu, entry.StoredCrc);               // identity is a field, not the name
         Assert.Equal("Textures", entry.Category);
@@ -113,6 +117,32 @@ public sealed class GameDataCatalogTests : IDisposable
         // Delete it to force the Game subfolder branch.
         File.Delete(Path.Combine(selected, "PITFALL The Lost Expedition.exe"));
         Assert.Equal(underGame, GameInstallScanner.ResolveDataDirectory(selected));
+    }
+
+    [Fact]
+    public void UnknownReadableArchiveFallsBackToItsStemAsCategory()
+    {
+        // The readable-but-unknown case. bedrock.bmp.arc is unknown too, but unreadable, so it
+        // takes the Category = null branch instead and never reaches the stem fallback.
+        WriteArchiveFirst("bonk.arc");
+
+        var bonk = GameDataCatalog.Discover(_data).Single(d => d.Archive == "bonk.arc");
+
+        Assert.Null(bonk.Note);                                    // read successfully, so no skip note
+        Assert.NotEmpty(bonk.Entries);
+        Assert.Equal("bonk", bonk.Category);                       // stem, not the file name
+    }
+
+    [Fact]
+    public void ResolveDataDirectoryDoesNotCheckForExistence()
+    {
+        // Every other resolver assertion builds its target first, so the suite would pass either
+        // way if a later edit added an existence check. Task 6's CLI owns that validation.
+        string ghost = Path.Combine(_root, "ghost");
+        Assert.False(Directory.Exists(ghost));
+
+        Assert.Equal(Path.Combine(Path.Combine(ghost, "Game"), "data"),
+                     GameInstallScanner.ResolveDataDirectory(ghost));
     }
 
     private void WriteArchive(string name, params (string EntryName, byte[] Payload, uint Crc)[] items)
