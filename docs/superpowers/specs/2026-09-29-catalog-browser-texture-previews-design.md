@@ -81,7 +81,7 @@ At the time of writing, ImageSharp was referenced in exactly two projects and us
 
 Those two paragraphs record the state this design was written against. Slice 0 shipped: PNG went through `PngWriter`, and no `SixLabors` reference remains. **BMP and JPEG export were subsequently removed as unwanted** — see § Scope change below. What PNG is verified by is in `docs/formats/txfl.md` § Encoders.
 
-A third finding drove slice 0: `PngWriter.WritePng` was exercised only by tests. `AssetExporter` routed PNG output through `ImageExporter.EncodePng`, so the 1,703 live-verified PNGs came from ImageSharp, not from this repository's own writer. That is no longer true — every exported PNG comes from `PngWriter`, and `LiveImageExporterParityTests` proves the round trip on real decoded game textures.
+A third finding drove slice 0: `PngWriter.WritePng` was exercised only by tests. `AssetExporter` routed PNG output through the then-current `ImageExporter` façade, so the 1,703 live-verified PNGs came from ImageSharp, not from this repository's own writer. That is no longer true — every exported PNG comes from `PngWriter`, and `LivePngExportParityTests` proves the round trip on real decoded game textures against the independent `TestPngReader`.
 
 ## Scope change — BMP and JPEG export removed
 
@@ -101,9 +101,9 @@ So: **`StbImageWriteSharp` is deleted; `StbImageSharp` is promoted to a Core dep
 
 Consequences recorded here so they are not re-litigated:
 
-- The BMP 32-bit alpha decision, the JPEG quality sweep, the 4:2:0 subsampling cliff, and the `gizmo86-jpeg-1` conversion id are all moot. `docs/formats/arc.md`'s "What the BMP writer emits" section goes with them. The game's own `brush.arc` and `Splash.arc` BMP files are unaffected — those are the game's data, not our output.
+- The BMP 32-bit alpha decision, the JPEG quality sweep, the 4:2:0 subsampling cliff, and the `gizmo86-jpeg-1` conversion id are all moot. `docs/formats/arc.md`'s "What the BMP writer emits" section went with them, and the file now documents the game's own 24-bit `brush.arc` and `Splash.arc` instead. Those two BMPs are unaffected — they are the game's data, not our output.
 - `ExportArtifact.AlphaDropped` stays in the manifest but is now always `false`: JPEG was the only format that dropped alpha. The field and `schemaVersion: 1` are part of a documented reader contract (`docs/formats/arc.md` § Reading an export manifest is a trust boundary), and removing a field from a versioned schema to carry a constant `false` would break that contract for no benefit.
-- Slice 1's preview path is unaffected. It already used `PngWriter.WritePng(Stream, …)` for both the full-size preview and thumbnails, and it shows the game's own BMP files via the format detector rather than encoding them.
+- Slice 1's preview path is unaffected. It writes previews with `PngWriter.WritePng(Stream, …)` for both the full-size view and the thumbnails, and it shows the game's own BMP files by decoding them with `StbImageSharp` — the format detector labels them, the decoder opens them, and neither encodes one.
 - `ExportConversions.Raster` (`gizmo86-image-1`) survives and now means PNG alone; the id is still accurate.
 
 
@@ -216,9 +216,8 @@ Virtualization is not optional: 1,703 rows in the texture category, and 3,584 in
 
 | Case | Behaviour |
 |---|---|
-| stb throws on malformed pixel data | `ImageExporter` wraps it and surfaces the exception types `AssetExporter` already catches; nothing escapes as an unhandled exception |
-| stb BMP loses alpha | Fall back to a small BCL BMP writer |
-| stb JPEG degrades output | There is no fallback. Adjust `quality` (the cliff is 4:2:0 chroma subsampling at `quality <= 90`) and record the measurement |
+| stb throws on malformed pixel data | The decode-only `StbImageSharp` has no caller yet, so nothing wraps it. Whoever adds the first caller must not let it escape as an unhandled exception |
+| stb BMP loses alpha / stb JPEG degrades output | Void: both export formats were removed as unwanted, so there is no stb encode path left and no fallback decision to make (§ Scope change) |
 | Four non-ARC `.arc` files | Sniffed and labelled by what they are; not styled as errors |
 | `movies.arc`, 0 entries | "Empty archive" state, not an error |
 | Archive cannot be read | Inline red note on the tree node |
@@ -232,7 +231,7 @@ Virtualization is not optional: 1,703 rows in the texture category, and 3,584 in
 
 ## Testing
 
-**Slice 0, as it now stands.** PNG output is verified for exact pixel parity by the existing independent `TestPngReader`, and `LiveImageExporterParityTests` proves that round trip over real decoded game textures. A test asserts no `SixLabors` reference remains in the repository, and a second asserts no `SixLabors*.dll` in any build output. There is no second raster encoder to verify: `Gizmo86.Core` has no imaging package, so nothing can drift out of step with anything else.
+**Slice 0, as it now stands.** PNG output is verified for exact pixel parity by the existing independent `TestPngReader`, and `LivePngExportParityTests` proves that round trip over real decoded game textures. A test asserts no `SixLabors` reference remains in the repository, and a second asserts no `SixLabors*.dll` in any build output. There is no second raster **encoder** to verify, so nothing can drift out of step with anything else on the write side. `Gizmo86.Core` does carry one imaging package, the decode-only Public Domain `StbImageSharp`, and nothing calls it yet: it is there so slice 1 can decode the game's own `brush.arc` and `Splash.arc`.
 
 **Slice 1, Core.** `ThumbnailEncoder` is a no-op when the texture already fits, exact on 2x and 3x reductions against hand-computed expectations, and correct on 1x1 and 8x8 inputs, with alpha preserved and byte-identical output across repeated runs. `PngWriter.WritePng(Stream)` produces bytes identical to the path overload. BMP sniffing is covered by fixtures carrying the real leading bytes of the four files.
 
