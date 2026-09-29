@@ -65,14 +65,14 @@ Add to `PngWriterTests`:
         PngWriter.WritePng(buffer, width, height, rgba);
 
         Assert.Equal(buffer.ToArray(), PngWriter.Encode(width, height, rgba));
-    }
-
-    [Fact]
-    public void EncodeValidatesBeforeAllocating()
+    }    [Fact]
+    public void EncodeRejectsBadArguments()
     {
-        // The argument contract has to survive the move: NonPositiveDimensionsThrow and
-        // WrongBufferLengthThrows in the deleted ImageExporterTests asserted on these.
+        // The argument contract has to survive the move, and the height case matters
+        // separately from the width case: ValidateArguments picks which of the two to name
+        // in ParamName, and only the width half is covered elsewhere in this file.
         Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.Encode(0, 4, new byte[16]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.Encode(4, 0, new byte[16]));
         Assert.Throws<ArgumentException>(() => PngWriter.Encode(4, 4, new byte[15]));
     }
 ```
@@ -100,6 +100,8 @@ In `PngWriter.cs`, add next to the two `WritePng` overloads:
 
 Validation happens inside `WritePng`, so `Encode` inherits it — that is what makes the second test pass without duplicating the checks.
 
+The compression level is an open trade that predates this work and is not settled here: `WritePng` uses `ZLibStream(CompressionLevel.SmallestSize)`, which measured 2.3x slower than `CompressionLevel.Optimal` for 1.07% smaller output over the 1,703 textures this tool exports. Both figures, and the reasoning, are in `docs/formats/txfl.md` § Encoders. If you change the level, every exported byte and every manifest hash changes.
+
 - [ ] **Step 4: Point `AssetExporter` at it and delete `ImageExporter`**
 
 In `AssetExporter.cs`, the PNG branch becomes:
@@ -121,6 +123,8 @@ Run: `dotnet build Gizmo86.sln -c Release`
 Expected: the solution does **not** compile, and it is not a single-task fixable state. `AssetExporter.cs` still has its `WriteBmp` and `WriteJpeg` branches — Task 2 owns them — and those call the type you just deleted, so **`Gizmo86.Core` is red from here on**. Because the Core project fails, the test project is never compiled, so you will not see the `ImageExporterTests` or `LiveImageExporterParityTests` errors at this point either; they surface in Task 4.
 
 Your check is therefore: **every error is `CS0103: The name 'ImageExporter' does not exist`, and every one of them is either in `AssetExporter.cs` or in one of the two test files.** If any error names a different missing symbol, or appears in a file outside those three, you have found a caller this task did not anticipate — stop and report BLOCKED with the file and line.
+
+Expect roughly 18 errors in total: 3 in `AssetExporter.cs` (the BMP and JPEG branches) and 15 in the two test files. **The two test files will not appear in a build at all**, because their project is downstream of the red Core project — so get their count from `git grep -c ImageExporter -- src/Gizmo86.Core.Tests/`, and label it as a grep count rather than a build result. Do not present a grep count as a build tally.
 
 You cannot run the test suite this task, so you cannot demonstrate the new `PngWriterTests` facts passing in-tree. Prove them another way — a scratch copy of the sources outside the repo is acceptable — and record the evidence in your report. The green gate for the suite is Task 4.
 
