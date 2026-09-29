@@ -16,11 +16,13 @@ public static class ImageExporter
         return buffer.ToArray();
     }
 
+    // The default BmpEncoder writes 24-bit BMP, which has no alpha byte and comes back fully
+    // opaque; Pixel32 is what makes the RGBA round-trip below hold for translucent pixels.
     public static byte[] EncodeBmp(int width, int height, ReadOnlySpan<byte> rgba)
     {
         using var image = LoadRgba(width, height, rgba);
         using var buffer = new MemoryStream();
-        image.SaveAsBmp(buffer);
+        image.SaveAsBmp(buffer, new BmpEncoder { BitsPerPixel = BmpBitsPerPixel.Pixel32 });
         return buffer.ToArray();
     }
 
@@ -61,7 +63,7 @@ public static class ImageExporter
     private static int CheckPixelCount(int width, int height, ReadOnlySpan<byte> rgba)
     {
         if (width <= 0 || height <= 0)
-            throw new ArgumentException($"Image dimensions must be positive (got {width}x{height}).", nameof(width));
+            throw new ArgumentException($"Image dimensions must be positive (got {width}x{height}).", width <= 0 ? nameof(width) : nameof(height));
         long expected = (long)width * height * 4;
         if (rgba.Length != expected)
             throw new ArgumentException($"An {width}x{height} RGBA buffer must be {expected} bytes but is {rgba.Length}.", nameof(rgba));

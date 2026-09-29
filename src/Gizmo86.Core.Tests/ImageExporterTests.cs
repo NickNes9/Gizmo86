@@ -1,4 +1,4 @@
-﻿using Gizmo86.Core.Textures.Encoding;
+using Gizmo86.Core.Textures.Encoding;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -17,6 +17,26 @@ public sealed class ImageExporterTests
             rgba[i * 4 + 3] = withAlpha && i % 3 == 0 ? (byte)0 : byte.MaxValue;
         }
         return rgba;
+    }
+
+    private static void AssertSamePixels(byte[] expected, Image<Rgba32> actual, int width, int height)
+    {
+        Assert.Equal((width, height), (actual.Width, actual.Height));
+        actual.ProcessPixelRows(accessor =>
+        {
+            for (int y = 0; y < height; y++)
+            {
+                var row = accessor.GetRowSpan(y);
+                for (int x = 0; x < width; x++)
+                {
+                    int s = (y * width + x) * 4;
+                    Assert.Equal(expected[s], row[x].R);
+                    Assert.Equal(expected[s + 1], row[x].G);
+                    Assert.Equal(expected[s + 2], row[x].B);
+                    Assert.Equal(expected[s + 3], row[x].A);
+                }
+            }
+        });
     }
 
     [Fact]
@@ -68,14 +88,18 @@ public sealed class ImageExporterTests
     [Fact]
     public void BmpRoundTripsPixelsExactly()
     {
-        byte[] rgba = SampleRgba();
-        byte[] bmp = ImageExporter.EncodeBmp(4, 4, rgba);
-        using var image = Image.Load<Rgba32>(bmp);
-        Assert.Equal((4, 4), (image.Width, image.Height));
-        image.ProcessPixelRows(accessor => { for (int y = 0; y < 4; y++) { var row = accessor.GetRowSpan(y); for (int x = 0; x < 4; x++)
-            { int s = (y * 4 + x) * 4;
-              Assert.Equal(rgba[s], row[x].R); Assert.Equal(rgba[s + 1], row[x].G);
-              Assert.Equal(rgba[s + 2], row[x].B); Assert.Equal(rgba[s + 3], row[x].A); } } });
+        // Opaque 4x4 sample, then a 1x2 sample whose second pixel is translucent with a
+        // non-background RGB: a 24-bit BMP has no alpha byte, so it comes back opaque and
+        // the byte-for-byte alpha comparison below is what pins the encoder to 32-bit.
+        byte[] opaque = SampleRgba();
+        using (var image = Image.Load<Rgba32>(ImageExporter.EncodeBmp(4, 4, opaque)))
+            AssertSamePixels(opaque, image, 4, 4);
+
+        var translucent = new byte[8];
+        translucent[0] = 200; translucent[1] = 100; translucent[2] = 50; translucent[3] = 255;   // opaque
+        translucent[4] = 10; translucent[5] = 220; translucent[6] = 30; translucent[7] = 128;   // translucent, raw RGB
+        using var translucentImage = Image.Load<Rgba32>(ImageExporter.EncodeBmp(1, 2, translucent));
+        AssertSamePixels(translucent, translucentImage, 1, 2);
     }
 
     [Fact]
@@ -89,5 +113,14 @@ public sealed class ImageExporterTests
     public void WrongBufferLengthThrows()
     {
         Assert.Throws<ArgumentException>(() => ImageExporter.EncodePng(4, 4, new byte[15]));
+    }
+
+    [Fact]
+    public void NonPositiveDimensionsThrow()
+    {
+        var error = Assert.Throws<ArgumentException>(() => ImageExporter.EncodePng(0, 4, new byte[16]));
+        Assert.Equal("width", error.ParamName);
+        var heightError = Assert.Throws<ArgumentException>(() => ImageExporter.EncodePng(4, 0, new byte[16]));
+        Assert.Equal("height", heightError.ParamName);
     }
 }
