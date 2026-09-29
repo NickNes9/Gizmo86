@@ -1252,16 +1252,25 @@ int ExportCommand(string[] args)
         // decode, so `--category Scripts --formats raw,png` produces 3,584 of them. Capped like
         // every other listing in this file, with the omitted count stated, because a run that
         // prints thousands of identical SKIP lines and then stops has said nothing a reader can
-        // use. Collecting them also means the cap is exact, where the --search cap above is a
-        // lower bound only because the search itself stops early. The two counters below are
-        // computed from the artifacts, not from what was printed, so they stay exact either way.
-        var notes = new List<string>();
-        var artifacts = AssetExporter.Export(dataDirectory, outDirectory!, options, category, entry, notes.Add);
-
+        // use. The cap is applied inside the callback rather than after the call, so a skip is
+        // printed the moment it happens and a multi-minute whole-game run still shows progress
+        // while it works. The counter runs over every note, not over the printed ones, so the
+        // omitted count is exact: the cap is where printing stops, not where counting does.
+        // (The --search cap above is only a lower bound, because the search itself stops at its
+        // limit and cannot report a larger remainder.) Export prints nothing else, so the notes
+        // stay in arrival order relative to each other and the omission line lands exactly
+        // where the last note would have. The two counters below are computed from the
+        // artifacts, not from what was printed, so they are exact either way.
         const int ExportNotesShown = 20;
-        foreach (string note in notes.Take(ExportNotesShown))
-            Console.WriteLine($"  {note}");
-        int notesOmitted = notes.Count - ExportNotesShown;
+        int noteCount = 0;
+        var artifacts = AssetExporter.Export(dataDirectory, outDirectory!, options, category, entry, note =>
+        {
+            noteCount++;
+            if (noteCount <= ExportNotesShown)
+                Console.WriteLine($"  {note}");
+        });
+
+        int notesOmitted = noteCount - ExportNotesShown;
         if (notesOmitted > 0)
             Console.WriteLine($"  and {notesOmitted:N0} more note(s) not shown");
 
