@@ -505,16 +505,26 @@ Replace `JpegCompositesTransparencyToBlack`:
     [Fact]
     public void JpegCompositesTransparencyToBlack()
     {
-        // Two pixels: opaque (alpha 255) and transparent (alpha 0) with a bright RGB.
-        var rgba = new byte[8];
+        // Three pixels: opaque (alpha 255), fully transparent (alpha 0) with a bright RGB, and
+        // half-transparent (alpha 128) with a bright RGB. The third pins the (src*a+127)/255
+        // rounding at partial alpha, which alpha 0/255 alone cannot distinguish from a plain
+        // scale or a black background. Expected values use the same arithmetic EncodeJpeg does.
+        var rgba = new byte[12];
         rgba[0] = rgba[1] = rgba[2] = 200; rgba[3] = 255;   // opaque bright
-        rgba[4] = rgba[5] = rgba[6] = 200; rgba[7] = 0;     // transparent bright -> must darken to black
-        var (_, _, decoded) = StbImages.Decode(ImageExporter.EncodeJpeg(1, 2, rgba));
+        rgba[4] = rgba[5] = rgba[6] = 200; rgba[7] = 0;     // transparent bright -> black
+        rgba[8] = rgba[9] = rgba[10] = 200; rgba[11] = 128; // half -> 200*128/255 ~ 100
+        var (_, _, decoded) = StbImages.Decode(ImageExporter.EncodeJpeg(1, 3, rgba));
 
-        int transparentPixel = 1 * 4; // row 1 of a 1x2 image
+        int transparentPixel = 1 * 4; // row 1
         Assert.True(
             decoded[transparentPixel + 0] < 120 && decoded[transparentPixel + 1] < 120 && decoded[transparentPixel + 2] < 120,
             $"transparent-over-black must be dark, got {decoded[transparentPixel + 0]},{decoded[transparentPixel + 1]},{decoded[transparentPixel + 2]}");
+
+        int halfPixel = 2 * 4; // row 2
+        // 200 * 128/255 = 100.4; JPEG slack around a flat patch is a few levels either way.
+        Assert.True(
+            Math.Abs(decoded[halfPixel + 0] - 100) <= 12,
+            $"half-transparent 200*128/255 should land near 100, got {decoded[halfPixel + 0]}.");
     }
 ```
 
@@ -545,8 +555,11 @@ Replace `EncodeJpeg` in `ImageExporter.cs`:
             rgb[d + 1] = (byte)((rgba[s + 1] * a + 127) / 255);
             rgb[d + 2] = (byte)((rgba[s + 2] * a + 127) / 255);
         }
-        // 94 is the same quality the ImageSharp path used, and stb's public quality argument is
-        // the familiar 1-100 scale; it maps to its own baseline table internally.
+        // 94 is the same quality the ImageSharp path used, and it stays above stb's 90 boundary:
+        // stb_image_write.h switches to 4:2:0 chroma subsampling at quality <= 90 (the SOF sampling
+        // byte reads 0x22), which is what makes the error jump. The quantisation table is scaled
+        // either way, so the lever is staying in 4:4:4, not a "high quality table". Measured worst
+        // per channel on a 16x16 high-frequency buffer: 94->18, 95->15, 92->26, 90->160.
         using var buffer = new MemoryStream();
         new ImageWriter().WriteJpg(rgb, width, height, ColorComponents.RedGreenBlue, buffer, 94);
         return buffer.ToArray();
@@ -616,7 +629,9 @@ Add the constant beside `HasNonOpaqueAlphaDetectsAnyTranslucentPixel`:
 
 ```csharp
     // Measured on the 16x16 high-frequency buffer above, opaque, stb baseline JPEG at
-    // quality 94. Filled in from the first run's reported value.
+    // quality 94, worst per-channel delta. It doubles as the guard against a lower quality:
+    // the error is 22 at 93, 26 at 92/91 and 160 at 90, where stb drops to 4:2:0 chroma
+    // subsampling (stb_image_write.h, quality <= 90). Any literal below 94 fails this fact.
     private const int WorstJpegChannelError = 0; // set from the measurement
 ```
 
@@ -936,7 +951,14 @@ Write the output to `$env:TEMP` and delete it when you are done. The game direct
 
 - [ ] **Step 4: Record the swap and its evidence in the docs**
 
-Append a section to `docs/formats/txfl.md` covering: which library encodes what now (PNG `PngWriter`, BMP and JPEG `StbImageWriteSharp`, both Public Domain, no native binaries), why ImageSharp was removed (the Six Labors Split License, and v3 not being redistributable), that PNG is verified by the independent `TestPngReader` and BMP and JPEG by the separate `StbImageSharp` port, and the measured JPEG budget from step 2. Where the BMP task took the hand-written writer, say so and say why, with the version of the port that lacks the branch.
+Four edits, all required by `AGENTS.md`'s rule that findings land in `docs/` with provenance:
+
+1. **`docs/formats/txfl.md`** — add a section covering: which library encodes what now (PNG `PngWriter`, BMP and JPEG `StbImageWriteSharp`, both Public Domain, no native binaries), why ImageSharp was removed (the Six Labors Split License, and v3 not being redistributable), that PNG is verified by the independent `TestPngReader` and BMP and JPEG by the separate `StbImageSharp` port, and the measured JPEG budget from step 2 with the buffer and decoder named so it can be re-derived.
+2. **`docs/formats/arc.md`** — record what the BMP writer actually emits: a 108-byte V4 `BITMAPINFOHEADER`, compression 3 (`BI_BITFIELDS`), masks `FF0000/00FF00/0000FF/FF000000`, payload BGRX, rows bottom-up. Then reconcile it with the existing note at `arc.md:180,195` that the game ships **24-bit** BMPs, and say plainly which one the game reads back without loss. That discrepancy is the point of the live check and must not be left implicit.
+3. **`docs/ROADMAP.md:77` and `:147`** — they still credit ImageSharp for PNG/JPEG/BMP export. Correct them to the new writers, or delete the claim. They are in no other task's brief, so this task owns them.
+4. **`docs/RESEARCH.md`** — add an index row pointing at the two sections above, so a future session finds them instead of re-deriving the encoder split.
+
+If any of those lines has moved since this plan was written, find the text rather than the line number.
 
 - [ ] **Step 5: Commit**
 
