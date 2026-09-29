@@ -43,6 +43,24 @@ public sealed class CatalogSearchTests : IDisposable
     }
 
     [Fact]
+    public void CategoryFilterAlsoAcceptsTheBareArchiveStem()
+    {
+        // "characte" is the eight-character stem the game's own archive file carries, and it is
+        // neither of the two spellings already compared: AssetCategory maps characte.arc to the
+        // category "Characters", and the discovery's Archive is "characte.arc" with the extension.
+        // Only the stem spelling reaches this archive, which is the third of the three spellings
+        // AssetExporter accepts, so `export --category characte` and `--search x --category
+        // characte` cannot disagree about whether the category exists. The other two archives in
+        // _data are stem-equal to their categories, so nothing else in this file sees the clause.
+        WriteArchive("characte.arc", ("Head", 0x14));
+        var catalog = GameDataCatalog.Discover(_data);
+
+        var hits = CatalogSearch.Search(catalog, category: "characte");
+
+        Assert.Equal(["Head"], hits.Select(e => e.EntryName).ToArray());
+    }
+
+    [Fact]
     public void EmptyTextAndCategoryReturnsEverythingInCatalogOrder()
     {
         var all = CatalogSearch.Search(_catalog, limit: int.MaxValue);

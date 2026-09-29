@@ -3,6 +3,8 @@ using System.Text.Json;
 using Gizmo86.Core;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Assets;
+using Gizmo86.Core.Catalog;
+using Gizmo86.Core.Export;
 using Gizmo86.Core.Indexing;
 using Gizmo86.Core.Packages;
 using Gizmo86.Core.Textures;
@@ -111,6 +113,12 @@ if (args.Length >= 4 && string.Equals(args[0], "names", StringComparison.Ordinal
     string.Equals(args[2], "--against", StringComparison.OrdinalIgnoreCase))
     return CompareNames(args[1], args.Skip(3).ToArray());
 
+// export all/one: `export <game-dir> --out <dir> [--category X] [--entry Y] [--formats ...] [--no-manifest] [--dry-run] [--search text]`
+// Three arguments is the shortest legal call, not four: --out is optional while --dry-run is set,
+// so `export <dir> --dry-run` must reach the handler rather than falling through to the usage block.
+if (args.Length >= 3 && string.Equals(args[0], "export", StringComparison.OrdinalIgnoreCase))
+    return ExportCommand(args);
+
 Console.Error.WriteLine("Usage:");
 Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
 Console.Error.WriteLine("  gizmo86 arc list <archive>");
@@ -128,6 +136,7 @@ Console.Error.WriteLine("  gizmo86 index list <index.ind>");
 Console.Error.WriteLine("  gizmo86 index verify <index.ind> --against <data-dir>");
 Console.Error.WriteLine("  gizmo86 package build <out.TNT> --game <dir> --recipe <path>");
 Console.Error.WriteLine("  gizmo86 package inspect <file.TNT>");
+Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,jpeg,bmp,dds] [--no-manifest] [--dry-run] [--search <text>]");
 return 2;
 
 int Scan(string path)
@@ -1095,6 +1104,122 @@ int PackageInspect(string packagePath)
     catch (Exception error) when (error is ModPackageException or ArcFormatException or IOException or UnauthorizedAccessException or ArgumentException)
     {
         Console.Error.WriteLine($"{Path.GetFileName(packagePath)}: {error.Message}");
+        return 1;
+    }
+}
+
+// Parses the export grammar by hand, like the other verbs: the flags are optional and
+// repeatable in any order, so an exact-count branch would not do. Formats default to raw;
+// decoded formats are additional outputs. --search requires --dry-run and lists matches only.
+int ExportCommand(string[] args)
+{
+    string source = args[1];
+    string? outDirectory = null, category = null, entry = null, search = null;
+    var requested = new List<string> { "raw" };
+    bool noManifest = false, dryRun = false;
+
+    for (int i = 2; i < args.Length; i++)
+    {
+        // Checked before the switch rather than in each case, so a flag left dangling at the end of
+        // the command line is reported as the usage error it is. Left to `args[++i]` it would throw
+        // IndexOutOfRangeException out of the top-level statement - a stack trace and a
+        // runtime-failure exit code, where every other verb in this file reports a bad flag and
+        // returns 2 (see the --block-size branch above, which parses its value for this reason).
+        if (i + 1 >= args.Length && args[i] is "--out" or "--category" or "--entry" or "--search" or "--formats")
+        {
+            Console.Error.WriteLine($"{args[i]} needs a value.");
+            return 2;
+        }
+
+        switch (args[i])
+        {
+            case "--out": outDirectory = args[++i]; break;
+            case "--category": category = args[++i]; break;
+            case "--entry": entry = args[++i]; break;
+            case "--search": search = args[++i]; break;
+            case "--formats":
+                foreach (string part in args[++i].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (part is not ("raw" or "png" or "jpeg" or "bmp" or "dds"))
+                    {
+                        Console.Error.WriteLine($"--formats takes raw,png,jpeg,bmp,dds but got '{part}'.");
+                        return 2;
+                    }
+                    if (part != "raw") requested.Add(part);
+                }
+                break;
+            case "--no-manifest": noManifest = true; break;
+            case "--dry-run": dryRun = true; break;
+            default:
+                Console.Error.WriteLine($"Unknown argument '{args[i]}'.");
+                Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,jpeg,bmp,dds] [--no-manifest] [--dry-run] [--search <text>]");
+                return 2;
+        }
+    }
+
+    if (search is not null && !dryRun)
+    {
+        Console.Error.WriteLine("--search requires --dry-run (it lists matching entries rather than exporting).");
+        return 2;
+    }
+    if (entry is not null && category is null)
+    {
+        Console.Error.WriteLine("--entry requires --category.");
+        return 2;
+    }
+    if (outDirectory is null && !dryRun)
+    {
+        Console.Error.WriteLine("--out <dir> is required to export.");
+        return 2;
+    }
+
+    try
+    {
+        string dataDirectory = GameInstallScanner.ResolveDataDirectory(source);
+        var discoveries = GameDataCatalog.Discover(dataDirectory);
+
+        if (dryRun)
+        {
+            if (search is not null)
+            {
+                var hits = CatalogSearch.Search(discoveries, text: search, category: category);
+                Console.WriteLine($"{hits.Count:N0} entr{(hits.Count == 1 ? "y" : "ies")} matching \"{search}\"{(category is null ? "" : $" in {category}")}");
+                foreach (var hit in hits)
+                    Console.WriteLine($"  {hit.Category}/{hit.EntryName}");
+                return 0;
+            }
+
+            foreach (var discovery in discoveries)
+            {
+                if (discovery.Note is not null)
+                {
+                    Console.WriteLine($"SKIP {discovery.Archive}: {discovery.Note}");
+                    continue;
+                }
+                Console.WriteLine($"{discovery.Category,-12} {discovery.Archive,-14} {discovery.Entries.Count,6:N0} entr{(discovery.Entries.Count == 1 ? "y" : "ies")}");
+            }
+            Console.WriteLine($"{discoveries.Count(d => d.Note is null)} of {discoveries.Count} archive(s) readable in {dataDirectory}");
+            return 0;
+        }
+
+        var options = new ExportOptions(
+            WritePng: requested.Contains("png"),
+            WriteJpeg: requested.Contains("jpeg"),
+            WriteBmp: requested.Contains("bmp"),
+            WriteDds: requested.Contains("dds"),
+            WriteManifest: !noManifest);
+
+        var artifacts = AssetExporter.Export(dataDirectory, outDirectory!, options, category, entry,
+            note => Console.WriteLine($"  {note}"));
+
+        int rawCount = artifacts.Count(a => a.Format == ExportConversions.FormatRaw);
+        Console.WriteLine($"exported {rawCount:N0} raw {(rawCount == 1 ? "file" : "files")} and {artifacts.Count - rawCount:N0} decoded artifact(s) -> {Path.GetFullPath(outDirectory!)}");
+        Console.WriteLine($"manifest recorded {artifacts.Count:N0} artifact(s)");
+        return 0;
+    }
+    catch (Exception error) when (error is ArgumentException or DirectoryNotFoundException or IOException or UnauthorizedAccessException or ArcFormatException)
+    {
+        Console.Error.WriteLine($"{source}: {error.Message}");
         return 1;
     }
 }

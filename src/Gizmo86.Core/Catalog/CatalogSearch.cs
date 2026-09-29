@@ -21,7 +21,8 @@ public static class CatalogSearch
                 continue;
             if (category is not null &&
                 !string.Equals(discovery.Category, category, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(discovery.Archive, category, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(discovery.Archive, category, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(Path.GetFileNameWithoutExtension(discovery.Archive), category, StringComparison.OrdinalIgnoreCase))
                 continue;
 
             foreach (AssetCatalogEntry entry in discovery.Entries)
