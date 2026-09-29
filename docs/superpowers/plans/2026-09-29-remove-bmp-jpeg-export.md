@@ -173,6 +173,34 @@ In `AssetExporterTests`, replace the JPEG test with one that pins the new option
 
 Adjust the surrounding fixture names to whatever that file actually uses for its data directory and category — read the file first rather than assuming.
 
+The shape assertion above cannot be red by construction, and it has a hole: it only fires when a fourth format is actually *written*, so a re-added `WriteBmp` flag that nothing requests would slip past. Add a second fact that pins the type shape directly, so the flag's return is caught at the type rather than at the output:
+
+```csharp
+    [Fact]
+    public void TheExporterExposesExactlyPngAndDds()
+    {
+        // The output-level guard above only sees formats that are written, so a re-added
+        // WriteBmp flag would pass it as long as nothing requested BMP. This pins the shape:
+        // adding an option or a format id is a deliberate edit, not a byproduct of another one.
+        var options = typeof(ExportOptions)
+            .GetProperties()
+            .Select(p => p.Name)
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(new[] { "WriteDds", "WriteManifest", "WritePng" }, options);
+
+        var ids = typeof(ExportConversions)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .OrderBy(v => v, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(new[] { "dds", "gizmo86-dds-1", "gizmo86-image-1", "png", "raw" }, ids);
+    }
+```
+
+Add `using System.Reflection;` if the test file does not already have it.
+
 - [ ] **Step 2: Run the test to verify it fails**
 
 Run: `dotnet test src/Gizmo86.Core.Tests`
@@ -189,6 +217,8 @@ namespace Gizmo86.Core.Export;
 // PNG is this repository's own BCL writer; DDS wraps the game's DXT payload without touching
 // the pixels. There is no third raster format: BMP and JPEG were removed as unwanted, and the
 // one imaging package this project carried, StbImageWriteSharp, existed only to encode them.
+// WriteManifest stays last and defaulted so a caller wanting only previews can pass two
+// positional flags.
 public sealed record ExportOptions(
     bool WritePng,
     bool WriteDds,
@@ -210,6 +240,23 @@ Remove `FormatJpeg`, `FormatBmp` and `Jpeg`. Update the `Raster` comment, which 
 
 Keep the ids themselves unchanged. `gizmo86-image-1` is accurate for PNG and changing it would invalidate every manifest already written; `gizmo86-jpeg-1` is deleted rather than renumbered because nothing valid references it.
 
+Also rewrite the class-level comment above the class, which currently reads:
+
+```csharp
+// Two vocabularies, deliberately separate. Format* names the file that was written; the
+// conversion ids name how it was produced. An entry can be written as PNG by two different
+// converters, and the two facts are recorded independently rather than one enum doing both jobs.
+```
+
+Its example has no referent left — there is one PNG writer in the tree now (`PngWriter`, reached from both `AssetExporter` and the CLI), so nothing can be written as PNG by two different converters. Replace it with:
+
+```csharp
+// Two vocabularies, deliberately separate. Format* names the file that was written; the
+// conversion ids name how it was produced. They are recorded independently rather than one enum
+// doing both jobs, so a converter can be re-versioned without the format it happens to emit
+// moving underneath it.
+```
+
 - [ ] **Step 5: Prune the `AssetExporter` branches**
 
 Three edits:
@@ -218,7 +265,9 @@ Three edits:
 2. Line ~130, the raster gate: `if (options.WritePng)` only — delete the `|| options.WriteJpeg || options.WriteBmp`.
 3. Delete the `if (options.WriteBmp)` and `if (options.WriteJpeg)` blocks entirely.
 
-`WriteDecoded` keeps its `alphaDropped` parameter. Every remaining caller passes `false` and no caller computes it any more, so update the parameter's own documentation to say so, and note in `ExportArtifact.AlphaDropped` that JPEG was the only format that ever dropped alpha. **Do not remove the field** — it is part of the `schemaVersion: 1` reader contract documented in `docs/formats/arc.md`, and a versioned schema should not lose a field to carry a constant.
+`WriteDecoded` keeps its `alphaDropped` parameter. Every remaining caller passes `false` and no caller computes it any more, so update the parameter's own documentation to say so, and update `ExportArtifact.AlphaDropped` to explain that JPEG was the only format that ever dropped alpha and that the field now carries a constant `false` on every artifact.
+
+**Do not remove the field**, and do not describe it as part of a parser contract. `Deserialize` binds through the positional record, so a manifest that *omitted* `alphaDropped` would still parse — the bool would default to `false`. What is actually frozen is the *written* field set, which `ExportManifestJsonTests` exercises and which every manifest already on disk carries. Say that, rather than claiming a reader would break.
 
 - [ ] **Step 6: Build Core, and diagnose what is still red**
 
