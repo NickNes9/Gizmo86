@@ -70,23 +70,28 @@ public class GreyscaleCodecTests
     }
 
     // Both game files hold 128 * 128 = 16,384 levels, which is already a multiple of four, so
-    // neither can show whether this codec aligns anything. 3 x 2 is six levels, and the file is
-    // 18 + 6 + 26 = 50 bytes with the trailer starting at 24: a writer that padded the level data
-    // up to a four-byte boundary, or a decoder that skipped two bytes before the trailer, would
-    // put the signature somewhere else and fail here. The game's own layout agrees - its levels
-    // end at 16,402 and its 26-byte trailer starts there, both 2 past a four-byte boundary.
+    // neither can show whether this codec aligns anything. 3 x 3 is nine levels, so the level
+    // data ends at offset 27 - one past a four-byte boundary, which is the case that separates
+    // "carries the trailer verbatim" from "pads the levels and then writes the trailer". A
+    // padding writer would insert one byte at 27 and push the trailer to 28, and a decoder that
+    // skipped for the boundary would read the trailer from 28; either mistake moves the
+    // TRUEVISION-XFILE signature and fails the byte offsets asserted below. An earlier version of
+    // this test used 3 x 2, whose six levels end at 24 - already aligned - and so could not fail
+    // either mistake. The game's own layout needs no padding: its levels end at 16,402, which is
+    // 2 past a four-byte boundary, and its 26-byte Targa 2.0 footer starts exactly there.
     [Fact]
     public void ALevelCountThatIsNotAMultipleOfFourIsWrittenWithNothingBetweenItAndTheTrailer()
     {
-        // Two rows of three, the image's top row 01 02 03 and its bottom row 04 05 06.
-        var image = GreyscaleImage.Create(3, 2, [0x01, 0x02, 0x03, 0x04, 0x05, 0x06]);
+        // Three rows of three, the image's top row 01 02 03, then 04 05 06, then 07 08 09.
+        var image = GreyscaleImage.Create(3, 3, [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09]);
 
         byte[] written = GreyscaleWriter.Write(image);
 
-        Assert.Equal(50, written.Length);
-        Assert.Equal("040506010203", Convert.ToHexString(written.AsSpan(18, 6)));
-        Assert.Equal("0000000000000000", Convert.ToHexString(written.AsSpan(24, 8)));
-        Assert.Equal("54525545564953494F4E2D5846494C452E00", Convert.ToHexString(written.AsSpan(32, 18)));
+        // 18 header + 9 levels + 26 footer = 53, with the footer starting at 27.
+        Assert.Equal(53, written.Length);
+        Assert.Equal("070809040506010203", Convert.ToHexString(written.AsSpan(18, 9)));
+        Assert.Equal("0000000000000000", Convert.ToHexString(written.AsSpan(27, 8)));
+        Assert.Equal("54525545564953494F4E2D5846494C452E00", Convert.ToHexString(written.AsSpan(35, 18)));
 
         var decoded = GreyscaleImage.Decode(written);
         Assert.Equal(image.Levels, decoded.Levels);

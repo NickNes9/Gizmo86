@@ -4,9 +4,18 @@ namespace Gizmo86.Core.Images;
 
 // A decoded 8-bit greyscale image: one level byte a pixel, the first row the top one, plus the
 // two things a decoder cannot derive from the levels - the descriptor byte the header declares
-// and the bytes that follow the pixel data. It is not Targa and does not pretend to be: the
-// game's two files carry an 18-byte header shaped like a Targa 2.0 header and then something
-// else entirely, and this is what their reader would hand a writer.
+// and the bytes that follow the pixel data.
+//
+// The game's damp.arc and fade.arc are Targa 2.0 containers whose *image* is 8-bit greyscale.
+// The 18-byte header is a Targa header, and the 26 bytes after the level data are a Targa 2.0
+// footer (extension_area_offset 0, developer_area_offset 0, developer_directory
+// "TRUEVISION-XFILE\0") - not padding, and not a string appended by this repository's tools.
+// What is wrong with the files is one header field: image_type is 3, which claims uncompressed
+// true-colour, while pixel_depth is 8. A reader that trusted image_type would read three bytes a
+// pixel and get garbage, so this codec reads pixel_depth and believes it. The trailer is carried
+// verbatim rather than parsed, because a real Targa 2.0 file may place an extension area between
+// the pixel data and the footer, and skipping the two offsets to reach a fixed 26 bytes would
+// corrupt such a file.
 public sealed class GreyscaleImage
 {
     // Bit 5 of the descriptor, which the format sets for a file whose first row is its top row.
