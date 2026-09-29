@@ -67,6 +67,15 @@ public static class PngWriter
         WriteChunk(destination, "IEND", []);
     }
 
+    // The in-memory form, for callers that need bytes rather than a file: the exporter hands
+    // artifacts to the manifest as byte arrays, and slice 1's preview pane needs the same.
+    public static byte[] Encode(int width, int height, ReadOnlySpan<byte> rgba32)
+    {
+        using var buffer = new MemoryStream();
+        WritePng(buffer, width, height, rgba32);
+        return buffer.ToArray();
+    }
+
     private static void ValidateArguments(int width, int height, ReadOnlySpan<byte> rgba32)
     {
         if (width <= 0 || height <= 0)

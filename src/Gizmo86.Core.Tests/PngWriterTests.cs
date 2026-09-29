@@ -185,6 +185,29 @@ public class PngWriterTests : IDisposable
         Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, bytes.AsSpan(1, 4).ToArray());
     }
 
+    [Fact]
+    public void EncodeReturnsTheSameBytesAsWritingToAStream()
+    {
+        int width = 6, height = 4;
+        byte[] rgba = new byte[width * height * 4];
+        for (int i = 0; i < rgba.Length; i++)
+            rgba[i] = (byte)(i * 17);
+
+        using var buffer = new MemoryStream();
+        PngWriter.WritePng(buffer, width, height, rgba);
+
+        Assert.Equal(buffer.ToArray(), PngWriter.Encode(width, height, rgba));
+    }
+
+    [Fact]
+    public void EncodeValidatesBeforeAllocating()
+    {
+        // The argument contract has to survive the move: NonPositiveDimensionsThrow and
+        // WrongBufferLengthThrows in the deleted ImageExporterTests asserted on these.
+        Assert.Throws<ArgumentOutOfRangeException>(() => PngWriter.Encode(0, 4, new byte[16]));
+        Assert.Throws<ArgumentException>(() => PngWriter.Encode(4, 4, new byte[15]));
+    }
+
     private static uint Crc32Over(ReadOnlySpan<byte> data)
     {
         uint value = 0xFFFFFFFF;

@@ -136,7 +136,7 @@ public static class AssetExporter
             if (options.WritePng)
                 WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".png",
                     ExportConversions.FormatPng,
-                    ImageExporter.EncodePng(texture.Header.Width, texture.Header.Height, texture.Rgba32),
+                    PngWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32),
                     ExportConversions.Raster, alphaDropped: false, artifacts, writtenKeys);
             if (options.WriteBmp)
                 WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".bmp",
