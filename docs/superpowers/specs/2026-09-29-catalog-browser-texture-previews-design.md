@@ -79,9 +79,23 @@ At the time of writing, ImageSharp was referenced in exactly two projects and us
 
 `Gizmo86.Core` was pinned to `SixLabors.ImageSharp` 3.1.12, which is licensed under the Six Labors Split License v1.0: Apache 2.0 applies when consumed in open-source or source-available software, as a transitive package dependency, by a for-profit party with under 1M USD annual gross revenue, or by a non-profit; otherwise a paid commercial license is required. Slice 0 has since removed that reference — the licence facts above are why, and `DependencyHygieneTests` now fails if `SixLabors` returns to a project file, a source file, or a build output directory. From ImageSharp 4.0.0 onward, projects that directly depend on it require a valid Six Labors license key at build time, so an unattended version bump would have been a build-breaking hazard too.
 
-Those two paragraphs record the state this design was written against. Slice 0 shipped: `ImageExporter` keeps its three signatures, PNG now goes through `PngWriter`, BMP and JPEG through `StbImageWriteSharp`, and no `SixLabors` reference remains. What each format is verified by, and the measured JPEG bound, are in `docs/formats/txfl.md` § Encoders.
+Those two paragraphs record the state this design was written against. Slice 0 shipped: PNG went through `PngWriter`, and no `SixLabors` reference remains. **BMP and JPEG export were subsequently removed as unwanted** — see § Scope change below. What PNG is verified by is in `docs/formats/txfl.md` § Encoders.
 
-A third finding drove slice 0: `PngWriter.WritePng` was exercised only by tests. `AssetExporter` routed PNG output through `ImageExporter.EncodePng`, so the 1,703 live-verified PNGs came from ImageSharp, not from this repository's own writer. That is no longer true — `ImageExporter.EncodePng` is a façade over `PngWriter.WritePng`, so every exported PNG comes from it, and `LiveImageExporterParityTests` proves the round trip on real decoded game textures.
+A third finding drove slice 0: `PngWriter.WritePng` was exercised only by tests. `AssetExporter` routed PNG output through `ImageExporter.EncodePng`, so the 1,703 live-verified PNGs came from ImageSharp, not from this repository's own writer. That is no longer true — every exported PNG comes from `PngWriter`, and `LiveImageExporterParityTests` proves the round trip on real decoded game textures.
+
+## Scope change — BMP and JPEG export removed
+
+BMP and JPEG export are not wanted. The tool exports **raw, PNG and DDS only**: the archive's own bytes, a PNG written by this repository's `PngWriter`, and a DDS container wrapping the game's verbatim DXT1/DXT3 payload. DDS stays because it performs no pixel conversion — it is the original format under a different header.
+
+This removes the reason `StbImageWriteSharp` was ever added. `StbImageWriteSharp` (production) and `StbImageSharp` (test-only) both leave, and with them the `ImageExporter` façade, which would otherwise wrap a single method. `PngWriter` gains an `Encode` returning `byte[]` and `AssetExporter` calls it directly. The net effect on dependencies is the same as slice 0 intended, reached by a shorter road: **`Gizmo86.Core` now has no imaging package at all.**
+
+Consequences recorded here so they are not re-litigated:
+
+- The BMP 32-bit alpha decision, the JPEG quality sweep, the 4:2:0 subsampling cliff, and the `gizmo86-jpeg-1` conversion id are all moot. `docs/formats/arc.md`'s "What the BMP writer emits" section goes with them. The game's own `brush.arc` and `Splash.arc` BMP files are unaffected — those are the game's data, not our output.
+- `ExportArtifact.AlphaDropped` stays in the manifest but is now always `false`: JPEG was the only format that dropped alpha. The field and `schemaVersion: 1` are part of a documented reader contract (`docs/formats/arc.md` § Reading an export manifest is a trust boundary), and removing a field from a versioned schema to carry a constant `false` would break that contract for no benefit.
+- Slice 1's preview path is unaffected. It already used `PngWriter.WritePng(Stream, …)` for both the full-size preview and thumbnails, and it shows the game's own BMP files via the format detector rather than encoding them.
+- `ExportConversions.Raster` (`gizmo86-image-1`) survives and now means PNG alone; the id is still accurate.
+
 
 ## Decisions
 
@@ -90,13 +104,19 @@ A third finding drove slice 0: `PngWriter.WritePng` was exercised only by tests.
 | App shell | Catalog as the main tab, existing folder browser kept as a second tab | The folder browser reaches loose files (`Start.exe`, `ReadMe.txt`, two `.url` files) that no catalog covers. Removing it would be a regression. |
 | Entry pane | Both a details list and a thumbnail grid, behind a toolbar toggle | 512x512 sheets are unrecognisable at thumbnail size, so a full-size preview pane is required in both modes; the list is still needed for offset and CRC. |
 | Preview decode path | In-process through `Gizmo86.Core` | Reuses the decode path already verified live against the game, and keeps Avalonia out of Core. |
-| Imaging dependency | BCL-only in Core; no new imaging package for previews | `PngWriter` already covers PNG. |
+| Imaging dependency | BCL-only in Core; no new imaging package for previews | `PngWriter` already covers PNG. Confirmed by outcome: `Gizmo86.Core` ships with no imaging package at all. |
+| Exported formats | raw, PNG, DDS — **not** BMP or JPEG | BMP and JPEG were never wanted, and removing them removed the only reason any imaging package was added. DDS stays: it converts no pixels. |
 | Architecture | Codecs in Core, Avalonia-free view model in `Gizmo86.Desktop`, tests reference the Desktop project | Fixes the existing testability gap without adding a project. |
 | Preview extensibility | Provider interface with one implementation | Audio, 3D models, fonts and movies are all future needs; a hardcoded TXFL path would be rewritten. |
 | Mis-named archives | Sniff and label honestly | Two of the four are viewable images. |
 | Sequencing | Slice 0 before slice 1 | They share the `PngWriter.WritePng(Stream)` refactor, so doing it first means writing it once. Slice 1 does not strictly depend on slice 0 and can be reordered if slice 0 stalls. |
 
-## Slice 0 — drop ImageSharp
+## Slice 0 — drop ImageSharp (superseded in part)
+
+> **Superseded.** Slice 0 shipped as written, and its BMP and JPEG rows are now void: both
+> formats were removed as unwanted (§ Scope change). Only the PNG row and the `SixLabors`
+> reasoning below describe the current state. The rest is kept as the record of what was
+> decided and why, including the BMP alpha and JPEG quality questions that no longer apply.
 
 `ImageExporter` remains the façade so its public surface and the existing 550 tests survive; only its internals change.
 
@@ -202,7 +222,7 @@ Virtualization is not optional: 1,703 rows in the texture category, and 3,584 in
 
 ## Testing
 
-**Slice 0.** PNG output verified for exact pixel parity by the existing independent `TestPngReader`. BMP verified by a `StbImageSharp` round trip asserting exact RGBA including translucency. JPEG verified by a `StbImageSharp` decode asserting exact dimensions plus a per-channel error bound that is written down; tolerances are revised with a stated reason rather than loosened on a whim. A test asserts no `SixLabors` reference remains in the repository.
+**Slice 0, as it now stands.** PNG output is verified for exact pixel parity by the existing independent `TestPngReader`, and `LiveImageExporterParityTests` proves that round trip over real decoded game textures. A test asserts no `SixLabors` reference remains in the repository, and a second asserts no `SixLabors*.dll` in any build output. There is no second raster encoder to verify: `Gizmo86.Core` has no imaging package, so nothing can drift out of step with anything else.
 
 **Slice 1, Core.** `ThumbnailEncoder` is a no-op when the texture already fits, exact on 2x and 3x reductions against hand-computed expectations, and correct on 1x1 and 8x8 inputs, with alpha preserved and byte-identical output across repeated runs. `PngWriter.WritePng(Stream)` produces bytes identical to the path overload. BMP sniffing is covered by fixtures carrying the real leading bytes of the four files.
 
