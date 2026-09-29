@@ -9,6 +9,10 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
+    <!-- Public Domain / Unlicense: a pure-managed port of stb_image_write.h, no native
+         binaries and no dependencies, used only for BMP and JPEG. PNG uses PngWriter.
+         ImageSharp is removed in Task 4, once EncodeJpeg no longer needs it. -->
+    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
   </ItemGroup>
 </Project>
 

@@ -1,7 +1,7 @@
 using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Bmp;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.PixelFormats;
+using StbImageWriteSharp;
 
 namespace Gizmo86.Core.Textures.Encoding;
 
@@ -20,13 +20,13 @@ public static class ImageExporter
         return buffer.ToArray();
     }
 
-    // The default BmpEncoder writes 24-bit BMP, which has no alpha byte and comes back fully
-    // opaque; Pixel32 is what makes the RGBA round-trip below hold for translucent pixels.
+    // 4 components is what gets a 32bpp BI_BITFIELDS BMP with a real alpha mask. Handing stb
+    // 3 components produces a 24-bit BMP, which has no alpha byte and comes back fully opaque.
     public static byte[] EncodeBmp(int width, int height, ReadOnlySpan<byte> rgba)
     {
-        using var image = LoadRgba(width, height, rgba);
+        CheckPixelCount(width, height, rgba);
         using var buffer = new MemoryStream();
-        image.SaveAsBmp(buffer, new BmpEncoder { BitsPerPixel = BmpBitsPerPixel.Pixel32 });
+        new ImageWriter().WriteBmp(rgba.ToArray(), width, height, ColorComponents.RedGreenBlueAlpha, buffer);
         return buffer.ToArray();
     }
 

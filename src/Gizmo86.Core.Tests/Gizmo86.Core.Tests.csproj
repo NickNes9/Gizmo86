@@ -9,6 +9,9 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
+    <!-- The encoder's verifier. A separate port from the StbImageWriteSharp used in
+         production, so an encode/decode round trip is a real check rather than a tautology. -->
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
     <PackageReference Include="xunit.v3" Version="4.0.1" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.0" />
   </ItemGroup>
