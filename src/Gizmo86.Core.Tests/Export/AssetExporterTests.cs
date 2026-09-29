@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Gizmo86.Core.Archives;
+using Gizmo86.Core.Catalog;
 using Gizmo86.Core.Export;
 using Gizmo86.Core.Textures;
 
@@ -19,9 +20,19 @@ public sealed class AssetExporterTests : IDisposable
         Directory.CreateDirectory(_data);
         WriteArchive("textures.arc", ("quickclaw_body", Txfl(8, 8, writeAlpha: false), 0x5BD8A6CCu));
         WriteArchive("fonts.arc", ("systemfont", new byte[] { 9, 8, 7 }, 2u));
+        // The real movies.arc is 0 bytes and reads as an empty archive, so the fixture carries
+        // that case too: a category that exists, reads fine, and holds nothing. It contributes no
+        // artifact to any other test here, so nothing above changes meaning.
+        WriteArchive("movies.arc");
     }
 
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); }
+
+    // The category the empty archive is filed under, read back out of the catalog rather than
+    // written here: the name comes from AssetCategory's table, and hardcoding "Movies" would make
+    // the tests below fail (or worse, pass for the wrong reason) if that table ever changes.
+    private string EmptyCategory => GameDataCatalog.Discover(_data)
+        .Single(d => d.Entries.Count == 0).Category!;
 
     private static byte[] Txfl(int w, int h, bool writeAlpha)
     {
@@ -200,6 +211,72 @@ public sealed class AssetExporterTests : IDisposable
         Assert.Equal(ExportConversions.FormatRaw, raw.Format);
         Assert.Equal("badbody/badbody", raw.RelativePath);
         Assert.Contains(notes, n => n.Contains("SKIP dds badbody/badbody") && n.Contains("must be 32 bytes"));
+    }
+
+    [Fact]
+    public void AReadableButEmptyCategoryExportsAsAnEmptyDirectory()
+    {
+        // A category that reads and holds nothing is a real category, not a missing one. Reporting
+        // it as "not found" made the failure message a false statement about the catalog it was
+        // describing, and left the only way to name that category to be --dry-run.
+        string empty = EmptyCategory;
+
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false),
+            category: empty);
+
+        Assert.Empty(artifacts);
+        Assert.True(Directory.Exists(Path.Combine(_out, empty)));
+        Assert.True(File.Exists(Path.Combine(_out, "manifest.json")));
+    }
+
+    [Fact]
+    public void TheUnknownCategoryMessageNamesEveryCategoryIncludingTheEmptyOne()
+    {
+        const string prefix = "Category 'nosuchcategory' not found. The catalog holds: ";
+        var error = Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out,
+            new ExportOptions(false, false, false, false), category: "nosuchcategory"));
+
+        // The whole list, not a prefix of it: this is the sentence a user reads to learn what the
+        // tool can export, so an archive that was dropped from it is a category they cannot name.
+        string expected = string.Join(", ", GameDataCatalog.Discover(_data)
+            .Where(d => d.Category is not null)
+            .Select(d => d.Category)
+            .Order(StringComparer.Ordinal));
+        Assert.StartsWith(prefix, error.Message);
+        // ArgumentException appends "(Parameter 'category')" to Message, so the list ends there
+        // rather than at the end of the string.
+        string listed = error.Message[prefix.Length..];
+        Assert.Equal(expected, listed[..listed.IndexOf(" (Parameter", StringComparison.Ordinal)].TrimEnd('.'));
+        Assert.Contains(EmptyCategory, error.Message);
+    }
+
+    [Fact]
+    public void AnUnfilteredExportCreatesTheEmptyCategoryDirectoryToo()
+    {
+        string empty = EmptyCategory;
+        Assert.False(Directory.Exists(Path.Combine(_out, empty)));
+
+        AssetExporter.Export(_data, _out, new ExportOptions(false, false, false, false));
+
+        Assert.True(Directory.Exists(Path.Combine(_out, empty)));
+    }
+
+    [Fact]
+    public void ADataDirectoryWithNoReadableArchivesIsStillRefused()
+    {
+        // The guard on the widened filter: a directory of unparseable archives has no category to
+        // name and no file to write, so it must not become an empty success. The bytes below are
+        // five long, so the reader rejects the header table offset long before the table.
+        string junk = Path.Combine(_root, "junkdata");
+        string junkOut = Path.Combine(_root, "junkout");
+        Directory.CreateDirectory(junk);
+        File.WriteAllBytes(Path.Combine(junk, "junk.arc"), [0x01, 0x02, 0x03, 0x04, 0x05]);
+
+        var error = Assert.Throws<ArgumentException>(() =>
+            AssetExporter.Export(junk, junkOut, new ExportOptions(false, false, false, false)));
+
+        Assert.Contains("No readable archives were found", error.Message);
+        Assert.False(Directory.Exists(junkOut));
     }
 
     // fixture helpers -------------------------------------------------------------

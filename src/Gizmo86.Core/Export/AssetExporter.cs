@@ -26,7 +26,12 @@ public static class AssetExporter
             throw new ArgumentException("An entry filter also requires a category filter.", nameof(entryName));
 
         IReadOnlyList<ArchiveDiscovery> discoveries = GameDataCatalog.Discover(dataDirectory);
-        var readable = discoveries.Where(d => d.Category is not null && d.Entries.Count > 0).ToArray();
+        // Every archive that read, not only the ones that hold something. movies.arc is 0 bytes
+        // and is a real, readable category that ships no entries on PC; dropping it here made
+        // `export --category Movies` fail as "not found", left a whole-game export one directory
+        // short of the categories it can actually name, and made the "catalog holds" list below
+        // undercount itself. An empty archive contributes no artifacts, so nothing else moves.
+        var readable = discoveries.Where(d => d.Category is not null).ToArray();
         var selected = readable
             .Where(d => category is null || MatchesCategory(d, category))
             .ToArray();
