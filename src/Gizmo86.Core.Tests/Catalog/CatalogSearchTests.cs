@@ -25,19 +25,21 @@ public sealed class CatalogSearchTests : IDisposable
     [Fact]
     public void FindsNamesByCaseInsensitiveSubstring()
     {
-        var hits = CatalogSearch.Search(_catalog, text: "quickclaw");
+        var hits = CatalogSearch.Search(_catalog, text: "QUICKCLAW");
         Assert.Equal(["quickclaw_body", "quickclaw_claw"], hits.Select(e => e.EntryName).ToArray());
     }
 
     [Fact]
     public void AllowsCategoryFilterThatAlsoAcceptsArchiveStem()
     {
-        // Textures is a category match, fonts is a bare archive-stem match. The category filter
-        // narrows archives, not entries, so all three texture entries come back for "Textures".
+        // "Textures" matches ArchiveDiscovery.Category; "fonts.arc" is the literal
+        // ArchiveDiscovery.Archive file name and is not the category ("Fonts"), so only the
+        // archive-file-name comparison can match it. The category filter narrows archives, not
+        // entries, so all three texture entries come back for "Textures".
         Assert.Equal(3, CatalogSearch.Search(_catalog, category: "Textures").Count);
         Assert.Equal(["quickclaw_body", "quickclaw_claw", "harold_face"],
                      CatalogSearch.Search(_catalog, category: "Textures").Select(e => e.EntryName).ToArray());
-        Assert.Single(CatalogSearch.Search(_catalog, category: "fonts"));
+        Assert.Single(CatalogSearch.Search(_catalog, category: "fonts.arc"));
     }
 
     [Fact]
