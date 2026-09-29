@@ -1,0 +1,223 @@
+# Catalog browser and texture previews — design
+
+**Date:** 2026-09-29
+**Status:** Approved for implementation planning
+**Scope:** ROADMAP ticket 3f, delivered as two slices. **Slice 0** removes the Six Labors ImageSharp dependency. **Slice 1** adds a read-only game-data catalog browser to the desktop app with an in-process texture preview and a thumbnail grid. Deferred to later slices: entry search, the Metadata and Hex detail tabs, and an on-disk thumbnail cache.
+
+## Problem and goals
+
+The report was "i dont see the thumbnails for textures". This is not a bug. `src/Gizmo86.Desktop` contains no image rendering code whatsoever: zero matches for `Bitmap`, `Avalonia.Media`, `WriteableBitmap`, `Txfl`, `ImageExporter`, `AssetExporter`, and zero `<Image>` elements in `MainWindow.axaml`. The entry detail pane renders only `Name`, `FormatText` and `SizeText` as `TextBlock`s.
+
+The app is the folder browser specified in `docs/superpowers/specs/2026-09-28-folder-browser-design.md`, whose own self-review scoped "preview" to sniffing an entry's lead bytes and printing a format line. No picture was ever in scope. ROADMAP ticket 3f lists the Avalonia tree/search/detail UI and a thumbnail cache as V1 work that had not been built.
+
+What the finished v1 read-side release *did* deliver is the capability underneath: `TxflCodec.Decode` and a BCL-only `PngWriter` in `Gizmo86.Core`, plus an exporter verified live against the installed game. Nothing in the app consumes them.
+
+Goals for slice 1:
+
+1. Choose a game data folder and browse its archives as a category/archive tree.
+2. List an archive's entries with a thumbnail column, and show a full-size preview of the selected entry.
+3. Offer a thumbnail grid as an alternative to the numeric list, because 1,703 rows of names and sizes is not a usable way to recognise a texture.
+4. Degrade honestly for every entry that cannot be previewed, decoded, or read.
+5. Keep all new logic in `Gizmo86.Core` or Avalonia-free types, and make it unit-testable.
+
+Goal for slice 0: remove every Six Labors reference from the repository.
+
+## Findings
+
+All figures below were measured against the installed PC game, read-only, at `D:\Games\Pitfall - TLE\Game\data` (20 `.arc` files). Entry counts come from a full raw export whose manifest recorded 16,322 artifacts.
+
+### Catalog composition
+
+| Category | Count | Category | Count |
+|---|---:|---|---:|
+| Scripts | 3,584 | ParticleTypes | 650 |
+| Shaders | 2,404 | Characters | 268 |
+| Samples | 2,084 | Datasets | 266 |
+| Sounds | 1,813 | Levels | 90 |
+| Models | 1,797 | QuickDatas | 72 |
+| Textures | 1,703 | AudioStreams | 68 |
+| Animations | 1,518 | Binaries | 3 |
+| | | Fonts | 2 |
+
+15 archives contributed entries. `fonts.arc` holds exactly two files, `systemfont` (10,000 B) and `pitfall_harry` (8,563 B).
+
+### Textures
+
+1,703 entries. Decoded dimensions range from 8x8 to 512x512: 492 are 256x256, 359 are 128x128, 250 are 64x64, 238 are 32x32, 92 are 128x64, 75 are 256x128, 58 are 8x8, 35 are 512x512, 34 are 16x16, 30 are 64x32, 17 are 512x256, 7 are 64x128. Median decoded PNG is 21,124 bytes; largest is 452,997 bytes.
+
+892 of 1,703 cannot be decoded by the current codec: 746 BytePalette, 136 mipmapped DXT, 10 RGBA32. A third of the texture category therefore needs an honest "cannot preview" state rather than a broken pane.
+
+A full raw export of all 16,322 entries took 12.5 s. A textures-only export producing 1,703 raw plus 1,703 decoded PNGs took 13.8 s, roughly 8 ms per texture. A single on-demand preview is therefore effectively instant, while an uncached 1,703-item thumbnail sweep is about 14 s of work.
+
+### Four of the twenty `.arc` files are not archives
+
+`GameDataCatalog.Discover` reports five archives with no entries. Four of those fail to parse; the fifth parses cleanly and is genuinely empty.
+
+| File | Size | Leading bytes | Reading |
+|---|---:|---|---|
+| `Splash.arc` | 786,486 | `42 4D 36 00` | ASCII `BM` — a BMP image |
+| `brush.arc` | 12,342 | `42 4D 36 30` | ASCII `BM` — a BMP image |
+| `damp.arc` | 16,428 | `00 00 03 00` | not an ARC header |
+| `fade.arc` | 16,428 | `00 00 03 00` | not an ARC header, byte-identical size to `damp.arc` |
+| `movies.arc` | — | — | parses cleanly, 0 entries |
+
+Two of these are bitmap images being reported as broken archives, which is simply untrue. `AssetFormatDetector` recognises PNG but has no BMP case, so slice 1 adds one and the catalog labels these files by what they are.
+
+**Provenance and scope note.** The empty `movies.arc` is measured: the PC edition's archive parses and reports 0 entries, so the PC data set contains no video. That other platform versions carry movie entries is reported by the user and was not independently verified here. It does not change slice 1, which targets the PC install; it does mean a movies preview provider is a future provider rather than a special case, which is one of the reasons the preview pane is built around a provider interface.
+
+### Install resolution
+
+`GameInstallScanner.Scan` cannot be used: it requires `data\index.ind`, which this install does not contain, so it would throw `FileNotFoundException`. Slice 1 uses the lenient `GameInstallScanner.ResolveDataDirectory`, which accepts either the install root or the `Game` folder and performs no existence checks, and then `GameDataCatalog.Discover`.
+
+### Testability gap
+
+`MainWindowViewModel` carries the comment "Deliberately free of Avalonia types so the browser logic stays testable alongside Core", but it is not tested at all, and `Gizmo86.Core.Tests` does not reference `Gizmo86.Desktop`. Slice 1 must not extend that pattern.
+
+### ImageSharp exposure
+
+ImageSharp is referenced in exactly two projects and used in exactly two files: `src/Gizmo86.Core/Textures/Encoding/ImageExporter.cs` (providing `EncodePng`, `EncodeBmp`, `EncodeJpeg`, `HasNonOpaqueAlpha`) and `src/Gizmo86.Core.Tests/ImageExporterTests.cs` (as the independent decoder that verifies the first). `Gizmo86.Desktop` does not reference it at all.
+
+`Gizmo86.Core` is pinned to `SixLabors.ImageSharp` 3.1.12, which is licensed under the Six Labors Split License v1.0: Apache 2.0 applies when consumed in open-source or source-available software, as a transitive package dependency, by a for-profit party with under 1M USD annual gross revenue, or by a non-profit; otherwise a paid commercial license is required. From ImageSharp 4.0.0 onward, projects that directly depend on it require a valid Six Labors license key at build time, so an unattended version bump is a build-breaking hazard.
+
+Separately, `PngWriter.WritePng` is currently exercised only by tests. `AssetExporter` routes PNG output through `ImageExporter.EncodePng`, so the 1,703 live-verified PNGs came from ImageSharp, not from this repository's own writer.
+
+## Decisions
+
+| Decision | Choice | Rationale |
+|---|---|---|
+| App shell | Catalog as the main tab, existing folder browser kept as a second tab | The folder browser reaches loose files (`Start.exe`, `ReadMe.txt`, two `.url` files) that no catalog covers. Removing it would be a regression. |
+| Entry pane | Both a details list and a thumbnail grid, behind a toolbar toggle | 512x512 sheets are unrecognisable at thumbnail size, so a full-size preview pane is required in both modes; the list is still needed for offset and CRC. |
+| Preview decode path | In-process through `Gizmo86.Core` | Reuses the decode path already verified live against the game, and keeps Avalonia out of Core. |
+| Imaging dependency | BCL-only in Core; no new imaging package for previews | `PngWriter` already covers PNG. |
+| Architecture | Codecs in Core, Avalonia-free view model in `Gizmo86.Desktop`, tests reference the Desktop project | Fixes the existing testability gap without adding a project. |
+| Preview extensibility | Provider interface with one implementation | Audio, 3D models, fonts and movies are all future needs; a hardcoded TXFL path would be rewritten. |
+| Mis-named archives | Sniff and label honestly | Two of the four are viewable images. |
+| Sequencing | Slice 0 before slice 1 | They share the `PngWriter.WritePng(Stream)` refactor, so doing it first means writing it once. Slice 1 does not strictly depend on slice 0 and can be reordered if slice 0 stalls. |
+
+## Slice 0 — drop ImageSharp
+
+`ImageExporter` remains the façade so its public surface and the existing 550 tests survive; only its internals change.
+
+Verified constraints on the replacement, from the upstream headers:
+
+- `StbImageSharp` is a **Public Domain / Unlicense** pure-managed port of `stb_image.h` with **no dependencies**, decoding JPG, PNG, BMP, TGA, PSD, GIF and HDR via `ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha)`. It is a **decoder only** — it has no resize, and `stb_image_resize.h` is a separate header. Slice 1 therefore keeps the BCL box downscale.
+- `StbImageWriteSharp` is Public Domain and writes PNG, BMP, TGA, JPEG and HDR via `ImageWriter`.
+- Encoder and decoder are separate packages, so verification stays independent. Using one library as both writer and verifier, as the current tests do, does not.
+- stb's PNG writer is documented as producing files 20-50% larger than an optimizing encoder. Our `PngWriter` uses adaptive per-row filtering with `ZLibStream(SmallestSize)`, so PNG stays on `PngWriter` and gets smaller.
+- stb's JPEG is **baseline only, no progressive**, uses its own quality scale (`q < 50 ? 5000/q : 200 - 2q`), and ignores alpha in the input. The existing alpha-over-black pre-composite already satisfies that last point.
+
+Changes:
+
+| Format | Before | After |
+|---|---|---|
+| PNG | `ImageExporter.EncodePng` via ImageSharp | `ImageExporter.EncodePng` delegating to `PngWriter` over a `MemoryStream`; same signature |
+| BMP | ImageSharp | `StbImageWriteSharp.ImageWriter.WriteBmp` with 4 components |
+| JPEG | ImageSharp | `StbImageWriteSharp.ImageWriter.WriteJpg`, keeping the alpha-over-black pre-composite |
+| Alpha probe | `ImageExporter.HasNonOpaqueAlpha` | unchanged; already pure BCL |
+| Test verification | `Image.Load<Rgba32>` | `ImageResult.FromStream`; PNG continues to be verified by the existing independent `TestPngReader` |
+
+Escape hatches, decided by test evidence rather than assumption:
+
+- If stb's BMP writer does not emit a real 32-bit alpha byte, write a small BCL BMP writer instead of shipping silently opaque BMPs.
+- If re-verification shows stb's baseline JPEG degrades output unacceptably, JPEG keeps ImageSharp and this document records why. The goal is zero license exposure, not a specific library.
+- A test asserts that no `SixLabors` reference remains anywhere in the repository, so it cannot creep back.
+
+## Slice 1 — architecture
+
+### Core additions
+
+- `PngWriter.WritePng(Stream destination, int width, int height, ReadOnlySpan<byte> rgba32)` — new overload. The existing path-based overload becomes a two-line delegate that opens the `FileStream`. Pure refactor; all existing tests must pass untouched.
+- `ThumbnailEncoder.Encode(ReadOnlySpan<byte> rgba, int width, int height, int maxEdge) → byte[]` — BCL-only. If the texture already fits inside `maxEdge` it returns the full-size PNG unchanged; otherwise it box-filters (area-average) to the target size and PNG-encodes. Deterministic, no new package. A 64px box filter is adequate at thumbnail scale and keeps the result reproducible.
+- `AssetFormatDetector` gains a BMP case, so `Splash.arc` and `brush.arc` are classified as images rather than reported as broken archives.
+
+No orchestrator type is added to Core. The view model composes `TxflCodec.Decode`, `ThumbnailEncoder.Encode` and `PngWriter.WritePng` directly; three calls do not justify a façade, and each piece is independently testable.
+
+### Desktop additions
+
+All Avalonia-free, following the existing `MainWindowViewModel` conventions: `INotifyPropertyChanged`, `Task.Run` for I/O, and a generation counter so a slow archive open cannot overwrite a newer selection.
+
+- `CatalogViewModel` — data-folder loading with progress and cancellation, the category/archive tree, the current entry collection, the details/grid mode, selection, and right-pane state.
+- `CatalogTreeNode`, `CatalogEntry`, `PreviewPane` — item models.
+- `PreviewImage` — the single control that converts PNG bytes into an Avalonia `Bitmap`, disposing the previous bitmap on every change. Used by both the preview pane and the grid cells. The view model holds bytes and dimensions, never `Bitmap`s, which is what keeps it Avalonia-free; without this control every image swap would leak a `Bitmap`.
+- `MainWindow.axaml` becomes a two-tab `TabControl`: **Game Data** and **Files**. The existing folder-browser view and its view model are untouched.
+
+### Preview provider interface
+
+```csharp
+public interface IPreviewProvider
+{
+    bool CanPreview(AssetFormat format);
+    Task<PreviewResult> LoadAsync(CatalogEntry entry, CancellationToken cancellationToken);
+}
+```
+
+`PreviewResult` is a small discriminated state: ready (PNG bytes, width, height), undecodable (the decoder's own message), unsupported (no provider claims this format), or failed. `PreviewPane` asks a registry of providers; an unclaimed format renders "No preview available for *X*" rather than an error. Slice 1 ships exactly one implementation, the texture provider, plus the honest negative cases.
+
+### Test wiring, and a risk to retire first
+
+`Gizmo86.Core.Tests.csproj` gains a `ProjectReference` to `Gizmo86.Desktop`. That references a `WinExe` with Avalonia, which should be harmless because the view model touches no Avalonia type, but "should be" is not good enough here. The first task of the plan is a throwaway proof: add the reference, construct `CatalogViewModel` in one trivial test, run it. If it fails, fall back to a separate `Gizmo86.Desktop.Tests` project or to a browser class library, and find out in minutes rather than after a view model has been built on top of it.
+
+## Data flow
+
+1. **Choose data folder** → `GameInstallScanner.ResolveDataDirectory(folder)`. The window displays the resolved `…\Game\data` path so the pick is never ambiguous.
+2. **Discover** → `GameDataCatalog.Discover(dataDir)` on a background thread with progress and a `CancellationToken`, yielding one `ArchiveDiscovery` per archive carrying either entries or a note.
+3. **Tree** → category nodes, each holding archive nodes with entry counts. Categories are known up front; materialising 16,322 small entry objects is cheap.
+4. **Expand an archive** → probe each entry's first 256 bytes through `AssetFormatDetector.Detect(probe, entryName)` to fill the format column, reporting progress. This mirrors what `OpenArchive` already does in the folder browser.
+5. **Select an entry** → open that archive, `OpenEntry`, read fully, `TxflCodec.Decode` to `(width, height, rgba)`, then `PngWriter.WritePng` into a `MemoryStream` for the preview. The generation guard makes the last selection win regardless of completion order.
+6. **Thumbnail** → the same decode, then `ThumbnailEncoder.Encode(rgba, width, height, 128)`, memoised in a least-recently-used cache of at most 2,048 entries keyed by `(archive, entryName, offset)`. Grid cells request thumbnails as they are realised, and scrolling past a pending cell cancels its decode.
+
+The 128px figure is chosen to cover the largest thumbnail display, the 96px grid card, without upscaling; at roughly 3-6 KB of PNG per entry the cache holds the entire 1,703-texture category in about 8 MB.
+
+The in-memory LRU is required for slice 1, not optional: without it the 1,703-item grid is a 14-second freeze. Only the on-disk cache is deferred.
+
+## UI
+
+- **Toolbar** — "Choose data folder…", the resolved path, the `Details | Thumbnails` toggle, and a progress/status line.
+- **Tree** (left) — category to archive, each with its entry count. Nodes that cannot be read show an inline red note, reusing the existing `ErrorMessage` pattern.
+- **Details mode** (centre) — virtualized list with the existing Name, Format, Size, Offset and CRC columns plus a 40px thumbnail column.
+- **Thumbnails mode** (centre) — virtualized grid of cards, 96px image above the entry name.
+- **Preview pane** (right) — the Preview tab only in slice 1: the full-size image, its dimensions and format, or an honest reason why there is none. Transparency is shown over a checkerboard backing.
+
+Virtualization is not optional: 1,703 rows in the texture category, and 3,584 in Scripts.
+
+## Error handling
+
+| Case | Behaviour |
+|---|---|
+| stb throws on malformed pixel data | `ImageExporter` wraps it and surfaces the exception types `AssetExporter` already catches; nothing escapes as an unhandled exception |
+| stb BMP loses alpha | Fall back to a small BCL BMP writer |
+| stb JPEG degrades output | Keep ImageSharp for JPEG only, and record why here |
+| Four non-ARC `.arc` files | Sniffed and labelled by what they are; not styled as errors |
+| `movies.arc`, 0 entries | "Empty archive" state, not an error |
+| Archive cannot be read | Inline red note on the tree node |
+| 892 undecodable textures | The decoder's own message in the pane; a neutral placeholder in the grid cell |
+| Format with no provider | "No preview available for *X*" |
+| Cancellation mid-discovery | Status "Cancelled" and the partial tree discarded, never left half-built |
+| Stale async decode | Generation guard; last selection wins |
+| Transparency | Checkerboard backing so alpha is visible |
+| 15 trailing-space entry names | Preserved verbatim in display and in cache keys; never trimmed |
+| Degenerate sizes | `maxEdge < 1` throws; 1x1 and 8x8, the smallest real texture, are covered by tests |
+
+## Testing
+
+**Slice 0.** PNG output verified for exact pixel parity by the existing independent `TestPngReader`. BMP verified by a `StbImageSharp` round trip asserting exact RGBA including translucency. JPEG verified by a `StbImageSharp` decode asserting exact dimensions plus a per-channel error bound that is written down; tolerances are revised with a stated reason rather than loosened on a whim. A test asserts no `SixLabors` reference remains in the repository.
+
+**Slice 1, Core.** `ThumbnailEncoder` is a no-op when the texture already fits, exact on 2x and 3x reductions against hand-computed expectations, and correct on 1x1 and 8x8 inputs, with alpha preserved and byte-identical output across repeated runs. `PngWriter.WritePng(Stream)` produces bytes identical to the path overload. BMP sniffing is covered by fixtures carrying the real leading bytes of the four files.
+
+**Slice 1, view model.** Tree shape and counts; probe-on-expand populating the format column; selection producing the right preview state; the stale-generation race, where selecting A then B must leave B shown even if A's decode finishes last; cancellation part-way through discovery; LRU eviction and re-request; and provider routing, where a TXFL entry reaches the texture provider and a script entry reports no preview.
+
+**Slice 1, live.** Against the installed game, read-only: 20 archives, 15 contributing entries, 16,322 entries total, Textures 1,703, `movies.arc` empty, and the four files sniffed as non-archives.
+
+**Manual, because tests cannot prove it.** A human launches the app and confirms that a 512x512 texture is actually visible, that the grid scrolls smoothly through 1,703 cards, and that cancelling mid-discovery leaves no partial tree.
+
+## Out of scope for these slices
+
+Entry search, the Metadata and Hex detail tabs, the on-disk thumbnail cache keyed by source hash, audio playback and the VAG decoder, 3D model and animation decoding, bitmap font decoding, shader rendering, and any write path. The `Files` tab is unchanged.
+
+## Follow-ups to record
+
+1. Audio (1,813 Sounds plus 68 AudioStreams) needs a VAG decoder and a playback library; Avalonia has no audio output of its own.
+2. 3D (1,797 Models, 268 Characters, 1,518 Animations) is blocked on writing mesh and skeleton decoders, not on choosing a renderer.
+3. Bitmap font decoding for the two `fonts.arc` entries.
+4. Scripts (3,584) and Shaders (2,404) are 37% of the catalog and are an editor problem, not a preview problem.
+5. Movies, for non-PC platform data sets.
