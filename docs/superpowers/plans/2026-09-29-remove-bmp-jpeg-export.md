@@ -4,15 +4,28 @@
 
 **Goal:** Remove BMP and JPEG export, so the tool writes raw, PNG and DDS only — and remove the imaging packages that existed solely to encode those two formats.
 
-**Architecture:** `Gizmo86.Core` ends with **no imaging package at all**. PNG already goes through the BCL-only `PngWriter`; with BMP and JPEG gone, `StbImageWriteSharp` (production) and `StbImageSharp` (test-only) have no caller, and `ImageExporter` would be a façade over a single method, so it is deleted and `PngWriter` gains an `Encode` returning `byte[]`. `ExportOptions` loses two flags, `ExportConversions` loses two format ids and one conversion id, and the CLI accepts `raw,png,dds`.
+**Architecture:** `Gizmo86.Core` ends with **one imaging package, decode-only**: `StbImageSharp`, promoted from the test project to production, because the game ships BMPs (`brush.arc`, `Splash.arc`) that slice 1's preview pane will display and nothing else in the tree can decode them. `StbImageWriteSharp` is deleted — it existed only to encode the BMP and JPEG this plan removes. PNG already goes through the BCL-only `PngWriter`; with the other two formats gone, the `ImageExporter` façade would wrap a single method, so it is deleted and `PngWriter` gains an `Encode` returning `byte[]`. `ExportOptions` loses two flags, `ExportConversions` loses two format ids and one conversion id, and the CLI accepts `raw,png,dds`.
 
-**Tech Stack:** .NET 10 (`net10.0`, SDK 10.0.401), xUnit v3 4.0.1 with the Microsoft.Testing.Platform runner. No new packages; two removed.
+**Tech Stack:** .NET 10 (`net10.0`, SDK 10.0.401), xUnit v3 4.0.1 with the Microsoft.Testing.Platform runner. One package removed (`StbImageWriteSharp`), one moved from test to production (`StbImageSharp`, same version). None added.
 
 **Spec:** `docs/superpowers/specs/2026-09-29-catalog-browser-texture-previews-design.md` — § "Scope change — BMP and JPEG export removed" is the authority for this plan. The § "Slice 0 — drop ImageSharp" section is superseded in part and kept only as history.
 
 ## Why this is not a small deletion
 
-Slice 0 migrated three formats off ImageSharp. Two of them were never wanted, and the migration is now mostly thrown away. That is fine — but the plan must not leave a half-removed dependency behind. `StbImageWriteSharp` is referenced by `ImageExporter` alone, and `StbImageSharp` by `StbImages` and two test files alone. Removing the formats without removing the packages would leave a package nobody calls, and the next reader would reasonably assume it is load-bearing.
+Slice 0 migrated three formats off ImageSharp. Two of them were never wanted, and the migration is now mostly thrown away. That is fine — but the plan must not leave a half-removed dependency behind, in either direction. `StbImageWriteSharp` is referenced by `ImageExporter` alone and goes with it. `StbImageSharp` is referenced by `StbImages` and two test files alone today, but it is **not** dead: it is the only thing in the tree that can decode a BMP, and the game ships two of them.
+
+## The line this plan draws
+
+**Writing** an image format and **reading** one are separate decisions, and only the writing is unwanted.
+
+| | Status |
+|---|---|
+| Write PNG | Kept — `PngWriter`, BCL only, no package |
+| Write BMP | **Deleted.** Never wanted. `StbImageWriteSharp` goes with it. |
+| Write JPEG | **Deleted.** Never wanted. |
+| Write DDS | Kept — verbatim DXT payload wrapper, converts no pixels |
+| Read BMP | **Kept.** `StbImageSharp` moves to production so slice 1 can show `brush.arc` and `Splash.arc`. |
+| Write DDS → read DDS | n/a — the payload is the game's own |
 
 ## Global Constraints
 
@@ -380,6 +393,8 @@ git commit -m "feat(cli): export raw, PNG and DDS only"
 
 `StbImages.cs` and `ImageExporterTests.cs` have no surviving caller. Both are deleted outright — do not port their PNG facts across, because Task 1 already put the equivalent coverage on `PngWriterTests` (`EncodeReturnsTheSameBytesAsWritingToAStream`).
 
+**Note for the record, not for this task:** deleting `StbImages` also deletes this repo's first and only wrapper around `StbImageSharp`. Slice 1's preview provider will need an equivalent in `Gizmo86.Core` — decoding to RGBA via `ImageResult.FromMemory(bytes, ColorComponents.RedGreenBlueAlpha)`, and noting that `ImageResult` implements no interfaces, so it cannot be used in a `using` statement. Do **not** build that wrapper now: it belongs to the preview provider that will use it, and building it here would be speculative.
+
 - [ ] **Step 2: Reduce the live parity test to PNG and rename it**
 
 `LiveImageExporterParityTests` exists to prove the encoders over real decoded game textures. With one encoder left it is a PNG test, so rename the file and class to `LivePngExportParityTests` / `LivePngExportParityTests`, and delete:
@@ -398,32 +413,52 @@ Update the class comment so it says what it now proves, and drop the sentence ab
 
 `ExportManifestJsonTests.cs`: the third artifact in the expected JSON uses `"format":"jpeg"`, `gizmo86-jpeg-1` and `"alphaDropped":true`. Replace that artifact with a DDS one using `ExportConversions.FormatDds` and `ExportConversions.Dds`, and update the expected JSON string to match. **The point of this fixture is the reader's strictness**, so keep it exercising all three fields including `alphaDropped` — just with a value that is now honest. Verify the expected string byte-for-byte against what the writer produces.
 
-- [ ] **Step 4: Remove both packages**
+- [ ] **Step 4: Remove `StbImageWriteSharp`; promote `StbImageSharp` to a Core dependency**
 
-`Gizmo86.Core.csproj` — delete the `ItemGroup` holding `StbImageWriteSharp`, leaving no `PackageReference` at all. If the file then has an empty `ItemGroup`, delete the group.
+The two packages go in opposite directions, because writing an image and reading one are different decisions. Only the writing is unwanted.
 
-`Gizmo86.Core.Tests.csproj` — delete the `StbImageSharp` line.
+`StbImageWriteSharp` **goes.** It existed only to encode BMP and JPEG, and those paths are gone. Delete the `ItemGroup` holding it from `Gizmo86.Core.csproj`; if the file then has an empty `ItemGroup`, delete the group. `Gizmo86.Core` is left with `StbImageSharp` alone.
+
+`StbImageSharp` **stays, and moves from the test project to production.** The game ships BMPs — `brush.arc` (64x64) and `Splash.arc` (512x512) are 24-bit `BI_RGB` files with an `.arc` extension — and a tool for this game should be able to show them. With both packages removed nothing in the tree could decode a BMP at all. It is Public Domain / Unlicense, pure managed, no dependencies, which is the same licence position that justified it in the tests.
+
+In `Gizmo86.Core.csproj`, add:
+
+```xml
+  <ItemGroup>
+    <!-- Public Domain / Unlicense: a pure-managed port of stb_image.h, no native binaries
+         and no dependencies. Decode-only, and it is the reason the project's only imaging
+         dependency at all: PNG is written by PngWriter, and nothing writes BMP or JPEG. The
+         game ships 24-bit BMPs as brush.arc and Splash.arc, and slice 1's preview pane
+         displays them through this. It has no caller until then. -->
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
+  </ItemGroup>
+```
+
+In `Gizmo86.Core.Tests.csproj`, the existing `StbImageSharp` reference must be **removed**, not left: the test project will get it transitively through `Gizmo86.Core`, and a redundant direct reference is exactly the kind of thing that rots. The comment currently attached to it moves to Core with the reference.
+
+**This is a known, deliberate state, not an oversight:** after this task `StbImageSharp` has no caller in the tree. Its first consumer is slice 1's preview provider. Say so in your report rather than letting a reviewer discover it.
 
 - [ ] **Step 5: Run the tests to verify they pass**
 
 Run: `dotnet test src/Gizmo86.Core.Tests`
 
-Expected: green. Report the total and the skip count. The count should be **lower** than 560 by the number of facts removed — report the arithmetic so the drop is accounted for rather than assumed.
+Expected: green. This is the first green test run since this plan started. Report the total and the skip count. The count should be **lower** than 560 by the number of facts removed — report the arithmetic so the drop is accounted for rather than assumed.
 
 Run: `dotnet build Gizmo86.sln -c Release`
 
 Expected: clean, no new warnings. The three pre-existing warnings (`AssetIndexReader.cs` CA2014 and two xUnit2031) should be unchanged.
 
-- [ ] **Step 6: Verify the dependency is really gone**
+- [ ] **Step 6: Verify the dependency state is what was intended**
 
 ```bash
-git grep -n "StbImage" -- src
+git grep -n "StbImageWriteSharp" -- src
 dotnet list src/Gizmo86.Core/Gizmo86.Core.csproj package
 dotnet list src/Gizmo86.Core.Tests/Gizmo86.Core.Tests.csproj package
-dotnet list src/Gizmo86.Core/Gizmo86.Core.csproj package --include-transitive
 ```
 
-Expected: the grep returns nothing, and no `StbImage*` package appears in any list, direct or transitive. A Stb assembly still in a `bin` is a leftover — the `DependencyHygieneTests` output fact only checks for `SixLabors*`, so check by hand and delete any stale `StbImage*.dll` you find under `src`.
+Expected: the grep returns nothing. `Gizmo86.Core` lists `StbImageSharp` 2.30.16 and nothing else. The test project lists `StbImageSharp` **transitively** (via Core) and no longer as a direct reference. Confirm that distinction explicitly — a direct reference in the test project means step 4 was not followed.
+
+A `StbImageWriteSharp` assembly still in a `bin` is a leftover from an old restore. The `DependencyHygieneTests` output fact only checks for `SixLabors*`, so check by hand and delete any stale `StbImageWriteSharp*.dll` you find under `src`. `StbImageSharp.dll` is expected and must stay.
 
 - [ ] **Step 7: Commit**
 
@@ -439,7 +474,7 @@ git commit -m "test(core): drop the Stb verifiers and the BMP/JPEG export tests"
 - Modify: `docs/formats/txfl.md` (the § Encoders section, the `--formats` grammar, and every `ImageExporter` reference)
 - Modify: `docs/formats/arc.md` (delete § "What the BMP writer emits"; fix the `ImageExporter` references)
 - Modify: `docs/ROADMAP.md` (ticket 3e)
-- Modify: `docs/RESEARCH.md` (the index row for the encoder work)
+- Modify: `docs/RESEARCH.md` (the index row for the encoder work, and the row at line 47 that compares our old 32bpp `BI_BITFIELDS` output against the game's 24-bit BMPs — the comparison dies with the encoder, but the *game's* 24-bit BMPs stay, and they are the reason the surviving `StbImageSharp` dependency exists at all)
 - Modify: `README.md` if it documents `--formats`
 
 **Interfaces:**

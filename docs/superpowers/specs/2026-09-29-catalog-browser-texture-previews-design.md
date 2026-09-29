@@ -87,7 +87,17 @@ A third finding drove slice 0: `PngWriter.WritePng` was exercised only by tests.
 
 BMP and JPEG export are not wanted. The tool exports **raw, PNG and DDS only**: the archive's own bytes, a PNG written by this repository's `PngWriter`, and a DDS container wrapping the game's verbatim DXT1/DXT3 payload. DDS stays because it performs no pixel conversion — it is the original format under a different header.
 
-This removes the reason `StbImageWriteSharp` was ever added. `StbImageWriteSharp` (production) and `StbImageSharp` (test-only) both leave, and with them the `ImageExporter` façade, which would otherwise wrap a single method. `PngWriter` gains an `Encode` returning `byte[]` and `AssetExporter` calls it directly. The net effect on dependencies is the same as slice 0 intended, reached by a shorter road: **`Gizmo86.Core` now has no imaging package at all.**
+This removes the reason `StbImageWriteSharp` was ever added: it only ever encoded BMP and JPEG, so it goes. `ImageExporter` goes with it, since it would otherwise be a façade over a single method — `PngWriter` gains an `Encode` returning `byte[]` and `AssetExporter` calls it directly. `Gizmo86.Core` therefore ends up with **one** imaging package rather than none.
+
+**`StbImageSharp` is kept, and moves from the test project to production.** The distinction is between *writing* a format and *reading* one, and only the writing is unwanted:
+
+- The game ships BMPs: `brush.arc` (64x64) and `Splash.arc` (512x512) are 24-bit `BI_RGB` files wearing an `.arc` extension. A tool for this game should be able to *show* them, and the slice 1 preview pane is expected to.
+- Nothing in the tree could decode a BMP once both Stb packages were removed. `AssetFormatDetector` recognises TXFL, VAG, PNG and RIFF, but a BMP falls through to `Unknown`.
+- `StbImageSharp` is Public Domain / Unlicense, pure managed, with no dependencies — the same licence position that justified its use in the tests, and the same reason it is acceptable in Core.
+
+So: **`StbImageWriteSharp` is deleted; `StbImageSharp` is promoted to a Core dependency for decoding.** Its first consumer is slice 1's preview provider. It has no caller until then, which is a known and deliberate state, not an oversight.
+
+`AssetFormatDetector` also gains a BMP case in slice 1, so those two files classify as images rather than unknown data. That is detection, not decoding, and it is what makes the folder browser label them honestly.
 
 Consequences recorded here so they are not re-litigated:
 
@@ -104,7 +114,7 @@ Consequences recorded here so they are not re-litigated:
 | App shell | Catalog as the main tab, existing folder browser kept as a second tab | The folder browser reaches loose files (`Start.exe`, `ReadMe.txt`, two `.url` files) that no catalog covers. Removing it would be a regression. |
 | Entry pane | Both a details list and a thumbnail grid, behind a toolbar toggle | 512x512 sheets are unrecognisable at thumbnail size, so a full-size preview pane is required in both modes; the list is still needed for offset and CRC. |
 | Preview decode path | In-process through `Gizmo86.Core` | Reuses the decode path already verified live against the game, and keeps Avalonia out of Core. |
-| Imaging dependency | BCL-only in Core; no new imaging package for previews | `PngWriter` already covers PNG. Confirmed by outcome: `Gizmo86.Core` ships with no imaging package at all. |
+| Imaging dependency | One decode-only Public Domain package in Core (`StbImageSharp`); PNG written by the BCL `PngWriter` | `PngWriter` already covers PNG writing, so the package earns its place only by decoding the game's own BMPs. No image *writer* dependency. |
 | Exported formats | raw, PNG, DDS — **not** BMP or JPEG | BMP and JPEG were never wanted, and removing them removed the only reason any imaging package was added. DDS stays: it converts no pixels. |
 | Architecture | Codecs in Core, Avalonia-free view model in `Gizmo86.Desktop`, tests reference the Desktop project | Fixes the existing testability gap without adding a project. |
 | Preview extensibility | Provider interface with one implementation | Audio, 3D models, fonts and movies are all future needs; a hardcoded TXFL path would be rewritten. |
