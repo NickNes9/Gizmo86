@@ -55,12 +55,15 @@ Add to `PngWriterTests`, after `OverwritesAnExistingExplicitlyNamedOutput`:
         for (int i = 0; i < rgba.Length; i++)
             rgba[i] = (byte)(i * 17);
 
+        // The path overload writes the reference file first: reading it before the write
+        // throws FileNotFoundException, which would fail the fact for the wrong reason.
+        string path = PathFor("stream.png");
+        PngWriter.WritePng(path, width, height, rgba);
+
         using var buffer = new MemoryStream();
         PngWriter.WritePng(buffer, width, height, rgba);
 
-        Assert.Equal(File.ReadAllBytes(PathFor("stream.png")), buffer.ToArray());
-        PngWriter.WritePng(PathFor("stream.png"), width, height, rgba);
-        Assert.Equal(File.ReadAllBytes(PathFor("stream.png")), buffer.ToArray());
+        Assert.Equal(File.ReadAllBytes(path), buffer.ToArray());
     }
 
     [Fact]
