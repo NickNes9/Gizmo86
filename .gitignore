@@ -8,3 +8,6 @@
 artifacts/
 *.TNT
 *.tnt
+
+# Agent scratch space: superpowers plans, ledgers, and brainstorm sessions.
+.superpowers/
