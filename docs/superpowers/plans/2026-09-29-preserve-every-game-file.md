@@ -38,14 +38,14 @@ Every number here was read from the installed game at `D:\Games\Pitfall - TLE\Ga
 An earlier draft of this plan claimed the last 26 bytes were 8 zero bytes of 4-byte alignment
 padding followed by the 18-byte string. **That is wrong** and was corrected by measurement:
 the footer starts at 16,402, and `16402 mod 4 = 2`, so it is not aligned to anything. It is the
-standard Targa 2.0 footer, and the file is a Targa 2.0 container whose *image* is 8-bit
-greyscale — the `image_type=3` claims uncompressed true-colour, which contradicts
-`pixel_depth=8`, and that contradiction is the game's error rather than a non-Targa format.
+standard Targa 2.0 footer. In the Truevision table image type 3 is "uncompressed,
+black-and-white" — greyscale — so `image_type=3` and `pixel_depth=8` **agree**, and the file is a
+standard 8-bit greyscale Targa. See the correction in `docs/formats/arc.md`; an earlier draft of
+this plan claimed the header was self-contradictory, which was wrong.
 
-The one trap that remains, and the reason this is written from the bytes: **`image_type=3`
-combined with `pixel_depth=8` is self-contradictory**, and a reader that trusts `image_type`
-would read 3 bytes per pixel and get garbage. A validator that demands the header agree with
-itself would reject both real files. Read `pixel_depth` and believe it.
+The one trap that remains is a reader who *guesses* rather than reads the table: assuming type 3
+means true-colour would ask for 128·128·3 = 49,152 bytes where the file holds 16,384. Read
+`pixel_depth` and believe it.
 
 `damp.arc` and `fade.arc` differ in 15,948 of 16,428 bytes, so the two are distinct images, not copies.
 

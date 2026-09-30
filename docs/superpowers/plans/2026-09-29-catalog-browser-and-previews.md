@@ -120,9 +120,11 @@ git commit -m "test(core): prove the test project can reach the desktop view mod
     [Fact]
     public void TheGamesGreyscaleImagesAreClassifiedFromTheirHeaderAlone()
     {
-        // damp.arc and fade.arc are Targa 2.0 containers whose image is 8-bit greyscale. The
-        // header says image_type 3, which claims uncompressed true-colour, and pixel_depth 8.
-        // Classify on the depth, not the image type, or these two files read as garbage.
+        // damp.arc and fade.arc are 8-bit greyscale Targa 2.0 files. Image type 3 in the
+        // Truevision table is "uncompressed, black-and-white" - greyscale - so it AGREES with
+        // pixel_depth 8 and the header is not contradictory. Classify on the depth and the
+        // absence of a colour map; a reader that assumed type 3 meant true-colour would ask for
+        // 49,152 bytes of triples where the file holds 16,384.
         var bytes = ATargaHeader(128, 128, pixelDepth: 8, imageType: 3);
 
         AssetFormat format = AssetFormatDetector.Detect(bytes);

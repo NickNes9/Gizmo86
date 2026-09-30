@@ -480,9 +480,10 @@ public sealed class AssetExporterTests : IDisposable
     private static byte[] Targa8(int width, int height)
     {
         var bytes = new byte[18 + width * height + 26];
-        // Type 3, not 2: both installed files carry image_type 3 with pixel_depth 8, which is
-        // self-contradictory as Targa (3 claims uncompressed true-colour) and is exactly what the
-        // game ships. Task 3's decoder validates this value, so the fixture must match it.
+        // Type 3, not 2: image type 3 is "uncompressed, black-and-white" in the Truevision
+        // table, so it AGREES with the pixel_depth 8 both installed files declare and the header
+        // is self-consistent. Type 2 would be uncompressed true-colour, three bytes a pixel. The
+        // decoder validates this value, so the fixture must match what the game ships.
         bytes[2] = 3;                                                       // as installed, not 2
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(12), (ushort)width);
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(14), (ushort)height);

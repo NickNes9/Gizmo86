@@ -65,8 +65,10 @@ public sealed class GreyscaleImage
 
     // The header's descriptor byte, as declared: 0x08 in both game files. It is carried rather
     // than recomputed, because a writer that emitted a constant would rewrite a file that
-    // declared something else - and the game's own value is self-contradictory, since the low
-    // nibble claims attribute bits the single-byte payload cannot hold.
+    // declared something else. Note that 0x08 in the low nibble claims eight attribute bits per
+    // pixel, which a one-byte-per-pixel payload cannot carry - so the descriptor is internally
+    // odd even though the file's image_type and pixel_depth agree. See the correction in
+    // docs/formats/arc.md: image_type 3 is uncompressed GREYSCALE, not true-colour.
     public byte Descriptor { get; }
 
     // Every byte from the end of the level data to the end of the file, unmodified: 26 bytes in
@@ -102,7 +104,7 @@ public sealed class GreyscaleImage
             throw new GreyscaleFormatException(1, $"colour_map_type is {file[1]}; the game's files declare 0, because what follows their header is 128*128 level bytes and not entries of a colour map.");
 
         if (file[2] != GreyscaleWriter.GameImageType)
-            throw new GreyscaleFormatException(2, $"image_type is {file[2]}; this codec reads image_type {GreyscaleWriter.GameImageType}, the value both game files declare alongside pixel_depth {GreyscaleWriter.GamePixelDepth}. Those two declarations contradict each other as Targa - {GreyscaleWriter.GameImageType} claims uncompressed true-colour, which is three bytes a pixel - and the game pairs them anyway, because what those two files hold between their header and their trailer is 16,384 bytes for 128*128 pixels, one byte each, and not RGB. A reader that believed the image_type would ask for 49,152 bytes of triples instead.");
+            throw new GreyscaleFormatException(2, $"image_type is {file[2]}; this codec reads image_type {GreyscaleWriter.GameImageType}, which in the Truevision table is uncompressed black-and-white - greyscale - and is the value both game files declare alongside pixel_depth {GreyscaleWriter.GamePixelDepth}. The two agree. An image_type of 2 would be uncompressed true-colour, three bytes a pixel, and 128*128 of those would be 49,152 bytes where these files hold 16,384.");
 
         // Bytes 3..11 are the colour map's origin, length and depth and the image's two origins.
         // image_type 3 carries no colour map and needs no origin, and both game files zero all
