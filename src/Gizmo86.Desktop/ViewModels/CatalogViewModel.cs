@@ -1,0 +1,883 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using Gizmo86.Core;
+using Gizmo86.Core.Archives;
+using Gizmo86.Core.Assets;
+using Gizmo86.Core.Catalog;
+using Gizmo86.Core.Previews;
+
+namespace Gizmo86.Desktop.ViewModels;
+
+// Which of the two middle panes is showing. Details carries the numbers the archive's table holds -
+// offset and CRC - and no images; Thumbnails is a grid of cards, and it is the only mode that asks
+// for thumbnails at all, so it is also the only mode whose cache fills.
+public enum CatalogPaneMode
+{
+    Details,
+    Thumbnails,
+}
+
+// The game-data catalog: choose a folder, read the archives in it, browse category -> archive, list
+// an archive's entries, and preview one.
+//
+// Free of Avalonia types, which is the whole reason the browser's logic can be tested with no
+// application running. What crosses into the view is PNG bytes and two dimensions, and PreviewImage
+// in the window is what turns those into a drawable - which is also what gives that control one job
+// and one owner for disposing what it makes. Nothing here ever holds an image.
+//
+// Four seams exist only so the behaviour above can be tested without the game installed or a window
+// open, and each is stated at its use rather than assumed:
+//
+//   discover      - GameDataCatalog.Discover, which opens every .arc file in the data directory and
+//                   parses its entry table before returning - twenty files on the installed game, of
+//                   which sixteen parse and four do not. Measured there on 2026-09-30 it took 36.8 ms
+//                   on the first call and 13.1 ms and 14.3 ms on the two that followed. That is too
+//                   fast for a cancel race to be observable, so cancellation is driven through a
+//                   token and a generation counter and proven against a discovery that stalls.
+//   providerFactory - the one TexturePreviewProvider, built at MaxEdge. A factory rather than an
+//                   instance so MaxEdge can change without this type knowing what a provider is.
+//   thumbnailCacheCapacity - so eviction can be observed with two entries instead of two thousand.
+//   MaxEdge        - the bound every preview is encoded at. It is a property rather than a constant
+//                   because the pane's Details and Thumbnails modes want different bounds and the
+//                   single provider holds one.
+public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
+{
+    // The design's bound. Sized against what was measured rather than what was guessed: over all
+    // 1,703 entries of textures.arc at this bound, the encoded PNGs came to 28,966,748 bytes with a
+    // median of 15,391 and a mean of 17,009 (2026-09-30), so 2,048 entries at the median is about
+    // 31.5 MB - tens of megabytes, not the "a few MB" the plan estimated, and the largest single
+    // thumbnail measured was 55,509 bytes. The bound is a count of entries rather than a byte
+    // ceiling because entries are what the grid asks for; 2,048 covers the whole texture category,
+    // and a texture is the only kind of the 16,322 catalog entries the provider claims, so it also
+    // covers every entry that can produce a thumbnail at all.
+    public const int DefaultThumbnailCacheCapacity = 2_048;
+
+    // The node the four files behind .arc names sit under, named after AssetCategory.ImagesCategory
+    // because that is the name the exporter files the same four under, so the tree and an export say
+    // one thing about them rather than two.
+    private const string StandaloneGroupName = AssetCategory.ImagesCategory;
+
+    // The node for a discovery the catalog could not read and could not recognise as one of the four.
+    // It has to exist: GameDataCatalog gives a skipped archive Category: null, the same value it
+    // gives the four images, so the two are only distinguishable by AssetCategory's own table of
+    // which file names the game ships as standalone images. One name for both cases would file a
+    // corrupt archive under "Images", which is a claim about the file that is not true.
+    private const string UnreadableGroupName = "Unreadable";
+
+    // How many thumbnail decodes may be in flight at once. A scroll burst asks for every row the grid
+    // has just realised, and without a ceiling a burst holds one payload and one decoded buffer per
+    // row at the same time. This is a display choice rather than a measurement of anything.
+    private const int MaxConcurrentThumbnailDecodes = 4;
+
+    private readonly Func<int, IPreviewProvider> _providerFactory;
+    private readonly Func<string, IReadOnlyList<ArchiveDiscovery>> _discover;
+    private readonly int _cacheCapacity;
+    private readonly SemaphoreSlim _thumbnailWork = new(MaxConcurrentThumbnailDecodes);
+
+    // The cache and the in-flight map share one gate because the difference between a hit and a miss
+    // is decided in the same breath, and a decode started outside it could come back and find a slot
+    // it never reserved.
+    private readonly object _cacheGate = new();
+    private readonly Dictionary<ThumbnailKey, LinkedListNode<CacheSlot>> _cache = [];
+    private readonly LinkedList<CacheSlot> _recent = [];
+    private readonly Dictionary<ThumbnailKey, Task<PreviewResult>> _inFlight = [];
+
+    // Archive entry tables, keyed by file name and invalidated by the file's length and write time.
+    // The table is what is worth keeping, not the handle: ArcArchiveReader.Read measured 1.08 ms for
+    // textures.arc, 4.57 ms for scripts.arc and 1.08 ms for sounds.arc against a file open of
+    // 0.016 ms to 0.031 ms (2026-09-30), so re-parsing per thumbnail would cost more than the decode
+    // it precedes, while holding the file open would cost a handle and make the file undeletable for
+    // as long as the browser was open.
+    private readonly object _tableGate = new();
+    private readonly Dictionary<string, CachedTable> _tables = [];
+
+    private IPreviewProvider _provider;
+    private int _maxEdge;
+    private string _dataDirectory = "";
+    private CancellationTokenSource _previewCts = new();
+    private CancellationTokenSource _listingCts = new();
+    private CancellationTokenSource _thumbnailCts = new();
+
+    // The two counters MainWindowViewModel already uses, and for the same reason: a user can pick
+    // again while work is in flight, and the last choice must win no matter which finishes first. A
+    // token stops the work that checks it; the generation decides what happens to the work that does
+    // not, which is why both are here.
+    private int _selectionGeneration;
+    private int _loadGeneration;
+
+    private CatalogEntryRow[] _entries = [];
+    private CatalogTreeNode? _selectedNode;
+    private string? _noteText;
+    private string _status = "Choose the game folder. Nothing will be changed.";
+    private string _resolvedDataDirectory = "";
+    private int _totalEntryCount;
+    private bool _isBusy;
+    private CatalogPaneMode _mode;
+
+    public CatalogViewModel(
+        Func<int, IPreviewProvider>? providerFactory = null,
+        Func<string, IReadOnlyList<ArchiveDiscovery>>? discover = null,
+        int thumbnailCacheCapacity = DefaultThumbnailCacheCapacity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(thumbnailCacheCapacity);
+        _cacheCapacity = thumbnailCacheCapacity;
+        _providerFactory = providerFactory ?? (maxEdge => new TexturePreviewProvider(maxEdge));
+        _discover = discover ?? GameDataCatalog.Discover;
+        // The initial bound is set through the field rather than through the Mode setter, because the
+        // rule in Mode's comment couples the two and Details opens at the pass-through bound. The
+        // default pane is the details list, which is the pane that carries the offset and CRC the
+        // archive's table holds.
+        _mode = CatalogPaneMode.Details;
+        _maxEdge = TexturePreviewProvider.FullSizeEdge;
+        _provider = _providerFactory(_maxEdge);
+    }
+
+    // One node per category, then Images, then Unreadable. Built in one pass rather than lazily:
+    // the whole graph is one node per category plus one per archive, so there is nothing to defer, and
+    // the placeholder-and-expand pattern DirectoryNode needs is only worth its cost when the children
+    // are expensive. Here the expensive part is the per-entry probe, and that is deferred instead -
+    // it happens when an archive is selected, not when the tree is drawn.
+    public ObservableCollection<CatalogTreeNode> Roots { get; } = [];
+
+    // The selected archive's entries, replaced whole rather than mutated. Replacing the collection is
+    // one property change instead of one per row, and the largest archive here holds 3,584 of them.
+    public IReadOnlyList<CatalogEntryRow> Entries
+    {
+        get => _entries;
+        private set { if (!ReferenceEquals(_entries, value)) { _entries = (CatalogEntryRow[])value; OnPropertyChanged(); } }
+    }
+
+    public CatalogTreeNode? SelectedNode
+    {
+        get => _selectedNode;
+        private set { if (!ReferenceEquals(_selectedNode, value)) { _selectedNode = value; OnPropertyChanged(); } }
+    }
+
+    public PreviewPane Preview { get; } = new();
+
+    // The selected node's note, verbatim from the catalog, shown in place of an entry list. Null for
+    // an archive that parsed - including one that parsed to nothing, which is not a note and not an
+    // error.
+    public string? NoteText
+    {
+        get => _noteText;
+        private set { if (_noteText != value) { _noteText = value; OnPropertyChanged(); } }
+    }
+
+    // Publicly settable because the window's folder picker needs somewhere to report a pick that went
+    // wrong, and the picker is the one place a failure arrives that did not come through one of the
+    // methods below. MainWindowViewModel's Status is public for the same reason.
+    public string Status
+    {
+        get => _status;
+        set { if (_status != value) { _status = value; OnPropertyChanged(); } }
+    }
+
+    // Resolved through GameInstallScanner, so the window shows the data directory rather than the
+    // folder that was picked, and the pick is never ambiguous.
+    public string ResolvedDataDirectory
+    {
+        get => _resolvedDataDirectory;
+        private set { if (_resolvedDataDirectory != value) { _resolvedDataDirectory = value; OnPropertyChanged(); } }
+    }
+
+    public int TotalEntryCount
+    {
+        get => _totalEntryCount;
+        private set { if (_totalEntryCount != value) { _totalEntryCount = value; OnPropertyChanged(); } }
+    }
+
+    public bool IsBusy
+    {
+        get => _isBusy;
+        private set { if (_isBusy != value) { _isBusy = value; OnPropertyChanged(); } }
+    }
+
+    public int ThumbnailCacheCapacity => _cacheCapacity;
+
+    public int ThumbnailCacheCount
+    {
+        get { lock (_cacheGate) return _cache.Count; }
+    }
+
+    // Whether the cache is holding this entry's bytes. Exposed so eviction can be observed as a state
+    // rather than inferred from how many times the provider was asked afterwards.
+    public bool IsThumbnailCached(ThumbnailKey key)
+    {
+        lock (_cacheGate) return _cache.ContainsKey(key);
+    }
+
+    // The pane toggle. It changes the middle pane's presentation, and with it the bound every preview
+    // is encoded at - one provider instance holds one bound, so a grid of 128px cards and a full-size
+    // preview pane cannot both come from it. Details therefore raises MaxEdge to pass-through so the
+    // pane shows the entry at its decoded size, and Thumbnails lowers it to the thumbnail bound so the
+    // cards stay small and the cache stays at the size it was sized for.
+    public CatalogPaneMode Mode
+    {
+        get => _mode;
+        set
+        {
+            if (_mode == value) return;
+            _mode = value;
+            MaxEdge = value == CatalogPaneMode.Thumbnails
+                ? TexturePreviewProvider.ThumbnailEdge
+                : TexturePreviewProvider.FullSizeEdge;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsThumbnailsMode));
+            OnPropertyChanged(nameof(ShowsDetails));
+            OnPropertyChanged(nameof(ShowsThumbnails));
+        }
+    }
+
+    // Two-way bound to the toolbar's toggle. A property of its own rather than Mode, because a
+    // ToggleSwitch is a boolean and an enum is not.
+    public bool IsThumbnailsMode
+    {
+        get => _mode == CatalogPaneMode.Thumbnails;
+        set
+        {
+            CatalogPaneMode wanted = value ? CatalogPaneMode.Thumbnails : CatalogPaneMode.Details;
+            if (_mode != wanted)
+                Mode = wanted;
+        }
+    }
+
+    // The two middle panes are both present in the visual tree and one is shown, rather than one being
+    // swapped, because Avalonia has no DataTrigger to choose between two item templates on one list
+    // and swapping the whole control would throw away the scroll position of whichever was showing.
+    public bool ShowsDetails => _mode == CatalogPaneMode.Details;
+
+    public bool ShowsThumbnails => _mode == CatalogPaneMode.Thumbnails;
+
+    // The bound passed to the encoder behind the provider. Raising or lowering it rebuilds the provider
+    // and empties the cache, because the bytes in the cache were encoded at the old bound and a key of
+    // (archive, entry name, offset) cannot tell a 128px PNG from a full-size one.
+    public int MaxEdge
+    {
+        get => _maxEdge;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            if (_maxEdge == value) return;
+            _maxEdge = value;
+            _provider = _providerFactory(value);
+            ClearThumbnailCache();
+            OnPropertyChanged();
+        }
+    }
+
+    // ---- loading ------------------------------------------------------------------------------
+
+    // Reads a chosen folder into a tree. The tree is emptied here and written once at the end, so a
+    // discovery that fails, is cancelled, or is superseded leaves no half-built catalog behind: the
+    // only states reachable from a bad load are the previous state and an empty one.
+    public async Task LoadDataDirectoryAsync(string selectedPath, CancellationToken cancellationToken = default)
+    {
+        string dataDirectory = GameInstallScanner.ResolveDataDirectory(selectedPath);
+        int generation = ++_loadGeneration;
+
+        _listingCts.Cancel();
+        _previewCts.Cancel();
+        _thumbnailCts.Cancel();
+        Renew(ref _listingCts);
+        Renew(ref _previewCts);
+        Renew(ref _thumbnailCts);
+        _selectionGeneration++;
+
+        lock (_tableGate) _tables.Clear();
+        ClearThumbnailCache();
+        SelectedNode = null;
+        Entries = [];
+        NoteText = null;
+        Preview.Clear();
+        Roots.Clear();
+        TotalEntryCount = 0;
+        _dataDirectory = dataDirectory;
+        ResolvedDataDirectory = dataDirectory;
+        IsBusy = true;
+        Status = $"Reading {dataDirectory}…";
+
+        IReadOnlyList<ArchiveDiscovery> discovered;
+        try
+        {
+            discovered = await Task.Run(() => _discover(dataDirectory), cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // A cancel the user asked for is not a failure to report, and nothing has been published.
+            if (generation == _loadGeneration)
+            {
+                Status = "Cancelled.";
+                IsBusy = false;
+            }
+            return;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or DirectoryNotFoundException or ArgumentException)
+        {
+            if (generation == _loadGeneration)
+            {
+                Status = $"{dataDirectory}: {error.Message}";
+                IsBusy = false;
+            }
+            return;
+        }
+
+        // A newer load has already published; this one is history however good it turned out.
+        if (generation != _loadGeneration)
+            return;
+
+        // Asked a second time, because GameDataCatalog.Discover has no token to honour: a cancel can
+        // arrive while it is reading twenty entry tables and it will still hand back the whole list.
+        // Building a tree from a list nobody wants is exactly the half-built catalog this guards.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            Status = "Cancelled.";
+            IsBusy = false;
+            return;
+        }
+
+        int total = 0;
+        int noted = 0;
+        var categories = new SortedDictionary<string, List<ArchiveDiscovery>>(StringComparer.Ordinal);
+        var standalone = new List<ArchiveDiscovery>();
+        var unreadable = new List<ArchiveDiscovery>();
+
+        foreach (ArchiveDiscovery discovery in discovered)
+        {
+            total += discovery.Entries.Count;
+            if (discovery.Note is not null) noted++;
+            if (discovery.Category is not null)
+            {
+                if (!categories.TryGetValue(discovery.Category, out List<ArchiveDiscovery>? group))
+                    categories[discovery.Category] = group = [];
+                group.Add(discovery);
+            }
+            else if (AssetCategory.ForStandaloneImageFileName(discovery.Archive) == AssetCategory.ImagesCategory)
+                standalone.Add(discovery);
+            else
+                unreadable.Add(discovery);
+        }
+
+        // Every node is built before Roots is touched at all.
+        var roots = new List<CatalogTreeNode>();
+        foreach ((string name, List<ArchiveDiscovery> group) in categories)
+            roots.Add(BuildCategory(name, group, "archive"));
+
+        if (standalone.Count > 0)
+            roots.Add(BuildStandaloneGroup(StandaloneGroupName, standalone));
+
+        if (unreadable.Count > 0)
+            roots.Add(BuildUnreadableGroup(unreadable));
+
+        foreach (CatalogTreeNode node in roots)
+            Roots.Add(node);
+
+        TotalEntryCount = total;
+        IsBusy = false;
+        Status = $"{discovered.Count} .arc file(s) · {total:N0} entries · {noted} could not be read. Read-only.";
+    }
+
+    private CatalogTreeNode BuildCategory(string name, List<ArchiveDiscovery> group, string unit)
+    {
+        var node = new CatalogTreeNode(name, $"{group.Count} {(group.Count == 1 ? unit : unit + "s")}", CatalogNodeKind.Category, null, null, null);
+        foreach (ArchiveDiscovery discovery in group)
+            node.Children.Add(BuildArchive(discovery));
+        return node;
+    }
+
+    private CatalogTreeNode BuildStandaloneGroup(string name, List<ArchiveDiscovery> files)
+    {
+        var node = new CatalogTreeNode(name, $"{files.Count} {(files.Count == 1 ? "file" : "files")}", CatalogNodeKind.Category, null, null, null);
+        foreach (ArchiveDiscovery discovery in files)
+        {
+            (AssetFormat? format, string summary) = DescribeStandalone(discovery);
+            // The name is handed to the detector as well: one family of payloads leads with its own
+            // name and that is the only thing identifying them, and for a file in the data directory
+            // the name is the file name.
+            node.Children.Add(new CatalogTreeNode(discovery.Archive, summary, CatalogNodeKind.StandaloneImage, discovery, discovery.Note, format));
+        }
+        return node;
+    }
+
+    private CatalogTreeNode BuildUnreadableGroup(List<ArchiveDiscovery> files)
+    {
+        var node = new CatalogTreeNode(UnreadableGroupName, $"{files.Count} {(files.Count == 1 ? "file" : "files")}", CatalogNodeKind.Category, null, null, null);
+        foreach (ArchiveDiscovery discovery in files)
+            node.Children.Add(new CatalogTreeNode(discovery.Archive, "could not be read", CatalogNodeKind.StandaloneImage, discovery, discovery.Note, null));
+        return node;
+    }
+
+    private static CatalogTreeNode BuildArchive(ArchiveDiscovery discovery)
+    {
+        int count = discovery.Entries.Count;
+        string summary = discovery.Note is not null
+            ? "could not be read"
+            : count == 1 ? "1 entry" : $"{count:N0} entries";
+        return new CatalogTreeNode(discovery.Archive, summary, CatalogNodeKind.Archive, discovery, discovery.Note, null);
+    }
+
+    // What one of the four files actually is, read from its own leading bytes. The catalog's note
+    // says what the archive reader made of it, and for a bitmap behind an .arc name that is an
+    // archive-format complaint about a file that is perfectly readable as an image - so the label a
+    // user reads first is the one derived from the bytes.
+    private (AssetFormat? Format, string Summary) DescribeStandalone(ArchiveDiscovery discovery)
+    {
+        try
+        {
+            byte[] probe = ReadLeadingBytes(Path.Combine(_dataDirectory, discovery.Archive));
+            AssetFormat format = AssetFormatDetector.Detect(probe, discovery.Archive);
+            string text = format.Detail is null ? format.Name : $"{format.Name} — {format.Detail}";
+            bool image = format.Kind is AssetKind.Texture or AssetKind.Image;
+            return (format, image ? text : $"{text} — not an image");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return (null, "could not be read");
+        }
+    }
+
+    // ---- selection ----------------------------------------------------------------------------
+
+    public async Task SelectNodeAsync(CatalogTreeNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+
+        // Invalidated up front, before anything is read, so a decode still in flight from the previous
+        // selection cannot land in this one. The same reasoning as MainWindowViewModel's.
+        int generation = ++_selectionGeneration;
+        Renew(ref _previewCts);
+        SelectedNode = node;
+        Entries = [];
+        NoteText = node.Note;
+        Preview.Clear();
+
+        if (node.Kind == CatalogNodeKind.Category)
+        {
+            Status = $"{node.Name}: choose an archive.";
+            return;
+        }
+
+        if (node.Kind == CatalogNodeKind.StandaloneImage)
+        {
+            await PreviewStandaloneAsync(node, generation);
+            return;
+        }
+
+        ArchiveDiscovery discovery = node.Discovery
+            ?? throw new ArgumentException("An archive node carries the discovery it was built from.", nameof(node));
+
+        if (discovery.Entries.Count == 0)
+        {
+            // Two different things, and only one of them is a note: an archive that parses and ships
+            // nothing, and a file that could not be read at all.
+            Status = discovery.Note
+                ?? $"{node.Name} holds 0 entries. The archive parses and ships none, so there is nothing to list.";
+            return;
+        }
+
+        _listingCts.Cancel();
+        Renew(ref _listingCts);
+        CancellationToken token = _listingCts.Token;
+        Status = $"Reading {node.Name}…";
+
+        CatalogEntryRow[] rows;
+        try
+        {
+            rows = await Task.Run(() => BuildRows(discovery), token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception error) when (error is ArcFormatException or IOException or UnauthorizedAccessException)
+        {
+            if (generation == _selectionGeneration)
+                Status = $"{node.Name}: {error.Message}";
+            return;
+        }
+
+        if (generation != _selectionGeneration || token.IsCancellationRequested)
+            return;
+
+        Entries = rows;
+        Status = $"{node.Name}: {rows.Length:N0} entries. Select one to preview it.";
+    }
+
+    public async Task SelectEntryAsync(CatalogEntryRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+
+        int generation = ++_selectionGeneration;
+        Renew(ref _previewCts);
+        CancellationToken token = _previewCts.Token;
+        IPreviewProvider provider = _provider;
+        AssetFormat format = row.Format;
+
+        // Asked before the payload is read, not after. CanPreview answers about a kind and costs
+        // nothing, and on this install the provider claims 1,703 of the catalog's 16,322 entries - so
+        // asking first is the difference between reading one payload and reading sixteen thousand.
+        if (!provider.CanPreview(format))
+        {
+            Preview.Show(new PreviewResult(PreviewResultKind.Unsupported, null, null, null, null), format);
+            Status = $"{row.Name}: nothing in this build renders a {format.Name}.";
+            return;
+        }
+
+        Status = $"Reading {row.Name}…";
+        PreviewResult result;
+        try
+        {
+            byte[] bytes = await Task.Run(() => ReadEntryPayload(row.Entry), token);
+            result = await provider.LoadAsync(new PreviewRequest(bytes, row.Entry.EntryName, format), token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception error) when (error is ArcFormatException or IOException or UnauthorizedAccessException)
+        {
+            result = new PreviewResult(PreviewResultKind.Failed, null, null, null, error.Message);
+        }
+
+        if (generation != _selectionGeneration)
+            return;
+
+        Preview.Show(result, format);
+        Status = Describe(row, result);
+    }
+
+    // The four files behind .arc names are read from the data directory, not from an archive: the
+    // catalog returned them with an empty entry list and a note, so there is no entry to open and no
+    // archive whose table it is in. It is the only read path in this type that does not go through
+    // ArcArchiveReader, and it is separate so that stays visible.
+    private async Task PreviewStandaloneAsync(CatalogTreeNode node, int generation)
+    {
+        CancellationToken token = _previewCts.Token;
+        IPreviewProvider provider = _provider;
+        AssetFormat format = node.Format ?? new AssetFormat(AssetKind.Unknown, "data", node.Note);
+
+        PreviewResult result;
+        if (!provider.CanPreview(format))
+        {
+            result = new PreviewResult(PreviewResultKind.Unsupported, null, null, null, null);
+        }
+        else
+        {
+            Status = $"Reading {node.Name}…";
+            try
+            {
+                string path = Path.Combine(_dataDirectory, node.Name);
+                byte[] bytes = await Task.Run(() => File.ReadAllBytes(path), token);
+                result = await provider.LoadAsync(new PreviewRequest(bytes, node.Name, format), token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                result = new PreviewResult(PreviewResultKind.Failed, null, null, null, error.Message);
+            }
+        }
+
+        if (generation != _selectionGeneration)
+            return;
+
+        Preview.Show(result, format);
+        Status = $"{node.Name}: {Describe(format, result)}";
+    }
+
+    // ---- thumbnails ---------------------------------------------------------------------------
+
+    // Produces one entry's thumbnail if it is not already held, and returns its PNG bytes or null.
+    // Concurrent callers asking for the same entry share one decode rather than starting two, which
+    // matters because the grid asks for a row again every time it scrolls back into view.
+    public async Task<byte[]?> EnsureThumbnailAsync(CatalogEntryRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+
+        IPreviewProvider provider = _provider;
+        if (!provider.CanPreview(row.Format))
+            return null;
+
+        ThumbnailKey key = row.Key;
+        Task<PreviewResult> work;
+        bool startedHere;
+        lock (_cacheGate)
+        {
+            if (_cache.TryGetValue(key, out LinkedListNode<CacheSlot>? slot))
+            {
+                // A hit also makes this entry the most recent. Without that move the cache is an
+                // evict-oldest one, and an entry the user keeps coming back to is the first to go.
+                _recent.Remove(slot);
+                _recent.AddFirst(slot);
+                return slot.Value.Png;
+            }
+
+            if (!_inFlight.TryGetValue(key, out work!))
+            {
+                work = ProduceThumbnailAsync(row, provider, _thumbnailCts.Token);
+                _inFlight[key] = work;
+                startedHere = true;
+            }
+            else
+            {
+                startedHere = false;
+            }
+        }
+
+        PreviewResult result;
+        try
+        {
+            result = await work;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        finally
+        {
+            if (startedHere)
+            {
+                lock (_cacheGate) _inFlight.Remove(key);
+            }
+        }
+
+        if (result.Kind == PreviewResultKind.Ready && result.Png is not null)
+            row.Thumbnail = result.Png;
+        return result.Png;
+    }
+
+    // What the grid asks for, one row at a time as cells are realised. Sequential by design: each call
+    // is awaited before the next row's is asked for, which is what keeps a scroll from queueing a
+    // decode per row it passed through.
+    public async Task EnsureThumbnailsAsync(IEnumerable<CatalogEntryRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        foreach (CatalogEntryRow row in rows)
+            await EnsureThumbnailAsync(row);
+    }
+
+    public void ClearThumbnailCache()
+    {
+        lock (_cacheGate)
+        {
+            _cache.Clear();
+            _recent.Clear();
+        }
+    }
+
+    private async Task<PreviewResult> ProduceThumbnailAsync(CatalogEntryRow row, IPreviewProvider provider, CancellationToken token)
+    {
+        await _thumbnailWork.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            byte[] bytes = await Task.Run(() => ReadEntryPayload(row.Entry), token).ConfigureAwait(false);
+            PreviewResult result = await provider.LoadAsync(
+                new PreviewRequest(bytes, row.Entry.EntryName, row.Format), token).ConfigureAwait(false);
+
+            if (result.Kind == PreviewResultKind.Ready && result.Png is not null)
+                Store(row.Key, result.Png);
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception error) when (error is ArcFormatException or IOException or UnauthorizedAccessException)
+        {
+            // Not cached: a failed read is worth retrying, and an entry nobody can read has no reason
+            // to occupy one of the cache's slots.
+            return new PreviewResult(PreviewResultKind.Failed, null, null, null, error.Message);
+        }
+        finally
+        {
+            _thumbnailWork.Release();
+        }
+    }
+
+    // Insertion at the front and eviction from the back, which is all an LRU is. The bound is on the
+    // number of entries rather than on their size, because nothing here knows an entry's size before
+    // it has been encoded.
+    private void Store(ThumbnailKey key, byte[] png)
+    {
+        lock (_cacheGate)
+        {
+            if (_cache.TryGetValue(key, out LinkedListNode<CacheSlot>? existing))
+            {
+                _recent.Remove(existing);
+                existing.Value = existing.Value with { Png = png };
+                _recent.AddFirst(existing);
+                return;
+            }
+
+            LinkedListNode<CacheSlot> node = _recent.AddFirst(new CacheSlot(key, png));
+            _cache[key] = node;
+            while (_recent.Count > _cacheCapacity)
+            {
+                LinkedListNode<CacheSlot> oldest = _recent.Last!;
+                _recent.RemoveLast();
+                _cache.Remove(oldest.Value.Key);
+            }
+        }
+    }
+
+    // ---- reading ------------------------------------------------------------------------------
+
+    // Probes every entry's leading bytes once, when its archive is selected, so the format column is
+    // filled from the entry's own bytes rather than from its name. Over the whole installed catalog
+    // that is 16,322 reads of at most 256 bytes each - AssetFormatDetector.ProbeLength - and
+    // selecting all sixteen readable archives in turn measured 301 ms, with the 3,584-entry
+    // scripts.arc taking 80.8 ms of it and the two next largest, shaders.arc and samples.arc, 44.1 ms
+    // and 42.9 ms (2026-09-30) - which is why it is deferred to the selection rather than done for all
+    // sixteen archives at load.
+    private CatalogEntryRow[] BuildRows(ArchiveDiscovery discovery)
+    {
+        OpenArchive archive = OpenArchiveFile(discovery.Archive);
+        using FileStream stream = archive.Stream;
+
+        var rows = new CatalogEntryRow[discovery.Entries.Count];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            AssetCatalogEntry entry = discovery.Entries[i];
+            ArcEntry arc = MatchEntry(archive.Table, entry);
+            var probe = new byte[(int)Math.Min(AssetFormatDetector.ProbeLength, arc.Size)];
+            using Stream payload = archive.Reader.OpenEntry(arc);
+            payload.ReadExactly(probe);
+            // The entry's own name travels with the probe because one family of payloads leads with
+            // it and that is the only thing that identifies those entries.
+            rows[i] = new CatalogEntryRow(entry, AssetFormatDetector.Detect(probe, entry.EntryName));
+        }
+        return rows;
+    }
+
+    private byte[] ReadEntryPayload(AssetCatalogEntry entry)
+    {
+        OpenArchive archive = OpenArchiveFile(entry.Archive);
+        using FileStream stream = archive.Stream;
+        ArcEntry arc = MatchEntry(archive.Table, entry);
+        // checked because an entry whose size does not fit an int cannot be read into one; the reader
+        // has already refused any entry declaring one, so this is a guard on a caller rather than on
+        // the archive.
+        var buffer = new byte[checked((int)arc.Size)];
+        using Stream payload = archive.Reader.OpenEntry(arc);
+        payload.ReadExactly(buffer);
+        return buffer;
+    }
+
+    // An entry is matched on its name and its offset together rather than on either. The reader
+    // refuses an archive that repeats a name, so the name is unique inside one archive - but the
+    // offset is what makes the match about a position rather than about a label, and it is the field
+    // the catalog and the archive's own table are known to agree on, since both were read from it.
+    private static ArcEntry MatchEntry(ArcArchive table, AssetCatalogEntry entry)
+    {
+        foreach (ArcEntry candidate in table.Entries)
+        {
+            if (candidate.Name == entry.EntryName && candidate.Offset == entry.PayloadOffset)
+                return candidate;
+        }
+        throw new InvalidDataException(
+            $"{entry.Archive} no longer holds an entry named '{entry.EntryName}' at offset 0x{entry.PayloadOffset:X}.");
+    }
+
+    // One open archive at a time, per call. The entry table it parsed is kept and reused; the handle
+    // is not, so the file stays as available as it was before the browser was open.
+    private OpenArchive OpenArchiveFile(string archiveFileName)
+    {
+        string path = Path.Combine(_dataDirectory, archiveFileName);
+        var info = new FileInfo(path);
+        long length = info.Length;
+        DateTime writeTime = info.LastWriteTimeUtc;
+
+        // Read-only and sharing reads only. Nothing here opens the game's files for writing, and a
+        // handle opened for anything wider would let something else change them underneath a preview.
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, FileOptions.RandomAccess);
+        try
+        {
+            var reader = new ArcArchiveReader(stream);
+            ArcArchive? table = null;
+            lock (_tableGate)
+            {
+                // Length and write time, not the name alone: an archive that changed since it was
+                // parsed is re-read rather than served from a stale table.
+                if (_tables.TryGetValue(archiveFileName, out CachedTable? cached)
+                    && cached.Length == length
+                    && cached.WriteTimeUtc == writeTime)
+                {
+                    table = cached.Table;
+                }
+                else
+                {
+                    table = reader.Read(archiveFileName);
+                    _tables[archiveFileName] = new CachedTable(length, writeTime, table);
+                }
+            }
+            return new OpenArchive(stream, reader, table);
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    private static byte[] ReadLeadingBytes(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var buffer = new byte[(int)Math.Min(AssetFormatDetector.ProbeLength, file.Length)];
+        file.ReadExactly(buffer);
+        return buffer;
+    }
+
+    // ---- wording ------------------------------------------------------------------------------
+
+    // One line per outcome, and the rule is that a state this tool is in is never reported as
+    // something the user did. Unsupported names the format and stops there.
+    private static string Describe(CatalogEntryRow row, PreviewResult result) =>
+        result.Kind switch
+        {
+            PreviewResultKind.Ready => $"{row.Name}: {row.FormatText}, {result.Width} × {result.Height}.",
+            PreviewResultKind.Unsupported => $"{row.Name}: no preview provider in this build claims {row.Format.Name}.",
+            PreviewResultKind.Undecodable => $"{row.Name}: the decoder refused these bytes. {result.Detail}",
+            _ => $"{row.Name}: could not be read. {result.Detail}",
+        };
+
+    private static string Describe(AssetFormat format, PreviewResult result) =>
+        result.Kind switch
+        {
+            PreviewResultKind.Ready => $"{format.Name} — {format.Detail}, {result.Width} × {result.Height}.",
+            PreviewResultKind.Unsupported => $"no preview provider in this build claims {format.Name}.",
+            PreviewResultKind.Undecodable => $"the decoder refused these bytes. {result.Detail}",
+            _ => $"could not be read. {result.Detail}",
+        };
+
+    public void Dispose()
+    {
+        _previewCts.Cancel();
+        _listingCts.Cancel();
+        _thumbnailCts.Cancel();
+        _thumbnailWork.Dispose();
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    // Cancels whatever the field was and installs a fresh one, returning nothing because every caller
+    // reads the field again straight after. Cancelling without replacing would leave the field holding
+    // a permanently cancelled token, and the next operation would find itself cancelled before it
+    // started - which is exactly what the first version of the preview path did.
+    private static void Renew(ref CancellationTokenSource field)
+    {
+        field.Cancel();
+        field = new CancellationTokenSource();
+    }
+
+    private readonly record struct CacheSlot(ThumbnailKey Key, byte[] Png);
+
+    private sealed record CachedTable(long Length, DateTime WriteTimeUtc, ArcArchive Table);
+
+    private sealed record OpenArchive(FileStream Stream, ArcArchiveReader Reader, ArcArchive Table);
+}

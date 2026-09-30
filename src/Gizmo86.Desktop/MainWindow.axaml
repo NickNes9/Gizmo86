@@ -1,8 +1,10 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Gizmo86.Desktop"
+        xmlns:vmv="using:Gizmo86.Desktop.ViewModels"
+        xmlns:ctl="using:Gizmo86.Desktop.Controls"
         x:Class="Gizmo86.Desktop.MainWindow"
-        Width="1100" Height="700" MinWidth="700" MinHeight="450"
+        Width="1280" Height="760" MinWidth="900" MinHeight="500"
         Title="Gizmo 86">
   <Window.DataTemplates>
     <DataTemplate DataType="{x:Type vm:ArchiveContents}">
@@ -36,43 +38,157 @@
     </DataTemplate>
   </Window.DataTemplates>
 
-  <Grid RowDefinitions="Auto,*,Auto" Margin="8">
-    <StackPanel Grid.Row="0" Margin="0,0,0,8">
-      <DockPanel Margin="0,0,0,4">
-        <Button Content="Browse…" DockPanel.Dock="Right" x:Name="BrowseButton" />
-        <TextBlock Text="{Binding SelectedFolderLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-      </DockPanel>
-      <TextBlock x:Name="SubtitleLine" Text="{Binding Subtitle}" Foreground="Gray" TextTrimming="CharacterEllipsis" />
-    </StackPanel>
+  <!-- Two tabs, and the Files tab is the folder browser exactly as it was. Its markup is unchanged and
+       so is the window's DataContext: the Game Data tab's root Grid carries the catalog model as its
+       own DataContext instead, which is what lets the existing bindings stay as they are. -->
+  <TabControl>
+    <TabItem Header="Game Data">
+      <Grid x:Name="GameDataRoot" RowDefinitions="Auto,*,Auto" Margin="8">
+        <StackPanel Grid.Row="0" Margin="0,0,0,8">
+          <DockPanel Margin="0,0,0,4">
+            <Button Content="Choose data folder…" DockPanel.Dock="Right" x:Name="CatalogChooseButton" />
+            <TextBlock Text="{Binding ResolvedDataDirectory}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          </DockPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <ToggleSwitch Content="Thumbnails grid" IsChecked="{Binding IsThumbnailsMode, Mode=TwoWay}" />
+            <TextBlock Text="{Binding TotalEntryCount, StringFormat={}{0:N0} entries}" Foreground="Gray" VerticalAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
 
-    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,1.4*">
-      <TreeView Grid.Column="0"
-                x:Name="ArchiveTree"
-                ItemsSource="{Binding TreeRoots}">
-        <TreeView.Styles>
-          <Style Selector="TreeViewItem">
-            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-          </Style>
-        </TreeView.Styles>
-        <TreeView.ItemTemplate>
-          <TreeDataTemplate ItemsSource="{Binding Children}" DataType="{x:Type vm:DirectoryNode}">
+        <Grid Grid.Row="1" ColumnDefinitions="*,6,1.6*,6,1.4*">
+          <TreeView Grid.Column="0" x:Name="CatalogTree" ItemsSource="{Binding Roots}">
+            <TreeView.Styles>
+              <Style Selector="TreeViewItem">
+                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+              </Style>
+            </TreeView.Styles>
+            <TreeView.ItemTemplate>
+              <TreeDataTemplate ItemsSource="{Binding Children}" DataType="{x:Type vmv:CatalogTreeNode}">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <TextBlock Text="{Binding Name}" />
+                    <TextBlock Text="{Binding Summary}" Foreground="Gray" />
+                  </StackPanel>
+                  <!-- Grey rather than red. All four of the files that carry a note on the installed
+                       game preview as images, and a note reading "Header table offset N does not leave
+                       room for a 4-byte entry count" is true of the archive reader and not of anything
+                       the user did. -->
+                  <TextBlock Text="{Binding Note}" Foreground="Gray" TextWrapping="Wrap" Margin="0,2,0,0" />
+                </StackPanel>
+              </TreeDataTemplate>
+            </TreeView.ItemTemplate>
+          </TreeView>
+
+          <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                        Background="#333333" ResizeDirection="Columns" ShowsPreview="False" />
+
+          <Grid Grid.Column="2" RowDefinitions="Auto,*">
+            <TextBlock Grid.Row="0" Text="{Binding NoteText}" Foreground="Gray" TextWrapping="Wrap" Margin="0,0,0,6" />
+            <!-- Virtualized by the default items panel, a VirtualizingStackPanel: only the realised
+                 rows have containers, so scripts.arc at 3,584 entries and shaders.arc at 2,404 never
+                 build a container each. -->
+            <ListBox Grid.Row="1" x:Name="CatalogDetails" IsVisible="{Binding ShowsDetails}"
+                     ItemsSource="{Binding Entries}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="2">
+                    <TextBlock Grid.Column="0" Text="{Binding Name}" MinWidth="180" />
+                    <TextBlock Grid.Column="1" Text="{Binding FormatText}" Margin="12,0,0,0" Foreground="Gray" />
+                    <TextBlock Grid.Column="2" Text="{Binding SizeText}" Margin="12,0,0,0" />
+                    <TextBlock Grid.Column="3" Text="{Binding OffsetText}" Margin="12,0,0,0" Foreground="DimGray" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <!-- Fixed card size, and the code-behind needs those two numbers to turn a scroll offset
+                 into a range of row indices. Avalonia.Controls 12.1.3 ships VirtualizingStackPanel
+                 and VirtualizingCarouselPanel and no virtualizing wrap layout, so this grid realises
+                 every card it is given; the decode work is bounded by the visible range instead,
+                 which is the expensive half, and PreviewImage releases its bitmap when a cell is
+                 detached. -->
+            <ListBox Grid.Row="1" x:Name="CatalogGrid" IsVisible="{Binding ShowsThumbnails}"
+                     ItemsSource="{Binding Entries}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel ItemWidth="150" ItemHeight="140" />
+                </ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Margin="4" Width="140">
+                    <Border Height="108" Background="#2E2E2E">
+                      <Panel>
+                        <ctl:PreviewImage Png="{Binding Thumbnail}" Stretch="Uniform" Margin="4" />
+                        <TextBlock Text="{Binding ThumbnailPlaceholder}" Foreground="Gray"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" />
+                      </Panel>
+                    </Border>
+                    <TextBlock Text="{Binding Name}" Margin="0,4,0,0" FontSize="11" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding Name}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+
+          <GridSplitter Grid.Column="3" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                        Background="#333333" ResizeDirection="Columns" ShowsPreview="False" />
+
+          <Border Grid.Column="4" BorderBrush="Gray" BorderThickness="1,1,0,0" Margin="8,0,0,0" Padding="8">
             <StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="4">
-                <TextBlock Text="{Binding Name}" />
-                <TextBlock Text="{Binding SizeText}" Foreground="Gray" />
-              </StackPanel>
-              <TextBlock Text="{Binding ErrorMessage}" Foreground="IndianRed" TextWrapping="Wrap" Margin="0,2,0,0" />
+              <TextBlock Text="{Binding Preview.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <Border Background="#2E2E2E" Margin="0,6,0,6" MinHeight="220">
+                <ctl:PreviewImage Png="{Binding Preview.Png}" Stretch="Uniform" IsVisible="{Binding Preview.HasImage}" />
+              </Border>
+              <TextBlock Text="{Binding Preview.Message}" Foreground="Gray" TextWrapping="Wrap" />
             </StackPanel>
-          </TreeDataTemplate>
-        </TreeView.ItemTemplate>
-      </TreeView>
-      <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                    Background="#333333" ResizeDirection="Columns" ShowsPreview="False" />
-      <Border Grid.Column="2" BorderBrush="Gray" BorderThickness="1,1,0,0" Margin="8,0,0,0" Padding="8">
-        <ContentControl Content="{Binding RightPane}" />
-      </Border>
-    </Grid>
+          </Border>
+        </Grid>
 
-    <TextBlock Grid.Row="2" Text="{Binding Status}" Margin="0,8,0,0" TextWrapping="Wrap" />
-  </Grid>
+        <TextBlock Grid.Row="2" Text="{Binding Status}" Margin="0,8,0,0" TextWrapping="Wrap" />
+      </Grid>
+    </TabItem>
+
+    <TabItem Header="Files">
+      <Grid RowDefinitions="Auto,*,Auto" Margin="8">
+        <StackPanel Grid.Row="0" Margin="0,0,0,8">
+          <DockPanel Margin="0,0,0,4">
+            <Button Content="Browse…" DockPanel.Dock="Right" x:Name="BrowseButton" />
+            <TextBlock Text="{Binding SelectedFolderLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          </DockPanel>
+          <TextBlock x:Name="SubtitleLine" Text="{Binding Subtitle}" Foreground="Gray" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,1.4*">
+          <TreeView Grid.Column="0"
+                    x:Name="ArchiveTree"
+                    ItemsSource="{Binding TreeRoots}">
+            <TreeView.Styles>
+              <Style Selector="TreeViewItem">
+                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+              </Style>
+            </TreeView.Styles>
+            <TreeView.ItemTemplate>
+              <TreeDataTemplate ItemsSource="{Binding Children}" DataType="{x:Type vm:DirectoryNode}">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <TextBlock Text="{Binding Name}" />
+                    <TextBlock Text="{Binding SizeText}" Foreground="Gray" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding ErrorMessage}" Foreground="IndianRed" TextWrapping="Wrap" Margin="0,2,0,0" />
+                </StackPanel>
+              </TreeDataTemplate>
+            </TreeView.ItemTemplate>
+          </TreeView>
+          <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                        Background="#333333" ResizeDirection="Columns" ShowsPreview="False" />
+          <Border Grid.Column="2" BorderBrush="Gray" BorderThickness="1,1,0,0" Margin="8,0,0,0" Padding="8">
+            <ContentControl Content="{Binding RightPane}" />
+          </Border>
+        </Grid>
+
+        <TextBlock Grid.Row="2" Text="{Binding Status}" Margin="0,8,0,0" TextWrapping="Wrap" />
+      </Grid>
+    </TabItem>
+  </TabControl>
 </Window>
