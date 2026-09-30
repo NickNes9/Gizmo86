@@ -154,6 +154,37 @@ Escape hatches, decided by test evidence rather than assumption. The goal is zer
 - There is **no** fallback encoder for JPEG. Whatever stb's baseline output measures is what ships; if the quality is poor the fix is a different `quality` argument, not a different library.
 - A test asserts that no `SixLabors` reference remains anywhere in the repository, so it cannot creep back.
 
+## Slice 1 - what is settled, and what is left
+
+Slice 0 is done and so is the work that followed it, and three of this slice's premises are now
+settled facts rather than plans:
+
+- **`PngWriter.WritePng(Stream, ...)` exists** and `PngWriter.Encode` returns `byte[]`, so
+  both the full-size preview and the thumbnail encode in memory with no temporary file.
+- **`Gizmo86.Core.Images` decodes and re-encodes both image formats the game ships** -
+  `BmpImage`/`BmpWriter` for the 24-bit BMPs, `GreyscaleImage`/`GreyscaleWriter` for the
+  8-bit greyscale inside their Targa 2.0 container - each verified to reproduce the installed
+  files byte for byte. The four files behind `.arc` names are first-class export artifacts under
+  the `Images` category, and `gizmo86 verify` proves all 16,326 archived assets round-trip.
+- **`StbImageSharp` is a Core dependency with a guard test**, and is the right tool for image
+  bytes this repository does not itself round-trip.
+
+Still to build, unchanged from the original design: `ThumbnailEncoder`, the
+`AssetFormatDetector` BMP case, the Avalonia-free `CatalogViewModel`, the two-tab window, the
+`IPreviewProvider` seam, and the test-to-Desktop reference that does not exist yet.
+
+Premises to re-check before implementing:
+
+- `AssetFormatDetector` recognises TXFL, GameCube TXFL, VAG, PNG, RIFF/WAVE and several
+  structural shapes, but **not** BMP. `brush.arc` and `Splash.arc` therefore fall through to
+  `Unknown` in the folder browser today, while the catalog labels them `Images`. The BMP case
+  closes that, and should cover the greyscale files too.
+- The greyscale files' **row order is unresolved** - a round trip cannot prove it, and only the
+  descriptor's origin bit is evidence. The preview must render them and must not claim the order
+  was observed.
+- `gizmo86 verify` covers the sixteen archives and the four non-archives. `Game\data` also
+  holds 2,137 files in `Geb\`, `Dee\` and `smo\` that no read path touches. The browser
+  should say so rather than implying the directory is fully covered.
 ## Slice 1 — architecture
 
 ### Core additions
