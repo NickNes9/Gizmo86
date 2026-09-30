@@ -228,6 +228,7 @@ gizmo86 texture decode <file> <out.rgba> [<out.ppm>]
 gizmo86 texture export <file> <out.png>
 gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> [--no-alpha]
 gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds] [--no-manifest] [--dry-run] [--search <text>]
+gizmo86 verify <game-dir> --out <dir>
 ```
 
 - `info` prints the dimensions, the format id in hex and by name, `subFormat`,
@@ -256,6 +257,12 @@ gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats 
   deliberately.
 - Encode always writes a canonical header: `subFormat` 0, `flags` 0 with the mip
   bit clear, `mipmaps` 0, and zeros in both reserved blocks.
+- `verify` is not a texture verb and does not decode anything: it exports the whole
+  game and re-reads both the install and the export, comparing SHA-256 on every
+  file, so the raw mirror is provably faithful rather than assumed to be. Its
+  count is the whole game's, 16,326 files, not this format's 1,703. The full
+  contract, and what a green run does *not* establish, is in
+  [arc.md](arc.md#verify-preservation-as-a-checked-fact).
 
 ## Decoded outputs
 

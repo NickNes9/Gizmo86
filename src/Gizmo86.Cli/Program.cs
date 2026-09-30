@@ -119,6 +119,14 @@ if (args.Length >= 4 && string.Equals(args[0], "names", StringComparison.Ordinal
 if (args.Length >= 3 && string.Equals(args[0], "export", StringComparison.OrdinalIgnoreCase))
     return ExportCommand(args);
 
+// verify all: `verify <game-dir> --out <dir>`. Its own verb rather than a flag on `export`, because
+// the two answer different questions: an export writes files, and a verify re-reads an export that
+// already exists and compares it to the install. A flag on the export could only ever compare a
+// run against itself, which is the one comparison that cannot fail.
+if (args.Length == 4 && string.Equals(args[0], "verify", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[2], "--out", StringComparison.OrdinalIgnoreCase))
+    return VerifyPreservation(args[1], args[3]);
+
 Console.Error.WriteLine("Usage:");
 Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
 Console.Error.WriteLine("  gizmo86 arc list <archive>");
@@ -137,6 +145,7 @@ Console.Error.WriteLine("  gizmo86 index verify <index.ind> --against <data-dir>
 Console.Error.WriteLine("  gizmo86 package build <out.TNT> --game <dir> --recipe <path>");
 Console.Error.WriteLine("  gizmo86 package inspect <file.TNT>");
 Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds] [--no-manifest] [--dry-run] [--search <text>]");
+Console.Error.WriteLine("  gizmo86 verify <game-dir> --out <dir>");
 return 2;
 
 int Scan(string path)
@@ -1278,6 +1287,46 @@ int ExportCommand(string[] args)
         return 0;
     }
     catch (Exception error) when (error is ArgumentException or DirectoryNotFoundException or IOException or UnauthorizedAccessException or ArcFormatException)
+    {
+        Console.Error.WriteLine($"{source}: {error.Message}");
+        return 1;
+    }
+}
+
+// Exports the whole game and then checks the export against the install, file by file, so "the
+// export preserved the game" is a checked fact rather than a claim. The two steps are separate
+// calls because the comparison is the interesting half: it re-reads both sides and compares SHA-256,
+// so it can report a difference this run's own export would never notice.
+int VerifyPreservation(string source, string outDirectory)
+{
+    try
+    {
+        string dataDirectory = GameInstallScanner.ResolveDataDirectory(source);
+
+        // Raw only, and with the manifest, because those are exactly what the comparison needs. A
+        // decoded artifact is a derivative of a game file rather than the game file, so asking a
+        // verifier to treat one as the game file would be asking the wrong question; and the
+        // manifest is what says which file on disk answers for which asset, which the mirror layout
+        // alone cannot say because an entry name is not its own identity.
+        AssetExporter.Export(dataDirectory, outDirectory, new ExportOptions(WritePng: false, WriteDds: false),
+            note: message => Console.WriteLine($"  {message}"));
+
+        // Every difference is printed as it is found rather than collected and summarised, because
+        // a whole-game comparison is a long run and a user should not wait a minute to learn that
+        // something is already wrong. Nothing here stops at the first one.
+        PreservationReport report = PreservationVerifier.Verify(dataDirectory, outDirectory,
+            note: message => Console.WriteLine($"  {message}"));
+
+        Console.WriteLine($"{report.Total:N0} files, {report.Matched:N0} matched, {report.Mismatched:N0} mismatched, {report.Missing:N0} missing, {report.Extra:N0} extra, {report.RoundTripsChecked} non-archive codec round trip(s)");
+        Console.WriteLine($"verified {Path.GetFullPath(outDirectory)} against {dataDirectory}");
+        return report.IsClean ? 0 : 1;
+    }
+    // IOException covers the FileNotFoundException PreservationVerifier throws for a missing
+    // manifest and the DirectoryNotFoundException ResolveDataDirectory's caller may produce;
+    // InvalidDataException is the manifest reader's own refusal, and ArcFormatException the archive
+    // reader's. Every one of them is a reason the run checked nothing, and reporting that as a
+    // clean result would be the one outcome a verifier must never produce.
+    catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or InvalidDataException or ArcFormatException)
     {
         Console.Error.WriteLine($"{source}: {error.Message}");
         return 1;

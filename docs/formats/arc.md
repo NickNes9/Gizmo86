@@ -7,10 +7,14 @@ Read-only specification of the `.arc` containers shipped with the PC edition of
 in [the writer design spec](../superpowers/specs/2026-09-27-arc-writer-design.md),
 implemented, and proven by byte-for-byte rebuild parity over the real containers
 — that is, a rewrite that copies entries verbatim reproduces every archive exactly.
-Changed content is still blocked: nothing here yet establishes that any asset may be
-replaced, or that the game plays back a modified archive. Both need the repeatable
-in-game check on a disposable copy described at the end of this document, and the
-open questions below, before any asset is declared replaceable.
+**Reading the game is now proven to be lossless end to end**: `gizmo86 verify`
+re-reads the install and a whole-game export independently and compares SHA-256 on
+all 16,326 files — see [`verify`: preservation as a checked
+fact](#verify-preservation-as-a-checked-fact). Changed content is still blocked:
+nothing here yet establishes that any asset may be replaced, or that the game
+plays back a modified archive. Both need the repeatable in-game check on a
+disposable copy described at the end of this document, and the open questions
+below, before any asset is declared replaceable.
 
 Every field below is marked `confirmed` (reproduced from the real bytes) or
 `unresolved` (present, carried verbatim, meaning unknown). Nothing marked
@@ -180,8 +184,8 @@ Fifteen containers, one empty file, and four files that are not archives at all.
 | `brush.arc` | 12,342 | — | **not an archive**: 64x64 24-bit BMP |
 | `characte.arc` | 821,871 | 268 | |
 | `datasets.arc` | 508,971,491 | 266 | 4096-byte alignment |
-| `damp.arc` | 16,428 | — | **not an archive**: Targa 2.0, 128x128 |
-| `fade.arc` | 16,428 | — | **not an archive**: Targa 2.0, 128x128 |
+| `damp.arc` | 16,428 | — | **not an archive**: 8-bit greyscale in a Targa 2.0 container, 128x128 |
+| `fade.arc` | 16,428 | — | **not an archive**: 8-bit greyscale in a Targa 2.0 container, 128x128 |
 | `fonts.arc` | 18,636 | 2 | `systemfont`, `pitfall_harry` |
 | `levels.arc` | 12,783,280 | 90 | |
 | `models.arc` | 236,917,119 | 1,797 | |
@@ -426,6 +430,106 @@ so a content-sniffed listing calls both of these files `data` / `Unknown` today.
 Only their extension and the inventory rows above identify them. Adding a
 recognizer is a deliberate edit, not a byproduct of keeping the decoder.
 
+## The game's own greyscale images
+
+`damp.arc` and `fade.arc` are the other two of the four, and they are the two
+whose format is easy to state wrongly. Each is **16,428 bytes** laid out as:
+
+| Offset | Bytes | What it is |
+| --- | --- | --- |
+| 0..17 | 18 | a **Targa** header |
+| 18..16,401 | 16,384 | level data, 128 × 128, **one byte a pixel** |
+| 16,402..16,427 | 26 | a **Targa 2.0 footer** |
+
+The size arithmetic closes on the length with nothing left over:
+**18 + 16,384 + 26 = 16,428**, each file's exact length. So there is no colour
+map, no second channel, no padding between the levels and the footer, and no
+trailing data of any kind.
+
+The 18 declared header bytes are identical in both files, re-read 2026-09-30
+from the installed `D:\Games\Pitfall - TLE`:
+
+```
+00 00 03 00 00 00 00 00 00 00 00 00 80 00 80 00 08 08
+```
+
+| Offset | Field | Value |
+| --- | --- | --- |
+| 0 | `id_length` | 0 |
+| 1 | `colour_map_type` | 0 |
+| 2 | `image_type` | **3** |
+| 3..4 | `colour_map_origin` | 0 |
+| 5..6 | `colour_map_length` | 0 |
+| 7 | `colour_map_depth` | 0 |
+| 8..9 | `x_origin` | 0 |
+| 10..11 | `y_origin` | 0 |
+| 12..13 | `width` | 128 |
+| 14..15 | `height` | 128 |
+| 16 | `pixel_depth` | **8** |
+| 17 | `descriptor` | **0x08** |
+
+**The container is Targa and the image is not.** The header is a Targa header
+and the 26 trailing bytes are a Targa 2.0 footer, so calling these files "not
+Targa" is false — the correction this section records, because an earlier draft
+of this document and an earlier draft of the codec's own comments both said it.
+What is wrong is one field. `image_type` 3 declares *uncompressed true-colour*,
+which is three bytes a pixel, and a reader that believed it would ask for
+128 · 128 · 3 = **49,152** bytes between the header and the footer. The files
+hold **16,384**. `pixel_depth` 8 and the payload agree with each other, and
+`image_type` 3 agrees with neither, so **the codec reads `pixel_depth` and
+believes it**, and refuses any other `image_type` rather than guessing.
+
+**The 26 trailing bytes are a footer, not padding.** 26 is the length of the
+Targa 2.0 footer: a 4-byte extension-area offset, a 4-byte developer-directory
+offset, the 17-character `"TRUEVISION-XFILE."` and its NUL. Both offsets are zero
+in both files, so the region is eight zero bytes and then that signature, and the
+signature starts at **16,410** while the levels end at **16,402**. Both offsets
+are 2 past a four-byte boundary, which is the measurement that rules out the
+padding reading: nothing here moves the trailer onto an alignment, because it is
+not aligned. A writer built to the Targa specification drops this region and
+emits a 16,402-byte file, so the round trip fails at 16,402.
+
+## This repository's own greyscale codec
+
+`Gizmo86.Core.Images` reads and writes both files with the BCL alone:
+`GreyscaleImage.Decode`, `GreyscaleWriter.Write` (also reachable as
+`GreyscaleImage.Encode`), and `GreyscaleImage.Create` for an image that did not
+come from a file. It handles **this one shape and nothing else**: `pixel_depth` 8,
+one level byte a pixel, and the trailer present. Every guard names the field, its
+offset and the value it found — a non-zero `id_length` or `colour_map_type`, an
+`image_type` other than 3, any colour-map field or image origin set, a zero
+width or height, a `pixel_depth` other than 8, a descriptor with the origin bit
+set, a payload shorter than `width · height`, and a file that does not end in the
+18-byte signature. The signature is checked byte by byte rather than trusted to be
+at a fixed offset, which is what lets the trailer start at 16,402 instead of at
+18 + 16,384 rounded up to anything.
+
+**Two things are carried rather than recomputed, and both are the same decision
+the BMP codec makes.** The descriptor is written as the file declared it —
+`0x08`, whose origin bit is clear and whose low nibble claims eight attribute
+bits a one-byte-a-pixel payload cannot carry — and the trailer is copied verbatim,
+all 26 bytes. A writer that "corrected" the descriptor or dropped the footer
+would rewrite bytes the game shipped, and the round trip would fail at byte 17 and
+at byte 16,402 respectively. Levels are kept as levels rather than expanded to
+RGBA, because a level has exactly one inverse and a pixel whose three channels
+differ has none, so an RGBA round trip would either refuse these files or quietly
+average three channels into one.
+
+`LiveGreyscaleRoundTripTests` is the acceptance criterion and it is a byte-equality
+test: decode `damp.arc` or `fade.arc`, re-encode, and compare to the installed file
+byte for byte. Both pass. Verified 2026-09-30 against the installed
+`D:\Games\Pitfall - TLE`, read only.
+
+**This proves the codec is lossless. It does not prove which way up the game
+draws these rows, and the round trip cannot.** A decoder and a writer that agreed
+on the *wrong* row order would still round-trip exactly, so a green result here is
+evidence about the codec and nothing at all about the image. The only evidence
+either way is the descriptor's origin bit — bit 5, `0x20`, clear in `0x08`, which
+is how the format declares a bottom-left origin and so a bottom-up first row. The
+codec therefore writes bottom-up rows, and that is an inference from one
+declaration rather than a measurement of what the game displays. **This is
+recorded as open question 6 below.**
+
 ## The four non-archives are exported, and what that costs the manifest
 
 `gizmo86 export` used to write 16,322 raw files and silently drop all four of
@@ -440,7 +544,10 @@ They are now copied whole — never parsed as an archive, never decoded, never
 re-encoded — and filed under one category, **`Images`**. One category rather than
 one per format, on the "where the game uses the file" reading of a category: all
 four are standalone display images the game loads by name, so one name for the
-same thing beats two nearly empty directories.
+same thing beats two nearly empty directories. What each of the four actually is
+is specified in [The game's own BMPs](#the-games-own-bmps) and
+[The game's own greyscale images](#the-games-own-greyscale-images), and both are
+round-tripped by the codecs described there.
 
 A whole-game raw export is therefore **16,326** artifacts, not 16,322. Measured
 2026-09-30 against the installed `D:\Games\Pitfall - TLE`, read only: each of
@@ -450,7 +557,7 @@ below is the CRC-32/ISO-HDLC of those same bytes.
 | | `brush.arc` | `Splash.arc` | `damp.arc` | `fade.arc` |
 | --- | --- | --- | --- | --- |
 | Bytes | 12,342 | 786,486 | 16,428 | 16,428 |
-| Format | 24-bit `BI_RGB` BMP, 64x64 | 24-bit `BI_RGB` BMP, 512x512 | 8-bit Targa 2.0, 128x128 | 8-bit Targa 2.0, 128x128 |
+| Format | 24-bit `BI_RGB` BMP, 64x64 | 24-bit `BI_RGB` BMP, 512x512 | [8-bit greyscale in a Targa 2.0 container](#the-games-own-greyscale-images), 128x128 | [8-bit greyscale in a Targa 2.0 container](#the-games-own-greyscale-images), 128x128 |
 | SHA-256, first 16 hex | `78947ae35cdf2f1d` | `bcb4f821d1f3972d` | `924b04f7ff3ff3ba` | `65efb843f2ce4c8e` |
 | `storedCrc` | `606C50FD` | `CEF57ABF` | `55ECD355` | `AA4E8564` |
 
@@ -477,6 +584,84 @@ cannot come back as a raw copy under an invented category. Name-keyed because an
 file that merely begins `BM`; a recogniser that can tell these four apart belongs
 with the codecs that read them, which is where the missing `AssetFormatDetector`
 BMP and Targa cases [above](#the-games-own-bmps) already say it belongs.
+
+## `verify`: preservation as a checked fact
+
+```
+gizmo86 verify <game-dir> --out <dir>
+```
+
+Exports the whole game into `<dir>` and then checks the export against the
+install, file by file, so "the export preserved the game" is a measurement rather
+than a claim. A clean run prints one line and exits 0; any difference prints every
+offending file and exits 1.
+
+**It is a separate verb and not a flag on `export`, and the reason is that the two
+answer different questions.** An export writes files. A verify re-reads an export
+that already exists and compares it to the install — so `PreservationVerifier`
+does not export at all, and the verb calls `AssetExporter.Export` and then
+`PreservationVerifier.Verify` as two separate steps. A `--verify` flag on the
+export could only ever compare a run against itself, which is the one comparison
+that cannot fail. Splitting them is also what lets the tests produce a *broken*
+export on purpose and check that it is caught.
+
+**Both sides are read independently, and that is the load-bearing decision.** The
+verifier re-streams every archive in the data directory and re-hashes every entry
+payload, and separately hashes the file the export wrote, and compares those two
+SHA-256 values. It does **not** compare the export's `manifest.json` against the
+install, and it does not trust the `sha256` the manifest records: the manifest is
+the exporter's own account of the run, so a verifier that believed it could not
+catch an exporter that hashed the wrong bytes. This is the expensive half —
+`datasets.arc` alone is 508 MB — and it is the honest one.
+
+**It compares by SHA-256 and never by `storedCrc`.** See
+[the trust-boundary note above](#reading-an-export-manifest-is-a-trust-boundary)
+for why that column has two meanings; a verifier that treated it as a checksum
+would be right for 16,322 rows and wrong for the four that matter most.
+`PreservationVerifier` does not read the column at all.
+
+Four states are reported apart, because they mean different things to whoever has
+to fix them, and every one of them is collected rather than thrown on:
+
+| State | Means |
+| --- | --- |
+| **mismatched** | present in both, different bytes |
+| **missing** | the install holds it and the export produced no file for it |
+| **extra** | in the export with no game file behind it |
+| **roundtrip** | preserved byte for byte, but the codec cannot re-encode it |
+
+`missing` covers both ways a file can go absent — no manifest row at all, which
+is the failure the pre-preservation exporter actually had, and a row naming a
+path with no file there. The two stay disjoint from `extra`: a file on disk that
+is not where any game asset's own file belongs is `extra`, so a manifest row that
+was never written describes one file and is reported once, as `missing`.
+
+The four non-archives get a fifth check on top of the byte comparison: each is
+decoded and re-encoded through the codec this repository would use to save a
+replacement, and the result is compared to the install. That is what puts
+`BmpWriter` and `GreyscaleWriter` under test in the same command a user runs, and
+it is counted separately from the preservation counts — a codec that cannot
+reproduce a game file is a codec problem, not a broken export, and the report
+does not let one hide behind 16,326 matched files.
+
+**Measured 2026-09-30 against the installed `D:\Games\Pitfall - TLE`, read only,
+every byte written under `%TEMP%`:**
+
+```
+16,326 files, 16,326 matched, 0 mismatched, 0 missing, 0 extra, 4 non-archive codec round trip(s)
+```
+
+16,326 is 16,322 archive entries plus the four non-archives; if a run reports
+16,322, the exporter is dropping those four again. This is pinned by
+`EveryInstalledGameFileMatchesTheInstallAndTheFourNonArchivesRoundTrip` as well
+as by the command, so the number cannot quietly regress.
+
+**What a green run does not establish.** It says the export is byte-identical to
+the install. It says nothing about whether the game *plays* an archive this tool
+wrote, nothing about whether any of these files is **replaceable** — a 24-bit
+bitmap has no alpha byte, so a translucent replacement comes back opaque — and
+nothing at all about the greyscale row order, which a round trip cannot settle
+([open question 6](#open-questions-for-the-writer)).
 
 ## Reading an export manifest is a trust boundary
 
@@ -627,6 +812,21 @@ understanding the format.
   extensions: two BMPs (`BM`, 24-bit, uncompressed) and two Targa 2.0 files
   (image type 3, uncompressed, 8-bit, 128x128, with the `TRUEVISION-XFILE`
   footer).
+- The layouts of all four were confirmed by arithmetic that closes on the file
+  length with nothing left over, re-read 2026-09-30: `14 + 40 + 64·192 = 12,342`
+  and `14 + 40 + 512·1536 = 786,486` for the two bitmaps, and
+  `18 + 16,384 + 26 = 16,428` for both greyscale files. The 26-byte trailer was
+  separated from padding by its own offsets — levels end at 16,402, the signature
+  starts at 16,410, and both are 2 past a four-byte boundary, so nothing in that
+  region is being aligned to anything.
+- The greyscale CRC-32 values were confirmed against an independent `zlib.crc32`
+  rather than only against this repository's own implementation, because a value
+  in that column is read as an archive's: `606C50FD`, `CEF57ABF`, `55ECD355` and
+  `AA4E8564`, with `zlib.crc32("123456789")` reproducing the published
+  CRC-32/ISO-HDLC check value `CBF43926` on the same run.
+- The whole-game preservation count was measured by the command above and not
+  copied from an earlier run: 16,326 files, 16,326 matched, 0 mismatched,
+  0 missing, 0 extra, 4 codec round trips, exit 0.
 
 ## Open questions for the writer
 
@@ -657,6 +857,20 @@ understanding the format.
 5. How should a writer handle the 18 names a filesystem cannot store verbatim:
    preserve them as the archive has them, and reconcile against a lossy
    extraction, rather than round-tripping through the extracted name?
+6. **Which way up does the game draw the rows of `damp.arc` and `fade.arc`?
+   Unresolved, and no amount of round-tripping will answer it.** Both files
+   declare `descriptor` `0x08`, whose origin bit (`0x20`) is clear, which is how
+   the format declares a bottom-left origin and so a bottom-up first row — that
+   is the only evidence there is, and `GreyscaleWriter` follows it. But a decoder
+   and a writer agreeing on the *wrong* order reproduce the file exactly, so the
+   byte-exact result in
+   [the greyscale codec section](#this-repositorys-own-greyscale-codec) and in
+   `gizmo86 verify` is evidence about the codec and not about the image. Settling
+   it needs something the bytes cannot give: a screenshot of the game's damp or
+   fade transition against a known asymmetric frame, on a disposable copy. Until
+   then the row order is an inference from one declaration, and a writer that
+   changes a greyscale image and gets it upside down would still pass every test
+   in this repository.
 
 Each needs a repeatable in-game check on a disposable copy before any asset is
 declared replaceable.

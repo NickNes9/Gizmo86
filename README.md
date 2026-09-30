@@ -6,7 +6,7 @@ Cross-platform desktop project for exploring and eventually modding the PC editi
 
 ## Current state
 
-The scanner fingerprints a selected PC game installation and lists its `.arc` files without changing them. A read-only archive reader parses the entry table of a `.arc` container, streams single entries, and extracts whole archives (`arc extract`); it is verified against the installed game and an extracted reference tree. A `TXFL` texture codec decodes all four PC formats, exports each one to an 8-bit RGBA PNG (`texture export`, BCL-only, no image library) or an ASCII P3 PPM, and is verified against the loose texture tree's 1,703 `TXFL` files and pixel-parity against the reference converter's PNG. DXT1 encode is verified for round-trip stability and header identity. A CLI and an Avalonia desktop browser use the same core library: pick any folder, browse a recursive file tree, and open an `.arc` to list every entry with its actual name, size, offset, CRC, and a content-sniffed format (TXFL, PNG, or data). The browser is read-only; the game install is not required to browse. `.TNT` is an app-managed mod package: the container, its manifest, a deterministic build and a strict validating reader are implemented, but nothing installs a package, no mod has been applied to a game yet, and the game is not known to read `.TNT` at all. Texture replacement is not accepted yet because the repeatable in-game check on a disposable copy has not run. This project's current focus is reading and exporting the game's assets, not repacking them.
+The scanner fingerprints a selected PC game installation and lists its `.arc` files without changing them. A read-only archive reader parses the entry table of a `.arc` container, streams single entries, and extracts whole archives (`arc extract`); it is verified against the installed game and an extracted reference tree. A `TXFL` texture codec decodes all four PC formats, exports each one to an 8-bit RGBA PNG (`texture export`, BCL-only, no image library) or an ASCII P3 PPM, and is verified against the loose texture tree's 1,703 `TXFL` files and pixel-parity against the reference converter's PNG. DXT1 encode is verified for round-trip stability and header identity. A CLI and an Avalonia desktop browser use the same core library: pick any folder, browse a recursive file tree, and open an `.arc` to list every entry with its actual name, size, offset, CRC, and a content-sniffed format (TXFL, PNG, or data). The browser is read-only; the game install is not required to browse. `.TNT` is an app-managed mod package: the container, its manifest, a deterministic build and a strict validating reader are implemented, but nothing installs a package, no mod has been applied to a game yet, and the game is not known to read `.TNT` at all. Texture replacement is not accepted yet because the repeatable in-game check on a disposable copy has not run. Reading the game is proven lossless end to end: a whole-game export is all 16,326 files the install holds — 16,322 archive entries plus the four files the game keeps behind `.arc` names — and `verify` re-reads both sides and compares SHA-256 on every one, with codecs for all four of those files round-tripping byte-exactly. This project's current focus is reading and exporting the game's assets, not repacking them.
 
 The installed game used for initial research is `D:\Games\Pitfall - TLE`. Game assets are not stored in this repository.
 
@@ -28,6 +28,7 @@ dotnet run --project src/Gizmo86.Cli -- texture info 'C:\Users\Nick\Downloads\So
 dotnet run --project src/Gizmo86.Cli -- texture decode 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures\quickclaw_body' 'quickclaw_body.rgba' 'quickclaw_body.ppm'
 dotnet run --project src/Gizmo86.Cli -- texture export 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures\quickclaw_body' 'quickclaw_body.png'
 dotnet run --project src/Gizmo86.Cli -- texture encode 'quickclaw_body.rgba' 'quickclaw_body.txfl' --name quickclaw_body --width 256 --height 256
+dotnet run --project src/Gizmo86.Cli -- verify 'D:\Games\Pitfall - TLE' --out "$env:TEMP\gizmo86-verify"   # export the whole game, then check every file against the install
 dotnet run --project src/Gizmo86.Cli -- package inspect 'C:\path\to\mod.TNT'
 dotnet run --project src/Gizmo86.Cli -- package build 'C:\out\mod.TNT' --game 'D:\Games\Pitfall - TLE' --recipe 'C:\path\to\recipe.json'
 dotnet run --project src/Gizmo86.Desktop
@@ -41,6 +42,26 @@ that would make two distinct entries land on one file name, extraction refuses
 up front (printing the entry names) instead of writing half the archive. On
 macOS and Linux the names are written exactly as parsed, and a trailing space or
 dot is a separate, valid file name.
+
+`verify` is the command that backs the preservation claim. It exports the whole
+game into `--out`, then re-reads the install and the export independently and
+compares SHA-256 on every file, so "the export preserved the game" is measured
+rather than assumed. A clean run prints one line and exits 0:
+
+```
+16,326 files, 16,326 matched, 0 mismatched, 0 missing, 0 extra, 4 non-archive codec round trip(s)
+```
+
+Any difference is printed by name with both hashes, and the run exits 1 —
+`mismatched` means present and different, `missing` means the install has a file
+the export never produced, `extra` means a file in the export with no game file
+behind it, and `roundtrip` means the file is preserved byte for byte but the
+codec cannot re-encode it. It also decodes and re-encodes the four files the game
+keeps behind `.arc` names (`brush.arc`, `Splash.arc`, `damp.arc`, `fade.arc`) so
+their codecs are covered by the same command. It only reads the install; a green
+run says the export is faithful, not that the game plays a rebuilt archive, and no
+asset type is replaceable yet. See
+[docs/formats/arc.md](docs/formats/arc.md#verify-preservation-as-a-checked-fact).
 
 The live tests read the game installation and the extracted tree. They skip
 automatically when either is missing; point `GIZMO86_FIXTURE_ROOT` and
