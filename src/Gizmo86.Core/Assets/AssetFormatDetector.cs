@@ -13,7 +13,7 @@ namespace Gizmo86.Core.Assets;
 // heuristics, because a texture whose interior name happens to begin with its entry name is still
 // a texture, and reporting it as a name-led script would be a worse answer than a specific one.
 // The two image header rules sit with the specific ones and above the heuristics for the same
-// reason, and their placement in that group is measured rather than tidied - see InspectBmp.
+// reason, and their placement in that group is measured rather than tidied - see Detect.
 public static class AssetFormatDetector
 {
     // The TXFL header is 4 magic + NUL-terminated name + 20 fixed bytes. 256 covers names
@@ -32,6 +32,12 @@ public static class AssetFormatDetector
     // origins, then width at 12, height at 14, pixel_depth at 16 and the descriptor at 17.
     private const int BmpInfoHeaderOffset = 14;
     private const int TargaHeaderLength = 18;
+
+    // The 40-byte BITMAPINFOHEADER's fields this file reads end with biCompression's four bytes at
+    // offset 30, so a probe of 34 bytes is the shortest that carries all of them. Below that the
+    // header has been declared but is not there to be read, which is the same position the Targa
+    // rule is in below TargaHeaderLength.
+    private const int BmpInfoHeaderReadLength = 34;
 
     // A geometry chunk opens with a bone-matrix dword run, a terminator, then a vertex count.
     // The bound mirrors what the two independent Blender importers accept.
@@ -132,11 +138,13 @@ public static class AssetFormatDetector
     // 14 + 40 + 512*1536 = 786,486.
     //
     // Two bytes of magic cannot answer the question on their own, so this reads the DIB header
-    // that follows and refuses a file whose bytes are not one. It does not narrow to 24-bit
-    // BI_RGB: that is the shape Gizmo86.Core.Images can decode, and calling an 8-bit or
-    // run-length-encoded bitmap "data" would hide a real image from a browser rather than refuse
-    // a broken one. The bit depth and the compression go in the Detail instead, which is where a
-    // consumer reads whether this build can show it.
+    // that follows and refuses a file whose bytes are not one. A probe shorter than the 18 bytes
+    // that carry the dword naming that header, or shorter than the 34 bytes through which the
+    // 40-byte header's fields extend, is left unclassified rather than read past its end. It does
+    // not narrow to 24-bit BI_RGB: that is the shape Gizmo86.Core.Images can decode, and calling
+    // an 8-bit or run-length-encoded bitmap "data" would hide a real image from a browser rather
+    // than refuse a broken one. The bit depth and the compression go in the Detail instead, which
+    // is where a consumer reads whether this build can show it.
     private static AssetFormat? InspectBmp(ReadOnlySpan<byte> leadBytes, out string? rejection)
     {
         rejection = null;
@@ -144,11 +152,13 @@ public static class AssetFormatDetector
         if (leadBytes.Length < 2 || leadBytes[0] != (byte)'B' || leadBytes[1] != (byte)'M')
             return null;
 
-        // Too short for the dword at the header's own offset there is nothing further to read, so
-        // the magic answers alone. The PNG signature gets the same answer from eight bytes, and
-        // RIFF/WAVE from twelve.
+        // Too short for the dword at the header's own offset, and so too short to tell. Two bytes
+        // of magic do not make a bitmap, where the PNG rule reads eight bytes of signature and
+        // the RIFF/WAVE rule twelve before either claims anything, and a file this rule has not
+        // recognised is not a bitmap it can explain. Silence rather than a refusal, because no
+        // field has been read to blame.
         if (leadBytes.Length < BmpInfoHeaderOffset + sizeof(int))
-            return new AssetFormat(AssetKind.Image, "BMP image", null);
+            return null;
 
         int infoHeaderSize = BinaryPrimitives.ReadInt32LittleEndian(leadBytes[BmpInfoHeaderOffset..]);
         if (infoHeaderSize is not (12 or 40 or 108 or 124))
@@ -163,6 +173,13 @@ public static class AssetFormatDetector
         // belong to a header this rule has not read.
         if (infoHeaderSize != 40)
             return new AssetFormat(AssetKind.Image, "BMP image", $"{infoHeaderSize}-byte DIB header at offset {BmpInfoHeaderOffset}");
+
+        // A header this rule has been told about but not been given: the dword above names a
+        // 40-byte DIB header and the probe stops before its fields are all present, so there is
+        // nothing to report and nothing to blame. Reading past the end would throw, and the
+        // detector's contract is that it never does.
+        if (leadBytes.Length < BmpInfoHeaderReadLength)
+            return null;
 
         int width = BinaryPrimitives.ReadInt32LittleEndian(leadBytes[18..]);
         if (width <= 0)
@@ -187,7 +204,20 @@ public static class AssetFormatDetector
         ushort bitCount = BinaryPrimitives.ReadUInt16LittleEndian(leadBytes[28..]);
         int compression = BinaryPrimitives.ReadInt32LittleEndian(leadBytes[30..]);
 
-        string layout = $"{width}x{Math.Abs(height)} · {bitCount}-bit";
+        // The bit counts the format defines for pixel data are 1, 4, 8, 16, 24 and 32; both game
+        // files declare 24. Zero is the one value outside that set, and the format pairs it with
+        // BI_JPEG or BI_PNG compression, where the pixel data is a JPEG or PNG stream rather than
+        // rows of BGR - so a header declaring it beside a width and a height is a zeroed header
+        // rather than an image, and reporting one would put "0-bit" in a browser listing.
+        if (bitCount is not (1 or 4 or 8 or 16 or 24 or 32))
+        {
+            rejection = $"biBitCount at offset 28 is {bitCount}; a bitmap stores its pixels at 1, 4, 8, 16, 24 or 32 bits a pixel.";
+            return null;
+        }
+
+        // Negated in 64-bit arithmetic because Math.Abs throws on int.MinValue, which is a height
+        // a header can declare and the one value this negation cannot survive as an int.
+        string layout = $"{width}x{Math.Abs((long)height)} · {bitCount}-bit";
         if (compression != 0)
             layout += $" · biCompression at offset 30 is {compression}, so the rows are not stored as plain BGR";
 

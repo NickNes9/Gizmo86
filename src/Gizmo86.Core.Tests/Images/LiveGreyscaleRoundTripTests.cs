@@ -12,10 +12,12 @@ public class LiveGreyscaleRoundTripTests
     //   18..16401   16,384 level bytes = 128 * 128, so one byte a pixel and no second channel
     //   16402..16427 26 trailing bytes: eight zero bytes then "TRUEVISION-XFILE." and its NUL
     //
-    // Two things make a spec-conformant writer wrong here. image_type 3 claims uncompressed
-    // true-colour, which a reader would take as three bytes a pixel - the game pairs it with
-    // pixel_depth 8 and single-byte greyscale, and the two declarations cannot both be honoured.
-    // And the 26 trailing bytes are part of the file: a writer that stops after the pixel data
+    // Two things make a spec-conformant writer wrong here. image_type 3 is uncompressed greyscale
+    // in the Truevision table and pixel_depth 8 is the one byte a pixel that type means, so a
+    // reader is right to read the depth - but a writer that rebuilds the header from the format's
+    // own description of type 2 rather than from the bytes would ask for three a pixel and want
+    // 49,152 where these files hold 16,384. And the 26 trailing bytes are part of the file: a
+    // writer that stops after the pixel data
     // emits 16,402 bytes and the round trip fails at 16,402. Reproducing the game bytes exactly
     // is the only acceptable proof that the format was read rather than assumed.
     //

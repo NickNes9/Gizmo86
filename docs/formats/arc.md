@@ -438,6 +438,21 @@ is greyscale because the file holds no palette for a level to select from. The
 new rules claim **nothing** inside the fifteen containers, which is pinned by
 `NoArchiveEntryIsClaimedAsAnImage` over all 16,322 entries.
 
+**How much of a bitmap the detector needs before it claims one.** `BM` alone is
+not enough, in the same way eight bytes of PNG signature or twelve of RIFF/WAVE
+are needed before those rules claim their formats: the dword at offset 14 names
+the DIB header, and the 40-byte header's own fields end at **34** bytes, so a
+probe below either of those lengths is left `Unknown` rather than reported as an
+`Image`. A short probe is not a refusal either — nothing has been read to blame,
+so `Detail` stays null, the same answer the Targa rule gives below its 18-byte
+header. Within a 40-byte `BITMAPINFOHEADER`, `biWidth`, `biHeight` and
+`biBitCount` are the fields with a defined set, and a value outside it — a
+`biBitCount` of **0**, which the format pairs with `BI_JPEG` or `BI_PNG`
+compression where the pixels are a JPEG or PNG stream rather than BGR rows — is a
+refusal naming the field, its offset and the value, exactly as `pixel_depth` is
+for a Targa. The bit counts the format defines for pixel data are 1, 4, 8, 16, 24
+and 32; both game files declare 24.
+
 ## The game's own greyscale images
 
 `damp.arc` and `fade.arc` are the other two of the four, and they are the two
@@ -540,11 +555,18 @@ the evidence supports, because "the game pairs two contradicting declarations
 anyway" said something about the game that is not true; the game wrote a
 consistent header.
 
-**Two places still repeat the old claim and are not corrected by this note**,
-because they are production comments outside the scope of the change that found
-it: the class comment of `Gizmo86.Core.Images.GreyscaleImage`, the `image_type`
-guard message in `GreyscaleImage.Decode`, and the header table comment in
-`Gizmo86.Core.Images.GreyscaleWriter`. `AssetFormatDetector` names the two files
+**No site in `src/` repeats the old claim, and none of the four places it lived
+still carries it.** The class comment of `Gizmo86.Core.Images.GreyscaleImage` and
+the header comment of `LiveGreyscaleRoundTripTests` both said it and now say that
+type 3 is greyscale and agrees with `pixel_depth` 8; the `image_type` guard message
+in `GreyscaleImage.Decode` said it and was corrected earlier; the header table in
+`Gizmo86.Core.Images.GreyscaleWriter` never made it — its `image_type 3` line is a
+field table and says nothing about what the type means. Two lines outside `src/`
+repeated it in the same words and are corrected too: this index and
+`ROADMAP.md`'s milestone 3h. The plan documents under `docs/superpowers/plans/`
+quote the old reading in several places and are left as written, being the record
+of what was believed when they were written; `2026-09-29-preserve-every-game-file.md`
+carries its own correction of it. `AssetFormatDetector` names the two files
 "greyscale" from `pixel_depth` 8 together with `colour_map_type` 0 and never
 consults `image_type` for the name, so it does not repeat the claim either way —
 the byte that makes them greyscale is the one saying there is no palette for a

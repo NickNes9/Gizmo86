@@ -139,6 +139,85 @@ public class AssetFormatDetectorTests
     }
 
     [Fact]
+    public void ABitmapHeaderTruncatedAtEveryLengthClassifiesRatherThanThrows()
+    {
+        // The rule reads biSize at 14 and then, for the 40-byte header it declares, biWidth at 18,
+        // biHeight at 22, biBitCount at 28 and biCompression at 30, so a probe cut anywhere inside
+        // that span has to be answered rather than thrown at. A throw is not a failed
+        // classification here: callers probe thousands of entries at once and one exception kills
+        // the listing.
+        byte[] header = ABmpHeader();
+
+        // Every length is classified before any of them is asserted, so a length that throws stops
+        // the test at the length rather than behind the first assertion that would have failed.
+        var classified = new AssetFormat[header.Length + 1];
+        for (int length = 0; length <= header.Length; length++)
+            classified[length] = AssetFormatDetector.Detect(header.AsSpan(0, length));
+
+        for (int length = 0; length <= header.Length; length++)
+        {
+            Assert.NotNull(classified[length].Name);
+            if (length < 34)
+            {
+                // Short of the 34 bytes through which the fields above extend, so there is nothing
+                // to read and nothing to blame.
+                Assert.NotEqual(AssetKind.Image, classified[length].Kind);
+                Assert.Null(classified[length].Detail);
+            }
+            else
+            {
+                Assert.Equal(AssetKind.Image, classified[length].Kind);
+                Assert.Equal("BMP image", classified[length].Name);
+                Assert.Contains("64x64", classified[length].Detail, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
+    public void AProbeTooShortToReachADibHeaderIsNotCalledABitmap()
+    {
+        // Two bytes of magic cannot answer the question, where the PNG rule reads eight and the
+        // RIFF/WAVE rule twelve before it claims anything. The bitmap's answer is the DIB header
+        // at offset 14 and the dword that names it, so a probe that stops before 18 bytes leaves
+        // it unclassified rather than calling the two bytes an image.
+        byte[] header = ABmpHeader();
+
+        for (int length = 2; length < 18; length++)
+        {
+            AssetFormat format = AssetFormatDetector.Detect(header.AsSpan(0, length));
+
+            Assert.NotEqual(AssetKind.Image, format.Kind);
+            Assert.Null(format.Detail);
+        }
+    }
+
+    [Fact]
+    public void ATopDownBitmapAtTheMostNegativeHeightClassifiesRatherThanThrows()
+    {
+        // A negative height is how the format declares top-down rows and the geometry reports the
+        // row count, so the negation is taken in 64-bit arithmetic: Math.Abs throws at
+        // int.MinValue, and a header declaring that height must classify rather than throw.
+        AssetFormat format = AssetFormatDetector.Detect(ABmpHeader(height: int.MinValue));
+
+        Assert.Equal(AssetKind.Image, format.Kind);
+        Assert.Contains("2147483648", format.Detail, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(64)]
+    public void ABitmapHeaderWhoseBitCountTheFormatDoesNotDefineIsRefused(int bitCount)
+    {
+        // The bit counts a bitmap's pixels are stored at are 1, 4, 8, 16, 24 and 32, so neither 0
+        // nor 64 is one of them and the bytes past the header cannot be read as pixels. Both game
+        // files declare 24. A header carrying 0 beside a width and a height is a zeroed header
+        // rather than an image, and reporting one would put "0-bit" in a browser listing.
+        AssetFormat format = AssetFormatDetector.Detect(ABmpHeader(64, 64, bitCount));
+
+        AssertARefusalNaming(format, "biBitCount", 28, bitCount.ToString());
+    }
+
+    [Fact]
     public void ACompressedBitmapSaysSoRatherThanClaimingItIsUncompressed()
     {
         // Both game files declare BI_RGB, so a probe of their bytes cannot exercise this and a
@@ -155,9 +234,10 @@ public class AssetFormatDetectorTests
     {
         // The 18 bytes are all a Targa header carries before its first level, and they name the
         // image without any of it: 128x128 at offsets 12 and 14, pixel_depth 8 at 16, and a
-        // colour_map_type of 0 at 1 that leaves no palette for those eight bits to index. The
-        // depth is what says greyscale, so that is the field to read - image_type alone would
-        // not, and neither would the presence of a colour map.
+        // colour_map_type of 0 at 1 that leaves no palette for those eight bits to index. Eight
+        // bits a pixel is greyscale because there is no palette to select a colour from, and
+        // image_type 3 says the same thing - so the name is built from the depth and the colour
+        // map rather than from that byte.
         AssetFormat format = AssetFormatDetector.Detect(ATargaHeader(128, 128, pixelDepth: 8, imageType: 3));
 
         Assert.Equal(AssetKind.Image, format.Kind);

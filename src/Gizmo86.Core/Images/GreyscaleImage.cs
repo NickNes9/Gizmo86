@@ -10,9 +10,11 @@ namespace Gizmo86.Core.Images;
 // The 18-byte header is a Targa header, and the 26 bytes after the level data are a Targa 2.0
 // footer (extension_area_offset 0, developer_area_offset 0, developer_directory
 // "TRUEVISION-XFILE\0") - not padding, and not a string appended by this repository's tools.
-// What is wrong with the files is one header field: image_type is 3, which claims uncompressed
-// true-colour, while pixel_depth is 8. A reader that trusted image_type would read three bytes a
-// pixel and get garbage, so this codec reads pixel_depth and believes it. The trailer is carried
+// What is wrong with the files is nothing: image_type is 3, which is uncompressed greyscale in
+// the Truevision table, and pixel_depth 8 is what that type says in the payload - one byte a
+// pixel - so the two agree. This codec reads pixel_depth because that is the field which states
+// how many bytes a pixel is, and refuses any other image_type because a header declaring one would
+// carry pixels this codec cannot read. The trailer is carried
 // verbatim rather than parsed, because a real Targa 2.0 file may place an extension area between
 // the pixel data and the footer, and skipping the two offsets to reach a fixed 26 bytes would
 // corrupt such a file.
