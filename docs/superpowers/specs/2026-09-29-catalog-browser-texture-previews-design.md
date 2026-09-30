@@ -243,14 +243,17 @@ was kept is the measurement rather than the estimate.
 
 ### Where this design was wrong
 
-1. **`StbImageSharp` never became the preview provider's decoder.** § Scope change, § Decisions
+1. **`StbImageSharp` never became the preview provider's decoder, and has since been
+   removed.** § Scope change, § Decisions
    and the error-handling table all assume the provider opens `brush.arc` and `Splash.arc` with
    it. It does not: `TexturePreviewProvider` decodes "BM" bytes with `BmpImage.Decode` and
    Targa bytes with `GreyscaleImage.Decode`, both from `Gizmo86.Core.Images`, because the
    preservation slice had already written codecs that round-trip those files byte-exactly. The
-   package consequently has **no caller at all**, and the `Gizmo86.Core.csproj` comment calling
-   it "the preview pane's first caller" was corrected on 2026-09-30. Dropping the package and
-   the `DependencyHygieneTests` fact that guards it is still an open decision.
+   package consequently had **no caller at all**, and the `Gizmo86.Core.csproj` comment calling
+   it "the preview pane's first caller" was corrected on 2026-09-30. The package and the
+   `DependencyHygieneTests` fact that guarded it were then **dropped on 2026-09-30**, so
+   `Gizmo86.Core` now references no imaging package at all and two facts guard the absence
+   instead. `gizmo86 verify` proves all 16,326 files without it.
 2. **The details list carries no CRC column and no thumbnail column.** § UI said "the existing
    Name, Format, Size, Offset and CRC columns plus a 40px thumbnail column"; the shipped list
    is Name, Format, Size and Offset, and thumbnails live in the grid mode only.
@@ -260,6 +263,23 @@ was kept is the measurement rather than the estimate.
    and it is one — but Avalonia 12.1.3 ships no virtualizing wrap panel, so the list holds one
    item per band of `CardsPerRow` cards and the realised count becomes a function of the
    viewport rather than of the archive.
+5. **The four `PreviewResult` states needed a boundary this design did not draw.** § Preview
+   provider interface lists ready / undecodable / unsupported / failed without saying which is
+   which, and the shipped provider first used *failed* for a payload neither of its two decoders
+   recognised. That is wrong in one specific and reachable way: `AssetFormatDetector` returns
+   `AssetKind.Image` for a PNG signature, `CanPreview` claims every `Image` — it has to, keying
+   on anything finer means keying on a per-entry label — and the codecs read a bitmap and an
+   8-bit greyscale Targa. So a PNG-shaped entry was claimed, refused, and reported as *failed*,
+   which reaches `PreviewPane`'s default branch and is titled "Could not be read": a verdict on
+   the user's file about something that is a statement about what this build ships. The boundary
+   is now the one `PreviewResult`'s own comment states — *undecodable* is a claimed format the
+   decoder refused, *failed* is claimed work that went wrong — and the unrecognised-bytes case
+   moved on 2026-09-30. Zero live impact, and that is proved rather than assumed:
+   `NoArchiveEntryIsClaimedAsAnImage` sweeps all 16,322 entries of the installed game and finds
+   none claimed as `Image`. `APngClaimedAsAnImageIsUndecodableBecauseThisBuildDoesNotReadThatFamily`
+   is the hand-built payload that pins it, and
+   `APngShapedEntryIsReportedUndecodableAndThePaneDoesNotCallTheFileUnreadable` carries it
+   through the model and the pane.
 
 ### Not observed, and not settled
 
@@ -309,6 +329,8 @@ public interface IPreviewProvider
 
 `Gizmo86.Core.Tests.csproj` gains a `ProjectReference` to `Gizmo86.Desktop`. That references a `WinExe` with Avalonia, which should be harmless because the view model touches no Avalonia type, but "should be" is not good enough here. The first task of the plan is a throwaway proof: add the reference, construct `CatalogViewModel` in one trivial test, run it. If it fails, fall back to a separate `Gizmo86.Desktop.Tests` project or to a browser class library, and find out in minutes rather than after a view model has been built on top of it.
 
+**The cost of that reference, measured and accepted.** `Gizmo86.Core.Tests`'s build output now carries **22 `Avalonia*.dll` totalling 8,280,576 bytes (7.9 MiB)**, plus 5 `Gizmo86.Desktop.*` files (2026-09-30). The proof passed, so the reference stands: the alternative was a separate test project or moving the view models into a class library, which costs more than 7.9 MiB of inert files in an output directory, and the Avalonia-free boundary the reference could have endangered is proved by two facts rather than assumed. The full statement, with the reasoning and the two facts, is in `docs/RESEARCH.md` § Known gaps.
+
 ## Data flow
 
 1. **Choose data folder** → `GameInstallScanner.ResolveDataDirectory(folder)`. The window displays the resolved `…\Game\data` path so the pick is never ambiguous.
@@ -336,7 +358,8 @@ Virtualization is not optional: 1,703 rows in the texture category, and 3,584 in
 
 | Case | Behaviour |
 |---|---|
-| stb throws on malformed pixel data | The decode-only `StbImageSharp` has no caller yet, so nothing wraps it. Whoever adds the first caller must not let it escape as an unhandled exception |
+| A payload a claimed kind's decoders do not read | `Undecodable`, with the provider's own message naming both families it does read. A PNG is this case: the detector calls one `Image` and `CanPreview` claims the kind, so refusing it is this build's limit rather than a fault in the file — and it must not be reported as `Failed`, which reaches the pane's "Could not be read" |
+| stb throws on malformed pixel data | Void: there is no stb dependency left. Every decoder in the path is this repository's own, and each refusal carries a field offset and a value |
 | stb BMP loses alpha / stb JPEG degrades output | Void: both export formats were removed as unwanted, so there is no stb encode path left and no fallback decision to make (§ Scope change) |
 | Four non-ARC `.arc` files | Sniffed and labelled by what they are; not styled as errors |
 | `movies.arc`, 0 entries | "Empty archive" state, not an error |
@@ -351,7 +374,9 @@ Virtualization is not optional: 1,703 rows in the texture category, and 3,584 in
 
 ## Testing
 
-**Slice 0, as it now stands.** PNG output is verified for exact pixel parity by the existing independent `TestPngReader`, and `LivePngExportParityTests` proves that round trip over real decoded game textures. A test asserts no `SixLabors` reference remains in the repository, and a second asserts no `SixLabors*.dll` in any build output. There is no second raster **encoder** to verify, so nothing can drift out of step with anything else on the write side. `Gizmo86.Core` does carry one imaging package, the decode-only Public Domain `StbImageSharp`, and nothing calls it: it was there so slice 1 could decode the game's own `brush.arc` and `Splash.arc`, and slice 1 decoded them through `Gizmo86.Core.Images` instead. See § Slice 1 — built.
+**Slice 0, as it now stands.** PNG output is verified for exact pixel parity by the existing independent
+`TestPngReader`, and `LivePngExportParityTests` proves that round trip over real decoded game textures. A test asserts no `SixLabors` reference remains in the repository, and a second asserts no `SixLabors*.dll` in any build output. There is no second raster **encoder** to verify, so nothing can drift out of step with anything else on the write side. `Gizmo86.Core` also carries **no imaging decoder**: the Public Domain `StbImageSharp` it used to reference was there so slice 1 could decode the game's own `brush.arc` and `Splash.arc`, slice 1 decoded them through `Gizmo86.Core.Images` instead, and the package was removed on 2026-09-30 along with the fact that guarded it. `NoProjectReferencesAnImagingPackage` and `NoSourceFileImportsAnImagingPackage` now guard the absence. See § Slice 1 — built.
+
 
 **Slice 1, Core.** `ThumbnailEncoder` is a no-op when the texture already fits, exact on 2x and 3x reductions against hand-computed expectations, and correct on 1x1 and 8x8 inputs, with alpha preserved and byte-identical output across repeated runs. `PngWriter.WritePng(Stream)` produces bytes identical to the path overload. BMP sniffing is covered by fixtures carrying the real leading bytes of the four files.
 

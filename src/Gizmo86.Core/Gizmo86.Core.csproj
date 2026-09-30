@@ -7,20 +7,5 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Gizmo86.Core.Tests" />
   </ItemGroup>
-  <ItemGroup>
-    <!-- Public Domain / Unlicense: a pure-managed port of stb_image.h, no native binaries
-         and no dependencies, and the project's only imaging package. It is a general-purpose
-         *decoder*, kept for reading arbitrary image bytes rather than for the formats this
-         repository round-trips: PNG is written by PngWriter, and the game's own 24-bit BMPs
-         and 8-bit greyscale images are decoded and written back by Gizmo86.Core.Images in the
-         BCL alone, because a codec we intend to re-encode with has to be ours.
-         Since the catalog browser shipped on 2026-09-30 it has no caller at all: the preview
-         provider decodes both image families through Gizmo86.Core.Images, not through this
-         package, so the comment here once gave ("the preview pane's first caller") was wrong.
-         Whether to drop the package, and the DependencyHygieneTests fact that guards it, is a
-         decision still to be taken rather than an oversight - and note that the guard asserts
-         only that the reference exists, which is not evidence that anything calls it. -->
-    <PackageReference Include="StbImageSharp" Version="2.30.16" />
-  </ItemGroup>
 </Project>
 

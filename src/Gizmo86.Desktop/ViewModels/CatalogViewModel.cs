@@ -97,11 +97,15 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     private int _cacheEpoch;
 
     // Archive entry tables, keyed by file name and invalidated by the file's length and write time.
-    // The table is what is worth keeping, not the handle: ArcArchiveReader.Read measured 1.08 ms for
-    // textures.arc, 4.57 ms for scripts.arc and 1.08 ms for sounds.arc against a file open of
-    // 0.016 ms to 0.031 ms (2026-09-30), so re-parsing per thumbnail would cost more than the decode
-    // it precedes, while holding the file open would cost a handle and make the file undeletable for
-    // as long as the browser was open.
+    // The table is what is worth keeping, not the handle. Measured 2026-09-30 on the installed game,
+    // nine runs each: ArcArchiveReader.Read took a median of 2.20 ms for textures.arc (1,703
+    // entries), 4.04 ms for scripts.arc (3,584) and 2.16 ms for sounds.arc (1,813), against a file
+    // open of 0.020 ms to 0.035 ms - so opening the file is cheap and parsing its table is not, and
+    // the table is parsed per payload read rather than once. That matters on the texture category,
+    // where every one of the 1,703 payloads is preceded by a read: without the cache a sweep would
+    // add 1,703 x 2.20 ms, about 3.7 s of table parsing, to a sweep the design spec measures at
+    // 4.3-6.4 s. Holding the file open instead of re-opening it would cost a handle and make the
+    // file undeletable for as long as the browser was open.
     private readonly object _tableGate = new();
     private readonly Dictionary<string, CachedTable> _tables = [];
 
@@ -673,7 +677,14 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
         IPreviewProvider provider = _provider;
         if (!provider.CanPreview(row.Format))
+        {
+            // Told to the row rather than left to the caption's default, so a cell whose decode has
+            // not arrived and a cell nothing will ever render stop saying the same thing. The
+            // model's own claim is the only thing that can answer it, which is why this is here and
+            // not in the row.
+            row.MarkNoPreview();
             return null;
+        }
 
         ThumbnailKey key = row.Key;
         int epoch;
@@ -858,7 +869,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         for (int i = 0; i < rows.Length; i++)
         {
             AssetCatalogEntry entry = discovery.Entries[i];
-            ArcEntry arc = MatchEntry(archive.Table, entry);
+            ArcEntry arc = MatchEntry(archive.Cached, entry);
             var probe = new byte[(int)Math.Min(AssetFormatDetector.ProbeLength, arc.Size)];
             using Stream payload = archive.Reader.OpenEntry(arc);
             payload.ReadExactly(probe);
@@ -873,7 +884,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     {
         OpenArchive archive = OpenArchiveFile(entry.Archive);
         using FileStream stream = archive.Stream;
-        ArcEntry arc = MatchEntry(archive.Table, entry);
+        ArcEntry arc = MatchEntry(archive.Cached, entry);
         // checked because an entry whose size does not fit an int cannot be read into one; the reader
         // has already refused any entry declaring one, so this is a guard on a caller rather than on
         // the archive.
@@ -889,19 +900,36 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // own table were read at different times, and an archive rewritten in between puts the same name
     // at a different position. Matching on the name would then read that other entry's bytes and
     // report it as this one; matching on both leaves the row Failed and the listing intact.
-    private static ArcEntry MatchEntry(ArcArchive table, AssetCatalogEntry entry)
+    //
+    // Through the index the cached table carries, not through a scan of its entries. The scan was
+    // O(entries) per payload read and it runs per thumbnail: measured 2026-09-30 over all 1,703
+    // entries of textures.arc, the scan costs 12.3 ms in total and 0.007 ms per entry - 1.45M
+    // string comparisons - where the same lookups through a dictionary cost 0.1 ms. That is a small
+    // share of a 4.3-6.4 s sweep, and it is taken anyway because the index is built once beside the
+    // parse that has to happen regardless and cannot drift from the table it was built from.
+    private static ArcEntry MatchEntry(CachedTable table, AssetCatalogEntry entry)
     {
-        foreach (ArcEntry candidate in table.Entries)
-        {
-            if (candidate.Name == entry.EntryName && candidate.Offset == entry.PayloadOffset)
-                return candidate;
-        }
+        if (table.ByNameAndOffset.TryGetValue((entry.EntryName, entry.PayloadOffset), out ArcEntry? match))
+            return match;
         throw new InvalidDataException(
             $"{entry.Archive} no longer holds an entry named '{entry.EntryName}' at offset 0x{entry.PayloadOffset:X}.");
     }
 
-    // One open archive at a time, per call. The entry table it parsed is kept and reused; the handle
-    // is not, so the file stays as available as it was before the browser was open.
+    // First entry wins for a repeated key, which is what the scan this replaces did. The reader
+    // refuses an archive that repeats a name, so a repeat cannot reach here from a real archive; the
+    // TryAdd is there so that a change to that rule degrades to the scan's answer rather than
+    // throwing out of a table parse.
+    private static Dictionary<(string Name, long Offset), ArcEntry> IndexByNameAndOffset(ArcArchive archive)
+    {
+        var index = new Dictionary<(string Name, long Offset), ArcEntry>(archive.Entries.Count);
+        foreach (ArcEntry entry in archive.Entries)
+            index.TryAdd((entry.Name, entry.Offset), entry);
+        return index;
+    }
+
+    // One open archive at a time, per call. The entry table it parsed is kept and reused, and so is
+    // the index built over that table; the handle is not, so the file stays as available as it was
+    // before the browser was open.
     private OpenArchive OpenArchiveFile(string archiveFileName)
     {
         string path = Path.Combine(_dataDirectory, archiveFileName);
@@ -915,7 +943,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             var reader = new ArcArchiveReader(stream);
-            ArcArchive? table = null;
+            CachedTable table;
             lock (_tableGate)
             {
                 // Length and write time, not the name alone: an archive that changed since it was
@@ -924,12 +952,13 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                     && cached.Length == length
                     && cached.WriteTimeUtc == writeTime)
                 {
-                    table = cached.Table;
+                    table = cached;
                 }
                 else
                 {
-                    table = reader.Read(archiveFileName);
-                    _tables[archiveFileName] = new CachedTable(length, writeTime, table);
+                    ArcArchive parsed = reader.Read(archiveFileName);
+                    table = new CachedTable(length, writeTime, parsed, IndexByNameAndOffset(parsed));
+                    _tables[archiveFileName] = table;
                 }
             }
             return new OpenArchive(stream, reader, table);
@@ -952,14 +981,18 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // ---- wording ------------------------------------------------------------------------------
 
     // One line per outcome, and the rule is that a state this tool is in is never reported as
-    // something the user did. Unsupported names the format and stops there.
+    // something the user did. Unsupported names the format and stops there. Undecodable is worded
+    // as this build's limit rather than as a fault in the file, because it is also what a whole
+    // image family the codecs do not read arrives as - the provider claims AssetKind.Image and the
+    // detector calls a PNG one - and Failed, which is left for work that actually went wrong, says
+    // what the caught message says.
     private static string Describe(CatalogEntryRow row, PreviewResult result) =>
         result.Kind switch
         {
             PreviewResultKind.Ready => $"{row.Name}: {row.FormatText}, {result.Width} × {result.Height}.",
             PreviewResultKind.Unsupported => $"{row.Name}: no preview provider in this build claims {row.Format.Name}.",
-            PreviewResultKind.Undecodable => $"{row.Name}: the decoder refused these bytes. {result.Detail}",
-            _ => $"{row.Name}: could not be read. {result.Detail}",
+            PreviewResultKind.Undecodable => $"{row.Name}: this build cannot read these bytes. {result.Detail}",
+            _ => $"{row.Name}: the preview could not be produced. {result.Detail}",
         };
 
     private static string Describe(AssetFormat format, PreviewResult result) =>
@@ -967,8 +1000,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         {
             PreviewResultKind.Ready => $"{format.Name} — {format.Detail}, {result.Width} × {result.Height}.",
             PreviewResultKind.Unsupported => $"no preview provider in this build claims {format.Name}.",
-            PreviewResultKind.Undecodable => $"the decoder refused these bytes. {result.Detail}",
-            _ => $"could not be read. {result.Detail}",
+            PreviewResultKind.Undecodable => $"this build cannot read these bytes. {result.Detail}",
+            _ => $"the preview could not be produced. {result.Detail}",
         };
 
     public void Dispose()
@@ -1002,7 +1035,13 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     private readonly record struct CacheSlot(ThumbnailKey Key, byte[] Png);
 
-    private sealed record CachedTable(long Length, DateTime WriteTimeUtc, ArcArchive Table);
+    private sealed record CachedTable(
+        long Length,
+        DateTime WriteTimeUtc,
+        ArcArchive Table,
+        Dictionary<(string Name, long Offset), ArcEntry> ByNameAndOffset);
 
-    private sealed record OpenArchive(FileStream Stream, ArcArchiveReader Reader, ArcArchive Table);
+    // Carries the table rather than the archive alone, because the index is what every payload read
+    // goes through and reparsing to get at it would defeat the cache.
+    private sealed record OpenArchive(FileStream Stream, ArcArchiveReader Reader, CachedTable Cached);
 }

@@ -331,13 +331,15 @@ forced, and the one known gap are in
 ## Encoders
 
 Two decoded formats, two writers, both this repository's own; the raw copy needs
-neither. Writing an image needs no package at all: the only imaging package
-`Gizmo86.Core` carries is `StbImageSharp` 2.30.16, a **decoder** kept because the
-game ships 24-bit BMPs as `brush.arc` and `Splash.arc`. **It has had no caller
-at all since the catalog browser shipped on 2026-09-30** — that pane decodes both
-files through `Gizmo86.Core.Images` (see [arc.md](arc.md#the-games-own-bmps)), so
-neither it nor `gizmo86 verify` needs the package, and dropping it is an open
-decision rather than an oversight.
+neither. **Writing an image needs no package at all, and neither does reading
+one: `Gizmo86.Core` carries no imaging package.** It carried the Public Domain
+decode-only `StbImageSharp` 2.30.16 until 2026-09-30, when it was removed along
+with the `DependencyHygieneTests` fact that guarded it — it had no caller at all,
+because the catalog browser's preview pane decodes the game's own BMPs and
+greyscale images through `Gizmo86.Core.Images` (see
+[arc.md](arc.md#the-games-own-bmps)) and `gizmo86 verify` covers all 16,326
+files without it. See [arc.md](arc.md#the-games-own-bmps) for the reasoning and
+for what a future slice has to do to bring a general-purpose decoder back.
 
 | Format | Writer | Licence | Native code |
 | --- | --- | --- | --- |

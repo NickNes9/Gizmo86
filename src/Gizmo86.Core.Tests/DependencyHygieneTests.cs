@@ -2,31 +2,72 @@ namespace Gizmo86.Core.Tests;
 
 public sealed class DependencyHygieneTests
 {
-    // StbImageSharp is Core's one imaging dependency. It is deliberately unused as of this
-    // commit: the game's two BMPs are decoded and written back by Gizmo86.Core.Images in BCL,
-    // because a codec we intend to re-encode with has to be ours rather than a general-purpose
-    // reader's. It is Public Domain / Unlicense, pure managed, and has no dependencies, so
-    // carrying it costs nothing, and it stays as the decoder for the next slice's preview
-    // provider. Without this guard it looks like dead weight, and an ordinary "remove unused
-    // packages" pass would delete it.
+    // The decode-only StbImageSharp reference was removed from Gizmo86.Core on 2026-09-30, and
+    // this fact is what replaced the one that used to guard it. The old fact asserted the
+    // reference existed, for a package nothing called, so it protected nothing but itself - and
+    // while it stood it carried two claims about the catalog browser that the catalog browser
+    // contradicted. Asserting the absence instead is the useful direction: it is a claim about
+    // what this repository ships, it is true of every project here rather than of one line of
+    // one csproj, and adding a general-purpose raster decoder back has to be a deliberate act
+    // that deletes this fact rather than an accident.
+    //
+    // BCL-only is the standing position and the reason is not merely tidiness. The image formats
+    // this repository round-trips are its own: PngWriter writes PNG, and Gizmo86.Core.Images reads
+    // and writes the game's 24-bit BMPs and 8-bit greyscale images byte-exactly - which
+    // gizmo86 verify proves over all 16,326 files without any imaging package. A codec this
+    // project intends to re-encode with has to be its own, so that a round trip proves something
+    // about the codec rather than that a general-purpose reader agrees with itself.
     [Fact]
-    public void CoreKeepsTheDecodeOnlyStbDependency()
+    public void NoProjectReferencesAnImagingPackage()
     {
         string root = RepositoryRoot();
-        string core = Path.Combine(root, "src", "Gizmo86.Core", "Gizmo86.Core.csproj");
-        string tests = Path.Combine(root, "src", "Gizmo86.Core.Tests", "Gizmo86.Core.Tests.csproj");
+        string[] packages =
+        [
+            "StbImageSharp", "StbImageWriteSharp", "SixLabors.ImageSharp", "SixLabors", "ImageSharp",
+        ];
+        var offenders = new List<string>();
+        foreach (string project in EnumerateProjects(root))
+        {
+            string text = File.ReadAllText(project);
+            foreach (string package in packages)
+            {
+                if (text.Contains($"\"{package}\"", StringComparison.OrdinalIgnoreCase))
+                    offenders.Add($"{Path.GetRelativePath(root, project)} ({package})");
+            }
+        }
 
-        Assert.True(File.Exists(core), $"No {core}.");
-        Assert.True(
-            File.ReadAllText(core).Contains("\"StbImageSharp\""),
-            "Gizmo86.Core must keep its StbImageSharp reference: the game image formats are " +
-            "encoded in BCL, but a general-purpose decoder is still the right tool for reading " +
-            "arbitrary image bytes in the catalog browser. If it is removed deliberately, remove " +
-            "this fact in the same change.");
-        Assert.True(
-            !File.ReadAllText(tests).Contains("\"StbImageSharp\""),
-            "The test project must reach StbImageSharp transitively through Gizmo86.Core, not by " +
-            "declaring it again. A redundant direct reference is what rots first.");
+        Assert.True(offenders.Count == 0,
+            "Gizmo86.Core decodes and encodes every image format it round-trips in the BCL, so an " +
+            "imaging package is a dependency with no caller. If one is wanted, add the caller in the " +
+            "same change and delete this fact with it. Offending references: " + string.Join(", ", offenders));
+    }
+
+    // The other half of the same claim, and the half a csproj scan cannot see: a general-purpose
+    // decoder can arrive transitively, and a source file can name one without any project
+    // declaring it. Scanning the sources is what makes this more than a restatement of the fact
+    // above, and the exclusion is the one this file needs - it names the vendors in its own
+    // constant, so scanning it would report itself forever.
+    [Fact]
+    public void NoSourceFileImportsAnImagingPackage()
+    {
+        string root = RepositoryRoot();
+        string[] namespaces = ["StbImageSharp", "StbImageWriteSharp", "SixLabors.ImageSharp", "SixLabors"];
+        var offenders = new List<string>();
+        foreach (string source in EnumerateSources(root))
+        {
+            if (string.Equals(Path.GetFileName(source), "DependencyHygieneTests.cs", StringComparison.Ordinal))
+                continue;
+            string text = File.ReadAllText(source);
+            foreach (string name in namespaces)
+            {
+                if (text.Contains($"using {name}", StringComparison.Ordinal))
+                    offenders.Add($"{Path.GetRelativePath(root, source)} ({name})");
+            }
+        }
+
+        Assert.True(offenders.Count == 0,
+            "An image format this repository round-trips is written and read by its own codecs. " +
+            "Offending imports: " + string.Join(", ", offenders));
     }
 
     // Six Labors ImageSharp is under a Six Labors Split License, not MIT, and v3 is not

@@ -10,9 +10,13 @@ namespace Gizmo86.Desktop.ViewModels;
 // Four outcomes and an empty pane, and the rule that governs all five is that a state the tool is in
 // is not an error the user caused. Unsupported in particular is the majority of this catalog by entry
 // count - on the installed game the preview provider claims 1,703 entries and none of the other
-// archives' 14,619 - so it is worded as "nothing here renders that" and never as a failure. The
-// provider's own Detail is carried verbatim wherever it has one, because the decoder's diagnosis of a
-// file is worth more to a reader than any wording invented here.
+// archives' 14,619 - so it is worded as "nothing here renders that" and never as a failure. Undecodable
+// is worded the same way, and for a second reason: it is also where a whole image family this build
+// does not read arrives, because the provider claims AssetKind.Image and the detector calls a PNG one.
+// The provider's own Detail is carried verbatim wherever it has one, because the decoder's diagnosis of
+// a file is worth more to a reader than any wording invented here - and here it is the Detail, not the
+// title, that says whether the bytes are a file this build mishandles or a family it never claimed to
+// read.
 //
 // No image type appears on this type. The bytes go to the window's PreviewImage, which owns the
 // Avalonia Bitmap and disposing it; that is the entire reason the model can be tested with no
@@ -140,10 +144,20 @@ public sealed class PreviewPane : INotifyPropertyChanged
                 Message = $"No preview provider in this build claims {format.Name}, so there is nothing to draw. The entry is listed and its bytes are untouched.";
                 break;
             case PreviewResultKind.Undecodable:
-                Title = "The decoder refused these bytes";
-                Message = result.Detail ?? "The decoder refused these bytes and reported no reason.";
+                // Named as this build's limit rather than as a fault in the file, because
+                // Undecodable is also what a whole image family the codecs do not read arrives as -
+                // AssetKind.Image claims a PNG and this build reads a bitmap and an 8-bit greyscale
+                // Targa - so "the decoder refused these bytes" would read as a verdict on the user's
+                // file about something that is a statement about us. The decoder's own reason is
+                // carried below verbatim, and it is that reason which says which of the two it is.
+                Title = "This build cannot read these bytes";
+                Message = result.Detail ?? "This build could not read these bytes and reported no reason.";
                 break;
             default:
+                // Failed means claimed work went wrong - a read that threw, a payload that would not
+                // fit in memory - which is a narrower thing than it was before the unrecognised-bytes
+                // case moved to Undecodable above, and this wording is the older one because it still
+                // describes what is left.
                 Title = "Could not be read";
                 Message = result.Detail ?? "Reading this entry failed and reported no reason.";
                 break;

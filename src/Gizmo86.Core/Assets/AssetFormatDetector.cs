@@ -36,8 +36,15 @@ public static class AssetFormatDetector
     // The 40-byte BITMAPINFOHEADER's fields this file reads end with biCompression's four bytes at
     // offset 30, so a probe of 34 bytes is the shortest that carries all of them. Below that the
     // header has been declared but is not there to be read, which is the same position the Targa
-    // rule is in below TargaHeaderLength.
+    // rule is in below TargaHeaderLength. The header itself does not end there: its own eleven
+    // fields run to 54, and 34 is this rule's floor rather than the format's.
     private const int BmpInfoHeaderReadLength = 34;
+
+    // The two biCompression values the format defines as carrying a compressed stream rather than
+    // rows of pixels, and the only ones it pairs with a biBitCount of 0. Read from the Windows
+    // BITMAPINFOHEADER definition; neither game bitmap uses them, so nothing here measures them.
+    private const int BiJpegCompression = 3;
+    private const int BiPngCompression = 6;
 
     // A geometry chunk opens with a bone-matrix dword run, a terminator, then a vertex count.
     // The bound mirrors what the two independent Blender importers accept.
@@ -204,12 +211,18 @@ public static class AssetFormatDetector
         ushort bitCount = BinaryPrimitives.ReadUInt16LittleEndian(leadBytes[28..]);
         int compression = BinaryPrimitives.ReadInt32LittleEndian(leadBytes[30..]);
 
+        // The two fields are one decision, and that is the point of reading the compression here.
         // The bit counts the format defines for pixel data are 1, 4, 8, 16, 24 and 32; both game
-        // files declare 24. Zero is the one value outside that set, and the format pairs it with
-        // BI_JPEG or BI_PNG compression, where the pixel data is a JPEG or PNG stream rather than
-        // rows of BGR - so a header declaring it beside a width and a height is a zeroed header
-        // rather than an image, and reporting one would put "0-bit" in a browser listing.
-        if (bitCount is not (1 or 4 or 8 or 16 or 24 or 32))
+        // files declare 24. Zero is the one value outside that set that the format itself defines,
+        // and it defines it only beside BI_JPEG or BI_PNG compression, where the pixel data is a
+        // JPEG or a PNG stream rather than rows of BGR. So a header declaring 0 beside either of
+        // those is a real bitmap this build cannot show - and refusing it would report a genuine
+        // image as "data" on the strength of a field another field has already exonerated, which is
+        // the one thing this rule's own principle above forbids. A 0 beside any other compression,
+        // and any other value outside the set, is refused: nothing explains it and the bytes past
+        // the header cannot be read as pixels.
+        if (bitCount is not (1 or 4 or 8 or 16 or 24 or 32)
+            && !(bitCount == 0 && compression is BiJpegCompression or BiPngCompression))
         {
             rejection = $"biBitCount at offset 28 is {bitCount}; a bitmap stores its pixels at 1, 4, 8, 16, 24 or 32 bits a pixel.";
             return null;

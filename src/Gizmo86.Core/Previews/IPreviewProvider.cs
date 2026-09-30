@@ -41,8 +41,18 @@ public sealed record PreviewRequest(ReadOnlyMemory<byte> Bytes, string Name, Ass
 // format the codec cannot read is reported rather than hidden, which is what the Undecodable
 // case exists for, and a per-entry label is the wrong axis to key on at all.
 //
+// The same holds one kind over, and it is the case the shipped provider actually has: the
+// detector returns AssetKind.Image for a PNG signature, so an image-shaped entry is claimed and
+// the codec reads a bitmap and an 8-bit greyscale Targa and no more. It arrives as Undecodable
+// rather than as Failed, because Failed means claimed work went wrong and this is a claimed
+// format the decoder refused - a distinction a pane has to be able to make, since one of the two
+// reaches a title that says the user's file could not be read.
+//
 // LoadAsync is the method that does the decoding, and it returns an outcome rather than
-// throwing, so one unreadable entry cannot take the list down with it.
+// throwing, so one unreadable entry cannot take the list down with it. The one thing it does
+// throw on is a null request, synchronously and before any task exists: that is a caller bug
+// rather than anything about the bytes, and a provider that reported it as an outcome would be
+// reporting a fault in its own caller as a fault in a file.
 public interface IPreviewProvider
 {
     bool CanPreview(AssetFormat format);

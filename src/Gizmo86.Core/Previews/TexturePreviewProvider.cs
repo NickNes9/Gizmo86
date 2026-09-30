@@ -28,10 +28,13 @@ namespace Gizmo86.Core.Previews;
 // format travels in rather than being re-probed, and re-probing would be a second opinion about
 // bytes somebody has already read.
 //
-// The work runs off the calling thread. Measured 2026-09-30 over five warm runs of a 512x512
-// texture, a full-size preview took 61.1 ms and the same texture at the 128px bound took 11.0 ms, so
-// the full-size PNG encode is the expensive half - and a pane that ran any of that on the thread
-// that owns the tree would stop drawing for every entry the user scrolls past.
+// The work runs off the calling thread. Measured 2026-09-30 over three sessions of five warm runs
+// of one 512x512 texture, native_athlete_torso: a full-size preview took a median of 63.9, 38.4
+// and 37.8 ms, and the same texture at the 128px bound a median of 7.8, 4.7 and 4.6 ms. Both cases
+// run the same decode, so the ratio between them is the difference in encode - about eight to one,
+// which is what the bound is for - and a pane that ran either on the thread that owns the tree
+// would stop drawing for every entry the user scrolls past. README § The Game Data tab and the
+// design spec § Measured carry the figures and the 1,703-entry sweep they came from.
 public sealed class TexturePreviewProvider : IPreviewProvider
 {
     // The bound the design spec chose for a grid card, which is why it is a constant here rather
@@ -127,8 +130,12 @@ public sealed class TexturePreviewProvider : IPreviewProvider
         // call was observed to beat the pool thread to its first instruction in every run tried -
         // which is how a fact asserting the mid-flight behaviour came to pass with both of these
         // checks deleted, and why that fact was removed rather than kept. They stay because the
-        // grid cancels a pending decode when a cell scrolls out of view, and 61.1 ms of work is
-        // worth abandoning: a decision about what this provider is for, not a claim a test proves.
+        // grid cancels a pending decode when a cell scrolls out of view, and a full-size preview of
+        // a 512x512 texture is tens of milliseconds of work - medians of 63.9, 38.4 and 37.8 ms
+        // over three sessions of five warm runs on 2026-09-30, individual samples 37.5-79.0 ms,
+        // which is a range and not a figure to quote as a constant - and that is worth abandoning
+        // when the cell it was for has gone: a decision about what this provider is for, not a
+        // claim a test proves.
         cancellationToken.ThrowIfCancellationRequested();
 
         byte[] rgba;
@@ -148,7 +155,8 @@ public sealed class TexturePreviewProvider : IPreviewProvider
                 // The other kind CanPreview admits. Unreachable with any other: LoadAsync has
                 // already refused those, and this type is sealed, so there is no caller that got
                 // past CanPreview with a format this will not render.
-                (rgba, width, height) = DecodeImage(request.Bytes.Span);
+                if (!TryDecodeImage(request.Bytes.Span, out rgba!, out width, out height))
+                    return Undecodable(NotDecodable(request.Bytes.Span));
             }
         }
         catch (TxflException error)
@@ -184,24 +192,41 @@ public sealed class TexturePreviewProvider : IPreviewProvider
     // container opens with the two fixed fields above. Nothing else here is consulted, so a
     // payload that is neither is not mis-routed to a decoder that would refuse it for a reason
     // about a field further in.
-    private static (byte[] Rgba, int Width, int Height) DecodeImage(ReadOnlySpan<byte> file)
+    //
+    // False rather than an exception, because "no decoder here reads these bytes" is the expected
+    // answer for a whole family rather than a fault: AssetFormatDetector calls a PNG an Image and
+    // CanPreview claims every Image - it has to, keying on anything finer means keying on a
+    // per-entry label - and this build reads a bitmap and an 8-bit greyscale Targa. Reporting
+    // that as Failed would reach the pane's default branch and be titled "Could not be read",
+    // which is a claim about the user's file rather than about what this build can show.
+    private static bool TryDecodeImage(ReadOnlySpan<byte> file, out byte[] rgba, out int width, out int height)
     {
+        rgba = [];
+        width = 0;
+        height = 0;
+
         if (file.Length < MagicLength)
-            throw new InvalidDataException(NotDecodable(file));
+            return false;
 
         if (file[0] == BitmapMagicFirst && file[1] == BitmapMagicSecond)
         {
             var bitmap = BmpImage.Decode(file);
-            return (bitmap.Rgba, bitmap.Width, bitmap.Height);
+            rgba = bitmap.Rgba;
+            width = bitmap.Width;
+            height = bitmap.Height;
+            return true;
         }
 
         if (file[TargaIdLengthOffset] == 0 && file[TargaColourMapTypeOffset] <= HighestDefinedColourMapType)
         {
             var greyscale = GreyscaleImage.Decode(file);
-            return (LevelsToRgba(greyscale), greyscale.Width, greyscale.Height);
+            rgba = LevelsToRgba(greyscale);
+            width = greyscale.Width;
+            height = greyscale.Height;
+            return true;
         }
 
-        throw new InvalidDataException(NotDecodable(file));
+        return false;
     }
 
     // One level byte a pixel, written into all three colour channels with an opaque alpha. A level

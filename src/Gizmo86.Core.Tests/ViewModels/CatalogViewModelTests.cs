@@ -52,6 +52,14 @@ public sealed class CatalogViewModelTests : IDisposable
         // zero-run heuristics do not claim it and the detector's tag rule does: AssetKind.Script.
         WriteArchive("scripts.arc", ("m01a_ambi_sound", [4, 0, 0, 0, 0x11, 0x22, 0x33, 0x44, 0x55]));
 
+        // A real PNG written by this repository's own writer, behind an archive name. The detector
+        // calls its eight signature bytes AssetKind.Image, the provider claims that kind, and the
+        // codecs read a bitmap and an 8-bit greyscale Targa - so this entry is the one shape that
+        // exercises "a claimed format this build does not decode" end to end. The installed game
+        // ships no such entry (NoArchiveEntryIsClaimedAsAnImage sweeps all 16,322 and finds none),
+        // which is exactly why it has to be built here.
+        WriteArchive("sprites.arc", ("logo", PngWriter.Encode(2, 2, [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255])));
+
         WriteArchive("fonts.arc", ("systemfont", [9, 8, 7, 6]), ("pitfall_harry", [1, 1, 1]));
 
         // A zero-length file parses as an archive with no entries, which is the shape movies.arc
@@ -77,17 +85,18 @@ public sealed class CatalogViewModelTests : IDisposable
 
         await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
 
-        // Six .arc files were written, so six leaves whatever happened to any of them.
+        // Seven .arc files were written, so seven leaves whatever happened to any of them.
         var leaves = vm.Roots.SelectMany(root => root.Children).ToArray();
-        Assert.Equal(6, leaves.Length);
+        Assert.Equal(7, leaves.Length);
         Assert.Equal(
-            new[] { "brush.arc", "fonts.arc", "garbage.arc", "movies.arc", "scripts.arc", "textures.arc" },
+            new[] { "brush.arc", "fonts.arc", "garbage.arc", "movies.arc", "scripts.arc", "sprites.arc", "textures.arc" },
             leaves.Select(leaf => leaf.Name).Order(StringComparer.Ordinal).ToArray());
         // One node per distinct category, plus one for the four-file group and one for the file that
         // is neither. The names are the ones the assertions below read, so a tree that lost its
-        // grouping fails rather than quietly matching.
+        // grouping fails rather than quietly matching. "sprites" is lower case because the catalog
+        // names an uncatalogued archive after its own file stem rather than capitalising it.
         Assert.Equal(
-            new[] { "Fonts", "Images", "Movies", "Scripts", "Textures", "Unreadable" },
+            new[] { "Fonts", "Images", "Movies", "Scripts", "Textures", "Unreadable", "sprites" },
             vm.Roots.Select(root => root.Name).Order(StringComparer.Ordinal).ToArray());
         // An archive leaf's count is that discovery's own Entry count, read back from the catalog
         // rather than restated, so a fixture whose counts drifted fails here.
@@ -310,6 +319,85 @@ public sealed class CatalogViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task APngShapedEntryIsReportedUndecodableAndThePaneDoesNotCallTheFileUnreadable()
+    {
+        // The honesty defect this fact exists for, end to end through the model and the pane. The
+        // detector calls a PNG AssetKind.Image, CanPreview claims that kind, and the two codecs read
+        // a bitmap and an 8-bit greyscale Targa - so the entry is claimed and then refused. The
+        // state has to be Undecodable (a claimed format the decoder refused) rather than Failed
+        // (claimed work that went wrong), because Failed reaches the pane's default branch and is
+        // titled "Could not be read": a verdict on the user's file about something that is a
+        // statement about what this build ships.
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        await vm.SelectNodeAsync(Leaf(vm, "sprites.arc"));
+        CatalogEntryRow row = Assert.Single(vm.Entries);
+
+        // The premise, read back from the row the model built out of the entry's own leading bytes
+        // rather than restated, so this cannot pass on a fixture that stopped being a PNG.
+        Assert.Equal("logo", row.Name);
+        Assert.Equal(AssetKind.Image, row.Format.Kind);
+        Assert.Equal("PNG image", row.Format.Name);
+
+        await vm.SelectEntryAsync(row);
+
+        Assert.Equal(PreviewResultKind.Undecodable, vm.Preview.Kind);
+        Assert.Null(vm.Preview.Png);
+        Assert.Null(vm.Preview.Width);
+        Assert.Null(vm.Preview.Height);
+        // The title names this build rather than the file, and it is a different string from the one
+        // Failed gets - so a provider that reported the wrong state would fail here even with the
+        // same Detail underneath.
+        Assert.Equal("This build cannot read these bytes", vm.Preview.Title);
+        Assert.NotEqual("Could not be read", vm.Preview.Title);
+        // The provider's own words, verbatim: the pane carries a diagnosis rather than inventing one.
+        Assert.NotNull(vm.Preview.Detail);
+        Assert.Equal(vm.Preview.Detail, vm.Preview.Message);
+        Assert.Contains("a bitmap and an 8-bit greyscale Targa", vm.Preview.Detail, StringComparison.Ordinal);
+        // And the status line says the same thing the pane says, not a different version of it.
+        Assert.Contains("this build cannot read these bytes", vm.Status, StringComparison.Ordinal);
+        foreach (string shown in new[] { vm.Preview.Title, vm.Preview.Message, vm.Status })
+        {
+            Assert.DoesNotContain("error", shown, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("invalid", shown, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("corrupt", shown, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("damaged", shown, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void TheFourOutcomesAreFourTitlesSoNoTwoStatesReadTheSame()
+    {
+        // The pane's own rule is that a state the tool is in is not an error the user caused, and it
+        // is only checkable if the four states say four different things: a reader who saw the same
+        // title for "nothing claims this format" and "this build cannot read these bytes" would have
+        // no way to tell them apart. Asserted as distinct titles rather than as four literals so the
+        // wording stays free to improve, and the fourth case is Failed - which is now only reachable
+        // when claimed work actually went wrong, since the unrecognised-bytes case moved to
+        // Undecodable.
+        var pane = new PreviewPane();
+        var format = new AssetFormat(AssetKind.Image, "PNG image", null);
+        var titles = new List<string>();
+
+        foreach (PreviewResultKind kind in Enum.GetValues<PreviewResultKind>())
+        {
+            var result = kind switch
+            {
+                PreviewResultKind.Ready => new PreviewResult(kind, PngWriter.Encode(1, 1, [1, 2, 3, 255]), 1, 1, null),
+                PreviewResultKind.Unsupported => new PreviewResult(kind, null, null, null, null),
+                _ => new PreviewResult(kind, null, null, null, "the reason under test"),
+            };
+            pane.Show(result, format);
+            Assert.Equal(kind, pane.Kind);
+            Assert.NotEmpty(pane.Title);
+            Assert.NotEmpty(pane.Message);
+            titles.Add(pane.Title);
+        }
+
+        Assert.Equal(titles.Count, titles.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Fact]
     public async Task AnEntryWhoseArchiveCannotBeOpenedIsReportedFailedRatherThanThrowing()
     {
         using var vm = new CatalogViewModel();
@@ -407,7 +495,7 @@ public sealed class CatalogViewModelTests : IDisposable
     [Fact]
     public async Task ALoadCancelledAfterTheDiscoveryFinishedStillLeavesNoHalfBuiltTree()
     {
-        // The discovery ignores its token and returns a complete list of six discoveries - the
+        // The discovery ignores its token and returns a complete list of seven discoveries - the
         // hardest case, because a whole tree is in hand and publishing it would be one line.
         var entered = new TaskCompletionSource();
         var release = new TaskCompletionSource();
@@ -436,7 +524,7 @@ public sealed class CatalogViewModelTests : IDisposable
     {
         // Two loads on one view model: the first stalls, the second returns a single discovery. They
         // are told apart by what they publish rather than by when they finish, so an older load that
-        // published after the newer one would show up as a six-root tree instead of a one-root one.
+        // published after the newer one would show up as a seven-root tree instead of a one-root one.
         var entered = new TaskCompletionSource();
         var release = new TaskCompletionSource();
         int calls = 0;
@@ -627,6 +715,50 @@ public sealed class CatalogViewModelTests : IDisposable
     // ---- matching an entry to its position ------------------------------------------------------
 
     [Fact]
+    public async Task EveryEntryResolvesToItsOwnBytesWhateverOrderTheArchiveHoldsThemIn()
+    {
+        // The index the cached table is looked up through has to answer exactly what the linear scan
+        // it replaced answered, and the only way to see that is end to end with payloads that can be
+        // told apart. The shared textures.arc fixture cannot do it: its three entries are all 8x8 and
+        // differ only in the name inside the header, so the pixels are identical and a lookup that
+        // answered with the wrong entry's bytes would go unnoticed. This writes its own archive of
+        // three sizes instead. xUnit builds this class - and so rebuilds the folder - per fact, so
+        // adding a file here cannot reach the facts that count the six other archives.
+        WriteArchive("sizes.arc",
+            ("tiny", TxflCodec.EncodeDxt1(Ramp(4, 4), 4, 4, "tiny")),
+            ("mid", TxflCodec.EncodeDxt1(Ramp(8, 8), 8, 8, "mid")),
+            ("large", TxflCodec.EncodeDxt1(Ramp(16, 16), 16, 16, "large")));
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        await vm.SelectNodeAsync(Leaf(vm, "sizes.arc"));
+        CatalogEntryRow[] rows = vm.Entries.ToArray();
+        Assert.Equal(3, rows.Length);
+
+        foreach (CatalogEntryRow row in rows)
+        {
+            byte[]? png = await vm.EnsureThumbnailAsync(row);
+
+            Assert.NotNull(png);
+            // Read back out of the PNG the provider produced, so the assertion is about the bytes
+            // the row was served rather than about the model agreeing with itself. A lookup that
+            // answered with another entry's ArcEntry would decode a different width, which is the
+            // failure the name-only match this replaced used to make silently.
+            var (width, height, _) = PreviewPng.Read(png!);
+            Assert.Equal(EdgeFor(row.Name), width);
+            Assert.Equal(EdgeFor(row.Name), height);
+            Assert.Same(png, row.Thumbnail);
+        }
+
+        static int EdgeFor(string name) => name switch
+        {
+            "tiny" => 4,
+            "mid" => 8,
+            "large" => 16,
+            _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Not an entry of sizes.arc."),
+        };
+    }
+
+    [Fact]
     public async Task AStaleOffsetIsReportedRatherThanQuietlyServingAnotherEntrysBytes()
     {
         using var vm = new CatalogViewModel();
@@ -740,7 +872,74 @@ public sealed class CatalogViewModelTests : IDisposable
         }
     }
 
+    // ---- the two things a grid cell's caption can be saying -------------------------------------
+
+    [Fact]
+    public async Task AGridCellSaysNoPreviewOnlyOnceTheModelHasEstablishedThereWillBeNone()
+    {
+        // "Degrade honestly" was bent here for convenience: the caption read "no preview" whenever
+        // the bytes had not arrived, so a texture whose decode was in flight said the same thing as
+        // an entry nothing will ever render. The two are separated without a new bound property -
+        // ThumbnailPlaceholder is still the only name the XAML binds, and the model tells the row
+        // which of the two it is when it declines.
+        var provider = new GatedThumbnailsProvider("tex_ok");
+        using var vm = new CatalogViewModel(providerFactory: _ => provider);
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+
+        // Nothing has been asked of either row yet, so neither cell has been told anything and
+        // neither makes a claim.
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        CatalogEntryRow pending = Assert.Single(vm.Entries, r => r.Name == "tex_ok");
+        await vm.SelectNodeAsync(Leaf(vm, "scripts.arc"));
+        CatalogEntryRow unclaimed = Assert.Single(vm.Entries);
+
+        Assert.Equal("", pending.ThumbnailPlaceholder);
+        Assert.Equal("", unclaimed.ThumbnailPlaceholder);
+
+        // Asked about the unclaimable one: the model knows no provider claims a script payload, so
+        // this cell now says so - and says something the pending cell does not. The notification is
+        // asserted with it, because the XAML binds the caption to one name and a OneWay binding
+        // re-reads only when that name is raised: a caption that changed silently would leave the
+        // cell showing whatever it was first given.
+        var captions = new List<string?>();
+        unclaimed.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(CatalogEntryRow.ThumbnailPlaceholder))
+                captions.Add(unclaimed.ThumbnailPlaceholder);
+        };
+
+        await vm.EnsureThumbnailAsync(unclaimed);
+
+        Assert.Equal("no preview", unclaimed.ThumbnailPlaceholder);
+        Assert.Equal(["no preview"], captions);
+        // Asked a second time, because the grid asks for a row every time it scrolls back into view
+        // and 14,619 of the 16,322 entries are declined on every one of those asks. Nothing changed,
+        // so nothing is raised.
+        await vm.EnsureThumbnailAsync(unclaimed);
+
+        Assert.Equal(["no preview"], captions);
+        Assert.Equal("", pending.ThumbnailPlaceholder);
+        Assert.NotEqual(pending.ThumbnailPlaceholder, unclaimed.ThumbnailPlaceholder);
+
+        // Asked about the texture, whose decode is parked inside the provider: the cell is being
+        // worked on, so it still makes no claim about whether a thumbnail will arrive.
+        Task<byte[]?> decode = vm.EnsureThumbnailAsync(pending);
+        await provider.Parked;
+        await Task.WhenAny(decode, Task.Delay(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+
+        Assert.Null(pending.Thumbnail);
+        Assert.Equal("", pending.ThumbnailPlaceholder);
+
+        provider.Release();
+        Assert.NotNull(await decode);
+
+        // And once the bytes land the caption is empty again, whichever way it got there.
+        Assert.NotNull(pending.Thumbnail);
+        Assert.Equal("", pending.ThumbnailPlaceholder);
+    }
+
     // ---- the Avalonia-free boundary ------------------------------------------------------------
+
 
     [Fact]
     public void NoModelTypeDerivesFromAvaloniaOrExposesAnAvaloniaType()
@@ -1071,10 +1270,19 @@ public sealed class CatalogViewModelTests : IDisposable
     public async Task EveryInstalledTextureCategoryEntryThumbnailsInsideTheBound()
     {
         // The whole category at the thumbnail bound, which is the sweep the cache exists for. The
-        // per-entry ceiling is the largest thumbnail measured over all 1,703 on 2026-09-30, so an
-        // encode that stopped applying the bound - and started writing full-size PNGs, whose mean is
-        // 40,820 bytes - would exceed it. The total is the measured total, so a change in the
-        // encoder's output shows up here as a different sum rather than as a silent drift.
+        // per-entry ceiling is the largest thumbnail measured over all 1,703 on 2026-09-30, and the
+        // total is the measured total of the same sweep, so a change in the encoder's output shows
+        // up here as a different sum rather than as a silent drift.
+        //
+        // The second constant is what says the bound is load-bearing, and it is the largest, not the
+        // mean, that supports it. Measured 2026-09-30 by encoding all 1,703 again at
+        // TexturePreviewProvider.FullSizeEdge over the installed game: 69,515,619 bytes in total, a
+        // mean of 40,819.5 and a largest of 535,935 (s_tp_watertransition) - 2.4 times the total
+        // above and nearly ten times the per-entry ceiling. The mean is what the earlier version of
+        // this comment cited, and it is 40,820, which is right and useless here: it sits below the
+        // 55,509 ceiling, so it cannot imply that any individual entry exceeds it. One entry nine
+        // times over the ceiling is what the ceiling exists to catch, and a mean would have hidden
+        // it.
         const int largestMeasuredThumbnailBytes = 55_509;
         const int measuredTotalThumbnailBytes = 28_966_748;
         var fixture = GameFixture.Discover();

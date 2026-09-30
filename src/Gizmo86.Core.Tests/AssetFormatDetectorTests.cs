@@ -210,11 +210,36 @@ public class AssetFormatDetectorTests
     {
         // The bit counts a bitmap's pixels are stored at are 1, 4, 8, 16, 24 and 32, so neither 0
         // nor 64 is one of them and the bytes past the header cannot be read as pixels. Both game
-        // files declare 24. A header carrying 0 beside a width and a height is a zeroed header
-        // rather than an image, and reporting one would put "0-bit" in a browser listing.
+        // files declare 24. A header carrying 0 beside BI_RGB is a zeroed header rather than an
+        // image, and reporting one would put "0-bit" in a browser listing - which is why the case
+        // below, where the compression field does explain the zero, is a different answer.
         AssetFormat format = AssetFormatDetector.Detect(ABmpHeader(64, 64, bitCount));
 
         AssertARefusalNaming(format, "biBitCount", 28, bitCount.ToString());
+    }
+
+    [Theory]
+    // The two values the format pairs with a zero bit count, BI_JPEG and BI_PNG, where the pixel
+    // data is a JPEG or a PNG stream rather than rows of BGR. Read from the format, not from the
+    // game: both installed bitmaps declare 24 beside compression 0, so a probe of their bytes
+    // cannot exercise this and a rule that refused it would never be caught by them.
+    [InlineData(3)]
+    [InlineData(6)]
+    public void AZeroBitCountBesideJpegOrPngCompressionIsABitmapRatherThanARefusal(int compression)
+    {
+        // A real BI_JPEG bitmap is required to declare biBitCount 0, so refusing that combination
+        // reports a genuine image as "data" and blames a field that another field has already
+        // exonerated. It is the case that makes the reading of the two fields together a rule
+        // rather than two independent checks: 0 with BI_RGB is a zeroed header, 0 with BI_JPEG is
+        // an image this build cannot show, and only the first is a fault.
+        AssetFormat format = AssetFormatDetector.Detect(ABmpHeader(64, 64, bitCount: 0, compression));
+
+        Assert.Equal(AssetKind.Image, format.Kind);
+        Assert.Equal("BMP image", format.Name);
+        // The compression is named, because that is what a consumer reads to decide whether this
+        // build can show the file - and 0-bit beside a JPEG stream is not a geometry.
+        Assert.Contains("offset 30", format.Detail, StringComparison.Ordinal);
+        Assert.Contains($"is {compression}", format.Detail, StringComparison.Ordinal);
     }
 
     [Fact]

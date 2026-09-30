@@ -15,8 +15,9 @@ namespace Gizmo86.Core.Tests.Previews;
 // actually gets wrong. CanPreview answers about a kind and not about a per-entry label, so the
 // GameCube name comes back true and the LFXT payload then arrives as Undecodable with the
 // header's own message. Cancellation produces a cancelled task rather than a reported failure. And
-// a payload that no decoder here can read is Failed, which is a different thing from Unsupported
-// and from Undecodable.
+// a payload that no decoder here can read is Undecodable - a claimed format the decoder refused -
+// which is a different thing from Unsupported (nothing claimed it) and from Failed (the claimed
+// work itself went wrong).
 public sealed class TexturePreviewProviderTests
 {
     // A deterministic per-pixel pattern. No value here is chosen for how it survives a codec: the
@@ -486,18 +487,25 @@ public sealed class TexturePreviewProviderTests
     }
 
     [Fact]
-    public async Task APayloadWhoseSecondByteIsNotAColourMapTypeIsFailed()
+    public async Task APayloadWhoseSecondByteIsNotAColourMapTypeIsUndecodable()
     {
         // 0x00 0x02: the second byte is neither 0 nor 1, so it is not the colour map type of a
         // Targa header and there is no container here to hand to a decoder. This is the boundary
-        // of the dispatch rule, and it is the one place where "no decoder claims these bytes" is
-        // the honest answer rather than a decision to try a decoder anyway.
+        // of the dispatch rule, and the state it reports is Undecodable rather than Failed because
+        // what happened is that no decoder claimed the bytes - which is what Undecodable is for -
+        // and not that reading them went wrong. The colour-mapped case above is Undecodable too,
+        // and the two are told apart by the Detail rather than by the state: that one names a
+        // field inside a Targa the greyscale codec owns, this one names the bytes it was handed.
         byte[] file = [0x00, 0x02, 0x03, 0x00, 0x00];
         var provider = new TexturePreviewProvider();
 
         var result = await provider.LoadAsync(Request(file, "damp.arc", GreyscaleFormat), CancellationToken.None);
 
-        Assert.Equal(PreviewResultKind.Failed, result.Kind);
+        Assert.Equal(PreviewResultKind.Undecodable, result.Kind);
+        Assert.NotNull(result.Detail);
+        Assert.Contains("5 bytes are neither", result.Detail, StringComparison.Ordinal);
+        // Four leading bytes, which is what NotDecodable quotes: 00 02 03 00.
+        Assert.Contains("0x00020300", result.Detail, StringComparison.Ordinal);
         Assert.Null(result.Png);
         Assert.Null(result.Width);
         Assert.Null(result.Height);
@@ -529,18 +537,21 @@ public sealed class TexturePreviewProviderTests
     }
 
     [Fact]
-    public async Task APayloadNeitherDecoderRecognisesIsFailedAndTheDetailNamesWhatWasFound()
+    public async Task APayloadNeitherDecoderRecognisesIsUndecodableAndTheDetailNamesWhatWasFound()
     {
         // Claimed as an image by the format that travelled in with the request, and a zip local
-        // file header rather than anything either decoder reads. Failed rather than Unsupported,
-        // because a format was claimed and the work went wrong - which is what Failed is for, and
-        // which is a different claim from "nothing claimed this".
+        // file header rather than anything either decoder reads. Undecodable rather than Failed,
+        // because a format was claimed and the decoder refused the bytes - which is what
+        // PreviewResult defines Undecodable as - and not because the work went wrong. A PNG is the
+        // case that makes the distinction matter: the detector calls one Image, CanPreview claims
+        // it, and reporting Failed would tell the user their file could not be read when the truth
+        // is that this build does not decode that family.
         byte[] file = [0x50, 0x4B, 0x03, 0x04, 0x14, 0x00];
         var provider = new TexturePreviewProvider();
 
         var result = await provider.LoadAsync(Request(file, "brush.arc", BmpFormat), CancellationToken.None);
 
-        Assert.Equal(PreviewResultKind.Failed, result.Kind);
+        Assert.Equal(PreviewResultKind.Undecodable, result.Kind);
         Assert.Null(result.Png);
         Assert.Null(result.Width);
         Assert.Null(result.Height);
@@ -553,18 +564,61 @@ public sealed class TexturePreviewProviderTests
     }
 
     [Fact]
-    public async Task AnEmptyClaimedPayloadIsFailedRatherThanThrowingOrReadingPastTheEnd()
+    public async Task APngClaimedAsAnImageIsUndecodableBecauseThisBuildDoesNotReadThatFamily()
+    {
+        // The defect this fact exists for. AssetFormatDetector returns AssetKind.Image for a PNG
+        // signature, CanPreview claims AssetKind.Image - and it has to, because keying on anything
+        // finer is keying on a per-entry label - while the two decoders here read a bitmap and an
+        // 8-bit greyscale Targa and nothing else. So a PNG reaches the dispatch, matches neither
+        // container, and its outcome has to be the state that says "a format a provider claims, and
+        // the decoder refused them". Reported as Failed it would reach the pane's default branch
+        // and be titled "Could not be read", which is a statement about the user's file.
+        //
+        // No archive entry in the installed game is a PNG - NoArchiveEntryIsClaimedAsAnImage
+        // sweeps all 16,322 and finds none - so this is a hand-built payload and says so. The
+        // classification is the detector's own rather than restated, which is what makes the fact
+        // about the provider's routing rather than about a fixture.
+        byte[] file = PngWriter.Encode(2, 2, [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255]);
+        AssetFormat format = AssetFormatDetector.Detect(file.AsSpan(0, Math.Min(AssetFormatDetector.ProbeLength, file.Length)));
+        var provider = new TexturePreviewProvider();
+
+        var result = await provider.LoadAsync(Request(file, "logo.png", format), CancellationToken.None);
+
+        // Both halves of the premise, asserted rather than assumed: the detector does call a PNG an
+        // image, and the provider does claim that kind. A change to either would make this fact
+        // pass for the wrong reason.
+        Assert.Equal(AssetKind.Image, format.Kind);
+        Assert.Equal("PNG image", format.Name);
+        Assert.True(provider.CanPreview(format), "The premise is that a PNG-shaped entry is claimed.");
+
+        Assert.Equal(PreviewResultKind.Undecodable, result.Kind);
+        Assert.Null(result.Png);
+        Assert.Null(result.Width);
+        Assert.Null(result.Height);
+        // The refusal names both families this provider does read, so the pane can tell the user
+        // what its build can show rather than only that something went wrong.
+        Assert.NotNull(result.Detail);
+        Assert.Contains("a bitmap and an 8-bit greyscale Targa", result.Detail, StringComparison.Ordinal);
+        // And the bytes it was actually handed, as far as NotDecodable quotes them - four leading
+        // bytes, 89 50 4E 47, which are the first four of the eight-byte PNG signature and are
+        // neither a bitmap's "BM" nor a Targa's zero id length.
+        Assert.Contains("0x89504E47", result.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnEmptyClaimedPayloadIsUndecodableRatherThanThrowingOrReadingPastTheEnd()
     {
         // A zero-length ReadOnlyMemory is a legal request, and CanPreview has already said yes to
         // it, so the dispatch has to look at the length before it reads the two bytes its rules
-        // compare. An index-out-of-range caught on the way out would also report Failed, so the
-        // assertion is on the message: it has to name what was found, not how the read went wrong.
+        // compare. An index-out-of-range caught on the way out would report the same state as the
+        // refusal below, so the assertion is on the message: it has to name what was found, not how
+        // the read went wrong.
         var provider = new TexturePreviewProvider();
 
         var result = await provider.LoadAsync(
             new PreviewRequest(ReadOnlyMemory<byte>.Empty, "empty", BmpFormat), CancellationToken.None);
 
-        Assert.Equal(PreviewResultKind.Failed, result.Kind);
+        Assert.Equal(PreviewResultKind.Undecodable, result.Kind);
         Assert.NotNull(result.Detail);
         Assert.Contains("0 bytes are neither", result.Detail, StringComparison.Ordinal);
         // An empty payload says it is empty, rather than describing leading bytes it does not have

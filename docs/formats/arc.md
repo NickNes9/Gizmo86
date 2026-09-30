@@ -422,15 +422,22 @@ for every asset type has not been run against a bitmap the game loads.
 **BMP export was removed; decoding these is kept.** The tool no longer writes a
 bitmap as an *export format* — see [txfl.md](txfl.md#encoders) — but a tool for
 this game should be able to *show* the bitmaps the game ships, and
-`StbImageSharp` 2.30.16 (Public Domain / Unlicense, a pure-managed port of
-`stb_image.h` with no dependencies) is the package `Gizmo86.Core` carries for
-that. **As of the catalog browser shipping on 2026-09-30 it has no caller at
-all:** `TexturePreviewProvider` shows both of these files through the codecs
-above, not through that package, so the sentence this paragraph used to carry —
-that it was waiting for "the preview pane that will display them" — was wrong.
-The package is no longer load-bearing for BMP; removing it, and the
-`DependencyHygieneTests` fact that guards it, is a separate decision this change
-does not make.
+`Gizmo86.Core.Images` does that in the BCL alone: `BmpImage.Decode` and
+`BmpWriter.Write24` round-trip `brush.arc` and `Splash.arc` byte for byte, which
+`LiveBmpRoundTripTests` asserts. **`StbImageSharp` 2.30.16 was removed from
+`Gizmo86.Core` on 2026-09-30**, along with the `DependencyHygieneTests` fact
+that guarded it. It had no caller at all once the catalog browser shipped: the
+preview provider decodes both of these files through `Gizmo86.Core.Images`, not
+through that package, so the comment the csproj carried — that it was waiting for
+"the preview pane that will display them" — was false rather than merely stale,
+and a guard test whose only assertion was that the reference *exists* protected
+nothing but itself. `gizmo86 verify` proves all 16,326 files without it. The
+package is Public Domain, dependency-free and cheap to carry, so keeping it was
+defensible; keeping it was also a standing invitation, and the reason it went is
+that every future session otherwise re-reads the paragraph and re-decides. If a
+future slice genuinely needs a general-purpose decoder, it adds the package and
+the caller together, and deletes
+`DependencyHygieneTests.NoProjectReferencesAnImagingPackage` in the same change.
 
 **Closed 2026-09-30.** `AssetFormatDetector` now recognises both shapes from
 their leading bytes, so a content-sniffed listing calls all four of these files
@@ -444,17 +451,52 @@ new rules claim **nothing** inside the fifteen containers, which is pinned by
 **How much of a bitmap the detector needs before it claims one.** `BM` alone is
 not enough, in the same way eight bytes of PNG signature or twelve of RIFF/WAVE
 are needed before those rules claim their formats: the dword at offset 14 names
-the DIB header, and the 40-byte header's own fields end at **34** bytes, so a
+the DIB header, and the fields **this rule reads** end at **34** bytes, so a
 probe below either of those lengths is left `Unknown` rather than reported as an
 `Image`. A short probe is not a refusal either — nothing has been read to blame,
 so `Detail` stays null, the same answer the Targa rule gives below its 18-byte
-header. Within a 40-byte `BITMAPINFOHEADER`, `biWidth`, `biHeight` and
-`biBitCount` are the fields with a defined set, and a value outside it — a
-`biBitCount` of **0**, which the format pairs with `BI_JPEG` or `BI_PNG`
-compression where the pixels are a JPEG or PNG stream rather than BGR rows — is a
-refusal naming the field, its offset and the value, exactly as `pixel_depth` is
-for a Targa. The bit counts the format defines for pixel data are 1, 4, 8, 16, 24
-and 32; both game files declare 24.
+header.
+
+The 40-byte `BITMAPINFOHEADER` does not end at 34. Its own eleven fields run to
+**54**: `biSize` at 14, `biWidth` 18, `biHeight` 22, `biPlanes` 26, `biBitCount`
+28, `biCompression` 30, `biSizeImage` 34, `biXPelsPerMeter` 38,
+`biYPelsPerMeter` 42, `biClrUsed` 46, `biClrImportant` 50. So 34 is this rule's
+floor and not the header's length, and the five fields past it are read by
+nothing here. Both game files were re-read at those offsets on 2026-09-30:
+`brush.arc` declares `biSizeImage` 12,288 — which is 64 × 64 × 3, its own pixel
+count — and 3,779 pixels a metre both ways; `Splash.arc` declares 0 for all
+five.
+
+Within a 40-byte `BITMAPINFOHEADER`, `biWidth`, `biHeight` and `biBitCount`
+are the fields with a defined set, and a value outside it is a refusal naming
+the field, its offset and the value, exactly as `pixel_depth` is for a Targa.
+The bit counts the format defines for pixel data are 1, 4, 8, 16, 24 and 32;
+both game files declare 24.
+
+**`biBitCount` and `biCompression` are one decision, not two checks.** Zero is
+the one value outside that set which the format itself defines, and it defines
+it *only* beside `BI_JPEG` (3) or `BI_PNG` (6) compression, where the pixel
+data is a JPEG or a PNG stream rather than rows of BGR. A real `BI_JPEG`
+bitmap is therefore **required** to declare 0 there. So:
+
+| `biBitCount` | `biCompression` | Reported |
+| --- | --- | --- |
+| 1, 4, 8, 16, 24, 32 | anything | `Image`; a non-zero compression is named in `Detail` |
+| 0 | 3 (`BI_JPEG`) or 6 (`BI_PNG`) | `Image` — a real bitmap whose pixels are a compressed stream, with the compression named in `Detail` |
+| 0 | anything else | refusal naming `biBitCount` at 28 and the value |
+| any other value | anything | refusal naming `biBitCount` at 28 and the value |
+
+The third row is the only one that is a fault: nothing in the header explains a
+zeroed pixel depth, and reporting it as an image would put "0-bit" in a browser
+listing. The second row is the case a field-by-field reading gets wrong — a
+`compression` value that has already been read *exonerates* the zero, and
+refusing on the strength of a field another field has explained would report a
+genuine image as `data` for a reason that is false about the format in exactly
+that case. This was corrected on 2026-09-30: the rule read `biCompression` and
+never consulted it. Neither game file is a probe for it — both declare 24 beside
+compression 0 — which is why no live fact catches it and
+`AZeroBitCountBesideJpegOrPngCompressionIsABitmapRatherThanARefusal` is
+hand-built from the format's own definition.
 
 ## The game's own greyscale images
 

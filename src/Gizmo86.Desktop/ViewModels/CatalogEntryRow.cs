@@ -33,6 +33,7 @@ public readonly record struct ThumbnailKey(string Archive, string EntryName, lon
 public sealed class CatalogEntryRow : INotifyPropertyChanged
 {
     private byte[]? _thumbnail;
+    private bool _noPreview;
 
     public CatalogEntryRow(AssetCatalogEntry entry, AssetFormat format)
     {
@@ -83,7 +84,24 @@ public sealed class CatalogEntryRow : INotifyPropertyChanged
     // What a grid cell shows before its bytes arrive, and what it shows for an entry nothing can
     // render. Neither is an error: on this install 1,703 of 1,703 textures render, and the entries
     // that do not are the majority of the catalog by count.
-    public string ThumbnailPlaceholder => _thumbnail is null ? "no preview" : "";
+    //
+    // Empty and "no preview" are two different answers rather than one, because before the model has
+    // been asked this row knows nothing about its own future, and saying "no preview" would be a
+    // claim about a texture whose decode is in flight. The row cannot work that out for itself -
+    // whether a provider claims a format is the provider's business, not a fact about a payload -
+    // so the model says so through MarkNoPreview, and the XAML still binds this one name.
+    public string ThumbnailPlaceholder => _thumbnail is null && _noPreview ? "no preview" : "";
+
+    // Set by the model that owns the cache, and only there, at the point it has established that no
+    // provider claims this row's format. A row that is never asked stays false, which is the honest
+    // answer for a cell the grid has not built yet.
+    internal void MarkNoPreview()
+    {
+        if (_noPreview)
+            return;
+        _noPreview = true;
+        OnPropertyChanged(nameof(ThumbnailPlaceholder));
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

@@ -44,7 +44,7 @@ lives instead of re-deriving or re-researching it.
 | TXFL: header, DXT1/DXT3/BytePalette payloads, mipmap flag | `docs/formats/txfl.md`, `docs/superpowers/specs/2026-09-28-txfl-codec-design.md` | codec done |
 | Whole-game `gizmo86 export`: 20 archives / 16 readable / 4 skipped, 16,322 entries, the decoded-output format matrix, and the 811-`.dds` check | `docs/formats/txfl.md` (§ Decoded outputs, § How these claims were verified), `docs/formats/dds.md` | read side closed; the external-viewer `.dds` check is outstanding |
 | Encoded outputs: which library writes each of the three formats the tool exports, why Six Labors was removed, what verifies PNG, and the PNG compression-level trade | `docs/formats/txfl.md` (§ Encoders) | settled, live-verified 2026-09-29 |
-| The game's own BMPs: `brush.arc` 64x64 and `Splash.arc` 512x512, both 24-bit `BI_RGB`, the declared `biSizeImage` and pixels-per-metre of each, why the decode-only `StbImageSharp` is kept in `Gizmo86.Core`, and the missing detector case | `docs/formats/arc.md` (§ The game's own BMPs) | bytes re-verified 2026-09-30; the repo's own BCL codec round-trips both files byte-exactly, but neither is replaceable yet. **`StbImageSharp` now has no caller at all** — see § Known gaps |
+| The game's own BMPs: `brush.arc` 64x64 and `Splash.arc` 512x512, both 24-bit `BI_RGB`, the declared `biSizeImage` and pixels-per-metre of each, the 40-byte `BITMAPINFOHEADER`'s own eleven field offsets (which run to 54, not to the 34 this repository's rule reads), and the `biBitCount` 0 / `BI_JPEG` or `BI_PNG` rule | `docs/formats/arc.md` (§ The game's own BMPs) | bytes re-verified 2026-09-30; the repo's own BCL codec round-trips both files byte-exactly, but neither is replaceable yet. `Gizmo86.Core` carries **no imaging package** — see § Known gaps |
 | The four non-archives in `Game\data` are exported verbatim under one `Images` category: whole-game raw is 16,326 artifacts, their SHA-256 and CRC-32, and why `storedCrc` on those rows is the file's own CRC-32 and not an archive's | `docs/formats/arc.md` (§ The four non-archives are exported) | settled, live-verified 2026-09-30 |
 | **Preservation is a checked fact:** `gizmo86 verify` re-reads the install and an export independently and compares SHA-256 on all 16,326 files, and the four states it reports apart — mismatched, missing, extra, roundtrip — and why it is its own verb rather than a flag on `export` | `docs/formats/arc.md` (§ `verify`: preservation as a checked fact) | settled, live-verified 2026-09-30: 16,326 of 16,326, exit 0 |
 | The two 8-bit greyscale files: a Targa 2.0 container whose image is greyscale, `18 + 16,384 + 26 = 16,428` closing on the length, `image_type` 3 and `pixel_depth` 8 agreeing, and why the 26 trailing bytes are a footer rather than padding | `docs/formats/arc.md` (§ The game's own greyscale images, § This repository's own greyscale codec) | settled, live-verified 2026-09-30 |
@@ -62,22 +62,39 @@ Facts about this repository's behaviour that are settled but not yet fixed, so a
 future session does not re-derive them or trust a wrong answer. Fixing any of
 these is a roadmap ticket, not a research question.
 
-- **`StbImageSharp` 2.30.16 in `Gizmo86.Core` has no caller anywhere.** Verified
-  2026-09-30 by searching the whole tree: no source file has a
-  `using StbImageSharp`, and `TexturePreviewProvider` — the one consumer its
-  package comment and two format docs promised — decodes the game's BMPs and
-  greyscale images through `Gizmo86.Core.Images` (`BmpImage.Decode`,
-  `GreyscaleImage.Decode`) instead. The plan that promoted it from the test
-  project to production asserted the preview provider would be its first consumer;
-  that premise did not survive the code, so "it has no caller until the preview
-  pane" — repeated in `docs/formats/arc.md`, `docs/formats/txfl.md` and ROADMAP 3e
-  — is now false rather than merely stale.
-  `DependencyHygieneTests.CoreKeepsTheDecodeOnlyStbDependency` still passes,
-  because it asserts the *reference* exists and not that anything calls it: a
-  guard test is currently protecting a package nothing uses. **Dropping it, and
-  that fact with it, is an open decision nobody has taken.** Do not treat the
-  package as load-bearing — `gizmo86 verify` covers all four standalone images
-  without it.
+- **`Gizmo86.Core` carries no imaging package at all.** The decode-only
+  `StbImageSharp` 2.30.16 was **removed on 2026-09-30**, together with the
+  `DependencyHygieneTests` fact that guarded it. It had no caller anywhere —
+  verified by searching the whole tree: no source file had a `using
+  StbImageSharp`, and `TexturePreviewProvider`, the one consumer its package
+  comment and two format docs promised, decodes the game's BMPs and greyscale
+  images through `Gizmo86.Core.Images` (`BmpImage.Decode`, `GreyscaleImage.Decode`)
+  instead. The old guard asserted only that the *reference* existed, so it
+  protected nothing but itself, and while it stood it carried two claims the
+  catalog browser contradicted. The package was Public Domain, pure managed and
+  dependency-free, so keeping it was defensible; the reason it went is that every
+  future session otherwise re-read the paragraph and re-decided. `gizmo86 verify`
+  covers all 16,326 files without it, and `BmpImage`/`GreyscaleImage` read all four
+  standalone images byte-exactly. `DependencyHygieneTests.NoProjectReferencesAnImagingPackage`
+  and `NoSourceFileImportsAnImagingPackage` now guard the absence; adding a
+  general-purpose decoder back means adding the caller in the same change and
+  deleting those two facts with it.
+
+- **The test project carries 22 Avalonia DLLs, 7.9 MiB, in its build output.**
+  Measured 2026-09-30 in `src\Gizmo86.Core.Tests\bin\Debug\net10.0`: 22
+  `Avalonia*.dll` totalling 8,280,576 bytes, plus 5 `Gizmo86.Desktop.*` files.
+  This is the deliberate cost of the `ProjectReference` to the `WinExe` that
+  carries the catalog browser's view models: referencing a WinExe from a test
+  project is fine, the host loads the assembly as a plain library, and
+  `new CatalogViewModel()` constructs headlessly with no Avalonia application
+  running — which is the risk that reference existed to retire, and it is
+  retired. The alternative (a separate test project, or moving the view models
+  to a class library) was judged to cost more than 7.9 MiB of inert files in a
+  test output, because the Avalonia-free boundary is already proved by
+  `NoModelTypeDerivesFromAvaloniaOrExposesAnAvaloniaType` and
+  `TheDrawableImageIsHeldByPreviewImageAndByNothingElseInTheApp`. It was also a
+  deliberate accepted trade that no session will re-derive, which is why it is
+  written here.
 
 - **The catalog browser has never been run against its own fix set.** The preview
   pane's `HasImage` notification (a getter that recomputed the value without
