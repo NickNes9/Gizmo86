@@ -30,6 +30,18 @@ lives instead of re-deriving or re-researching it.
 - Anything verified that is currently only in this table of contents is a gap:
   create the doc it belongs to, or it will be re-derived.
 
+## Collection inventory and importer leads
+
+[COLLECTION-RESEARCH.md](COLLECTION-RESEARCH.md) records the 2026-09-30 read-only inventory of 103,874 collection files, Q geometry/material importer limitations, extraction/audio tools, binary files with misleading text suffixes, Blender/FBX references and unresolved validation gates. Complete generated inventory: `artifacts/research/collection-inventory.json`.
+
+The roadmap now prioritizes complete reading/preview/export in V1. Modding and modern game settings are deferred beyond that release.
+
+## Current release evidence
+
+- [Stage 1 report](STAGE1-REPORT.md): 2026-09-30 audit, Windows browser/export fixes and verification evidence.
+- [Active roadmap](ROADMAP.md): Windows stage order and mandatory stop points. Earlier planning is preserved as [historical reference](ROADMAP-REFERENCE.md).
+- `.geb` is not classified as a model stream by this release: the previous README label conflicted with audio research. Consult format evidence before implementing a decoder.
+
 ## Index of knowledge — where each topic lives
 
 | Topic | Where it is recorded | State |
@@ -167,3 +179,8 @@ these is a roadmap ticket, not a research question.
   claims about game behaviour that no amount of parsing can prove.
 - A repeatable in-game check on a disposable copy is the threshold for calling
   an asset type replaceable (see `AGENTS.md`).
+## Stage 2 complete install inventory (2026-09-30)
+
+- [Stage 2 report](STAGE2-REPORT.md): physical files, nested ARC ranges, hashes, coverage, raw preservation, duplicates and PC reference comparison.
+- [External media](formats/external-media.md): proven WAV GEB files and Bink DEE/SMO containers; reference PCM truncation and empty files; raw/source preservation caveats.
+- [Testing](TESTING.md): CLI-first runner and complete-install verification. Earlier catalog coverage statements describe the original Game Data view/exporter; the new All install files browser/exporter has separate complete physical-file coverage.

@@ -17,7 +17,9 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Cli', 'Desktop', 'All')]
-    [string] $Target = 'All'
+    [string] $Target = 'All',
+    [ValidateSet('win-x64', 'win-arm64')]
+    [string] $RuntimeIdentifier = 'win-x64'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,46 +32,10 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     throw 'dotnet was not found on PATH. Install the SDK matching the target framework first.'
 }
 
-function Get-HostPlatform {
-    # RuntimeInformation.RuntimeIdentifier returns empty under Windows PowerShell
-    # 5.1, which is .NET Framework rather than .NET Core. Deriving the RID from the
-    # OS and architecture works on every edition and avoids handing an empty value
-    # to -r, where it silently swallows the following argument.
-    #
-    # $IsWindows and friends only exist in PowerShell 6+, and under StrictMode
-    # touching them on 5.1 is a terminating error rather than an undefined-variable
-    # test, so probe for them instead of reading them directly.
-    if ($null -ne (Get-Variable -Name 'IsWindows' -ErrorAction SilentlyContinue)) {
-        return [pscustomobject]@{
-            Windows = [bool] (Get-Variable -Name 'IsWindows' -ValueOnly)
-            MacOS = [bool] (Get-Variable -Name 'IsMacOS' -ValueOnly)
-            Linux = [bool] (Get-Variable -Name 'IsLinux' -ValueOnly)
-        }
-    }
-
-    $isWindows = $env:OS -eq 'Windows_NT'
-    return [pscustomobject]@{ Windows = $isWindows; MacOS = $false; Linux = -not $isWindows }
+# Stage 1 supports Windows only. Use an explicit RID so the result is reproducible.
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+    throw 'This release publishes Windows executables only.'
 }
-
-function Get-RuntimeIdentifier {
-    $platform = Get-HostPlatform
-
-    $architecture = switch ($env:PROCESSOR_ARCHITECTURE) {
-        'ARM64' { 'arm64' }
-        'x86' { 'x86' }
-        default { 'x64' }
-    }
-    # A 32-bit PowerShell on 64-bit Windows reports x86 but can still address the
-    # 64-bit OS; PROCESSOR_ARCHITEW6432 is set only in that case.
-    if ($platform.Windows -and $env:PROCESSOR_ARCHITEW6432) { $architecture = 'x64' }
-
-    if ($platform.Windows) { return "win-$architecture" }
-    if ($platform.MacOS) { return "osx-$architecture" }
-    if ($platform.Linux) { return "linux-$architecture" }
-    throw "Unsupported host platform: OS='$($env:OS)' architecture='$($env:PROCESSOR_ARCHITECTURE)'."
-}
-
-$runtimeIdentifier = Get-RuntimeIdentifier
 
 # Desktop needs its native libraries extracted at runtime or Skia fails to load.
 $targets = switch ($Target) {
@@ -87,7 +53,12 @@ $published = foreach ($name in $targets) {
 
     $output = Join-Path (Join-Path (Join-Path (Join-Path $repoRoot 'artifacts') 'publish') $name) $runtimeIdentifier
     if (Test-Path -LiteralPath $output) {
-        # Generated output only, scoped to this exact target/rid directory.
+        # Verify the resolved target stays under this repository's generated publish directory.
+        $publishRoot = [IO.Path]::GetFullPath((Join-Path $repoRoot 'artifacts/publish')) + [IO.Path]::DirectorySeparatorChar
+        $resolvedOutput = [IO.Path]::GetFullPath($output)
+        if (-not $resolvedOutput.StartsWith($publishRoot, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Refusing to clear output outside artifacts/publish: $resolvedOutput"
+        }
         Remove-Item -LiteralPath $output -Recurse -Force
     }
 

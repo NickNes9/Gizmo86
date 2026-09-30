@@ -47,42 +47,47 @@
     </DataTemplate>
   </Window.DataTemplates>
 
-  <!-- Two tabs, and the Files tab is the folder browser exactly as it was. Its markup is unchanged and
-       so is the window's DataContext: the Game Data tab's root Grid carries the catalog model as its
-       own DataContext instead, which is what lets the existing bindings stay as they are. -->
+  <!-- One workspace: the real filesystem tree on the left, asset list in the middle, and preview on the right. -->
   <TabControl>
-    <TabItem Header="Game Data">
+    <TabItem Header="Files &amp; Assets">
       <Grid x:Name="GameDataRoot" RowDefinitions="Auto,*,Auto" Margin="8">
         <StackPanel Grid.Row="0" Margin="0,0,0,8">
           <DockPanel Margin="0,0,0,4">
-            <Button Content="Choose data folder…" DockPanel.Dock="Right" x:Name="CatalogChooseButton" />
-            <TextBlock Text="{Binding ResolvedDataDirectory}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            <Button Content="Open folder…" DockPanel.Dock="Right" x:Name="CatalogChooseButton" />
+            <TextBlock Text="{Binding Browser.SelectedFolderLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           </DockPanel>
           <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox Width="250" PlaceholderText="Search entries by name or format" Text="{Binding SearchText, Mode=TwoWay}" />
+            <TextBlock Text="{Binding FilterSummary}" Foreground="Gray" VerticalAlignment="Center" />
             <ToggleSwitch Content="Thumbnails grid" IsChecked="{Binding IsThumbnailsMode, Mode=TwoWay}" />
             <TextBlock Text="{Binding TotalEntryCount, StringFormat={}{0:N0} entries}" Foreground="Gray" VerticalAlignment="Center" />
           </StackPanel>
+          <WrapPanel Margin="0,6,0,0">
+            <Button x:Name="InventoryButton" Content="All install files" Margin="0,0,8,4" />
+            <Button x:Name="ExportSelectedButton" Content="Export selected…" IsEnabled="{Binding CanExportSelected}" Margin="0,0,6,4" />
+            <Button x:Name="ExportArchiveButton" Content="Export archive…" IsEnabled="{Binding CanExportArchive}" Margin="0,0,6,4" />
+            <Button x:Name="ExportAllButton" Content="Export catalog…" IsEnabled="{Binding CanExportAll}" Margin="0,0,8,4" />
+            <CheckBox x:Name="ExportPngOption" Content="Include PNG" IsChecked="True" Margin="0,0,8,4" />
+            <CheckBox x:Name="ExportDdsOption" Content="Include DDS" Margin="0,0,8,4" />
+            <Button x:Name="CancelExportButton" Content="Cancel export" IsEnabled="{Binding IsExporting}" Margin="0,0,0,4" />
+          </WrapPanel>
         </StackPanel>
 
         <Grid Grid.Row="1" ColumnDefinitions="*,6,1.6*,6,1.4*">
-          <TreeView Grid.Column="0" x:Name="CatalogTree" ItemsSource="{Binding Roots}">
+          <TreeView Grid.Column="0" x:Name="ArchiveTree" ItemsSource="{Binding Browser.TreeRoots}">
             <TreeView.Styles>
               <Style Selector="TreeViewItem">
                 <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
               </Style>
             </TreeView.Styles>
             <TreeView.ItemTemplate>
-              <TreeDataTemplate ItemsSource="{Binding Children}" DataType="{x:Type vmv:CatalogTreeNode}">
+              <TreeDataTemplate ItemsSource="{Binding Children}" DataType="{x:Type vm:DirectoryNode}">
                 <StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="4">
                     <TextBlock Text="{Binding Name}" />
-                    <TextBlock Text="{Binding Summary}" Foreground="Gray" />
+                    <TextBlock Text="{Binding SizeText}" Foreground="Gray" />
                   </StackPanel>
-                  <!-- Grey rather than red. All four of the files that carry a note on the installed
-                       game preview as images, and a note reading "Header table offset N does not leave
-                       room for a 4-byte entry count" is true of the archive reader and not of anything
-                       the user did. -->
-                  <TextBlock Text="{Binding Note}" Foreground="Gray" TextWrapping="Wrap" Margin="0,2,0,0" />
+                  <TextBlock Text="{Binding ErrorMessage}" Foreground="IndianRed" TextWrapping="Wrap" Margin="0,2,0,0" />
                 </StackPanel>
               </TreeDataTemplate>
             </TreeView.ItemTemplate>
@@ -185,56 +190,22 @@
                         Background="#333333" ResizeDirection="Columns" ShowsPreview="False" />
 
           <Border Grid.Column="4" BorderBrush="Gray" BorderThickness="1,1,0,0" Margin="8,0,0,0" Padding="8">
-            <StackPanel>
-              <TextBlock Text="{Binding Preview.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-              <Border Background="#2E2E2E" Margin="0,6,0,6" MinHeight="220">
-                <ctl:PreviewImage Png="{Binding Preview.Png}" IsVisible="{Binding Preview.HasImage}" />
-              </Border>
-              <TextBlock Text="{Binding Preview.Message}" Foreground="Gray" TextWrapping="Wrap" />
-
-            </StackPanel>
-          </Border>
-        </Grid>
-
-        <TextBlock Grid.Row="2" Text="{Binding Status}" Margin="0,8,0,0" TextWrapping="Wrap" />
-      </Grid>
-    </TabItem>
-
-    <TabItem Header="Files">
-      <Grid RowDefinitions="Auto,*,Auto" Margin="8">
-        <StackPanel Grid.Row="0" Margin="0,0,0,8">
-          <DockPanel Margin="0,0,0,4">
-            <Button Content="Browse…" DockPanel.Dock="Right" x:Name="BrowseButton" />
-            <TextBlock Text="{Binding SelectedFolderLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-          </DockPanel>
-          <TextBlock x:Name="SubtitleLine" Text="{Binding Subtitle}" Foreground="Gray" TextTrimming="CharacterEllipsis" />
-        </StackPanel>
-
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,1.4*">
-          <TreeView Grid.Column="0"
-                    x:Name="ArchiveTree"
-                    ItemsSource="{Binding TreeRoots}">
-            <TreeView.Styles>
-              <Style Selector="TreeViewItem">
-                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-              </Style>
-            </TreeView.Styles>
-            <TreeView.ItemTemplate>
-              <TreeDataTemplate ItemsSource="{Binding Children}" DataType="{x:Type vm:DirectoryNode}">
-                <StackPanel>
-                  <StackPanel Orientation="Horizontal" Spacing="4">
-                    <TextBlock Text="{Binding Name}" />
-                    <TextBlock Text="{Binding SizeText}" Foreground="Gray" />
-                  </StackPanel>
-                  <TextBlock Text="{Binding ErrorMessage}" Foreground="IndianRed" TextWrapping="Wrap" Margin="0,2,0,0" />
-                </StackPanel>
-              </TreeDataTemplate>
-            </TreeView.ItemTemplate>
-          </TreeView>
-          <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                        Background="#333333" ResizeDirection="Columns" ShowsPreview="False" />
-          <Border Grid.Column="2" BorderBrush="Gray" BorderThickness="1,1,0,0" Margin="8,0,0,0" Padding="8">
-            <ContentControl Content="{Binding RightPane}" />
+            <TabControl>
+              <TabItem Header="Preview">
+                <Grid RowDefinitions="Auto,*,Auto">
+                  <TextBlock Grid.Row="0" Text="{Binding Preview.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <Border Grid.Row="1" Background="#2E2E2E" Margin="0,6" MinHeight="220">
+                    <ctl:SquarePreviewSurface>
+                      <ctl:PreviewImage Png="{Binding Preview.Png}" IsVisible="{Binding Preview.HasImage}" />
+                    </ctl:SquarePreviewSurface>
+                  </Border>
+                  <TextBlock Grid.Row="2" Text="{Binding Preview.Message}" Foreground="Gray" TextWrapping="Wrap" />
+                </Grid>
+              </TabItem>
+              <TabItem Header="Metadata"><TextBox Text="{Binding MetadataText}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" /></TabItem>
+              <TabItem Header="Hex"><TextBox Text="{Binding HexText}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" TextWrapping="NoWrap" /></TabItem>
+              <TabItem Header="Text"><TextBox Text="{Binding TextPreview}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" TextWrapping="Wrap" /></TabItem>
+            </TabControl>
           </Border>
         </Grid>
 

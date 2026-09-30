@@ -5,6 +5,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Gizmo86.Desktop.ViewModels;
+using Gizmo86.Core.Export;
 
 namespace Gizmo86.Desktop;
 
@@ -23,6 +24,7 @@ public partial class MainWindow : Window
     // what the XAML compiler looks for when it builds this window's resource, and without it the
     // build warns AVLN3001.
     private readonly string? _startupPath;
+    private string? _inventoryRoot;
 
     public MainWindow()
         : this(null)
@@ -34,7 +36,7 @@ public partial class MainWindow : Window
         _startupPath = startupPath;
         InitializeComponent();
         DataContext = _model;
-        BrowseButton.Click += async (_, _) => await BrowseAsync();
+        _catalog.Browser = _model;
 
         // TreeViewItem.ExpandedEvent bubbles up to the TreeView; the container's
         // DataContext is the DirectoryNode we want to lazy-load.
@@ -47,7 +49,15 @@ public partial class MainWindow : Window
 
         GameDataRoot.DataContext = _catalog;
         CatalogChooseButton.Click += async (_, _) => await ChooseDataFolderAsync();
-        CatalogTree.SelectionChanged += (_, _) => _ = OnCatalogNodeSelectedAsync();
+        InventoryButton.Click += (_, _) =>
+        {
+            if (_inventoryRoot is null) { _catalog.Status = "Choose a folder first."; return; }
+            new InventoryWindow(_inventoryRoot).Show(this);
+        };
+        ExportSelectedButton.Click += async (_, _) => await ExportCatalogAsync("selected");
+        ExportArchiveButton.Click += async (_, _) => await ExportCatalogAsync("archive");
+        ExportAllButton.Click += async (_, _) => await ExportCatalogAsync("all");
+        CancelExportButton.Click += (_, _) => _catalog.CancelExport();
 
         // Both middle panes select entries, and both have to: the details list and the thumbnail grid
         // are the same rows shown two ways, and choosing an entry in either one is what the preview
@@ -135,52 +145,24 @@ public partial class MainWindow : Window
     private static ScrollViewer? ScrollViewerOf(Control control) =>
         control.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
 
-    private async Task BrowseAsync()
-    {
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel?.StorageProvider is not { } storage)
-            return;
-
-        // The Click handler is async void, so anything thrown here escapes to the
-        // unhandled-exception path and can kill the app. A native picker can fail on any
-        // platform backend (no portal, COM/IFileDialog failure, IO, cancellation), so it
-        // gets its own catch; LoadFolderAsync keeps the tight file-system filter below.
-        IReadOnlyList<IStorageFolder> folders;
-        try
-        {
-            folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false, Title = "Choose a folder to browse" });
-        }
-        catch (Exception error)
-        {
-            _model.Status = error.Message;
-            return;
-        }
-
-        if (folders.Count == 0)
-            return;
-
-        try
-        {
-            await _model.LoadFolderAsync(folders[0].Path.LocalPath);
-        }
-        // ArgumentException covers a null/empty Path.LocalPath from a non-file-backed picker
-        // (Path.GetFullPath throws), matching the CLI's filter set so nothing escapes the
-        // async void Click handler into the unhandled-exception path.
-        catch (Exception error) when (error is ArgumentException or DirectoryNotFoundException or UnauthorizedAccessException)
-        {
-            _model.Status = error.Message;
-        }
-    }
-
     private async Task OnTreeSelectionChangedAsync()
     {
         if (ArchiveTree.SelectedItem is not DirectoryNode node)
             return;
 
-        // Runs on the UI thread (SelectionChanged); the VM offloads archive I/O to
-        // Task.Run internally and resumes on this context, so RightPane updates land
-        // on the UI thread without explicit marshalling.
-        await _model.OnNodeSelectedAsync(node);
+        if (node.IsFolder)
+        {
+            await _model.OnNodeSelectedAsync(node);
+            _catalog.Status = $"{node.FullPath} — select an archive or file to inspect it.";
+            return;
+        }
+
+        if (node.Name.EndsWith(".arc", StringComparison.OrdinalIgnoreCase))
+            await _catalog.SelectArchivePathAsync(node.FullPath);
+        else
+            await _catalog.SelectLooseFileAsync(node.FullPath);
+        _lastThumbnailRequest = null;
+        await RequestVisibleThumbnailsAsync(ScrollViewerOf(CatalogGrid));
     }
 
     private async Task ChooseDataFolderAsync()
@@ -194,7 +176,7 @@ public partial class MainWindow : Window
         IReadOnlyList<IStorageFolder> folders;
         try
         {
-            folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false, Title = "Choose the Pitfall game folder" });
+            folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { AllowMultiple = false, Title = "Choose a folder to browse" });
         }
         catch (Exception error)
         {
@@ -217,9 +199,9 @@ public partial class MainWindow : Window
     {
         try
         {
-            // Resolved by GameInstallScanner inside the model, so either the install root or the Game
-            // folder leads to the same data directory and the window shows which one it settled on.
+            await _model.LoadFolderAsync(path);
             await _catalog.LoadDataDirectoryAsync(path);
+            _inventoryRoot = Path.GetFullPath(path);
         }
         catch (Exception error) when (error is ArgumentException or DirectoryNotFoundException or UnauthorizedAccessException)
         {
@@ -230,19 +212,20 @@ public partial class MainWindow : Window
         await RequestVisibleThumbnailsAsync(ScrollViewerOf(CatalogGrid));
     }
 
-    private async Task OnCatalogNodeSelectedAsync()
+    private async Task ExportCatalogAsync(string scope)
     {
-        if (CatalogTree.SelectedItem is not CatalogTreeNode node)
-            return;
-
-        // The model offloads the per-entry probe and the decode to Task.Run and resumes on this
-        // context, so the tree, the list and the pane all update on the UI thread.
-        await _catalog.SelectNodeAsync(node);
-
-        // A different archive means a different set of rows behind the same band numbers, so the
-        // gate has to forget rather than treat an unchanged range as already asked for.
-        _lastThumbnailRequest = null;
-        await RequestVisibleThumbnailsAsync(ScrollViewerOf(CatalogGrid));
+        if (StorageProvider is not { } storage || _catalog.IsExporting) return;
+        try
+        {
+            var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            { AllowMultiple = false, Title = "Choose where to create a new export folder" });
+            if (folders.Count == 0) return;
+            string output = Path.Combine(folders[0].Path.LocalPath,
+                $"Gizmo86-export-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}");
+            await _catalog.ExportAsync(output, new ExportOptions(ExportPngOption.IsChecked == true,
+                ExportDdsOption.IsChecked == true), scope);
+        }
+        catch (Exception error) { _catalog.Status = $"Export failed: {error.Message}"; }
     }
 
     private async Task OnCatalogEntrySelectedAsync()

@@ -115,6 +115,69 @@ public sealed class CatalogViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task SearchFiltersBothDetailsAndThumbnailBandsWithoutLosingRows()
+    {
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        vm.SearchText = "THIRD";
+        Assert.Equal("tex_third", Assert.Single(vm.Entries).Name);
+        Assert.Equal("tex_third", Assert.Single(vm.ThumbnailBands.SelectMany(b => b.Cells)).Name);
+        Assert.Equal("1 / 3 in this archive", vm.FilterSummary);
+        vm.SearchText = "no match";
+        Assert.Empty(vm.Entries);
+        Assert.Empty(vm.ThumbnailBands);
+        vm.SearchText = "";
+        Assert.Equal(3, vm.Entries.Count);
+    }
+
+    [Fact]
+    public async Task SearchHidingSelectedAssetClearsInspectionAndExportSelection()
+    {
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        await vm.SelectEntryAsync(vm.Entries[0]);
+        Assert.True(vm.CanExportSelected);
+        vm.SearchText = "third";
+        Assert.False(vm.CanExportSelected);
+        Assert.Empty(vm.HexText);
+        Assert.False(vm.Preview.HasSelection);
+    }
+
+    [Fact]
+    public async Task UnsupportedAssetsStillHaveMetadataHashAndHex()
+    {
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        await vm.SelectNodeAsync(Leaf(vm, "scripts.arc"));
+        await vm.SelectEntryAsync(Assert.Single(vm.Entries));
+        Assert.Contains("m01a_ambi_sound", vm.MetadataText);
+        Assert.Contains("SHA-256:", vm.MetadataText);
+        Assert.Contains("04 00 00 00", vm.HexText);
+        Assert.Contains("Binary or unknown encoding", vm.TextPreview);
+        Assert.True(vm.CanExportSelected);
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        Assert.False(vm.CanExportSelected);
+        Assert.Empty(vm.HexText);
+    }
+
+    [Fact]
+    public async Task DesktopSelectedExportUsesOriginalIdentityAndSafeBackend()
+    {
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        await vm.SelectEntryAsync(vm.Entries[0]);
+        string output = Path.Combine(_root, "desktop-export");
+        await vm.ExportAsync(output, new Gizmo86.Core.Export.ExportOptions(true, false), "selected");
+        Assert.True(File.Exists(Path.Combine(output, "Textures", "tex_ok")));
+        Assert.True(File.Exists(Path.Combine(output, "Textures", "tex_ok.png")));
+        Assert.False(File.Exists(Path.Combine(output, "Textures", "tex_cut")));
+        Assert.False(vm.IsExporting);
+    }
+
+    [Fact]
     public async Task SelectingAnArchiveListsItsEntriesWithTheFormatsTheirOwnBytesProbedAs()
     {
         using var vm = new CatalogViewModel();
@@ -256,10 +319,10 @@ public sealed class CatalogViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task AFormatNoProviderClaimsIsReportedWithoutTheEntryBeingReadAtAll()
+    public async Task AFormatNoProviderClaimsIsInspectedWithoutInvokingTheDecoder()
     {
         // Two things at once: the script entry really is Unsupported, and it got there without a
-        // decode - the model asks CanPreview first, so a payload it cannot render is never read.
+        // decode. Inspection streams the payload for metadata/hex, but the image decoder is not called.
         var provider = new RecordingProvider();
         using var vm = new CatalogViewModel(providerFactory: _ => provider);
         await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);

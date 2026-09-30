@@ -53,12 +53,49 @@ public sealed class AssetExporterTests : IDisposable
     }
 
     [Fact]
+    public void ExistingDestinationIsNeverOverwritten()
+    {
+        Directory.CreateDirectory(_out);
+        string sentinel = Path.Combine(_out, "keep.txt");
+        File.WriteAllText(sentinel, "original");
+        Assert.Throws<IOException>(() => AssetExporter.Export(_data, _out, new(false, false), cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("original", File.ReadAllText(sentinel));
+        Assert.Single(Directory.EnumerateFiles(_out));
+    }
+
+    [Fact]
+    public void CancellationDuringExportLeavesNoPublishedOrStagedFiles()
+    {
+        using var cancellation = new CancellationTokenSource();
+        Assert.Throws<OperationCanceledException>(() => AssetExporter.Export(_data, _out, new(false, false),
+            cancellationToken: cancellation.Token,
+            progress: update => { if (update.Completed == 1) cancellation.Cancel(); }));
+        Assert.False(Directory.Exists(_out));
+        Assert.Empty(Directory.EnumerateDirectories(_root, ".gizmo-export-*"));
+    }
+
+    [Fact]
+    public void MissingEntryDoesNotPublishPartialExport()
+    {
+        Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out, new(false, false), "Textures", "missing", cancellationToken: TestContext.Current.CancellationToken));
+        Assert.False(Directory.Exists(_out));
+        Assert.Empty(Directory.EnumerateDirectories(_root, ".gizmo-export-*"));
+    }
+
+    [Fact]
+    public void ExportCannotWriteIntoSourceData()
+    {
+        Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, Path.Combine(_data, "export"), new(false, false), cancellationToken: TestContext.Current.CancellationToken));
+        Assert.False(Directory.Exists(Path.Combine(_data, "export")));
+    }
+
+    [Fact]
     public void RawExportWritesMirrorLayoutAndRecordsSha()
     {
         // Scoped to Textures: the fixture writes two archives, so an unfiltered run yields a
         // Fonts artifact too and Assert.Single would see two.
         var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false),
-            category: "Textures");
+            category: "Textures", cancellationToken: TestContext.Current.CancellationToken);
         var artifact = Assert.Single(artifacts);
         Assert.Equal(ExportConversions.FormatRaw, artifact.Format);
         Assert.Equal("Textures/quickclaw_body", artifact.RelativePath);
@@ -78,7 +115,7 @@ public sealed class AssetExporterTests : IDisposable
         // Textures so the single artifact really is the textures one - alphabetically
         // fonts.arc sorts first, so an unfiltered run would put Fonts at index 0.
         var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false),
-            category: "Textures");
+            category: "Textures", cancellationToken: TestContext.Current.CancellationToken);
         Assert.All(artifacts, a => Assert.Contains(a.EntryName, a.RelativePath));
         Assert.Equal("Textures", artifacts[0].Category);
     }
@@ -89,7 +126,7 @@ public sealed class AssetExporterTests : IDisposable
         WriteArchive("characte.arc", ("Head", byte2(1), 1u), ("head", byte2(2), 2u));
         // "characte" is the eight-character archive stem, not the category: AssetCategory
         // maps characte.arc to "Characters", so this filter only matches on the stem.
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false), category: "characte");
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false), category: "characte", cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(2, artifacts.Count);
         Assert.Equal(2, artifacts.Select(a => a.RelativePath).Distinct(StringComparer.Ordinal).Count());
         string dir = Path.Combine(_out, "Characters");
@@ -105,7 +142,7 @@ public sealed class AssetExporterTests : IDisposable
     [Fact]
     public void PngExportMatchesTheDecodedTexturePixels()
     {
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, false));
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, false), cancellationToken: TestContext.Current.CancellationToken);
         var png = artifacts.Single(a => a.Format == ExportConversions.FormatPng);
         Assert.Equal("Textures/quickclaw_body.png", png.RelativePath);
         Assert.Equal(ExportConversions.Raster, png.Conversion);
@@ -121,7 +158,7 @@ public sealed class AssetExporterTests : IDisposable
         // The tool writes raw, PNG and DDS only. A format creeping back in would show up
         // here as a fourth value, which is the point: this is a guard on the shape of the
         // output, not on any particular encoder.
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, WriteDds: true), category: "Textures");
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, WriteDds: true), category: "Textures", cancellationToken: TestContext.Current.CancellationToken);
 
         var formats = artifacts.Select(a => a.Format).Distinct().OrderBy(f => f, StringComparer.Ordinal).ToList();
         Assert.Equal(new[] { ExportConversions.FormatDds, ExportConversions.FormatPng, ExportConversions.FormatRaw }, formats);
@@ -154,7 +191,7 @@ public sealed class AssetExporterTests : IDisposable
     public void NonTextureEntriesSkipDecodedButStillExportRaw()
     {
         var notes = new List<string>();
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, false), category: "fonts", note: notes.Add);
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, false), category: "fonts", note: notes.Add, cancellationToken: TestContext.Current.CancellationToken);
         var raw = Assert.Single(artifacts);
         Assert.Equal(ExportConversions.FormatRaw, raw.Format);
         Assert.Contains(notes, n => n.Contains("SKIP decode"));
@@ -163,18 +200,18 @@ public sealed class AssetExporterTests : IDisposable
     [Fact]
     public void ManifestIsWrittenUnlessDisabled()
     {
-        AssetExporter.Export(_data, _out, new ExportOptions(false, false));
+        AssetExporter.Export(_data, _out, new ExportOptions(false, false), cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(File.Exists(Path.Combine(_out, "manifest.json")));
 
         string other = Path.Combine(_root, "out2");
-        AssetExporter.Export(_data, other, new ExportOptions(false, false, WriteManifest: false));
+        AssetExporter.Export(_data, other, new ExportOptions(false, false, WriteManifest: false), cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(File.Exists(Path.Combine(other, "manifest.json")));
     }
 
     [Fact]
     public void EntryNameFilterRequiresTheEntryToExist()
     {
-        Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out, new ExportOptions(false, false), category: "Textures", entryName: "missing"));
+        Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out, new ExportOptions(false, false), category: "Textures", entryName: "missing", cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -182,7 +219,7 @@ public sealed class AssetExporterTests : IDisposable
     {
         // The entry name is matched inside a category directory, so a bare entry filter has no
         // directory to search. Refused before the catalog is read, so nothing is written.
-        Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out, new ExportOptions(false, false), entryName: "quickclaw_body"));
+        Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out, new ExportOptions(false, false), entryName: "quickclaw_body", cancellationToken: TestContext.Current.CancellationToken));
         Assert.False(Directory.Exists(_out));
     }
 
@@ -190,7 +227,7 @@ public sealed class AssetExporterTests : IDisposable
     public void DdsExportWritesDdsArtifactForDxtTexture()
     {
         var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, WriteDds: true),
-            category: "Textures");
+            category: "Textures", cancellationToken: TestContext.Current.CancellationToken);
         var dds = Assert.Single(artifacts, a => a.Format == ExportConversions.FormatDds);
         Assert.Equal(ExportConversions.Dds, dds.Conversion);
         Assert.Equal("Textures/quickclaw_body.dds", dds.RelativePath);
@@ -218,7 +255,7 @@ public sealed class AssetExporterTests : IDisposable
         // "probe" is neither a canonical category nor an archive file name; it matches the stem,
         // the same third clause the "characte" test above pins.
         var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, WriteDds: true),
-            category: "probe", note: notes.Add);
+            category: "probe", note: notes.Add, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(2, artifacts.Count);   // raw only: neither probe produced a .dds
         Assert.All(artifacts, a => Assert.Equal(ExportConversions.FormatRaw, a.Format));
         Assert.Contains(notes, n => n.Contains("SKIP dds probe/rgba_probe") && n.Contains("Rgba32") && n.Contains("PNG only"));
@@ -235,7 +272,7 @@ public sealed class AssetExporterTests : IDisposable
             TxflBytes(new TxflHeader("badbody", TxflPixelFormat.Dxt1, 8, 8, 0, 0, 0), new byte[] { 0xAA }), 1u));
         var notes = new List<string>();
         var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, WriteDds: true),
-            category: "badbody", note: notes.Add);
+            category: "badbody", note: notes.Add, cancellationToken: TestContext.Current.CancellationToken);
         var raw = Assert.Single(artifacts);   // the run finished: raw only, no .dds half-written
         Assert.Equal(ExportConversions.FormatRaw, raw.Format);
         Assert.Equal("badbody/badbody", raw.RelativePath);
@@ -251,7 +288,7 @@ public sealed class AssetExporterTests : IDisposable
         string empty = EmptyCategory;
 
         var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false),
-            category: empty);
+            category: empty, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Empty(artifacts);
         Assert.True(Directory.Exists(Path.Combine(_out, empty)));
@@ -266,7 +303,7 @@ public sealed class AssetExporterTests : IDisposable
         // read and the expectation is a second scan of the same one.
         WriteTheFourNonArchiveImages();
         var error = Assert.Throws<ArgumentException>(() => AssetExporter.Export(_data, _out,
-            new ExportOptions(false, false), category: "nosuchcategory"));
+            new ExportOptions(false, false), category: "nosuchcategory", cancellationToken: TestContext.Current.CancellationToken));
 
         // The whole list, not a prefix of it: this is the sentence a user reads to learn what the
         // tool can export, so an archive that was dropped from it is a category they cannot name.
@@ -292,7 +329,7 @@ public sealed class AssetExporterTests : IDisposable
         string empty = EmptyCategory;
         Assert.False(Directory.Exists(Path.Combine(_out, empty)));
 
-        AssetExporter.Export(_data, _out, new ExportOptions(false, false));
+        AssetExporter.Export(_data, _out, new ExportOptions(false, false), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(Directory.Exists(Path.Combine(_out, empty)));
     }
@@ -309,7 +346,7 @@ public sealed class AssetExporterTests : IDisposable
         File.WriteAllBytes(Path.Combine(junk, "junk.arc"), [0x01, 0x02, 0x03, 0x04, 0x05]);
 
         var error = Assert.Throws<ArgumentException>(() =>
-            AssetExporter.Export(junk, junkOut, new ExportOptions(false, false)));
+            AssetExporter.Export(junk, junkOut, new ExportOptions(false, false), cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Contains("No readable archives were found", error.Message);
         Assert.False(Directory.Exists(junkOut));
@@ -326,7 +363,7 @@ public sealed class AssetExporterTests : IDisposable
         // different format and the point of the test is that neither format is lost.
         WriteTheFourNonArchiveImages();
 
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false));
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false), cancellationToken: TestContext.Current.CancellationToken);
 
         // Ordinal, so "Splash.arc" sorts ahead of the three lower-case names.
         Assert.Equal(["Splash.arc", "brush.arc", "damp.arc", "fade.arc"],
@@ -346,7 +383,7 @@ public sealed class AssetExporterTests : IDisposable
         var notes = new List<string>();
 
         var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, WriteDds: true),
-            category: "Images", note: notes.Add);
+            category: "Images", note: notes.Add, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Empty(notes);
         Assert.Equal(4, artifacts.Count);
@@ -379,7 +416,7 @@ public sealed class AssetExporterTests : IDisposable
         WriteTheFourNonArchiveImages();
 
         var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false),
-            category: "Images");
+            category: "Images", cancellationToken: TestContext.Current.CancellationToken);
 
         foreach (var artifact in artifacts)
         {
@@ -407,7 +444,7 @@ public sealed class AssetExporterTests : IDisposable
         // losing it: a whole-game export that quietly claims to have preserved everything.
         WriteNonArchive("junk.arc", [0x01, 0x02, 0x03, 0x04, 0x05]);
 
-        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false));
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(false, false), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain(artifacts, a => a.Archive == "junk.arc");
         Assert.Equal(2, artifacts.Count);   // the fixture's two archives, one entry each

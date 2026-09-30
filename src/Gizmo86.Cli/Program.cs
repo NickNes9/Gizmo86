@@ -10,6 +10,9 @@ using Gizmo86.Core.Packages;
 using Gizmo86.Core.Textures;
 using Gizmo86.Core.Textures.Encoding;
 
+if (args.Length >= 2 && args[0].Equals("inventory", StringComparison.OrdinalIgnoreCase))
+    return InventoryCommand(args.Skip(1).ToArray());
+
 if (args.Length == 2 && string.Equals(args[0], "scan", StringComparison.OrdinalIgnoreCase))
     return Scan(args[1]);
 
@@ -146,6 +149,7 @@ Console.Error.WriteLine("  gizmo86 package build <out.TNT> --game <dir> --recipe
 Console.Error.WriteLine("  gizmo86 package inspect <file.TNT>");
 Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds] [--no-manifest] [--dry-run] [--search <text>]");
 Console.Error.WriteLine("  gizmo86 verify <game-dir> --out <dir>");
+Console.Error.WriteLine("  gizmo86 inventory <install> [--search text | --inspect exact-id | --out new-directory | --verify existing-export | --json output.json]");
 return 2;
 
 int Scan(string path)
@@ -1293,23 +1297,12 @@ int ExportCommand(string[] args)
     }
 }
 
-// Exports the whole game and then checks the export against the install, file by file, so "the
-// export preserved the game" is a checked fact rather than a claim. The two steps are separate
-// calls because the comparison is the interesting half: it re-reads both sides and compares SHA-256,
-// so it can report a difference this run's own export would never notice.
+// Verify an existing export without changing it. Re-exporting here would hide corruption.
 int VerifyPreservation(string source, string outDirectory)
 {
     try
     {
         string dataDirectory = GameInstallScanner.ResolveDataDirectory(source);
-
-        // Raw only, and with the manifest, because those are exactly what the comparison needs. A
-        // decoded artifact is a derivative of a game file rather than the game file, so asking a
-        // verifier to treat one as the game file would be asking the wrong question; and the
-        // manifest is what says which file on disk answers for which asset, which the mirror layout
-        // alone cannot say because an entry name is not its own identity.
-        AssetExporter.Export(dataDirectory, outDirectory, new ExportOptions(WritePng: false, WriteDds: false),
-            note: message => Console.WriteLine($"  {message}"));
 
         // Every difference is printed as it is found rather than collected and summarised, because
         // a whole-game comparison is a long run and a user should not wait a minute to learn that
@@ -1331,4 +1324,68 @@ int VerifyPreservation(string source, string outDirectory)
         Console.Error.WriteLine($"{source}: {error.Message}");
         return 1;
     }
+}
+
+int InventoryCommand(string[] input)
+{
+    try
+    {
+        if (input.Length != 1 && input.Length != 3) throw new ArgumentException("inventory <install> [--search text | --inspect exact-id | --out new-directory | --verify existing-export | --json output.json]");
+        string? option = input.Length == 3 ? input[1] : null;
+        if (option is not null && option is not ("--search" or "--inspect" or "--out" or "--verify" or "--json")) throw new ArgumentException("Unknown inventory option.");
+        using var cancel = new CancellationTokenSource();
+        ConsoleCancelEventHandler handler = (_, e) => { e.Cancel = true; cancel.Cancel(); };
+        Console.CancelKeyPress += handler;
+        try
+        {
+            int files = 0;
+            var inventory = InstallInventoryReader.Read(input[0], cancel.Token, _ => { if (++files % 250 == 0) Console.Error.WriteLine($"inventory: {files} physical files read"); });
+            if (option == "--json")
+            {
+                InstallRawExporter.SaveInventory(inventory, input[2]);
+            }
+            else if (option == "--out")
+            {
+                int count = 0;
+                InstallRawExporter.Export(inventory, input[2], cancel.Token, _ => { if (++count % 1000 == 0) Console.Error.WriteLine($"export: {count}/{inventory.Items.Count}"); });
+            }
+            else if (option == "--verify")
+            {
+                var stored = JsonSerializer.Deserialize<InstallInventory>(File.ReadAllText(Path.Combine(input[2], "inventory.json"))) ?? throw new InvalidDataException("Missing inventory.");
+                int differences = 0;
+                var old = stored.Items.ToDictionary(x => x.Id, StringComparer.Ordinal);
+                foreach (var item in inventory.Items)
+                {
+                    cancel.Token.ThrowIfCancellationRequested();
+                    if (!old.Remove(item.Id, out var prior) || prior.Sha256 != item.Sha256 || prior.Length != item.Length) { Console.WriteLine($"SOURCE DIFFERENCE {item.Id}"); differences++; }
+                    string path = Path.Combine(input[2], InstallRawExporter.OutputPath(item));
+                    if (!File.Exists(path)) { Console.WriteLine($"MISSING {item.Id}"); differences++; continue; }
+                    using var payload = File.OpenRead(path);
+                    string hash = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+                    if (hash != item.Sha256) { Console.WriteLine($"MISMATCH {item.Id}"); differences++; }
+                }
+                differences += old.Count;
+                var expected = inventory.Items.Select(InstallRawExporter.OutputPath).ToHashSet(StringComparer.Ordinal);
+                foreach (string folder in new[] { "files", "payloads" })
+                    if (Directory.Exists(Path.Combine(input[2], folder)))
+                        differences += Directory.EnumerateFiles(Path.Combine(input[2], folder), "*", SearchOption.AllDirectories).Count(x => !expected.Contains(Path.GetRelativePath(input[2], x)));
+                Console.WriteLine($"{inventory.Items.Count} payloads checked; {differences} differences");
+                return differences == 0 ? 0 : 1;
+            }
+            else if (option == "--inspect")
+            {
+                var item = inventory.Items.SingleOrDefault(x => x.Id == input[2]) ?? throw new ArgumentException("Inventory ID not found.");
+                var inspection = InstallInventoryReader.Inspect(inventory, item, cancel.Token);
+                Console.WriteLine($"{item.Id} | {item.Format} | {item.Coverage}\n{item.Detail}\nSHA256: {inspection.Sha256}\n{inspection.Text}\n{inspection.Hex}");
+            }
+            else if (option == "--search")
+                foreach (var item in inventory.Search(input[2])) Console.WriteLine($"{item.Id} | {item.Format} | {item.Coverage} | {item.Length}");
+            Console.WriteLine($"{inventory.Items.Count(x => x.Depth == 0)} physical files; {inventory.Items.Count(x => x.Depth > 0)} contained assets; {inventory.Items.Count(x => x.Coverage == "raw-only/unresolved")} unresolved/raw-only");
+            return 0;
+        }
+        finally { Console.CancelKeyPress -= handler; }
+    }
+    catch (OperationCanceledException) { Console.Error.WriteLine("Cancelled; unfinished export removed."); return 130; }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or JsonException)
+    { Console.Error.WriteLine(e.Message); return 1; }
 }

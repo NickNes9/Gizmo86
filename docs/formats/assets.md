@@ -139,9 +139,11 @@ original census and is now fully accounted for.
 
 ### Model and level geometry
 
-Two independent third-party Blender importers in the collection agree on the
-layout, which is what makes it trustworthy — each was written separately and they
-corroborate each other.
+The collection contains Blender importers with overlapping geometry hypotheses.
+Agreement is a useful lead, not proof of independence or a complete format.
+The 2026-09-30 review found the two latest Q model importers are near duplicates;
+see [collection research](../COLLECTION-RESEARCH.md). Treat the following layout
+as a hypothesis until bounded structural parsing and representative parity checks establish it.
 
 A geometry chunk is:
 

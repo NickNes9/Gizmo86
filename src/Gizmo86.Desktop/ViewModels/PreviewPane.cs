@@ -141,7 +141,7 @@ public sealed class PreviewPane : INotifyPropertyChanged
                 break;
             case PreviewResultKind.Unsupported:
                 Title = "No preview available";
-                Message = $"No preview provider in this build claims {format.Name}, so there is nothing to draw. The entry is listed and its bytes are untouched.";
+                Message = $"No preview provider in this build claims {format.Name}, so it cannot be displayed yet. You can inspect metadata/hex or export its original bytes.";
                 break;
             case PreviewResultKind.Undecodable:
                 // Named as this build's limit rather than as a fault in the file, because

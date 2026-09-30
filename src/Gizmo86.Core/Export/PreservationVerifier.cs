@@ -56,8 +56,8 @@ public sealed record PreservationReport(
 //
 // It does not export. It compares an export that has already been written, which is what makes it
 // able to report a tampered, truncated or incomplete one: a verifier that produced the export it
-// then checked could only ever confirm itself. The `gizmo86 verify` verb exports and then calls
-// this, and so does every test that needs a broken export to exist first.
+// then checked could only ever confirm itself. The `gizmo86 verify` verb calls this on an existing export. Tests create their
+// exports separately before checking or deliberately corrupting them.
 //
 // The comparison is by SHA-256 of two independently read files, and never by an artifact's
 // storedCrc. That column has two meanings and only one of them is a checksum: on an archive-entry

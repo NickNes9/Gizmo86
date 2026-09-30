@@ -1,0 +1,39 @@
+# PC external media: GEB, DEE and SMO
+
+Verified 2026-09-30 against `D:/Games/Pitfall - TLE/Game/data`. The install contains `.geb`, `.dee` and `.smo`; no `.gbd` or `.sml` files were found by the complete inventory.
+
+## GEB: ordinary RIFF/WAVE PCM
+
+All 2,061 installed `Geb/*.geb` files open with Python 3.12's WAV reader. They begin `RIFF`, followed by a little-endian chunk length and `WAVE`. Formats observed:
+
+| Count | Channels | Rate | Bits |
+|---:|---:|---:|---:|
+| 1,840 | 1 | 16,000 Hz | 16 |
+| 159 | 1 | 11,025 Hz | 16 |
+| 28 | 1 | 22,050 Hz | 16 |
+| 30 | 1 | 44,100 Hz | 16 |
+| 2 | 2 | 44,100 Hz | 16 |
+| 2 | 1 | 22,050 Hz | 8 |
+
+Three files have a declared RIFF length that does not equal physical length: `067a7436`, `73349c06`, `9a573933`. Do not trim, repair or normalize the originals during raw export. Header identification is distinct from full decoder validation. Standard WAV export can copy original bytes with a `.wav` extension in Stage 3, subject to these container checks; no game files need renaming.
+
+The collection's `PC/WAV` contains 2,061 matching filename stems. Six reference WAVs are zero bytes (`135e11fb`, `9d21d8da`, `b26a4754`, `cdcdcdcd`, `f43cf1ac`, `ffffffff`). For the other 2,055, the PCM parameters match and the reference PCM is an exact, shorter prefix of the installed file's declared PCM payload. Missing byte counts vary; the cause and whether omitted tails are meaningful remain unresolved. These exports are not byte-preservation references.
+
+## DEE and SMO: Bink 1 media
+
+All 68 `Dee/*.dee` and six `smo/*.smo` files begin `BIKi` and were identified by the installed FFprobe as Bink media with Bink video and Bink DCT audio. DEE video dimensions are 4x4 in all 68 files, consistent with an audio-focused stream carried in a video container; this role is an inference, not a demonstrated cue relationship. SMO contains four 640x480 and two 512x448 movies.
+
+Representative metadata: `Dee/0009ab59.dee` has 45.4 seconds, 4x4 video at 15 fps and stereo 44,000 Hz audio. `smo/001.smo` has 10.777444 seconds, 640x480 video at 29.97 fps and stereo 44,100 Hz audio. Both decoded through FFmpeg to a null sink without reported errors. That is representative decode evidence, not playback or parity validation for all files.
+
+
+The Bink frame-rate display calculates numerator ÷ denominator and formats it with a dot decimal separator (`29.97 fps` for `2997/100`), rather than showing the numerator as if it were a frame rate. The media remains unconverted.
+
+The app now recognizes plausible Bink 1 headers, including frame count, dimensions, rational frame rate and audio-track count. It does not ship FFmpeg or implement Bink playback. Preserve the original extensions in raw exports; usable movie/audio conversion and playback belong to Stage 3.
+
+## Sources and repeatable evidence
+
+- Installed bytes and full per-file probes: `artifacts/research/stage2-external-media.json` (ignored by git).
+- Python WAV verification uses the standard library [wave reader](https://docs.python.org/3.12/library/wave.html).
+- Bink header fields and recognition bounds checked against [FFmpeg's Bink demuxer](https://raw.githubusercontent.com/FFmpeg/FFmpeg/master/libavformat/bink.c).
+- Example commands: `ffprobe -v error -show_streams -show_format -of json <file>` and `ffmpeg -v error -xerror -i <file> -f null -`.
+- Probe/comparison recipes are saved under `scripts/research/`. They read source and references and write JSON in their working directory.

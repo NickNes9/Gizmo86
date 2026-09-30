@@ -92,6 +92,9 @@ public static class AssetFormatDetector
         if (leadBytes.Length >= PngSignature.Length && leadBytes[..PngSignature.Length].SequenceEqual(PngSignature))
             return new AssetFormat(AssetKind.Image, "PNG image", null);
 
+        if (InspectBink(leadBytes) is { } bink)
+            return bink;
+
         if (LooksLikeWav(leadBytes))
             return InspectWav(leadBytes);
 
@@ -144,6 +147,24 @@ public static class AssetFormatDetector
         // a format it is not would be the guess the rules above exist to avoid. Whichever rule
         // saw the file first owns the reason; anything a later rule recognised supersedes it.
         return new AssetFormat(AssetKind.Unknown, "data", notABitmap ?? notATarga);
+    }
+
+    // Header-only classification, not playback. Matches FFmpeg's Bink 1 probe fields.
+    // Live PC Dee/*.dee and smo/*.smo use BIKi; see docs/formats/external-media.md.
+    private static AssetFormat? InspectBink(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < 44 || !bytes[..3].SequenceEqual("BIK"u8) ||
+            bytes[3] is not ((byte)'b' or (byte)'f' or (byte)'g' or (byte)'h' or (byte)'i' or (byte)'k')) return null;
+        uint frames = BinaryPrimitives.ReadUInt32LittleEndian(bytes[8..]);
+        uint width = BinaryPrimitives.ReadUInt32LittleEndian(bytes[20..]);
+        uint height = BinaryPrimitives.ReadUInt32LittleEndian(bytes[24..]);
+        uint numerator = BinaryPrimitives.ReadUInt32LittleEndian(bytes[28..]);
+        uint denominator = BinaryPrimitives.ReadUInt32LittleEndian(bytes[32..]);
+        uint tracks = BinaryPrimitives.ReadUInt32LittleEndian(bytes[40..]);
+        if (frames is 0 or > 1_000_000 || width is 0 or > 7680 || height is 0 or > 4800 ||
+            numerator == 0 || denominator == 0 || tracks > 256) return null;
+        string frameRate = ((double)numerator / denominator).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        return new AssetFormat(AssetKind.Video, "Bink media", $"{width}x{height} · {frames} frames · {frameRate} fps · {tracks} audio track(s). Header identified; playback not implemented.");
     }
 
     // brush.arc and Splash.arc are 24-bit BI_RGB bitmaps the game keeps behind .arc names, read

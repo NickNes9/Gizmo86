@@ -32,7 +32,7 @@ public sealed class GameDataCatalogTests : IDisposable
     {
         var discoveries = GameDataCatalog.Discover(_data);
 
-        var textures = Assert.Single(discoveries.Where(d => d.Archive == "textures.arc"));
+        var textures = Assert.Single(discoveries, d => d.Archive == "textures.arc");
         Assert.Equal("Textures", textures.Category);
         Assert.Null(textures.Note);
         var entry = Assert.Single(textures.Entries);

@@ -44,7 +44,7 @@ public sealed class LiveExportTests
         try
         {
             var artifacts = AssetExporter.Export(dataDirectory, outDirectory,
-                new ExportOptions(WritePng: true, false), category: "Textures");
+                new ExportOptions(WritePng: true, false), category: "Textures", cancellationToken: TestContext.Current.CancellationToken);
 
             int raw = artifacts.Count(a => a.Format == ExportConversions.FormatRaw);
             int png = artifacts.Count(a => a.Format == ExportConversions.FormatPng);
@@ -89,7 +89,7 @@ public sealed class LiveExportTests
         try
         {
             var artifacts = AssetExporter.Export(dataDirectory, outDirectory,
-                new ExportOptions(WritePng: false, WriteDds: false), category: AssetCategory.ImagesCategory);
+                new ExportOptions(WritePng: false, WriteDds: false), category: AssetCategory.ImagesCategory, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(images.Length, artifacts.Count);
             Assert.All(artifacts, a => Assert.Equal(ExportConversions.FormatRaw, a.Format));

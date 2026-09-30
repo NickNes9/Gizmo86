@@ -2,26 +2,29 @@
 
 Pitfall - The Lost Expedition Toolkit
 
-Cross-platform desktop project for exploring and eventually modding the PC edition of *Pitfall: The Lost Expedition*.
+Windows desktop release, with a portable core, for exploring and eventually modding the PC edition of *Pitfall: The Lost Expedition*.
 
 ## Current state
 
-The scanner fingerprints a selected PC game installation and lists its `.arc` files without changing them. A read-only archive reader parses the entry table of a `.arc` container, streams single entries, and extracts whole archives (`arc extract`); it is verified against the installed game and an extracted reference tree. A `TXFL` texture codec decodes all four PC formats, exports each one to an 8-bit RGBA PNG (`texture export`, BCL-only, no image library) or an ASCII P3 PPM, and is verified against the loose texture tree's 1,703 `TXFL` files and pixel-parity against the reference converter's PNG. DXT1 encode is verified for round-trip stability and header identity. A CLI and an Avalonia desktop browser use the same core library: pick any folder, browse a recursive file tree, and open an `.arc` to list every entry with its actual name, size, offset, CRC, and a content-sniffed format (TXFL, PNG, or data). A second tab, **Game Data**, reads a game `data` folder as a category/archive tree and previews the entries a provider can render — on the installed PC game, the 1,703 `TXFL` textures and the four images the game keeps behind `.arc` names. Both tabs are read-only; the game install is not required to browse. `.TNT` is an app-managed mod package: the container, its manifest, a deterministic build and a strict validating reader are implemented, but nothing installs a package, no mod has been applied to a game yet, and the game is not known to read `.TNT` at all. Texture replacement is not accepted yet because the repeatable in-game check on a disposable copy has not run. Reading the game's archives is proven lossless end to end: a whole-game export is every asset the game keeps in its sixteen `.arc` containers — 16,322 entries plus the four files the game keeps behind `.arc` names, 16,326 in all — and `verify` re-reads both sides and compares SHA-256 on every one, with codecs for all four of those files round-tripping byte-exactly. That guarantee covers those files only: `Game\data` also holds 2,137 further files (`.geb` model streams under `Geb\`, `.dee`, `.smo`, `index.ind`, an `.ico` — 338 MB) that are neither exported nor verified, because this repository does not read those containers yet. This project's current focus is reading and exporting the game's assets, not repacking them.
+Stage 1 is a Windows x64 browser and exporter. Choose the installed game folder or its `Game/data` folder to browse 16 ARC containers and four standalone images. Texture previews cover the four supported PC TXFL formats. Other archive assets can be inspected and exported as original bytes; decoded model, animation, audio and video viewers are future stages.
 
-The installed game used for initial research is `D:\Games\Pitfall - TLE`. Game assets are not stored in this repository.
+The desktop now includes archive search, selected/archive/catalog export, optional PNG/DDS, progress/cancellation, and Preview/Metadata/Hex/Text tabs. SHA-256 covers the complete selected payload; hex and genuine UTF-8 text show a bounded 4 KiB prefix. Export creates a fresh folder and stages its content before publishing. Existing output files are never overwritten by the catalog exporter.
 
-## The Game Data tab
+Catalog export covers 16,322 ARC entries plus four standalone images (16,326 source assets). Earlier inventory identified 2,137 other data files (`.geb`, `.dee`, `.smo`, `index.ind`, `.ico`) outside this coverage. Their roles must be established by format evidence rather than inferred from extensions.
 
-`Gizmo86.Desktop` opens two tabs. **Files** is the folder browser: any folder, a
-recursive tree, and an `.arc` opened to list its entries. **Game Data** is the
-catalog: point it at the game's `data` folder, and it lists what is there by
-category and archive on the left, the selected archive's entries in the middle —
-as a details list of name, format, size and offset, or as a thumbnail grid
-behind a toggle — and a preview of the selected entry on the right. The window
-shows the `…\Game\data` path it resolved to, so the pick is never ambiguous.
-Everything it does is read-only, and nothing it lists is modified. Entry search,
-the Metadata and Hex detail tabs and an on-disk thumbnail cache are not built
-yet.
+`.TNT` build/read code exists, but there is no installer or accepted in-game replacement workflow. The installed game remains untouched. V1 prioritizes complete reading, linked previews and usable exports, including 3D/animation. Texture editing and other modding move to V2 or later; modern graphics settings are a separate deferred milestone. See [the roadmap](docs/ROADMAP.md) and [collection research](docs/COLLECTION-RESEARCH.md). Stage 1 evidence and before/after findings are in [the report](docs/STAGE1-REPORT.md).
+
+### Run the Windows release
+
+Open `artifacts/publish/Desktop/win-x64/Gizmo86.Desktop.exe`. It is a single-file, self-contained build; a separate .NET runtime is not required. It is generated output and is not committed to Git. The CLI is `artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe`.
+
+Rebuild both from source with `./scripts/publish.ps1 -Target All -RuntimeIdentifier win-x64` using the SDK pinned in `global.json`. Only Windows x64 is currently verified. ARM64 publishing is available explicitly but untested; Linux/macOS release work is deferred.
+
+## Files and asset browser
+
+The desktop uses one filesystem tree for navigation. Open any folder to see its real files and folders; expand folders lazily. Selecting an `.arc` opens its entries in the middle pane, where they can be searched by name or format, listed as details or thumbnails, and previewed on the right. Selecting a loose file shows its detected format, metadata, hash, text/hex inspection and a preview when a supported decoder can read it. The right pane includes Preview, Metadata, Hex and Text views.
+
+Selected asset, archive and catalog export controls remain available, with optional PNG/DDS conversions; **All install files** opens the complete raw inventory/export view. Source files remain read-only and exports go to a separate folder. Folder scans are lazy in the tree; the archive catalog only discovers top-level `.arc` files in the selected folder.
 
 **What it previews, measured 2026-09-30 against the installed PC game** with a
 throwaway harness over `Gizmo86.Core` — every game file opened `FileAccess.Read`
@@ -130,7 +133,8 @@ dotnet run --project src/Gizmo86.Cli -- texture info 'C:\Users\Nick\Downloads\So
 dotnet run --project src/Gizmo86.Cli -- texture decode 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures\quickclaw_body' 'quickclaw_body.rgba' 'quickclaw_body.ppm'
 dotnet run --project src/Gizmo86.Cli -- texture export 'C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures\quickclaw_body' 'quickclaw_body.png'
 dotnet run --project src/Gizmo86.Cli -- texture encode 'quickclaw_body.rgba' 'quickclaw_body.txfl' --name quickclaw_body --width 256 --height 256
-dotnet run --project src/Gizmo86.Cli -- verify 'D:\Games\Pitfall - TLE' --out "$env:TEMP\gizmo86-verify"   # export the whole game, then check every file against the install
+dotnet run --project src/Gizmo86.Cli -- export 'D:\Games\Pitfall - TLE' --out "$env:TEMP\gizmo86-export" --formats raw
+dotnet run --project src/Gizmo86.Cli -- verify 'D:\Games\Pitfall - TLE' --out "$env:TEMP\gizmo86-export"   # check the existing export without rewriting it
 dotnet run --project src/Gizmo86.Cli -- package inspect 'C:\path\to\mod.TNT'
 dotnet run --project src/Gizmo86.Cli -- package build 'C:\out\mod.TNT' --game 'D:\Games\Pitfall - TLE' --recipe 'C:\path\to\recipe.json'
 dotnet run --project src/Gizmo86.Desktop
@@ -139,29 +143,10 @@ dotnet test Gizmo86.sln
 
 ### A runnable .exe
 
-`dotnet run` needs the SDK. To get a file that runs on a machine with no .NET on
-it, publish the desktop project self-contained:
+Use the Windows release path and publishing script above. Older `artifacts/Gizmo86` and `artifacts/Gizmo86-singlefile` folders are previous builds; they are not the current Stage 1 release.
 
-```powershell
-# One portable file, nothing else required beside it. 46 MB.
-dotnet publish src/Gizmo86.Desktop -c Release -r win-x64 --self-contained true `
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:EnableCompressionInSingleFile=true -o artifacts\Gizmo86-singlefile
-
-# Or the plain self-contained folder - 225 files, 204 MB, no compression step.
-dotnet publish src/Gizmo86.Desktop -c Release -r win-x64 --self-contained true -o artifacts\Gizmo86
-```
-
-`IncludeNativeLibrariesForSelfExtract` is what makes the single file work:
-Avalonia loads Skia and HarfBuzz as native libraries, and without it they are
-left beside the exe. Verified 2026-09-30 on this build: the published exe opens
-`Game\data`, lists 16,322 entries and decodes and draws a texture, with
-`PATH` stripped of `dotnet` so nothing could have come from the SDK.
-
-Both forms take the game folder as an argument, which skips the native folder
-picker: `Gizmo86.Desktop.exe "D:\Games\Pitfall - TLE"`. Without an argument the
-window opens empty and **Choose data folder…** does the same job interactively.
-`artifacts/` is git-ignored, so neither build is committed.
+The EXE accepts an optional game-folder argument, for example:
+`Gizmo86.Desktop.exe "D:\Games\Pitfall - TLE"`. Without one, use **Choose data folder…**.
 
 `arc extract` never overwrites an existing output file: it stops at the first
 clash, so re-running into the same directory is safe on any platform. On
@@ -171,8 +156,8 @@ up front (printing the entry names) instead of writing half the archive. On
 macOS and Linux the names are written exactly as parsed, and a trailing space or
 dot is a separate, valid file name.
 
-`verify` is the command that backs the preservation claim. It exports the whole
-game into `--out`, then re-reads the install and the export independently and
+`verify` is the command that backs the preservation claim. It reads an existing
+export in `--out`, then re-reads the install and the export independently and
 compares SHA-256 on every file, so "the export preserved the game" is measured
 rather than assumed. A clean run prints one line and exits 0:
 
@@ -199,7 +184,7 @@ documented in [docs/formats/arc.md](docs/formats/arc.md), the texture format in
 [docs/formats/tnt.md](docs/formats/tnt.md). `package build` writes a file; it
 does not apply it to the game.
 
-On macOS or Linux, supply the path to a copied PC installation when running the CLI or desktop app. The editor's platform support is separate from the Windows game's ability to launch on those systems.
+The portable core is retained for later platform work. Only the Windows x64 release is verified in Stage 1.
 
 ### Publishing a single-file executable
 
@@ -221,14 +206,7 @@ executable, so the CLI and desktop app run on any supported PC with no separate
 .NET install. The script prunes the SkiaSharp and HarfBuzz native `.pdb` symbol
 files, which are never loaded at runtime and are larger than the executable.
 
-The equivalent command on macOS or Linux, where PowerShell may not be
-installed. The `--self-contained true` matches the script's default:
-
-```bash
-dotnet publish src/Gizmo86.Desktop -c Release -r osx-arm64 \
-  --self-contained true -p:PublishSingleFile=true \
-  -p:IncludeNativeLibrariesForSelfExtract=true
-```
+macOS/Linux releases are deferred. The active release and verification target is Windows x64.
 
 ## Safety and scope
 
@@ -239,3 +217,9 @@ dotnet publish src/Gizmo86.Desktop -c Release -r osx-arm64 \
 - A `.TNT` file is an app-managed package. The game is not known to load `.TNT` directly, and building one applies nothing.
 - See [ROADMAP.md](docs/ROADMAP.md) for the complete staged plan and acceptance gates.
 
+
+## Complete PC inventory (Stage 2)
+
+After choosing the install folder, **All install files** opens global search, original-file/contained-asset metadata, bounded text/hex inspection and selected/all raw export. Recognized formats can still lack usable previews; the existing Game Data view provides the currently implemented texture previews.
+
+The Windows CLI also supports `inventory <install> --search <text>`, `--inspect <exact-id>`, `--json <new-report>`, `--out <new-directory>` and `--verify <existing-export>`. Use [TESTING.md](docs/TESTING.md) for automated checks. Verified coverage and remaining limits: [Stage 2 report](docs/STAGE2-REPORT.md). Format findings: [PC external media](docs/formats/external-media.md).

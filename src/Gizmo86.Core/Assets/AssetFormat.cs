@@ -15,6 +15,7 @@ public enum AssetKind
     Script,
     Font,
     Data,
+    Video,
 }
 
 // The outcome of a cheap content probe of a file's or archive entry's leading bytes.

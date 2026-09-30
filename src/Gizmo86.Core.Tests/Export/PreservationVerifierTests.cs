@@ -225,7 +225,7 @@ public sealed class PreservationVerifierTests : IDisposable
         string exportDirectory = Path.Combine(Path.GetTempPath(), "gizmo-live-verify-" + Guid.NewGuid().ToString("N"));
         try
         {
-            AssetExporter.Export(dataDirectory, exportDirectory, new ExportOptions(false, false));
+            AssetExporter.Export(dataDirectory, exportDirectory, new ExportOptions(false, false), cancellationToken: TestContext.Current.CancellationToken);
 
             PreservationReport report = PreservationVerifier.Verify(dataDirectory, exportDirectory);
 
@@ -252,7 +252,7 @@ public sealed class PreservationVerifierTests : IDisposable
     }
 
     private void Export() =>
-        AssetExporter.Export(_data, _out, new ExportOptions(WritePng: false, WriteDds: false));
+        AssetExporter.Export(_data, _out, new ExportOptions(WritePng: false, WriteDds: false), cancellationToken: TestContext.Current.CancellationToken);
 
     private void WriteArchive(string name, params (string Name, uint Crc, byte[] Payload)[] items)
     {

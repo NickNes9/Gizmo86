@@ -19,7 +19,44 @@ public static class AssetExporter
         ExportOptions options,
         string? category = null,
         string? entryName = null,
-        Action<string>? note = null)
+        Action<string>? note = null,
+        CancellationToken cancellationToken = default,
+        Action<ExportProgress>? progress = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        cancellationToken.ThrowIfCancellationRequested();
+        string destination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputDirectory));
+        string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataDirectory));
+        if (destination.Equals(source, StringComparison.OrdinalIgnoreCase) ||
+            destination.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+            source.StartsWith(destination + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Export to a folder outside the game data directory.", nameof(outputDirectory));
+        if (File.Exists(destination) || Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any())
+            throw new IOException("The export destination must be new or empty. Existing files will not be overwritten.");
+
+        string parent = Path.GetDirectoryName(destination)
+            ?? throw new ArgumentException("Choose an export folder, not a drive root.", nameof(outputDirectory));
+        Directory.CreateDirectory(parent);
+        string staging = Path.Combine(parent, ".gizmo-export-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var artifacts = ExportIntoDirectory(dataDirectory, staging, options, category, entryName, note, cancellationToken, progress);
+            cancellationToken.ThrowIfCancellationRequested();
+            // Delete only an empty directory; a file added during export makes this fail safely.
+            if (Directory.Exists(destination)) Directory.Delete(destination);
+            Directory.Move(staging, destination);
+            return artifacts;
+        }
+        finally
+        {
+            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    private static IReadOnlyList<ExportArtifact> ExportIntoDirectory(
+        string dataDirectory, string outputDirectory, ExportOptions options,
+        string? category, string? entryName, Action<string>? note,
+        CancellationToken cancellationToken, Action<ExportProgress>? progress)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (entryName is not null && category is null)
@@ -56,8 +93,12 @@ public static class AssetExporter
         var artifacts = new List<ExportArtifact>();
         bool matchedEntry = entryName is null;
 
+        int total = selected.Sum(d => d.Category is null ? 1 : d.Entries.Count(e => entryName is null || e.EntryName == entryName));
+        int completed = 0;
+        progress?.Invoke(new ExportProgress(0, total, "Preparing export"));
         foreach (ArchiveDiscovery discovery in selected)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string categoryName = CategoryOf(discovery)!;
             string categoryDirectory = Path.Combine(outputDirectory, categoryName);
             Directory.CreateDirectory(categoryDirectory);
@@ -73,6 +114,7 @@ public static class AssetExporter
                 matchedEntry = true;
                 ExportWholeFile(Path.Combine(dataDirectory, discovery.Archive), categoryName,
                     discovery.Archive, categoryDirectory, artifacts);
+                progress?.Invoke(new ExportProgress(++completed, total, discovery.Archive));
                 continue;
             }
 
@@ -89,8 +131,10 @@ public static class AssetExporter
                 {
                     if (entryName is not null && !string.Equals(entry.Name, entryName, StringComparison.Ordinal))
                         continue;
+                    cancellationToken.ThrowIfCancellationRequested();
                     matchedEntry = true;
-                    ExportEntry(reader, entry, categoryName, discovery.Archive, categoryDirectory, options, artifacts, writtenKeys, note);
+                    ExportEntry(reader, entry, categoryName, discovery.Archive, categoryDirectory, options, artifacts, writtenKeys, note, cancellationToken);
+                    progress?.Invoke(new ExportProgress(++completed, total, entry.Name));
                 }
             }
         }
@@ -130,7 +174,7 @@ public static class AssetExporter
 
     private static void ExportEntry(
         ArcArchiveReader reader, ArcEntry entry, string category, string archiveName, string categoryDirectory,
-        ExportOptions options, List<ExportArtifact> artifacts, HashSet<string> writtenKeys, Action<string>? note)
+        ExportOptions options, List<ExportArtifact> artifacts, HashSet<string> writtenKeys, Action<string>? note, CancellationToken cancellationToken)
     {
         string crc = entry.StoredCrc.ToString("X8");
 
@@ -140,7 +184,7 @@ public static class AssetExporter
             string hash;
             long size;
             using (Stream source = reader.OpenEntry(entry))
-                hash = CopyAndHash(source, path, out size);
+                hash = CopyAndHash(source, path, out size, cancellationToken);
             artifacts.Add(new ExportArtifact(category, archiveName, entry.Name, ExportConversions.FormatRaw,
                 Relative(category, target), size, hash, crc, null, false));
         }
@@ -280,7 +324,7 @@ public static class AssetExporter
 
     private static string Relative(string category, string fileName) => $"{category}/{fileName}";
 
-    private static string CopyAndHash(Stream source, string destinationPath, out long size)
+    private static string CopyAndHash(Stream source, string destinationPath, out long size, CancellationToken cancellationToken)
     {
         using var output = File.Create(destinationPath);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -288,6 +332,7 @@ public static class AssetExporter
         long total = 0;
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int read = source.Read(buffer, 0, buffer.Length);
             if (read == 0) break;
             output.Write(buffer, 0, read);

@@ -15,6 +15,7 @@ public enum CatalogNodeKind
     Category,
     Archive,
     StandaloneImage,
+    LooseFile,
 }
 
 // One node of the category/archive tree. The third level of the brief's category -> archive -> entry

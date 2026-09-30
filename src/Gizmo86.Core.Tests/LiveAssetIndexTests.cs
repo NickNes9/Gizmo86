@@ -61,7 +61,7 @@ public class LiveAssetIndexTests
         Assert.Equal(196_280, index.Length);
         Assert.Equal(CategoryArchives.Select(pair => pair.Category), index.Categories.Select(category => category.Name));
 
-        var category = Assert.Single(index.Categories.Where(candidate => candidate.Name == name));
+        var category = Assert.Single(index.Categories, candidate => candidate.Name == name);
         Assert.Equal(count, category.Entries.Count);
     }
 

@@ -3,7 +3,6 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Assets;
-using Gizmo86.Core.Packages;
 
 namespace Gizmo86.Desktop;
 
@@ -19,7 +18,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     // Derived from Core so the extension stays a single source of truth; the browser never
     // installs packages, so the honest claim is that the format is reserved but not installable.
-    public string Subtitle => $"PC archive baseline  ·  mod package format: {ModPackage.Extension} (not yet installable)";
+    public string Subtitle => "Filesystem browser · archives open in place";
 
     public string SelectedFolderLabel
     {
@@ -153,29 +152,30 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     private async Task PreviewFileAsync(DirectoryNode node)
     {
-        int probeSize = (int)Math.Min(AssetFormatDetector.ProbeLength, node.Size);
-        AssetFormat format;
+        EntryRow preview;
         try
         {
-            byte[] probe = new byte[probeSize];
-            // A single small read on the dispatcher's awaited continuation is fine; the
-            // probe never exceeds 256 bytes.
-            using (var file = File.OpenRead(node.FullPath))
-                file.ReadExactly(probe);
-            format = AssetFormatDetector.Detect(probe);
+            preview = await Task.Run(() =>
+            {
+                byte[] probe = new byte[(int)Math.Min(AssetFormatDetector.ProbeLength, node.Size)];
+                using (var file = File.OpenRead(node.FullPath))
+                    file.ReadExactly(probe);
+                AssetFormat format = AssetFormatDetector.Detect(probe, node.Name);
+                AssetInspection inspection;
+                using (var file = File.OpenRead(node.FullPath))
+                    inspection = AssetInspection.Read(file);
+                return new EntryRow(node.Name, $"{node.Size:N0} B", "", "",
+                    format.Detail is null ? format.Name : $"{format.Name} — {format.Detail}",
+                    $"SHA-256  {inspection.Sha256}", inspection.Text, inspection.Hex);
+            });
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            format = new AssetFormat(AssetKind.Unknown, "data", null);
+            preview = new EntryRow(node.Name, $"{node.Size:N0} B", "", "", $"Could not inspect: {error.Message}");
         }
 
-        RightPane = new EntryRow(
-            name: Quote(node.Name),
-            sizeText: $"{node.Size:N0} B",
-            offsetText: "",
-            crcText: "",
-            formatText: format.Detail is null ? format.Name : $"{format.Name} — {format.Detail}");
-        Status = "Read-only preview. No archive opened.";
+        RightPane = preview;
+        Status = "Read-only file inspection. Original file was not changed.";
     }
 
     private static ArchiveContents OpenArchive(string archivePath, string displayName)

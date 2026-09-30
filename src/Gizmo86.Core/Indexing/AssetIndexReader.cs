@@ -88,9 +88,9 @@ public sealed class AssetIndexReader
         if (length < MinimumLength)
             return AssetIndexByteOrder.LittleEndian; // Read reports the short file properly
 
+        Span<byte> buffer = stackalloc byte[4];
         foreach (AssetIndexByteOrder order in new[] { AssetIndexByteOrder.LittleEndian, AssetIndexByteOrder.BigEndian })
         {
-            Span<byte> buffer = stackalloc byte[4];
             source.Position = 0;
             source.ReadExactly(buffer);
             uint pairTableDwords = order == AssetIndexByteOrder.LittleEndian

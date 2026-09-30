@@ -3,7 +3,8 @@
 - Preserve the game's source data. Use the installed PC game read-only until archive writing, validation, and rollback pass on a disposable copy.
 - Treat `.TNT` as Gizmo 86's package extension. The game is not known to read it directly.
 - Keep parsers, codecs, package logic, and filesystem transactions in `Gizmo86.Core`, independent of Avalonia.
-- Cross-platform editor target: Windows, macOS, and Linux. Game launching on other operating systems needs separate verification.
+- Current release target: Windows x64. Keep the core portable; macOS/Linux release work is deferred.
+- Complete and report one roadmap stage, then stop until the user approves the next stage.
 - Do not mark an asset type replaceable based only on successful extraction or preview. Require encode/decode parity and a repeatable in-game check.
 - Do not commit game assets or modified game archives.
 - Tracked files are stored and checked out with LF; the policy is `.gitattributes` as `* text=auto eol=lf`.

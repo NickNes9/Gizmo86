@@ -1088,3 +1088,12 @@ understanding the format.
 
 Each needs a repeatable in-game check on a disposable copy before any asset is
 declared replaceable.
+
+
+## Stage 1 export safety and verification correction — 2026-09-30
+
+The catalog exporter now rejects nonempty output folders and destinations overlapping the source data folder. It stages output under a generated sibling directory, publishes by directory rename only after completion, and removes staging on cancellation/error. An empty existing destination may be used. This applies to `export` and desktop catalog export, not every individual legacy CLI writer.
+
+The CLI `verify` command now calls `PreservationVerifier` on an **existing** export without exporting first. Earlier descriptions of that command exporting then checking are superseded. The previous implementation could rewrite a damaged file before comparing it, hiding corruption. Export and verify are separate steps; a missing manifest is a failure, not an invitation to generate one.
+
+Evidence: regression cases in `AssetExporterTests` for preserved existing files, cancellation cleanup, missing-entry failure and source overlap; current CLI whole-catalog export/verify matched 16,326 source files. A deliberately changed exported font caused exit 1 and remained changed after verification; the test restored its original bytes afterward. The installed game was opened read-only throughout.

@@ -6,6 +6,7 @@ using Gizmo86.Core.Archives;
 using Gizmo86.Core.Assets;
 using Gizmo86.Core.Catalog;
 using Gizmo86.Core.Previews;
+using Gizmo86.Core.Export;
 
 namespace Gizmo86.Desktop.ViewModels;
 
@@ -43,6 +44,9 @@ public enum CatalogPaneMode
 //                   single provider holds one.
 public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 {
+    // The filesystem tree is the sole navigation tree in the desktop workspace. This reference is
+    // deliberately UI-model-only; catalog parsing and archive logic remain independent of Avalonia.
+    public Gizmo86.Desktop.MainWindowViewModel Browser { get; set; } = new();
     // The design's bound. Sized against what was measured rather than what was guessed: over all
     // 1,703 entries of textures.arc at this bound, the encoded PNGs came to 28,966,748 bytes with a
     // median of 15,391 and a mean of 17,009 (2026-09-30), so 2,048 entries at the median is about
@@ -125,6 +129,95 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     private int _loadGeneration;
 
     private CatalogEntryRow[] _entries = [];
+    private CatalogEntryRow[] _allEntries = [];
+    private string _searchText = "";
+    private CatalogEntryRow? _selectedEntry;
+    private CancellationTokenSource? _exportCts;
+    private bool _isExporting;
+    private string _metadataText = "Choose an asset to inspect it.";
+    private string _hexText = "";
+    private string _textPreview = "";
+
+    public string SearchText
+    {
+        get => _searchText;
+        set { if (_searchText == value) return; _searchText = value; ApplyFilter(); OnPropertyChanged(); }
+    }
+    public string FilterSummary => $"{_entries.Length:N0} / {_allEntries.Length:N0} in this archive";
+    public string MetadataText { get => _metadataText; private set { _metadataText = value; OnPropertyChanged(); } }
+    public string HexText { get => _hexText; private set { _hexText = value; OnPropertyChanged(); } }
+    public string TextPreview { get => _textPreview; private set { _textPreview = value; OnPropertyChanged(); } }
+    public bool IsExporting { get => _isExporting; private set { _isExporting = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanChooseFolder)); RefreshExportAvailability(); } }
+    public bool CanChooseFolder => !IsExporting;
+    public bool CanExportAll => !IsExporting && ResolvedDataDirectory.Length > 0;
+    public bool CanExportArchive => CanExportAll && SelectedNode?.Kind == CatalogNodeKind.Archive && SelectedNode.Discovery?.Category is not null;
+    public bool CanExportSelected => CanExportAll && (_selectedEntry is not null || SelectedNode?.Kind == CatalogNodeKind.StandaloneImage);
+
+    private void RefreshExportAvailability()
+    {
+        OnPropertyChanged(nameof(CanExportAll));
+        OnPropertyChanged(nameof(CanExportArchive));
+        OnPropertyChanged(nameof(CanExportSelected));
+    }
+
+    private void ApplyFilter()
+    {
+        string query = _searchText.Trim();
+        _entries = query.Length == 0 ? _allEntries : _allEntries.Where(row =>
+            row.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            row.FormatText.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (_selectedEntry is not null && !_entries.Contains(_selectedEntry))
+        {
+            _selectionGeneration++;
+            Renew(ref _previewCts);
+            ClearInspection();
+            Preview.Clear();
+        }
+        RebandThumbnails();
+        OnPropertyChanged(nameof(Entries));
+        OnPropertyChanged(nameof(FilterSummary));
+    }
+
+    private void ClearInspection()
+    {
+        _selectedEntry = null;
+        MetadataText = "Choose an asset to inspect it.";
+        HexText = "";
+        TextPreview = "";
+        RefreshExportAvailability();
+    }
+
+    public async Task ExportAsync(string outputDirectory, ExportOptions options, string scope)
+    {
+        if (IsExporting) return;
+        string? category = scope == "all" ? null : _selectedEntry?.Entry.Category ??
+            (SelectedNode?.Kind == CatalogNodeKind.StandaloneImage ? "Images" : SelectedNode?.Discovery?.Category);
+        string? entryName = scope == "selected" ? _selectedEntry?.Name ?? SelectedNode?.Name : null;
+        if (!CanExportAll || scope != "all" && category is null || scope == "selected" && !CanExportSelected)
+            return;
+        string source = ResolvedDataDirectory;
+        using var cancellation = new CancellationTokenSource();
+        _exportCts = cancellation;
+        IsExporting = true;
+        int skipped = 0;
+        var progress = new Progress<ExportProgress>(update =>
+            Status = $"Exporting {update.Completed:N0}/{update.Total:N0}: {update.AssetName}");
+        try
+        {
+            var artifacts = await Task.Run(() => AssetExporter.Export(source, outputDirectory, options, category, entryName,
+                note: _ => skipped++, cancellationToken: cancellation.Token,
+                progress: update => ((IProgress<ExportProgress>)progress).Report(update)));
+            Status = $"Exported {artifacts.Count:N0} files to {outputDirectory}. " +
+                (skipped == 0 ? "" : $"{skipped:N0} decoded conversions unavailable; original bytes preserved.");
+        }
+        catch (OperationCanceledException) { Status = "Export cancelled. No partial export was published."; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or ArcFormatException)
+        { Status = $"Export failed: {error.Message}"; }
+        finally { _exportCts = null; IsExporting = false; }
+    }
+
+    public void CancelExport() => _exportCts?.Cancel();
+
     private IReadOnlyList<ThumbnailBand> _thumbnailBands = [];
     private int _cardsPerRow = DefaultCardsPerRow;
     private CatalogTreeNode? _selectedNode;
@@ -167,10 +260,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         get => _entries;
         private set
         {
-            if (ReferenceEquals(_entries, value)) return;
-            _entries = (CatalogEntryRow[])value;
-            RebandThumbnails();
-            OnPropertyChanged();
+            _allEntries = value is CatalogEntryRow[] rows ? rows : value.ToArray();
+            ApplyFilter();
         }
     }
 
@@ -325,7 +416,11 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // has already published, which is the point.
     public async Task LoadDataDirectoryAsync(string selectedPath, CancellationToken cancellationToken = default)
     {
-        string dataDirectory = GameInstallScanner.ResolveDataDirectory(selectedPath);
+        string fullSelectedPath = Path.GetFullPath(selectedPath);
+        string resolvedGameData = GameInstallScanner.ResolveDataDirectory(fullSelectedPath);
+        string dataDirectory = Directory.Exists(resolvedGameData) ? resolvedGameData : fullSelectedPath;
+        if (!Directory.Exists(dataDirectory))
+            throw new DirectoryNotFoundException($"Folder not found: {dataDirectory}");
         int generation = ++_loadGeneration;
 
         _listingCts.Cancel();
@@ -339,6 +434,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         lock (_tableGate) _tables.Clear();
         ClearThumbnailCache();
         SelectedNode = null;
+        ClearInspection();
         Entries = [];
         NoteText = null;
         Preview.Clear();
@@ -346,6 +442,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         TotalEntryCount = 0;
         _dataDirectory = dataDirectory;
         ResolvedDataDirectory = dataDirectory;
+        RefreshExportAvailability();
         IsBusy = true;
         Status = $"Reading {dataDirectory}…";
 
@@ -389,7 +486,6 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         }
 
         int total = 0;
-        int noted = 0;
         var categories = new SortedDictionary<string, List<ArchiveDiscovery>>(StringComparer.Ordinal);
         var standalone = new List<ArchiveDiscovery>();
         var unreadable = new List<ArchiveDiscovery>();
@@ -397,7 +493,6 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         foreach (ArchiveDiscovery discovery in discovered)
         {
             total += discovery.Entries.Count;
-            if (discovery.Note is not null) noted++;
             if (discovery.Category is not null)
             {
                 if (!categories.TryGetValue(discovery.Category, out List<ArchiveDiscovery>? group))
@@ -426,7 +521,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
         TotalEntryCount = total;
         IsBusy = false;
-        Status = $"{discovered.Count} .arc file(s) · {total:N0} entries · {noted} could not be read. Read-only.";
+        Status = $"{discovered.Count} .arc file(s) · {total:N0} entries · {standalone.Count} standalone images · {unreadable.Count} unreadable files. Source files are read-only.";
     }
 
     private CatalogTreeNode BuildCategory(string name, List<ArchiveDiscovery> group, string unit)
@@ -490,6 +585,71 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     // ---- selection ----------------------------------------------------------------------------
 
+    public async Task SelectArchivePathAsync(string archivePath)
+    {
+        string fullPath = Path.GetFullPath(archivePath);
+        string archiveName = Path.GetFileName(fullPath);
+        string directory = Path.GetDirectoryName(fullPath)!;
+        if (!string.Equals(_dataDirectory, directory, StringComparison.OrdinalIgnoreCase))
+        {
+            lock (_tableGate) _tables.Clear();
+        }
+        _dataDirectory = directory;
+        ResolvedDataDirectory = directory;
+        ArchiveDiscovery discovery;
+        try
+        {
+            discovery = await Task.Run(() =>
+            {
+                using var stream = File.OpenRead(fullPath);
+                ArcArchive archive = new ArcArchiveReader(stream).Read(archiveName);
+                string category = AssetCategory.ForArchiveFileName(archiveName) ?? Path.GetFileNameWithoutExtension(archiveName);
+                AssetCatalogEntry[] entries = archive.Entries.Select(entry => new AssetCatalogEntry(
+                    category, archiveName, entry.Name, entry.Offset, entry.Size, entry.StoredCrc, entry.StoredTimestamp)).ToArray();
+                return new ArchiveDiscovery(archiveName, category, entries, null);
+            });
+        }
+        catch (Exception error) when (error is ArcFormatException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            SelectedNode = null;
+            Entries = [];
+            ClearInspection();
+            Preview.Clear();
+            Status = $"{archiveName}: {error.Message}";
+            return;
+        }
+
+        await SelectNodeAsync(BuildArchive(discovery));
+    }
+
+    public async Task SelectLooseFileAsync(string filePath)
+    {
+        string fullPath = Path.GetFullPath(filePath);
+        string directory = Path.GetDirectoryName(fullPath)!;
+        if (!string.Equals(_dataDirectory, directory, StringComparison.OrdinalIgnoreCase))
+        {
+            lock (_tableGate) _tables.Clear();
+        }
+        _dataDirectory = directory;
+        ResolvedDataDirectory = directory;
+        try
+        {
+            byte[] leading = await Task.Run(() => ReadLeadingBytes(fullPath));
+            AssetFormat format = AssetFormatDetector.Detect(leading, Path.GetFileName(fullPath));
+            var node = new CatalogTreeNode(Path.GetFileName(fullPath), format.Name,
+                CatalogNodeKind.LooseFile, null, null, format);
+            await SelectNodeAsync(node);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            SelectedNode = null;
+            Entries = [];
+            ClearInspection();
+            Preview.Clear();
+            Status = $"Could not inspect {Path.GetFileName(fullPath)}: {error.Message}";
+        }
+    }
+
     public async Task SelectNodeAsync(CatalogTreeNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
@@ -499,6 +659,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         int generation = ++_selectionGeneration;
         Renew(ref _previewCts);
         SelectedNode = node;
+        ClearInspection();
         Entries = [];
         NoteText = node.Note;
         Preview.Clear();
@@ -509,7 +670,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
 
-        if (node.Kind == CatalogNodeKind.StandaloneImage)
+        if (node.Kind is CatalogNodeKind.StandaloneImage or CatalogNodeKind.LooseFile)
         {
             await PreviewStandaloneAsync(node, generation);
             return;
@@ -527,7 +688,6 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             return;
         }
 
-        _listingCts.Cancel();
         Renew(ref _listingCts);
         CancellationToken token = _listingCts.Token;
         Status = $"Reading {node.Name}…";
@@ -535,7 +695,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         CatalogEntryRow[] rows;
         try
         {
-            rows = await Task.Run(() => BuildRows(discovery), token);
+            rows = await Task.Run(() => BuildRows(discovery, token), token);
         }
         catch (OperationCanceledException)
         {
@@ -564,10 +724,29 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         CancellationToken token = _previewCts.Token;
         IPreviewProvider provider = _provider;
         AssetFormat format = row.Format;
+        Preview.Clear();
+        _selectedEntry = row;
+        RefreshExportAvailability();
+        MetadataText = $"Name: {row.Name}\nCategory: {row.Entry.Category}\nArchive: {row.Entry.Archive}\nFormat: {row.FormatText}\nSize: {row.SizeText}\nOffset: {row.OffsetText}\nStored CRC: {row.CrcText}";
+        HexText = "Reading…";
+        TextPreview = "Reading…";
+        try
+        {
+            AssetInspection inspection = await Task.Run(() => InspectEntry(row.Entry, token), token);
+            if (generation != _selectionGeneration) return;
+            MetadataText += $"\nSHA-256: {inspection.Sha256}";
+            HexText = inspection.Hex;
+            TextPreview = inspection.Text;
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error) when (IsPayloadFailure(error))
+        {
+            if (generation != _selectionGeneration) return;
+            HexText = TextPreview = $"Inspection unavailable: {error.Message}";
+        }
 
-        // Asked before the payload is read, not after. CanPreview answers about a kind and costs
-        // nothing, and on this install the provider claims 1,703 of the catalog's 16,322 entries - so
-        // asking first is the difference between reading one payload and reading sixteen thousand.
+        // Inspection streams every selected payload. Only a claimed preview format needs
+        // a full byte buffer and a decoder invocation.
         if (!provider.CanPreview(format))
         {
             Preview.Show(new PreviewResult(PreviewResultKind.Unsupported, null, null, null, null), format);
@@ -607,6 +786,22 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         CancellationToken token = _previewCts.Token;
         IPreviewProvider provider = _provider;
         AssetFormat format = node.Format ?? new AssetFormat(AssetKind.Unknown, "data", node.Note);
+        MetadataText = $"Name: {node.Name}\nCategory: {(node.Kind == CatalogNodeKind.StandaloneImage ? "Images" : "Loose file")}\nFormat: {format.Name}";
+        try
+        {
+            AssetInspection inspection = await Task.Run(() =>
+            {
+                using var file = File.OpenRead(Path.Combine(_dataDirectory, node.Name));
+                return AssetInspection.Read(file, token);
+            }, token);
+            if (generation != _selectionGeneration) return;
+            MetadataText += $"\nSHA-256: {inspection.Sha256}";
+            HexText = inspection.Hex;
+            TextPreview = inspection.Text;
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error) when (IsPayloadFailure(error))
+        { if (generation != _selectionGeneration) return; HexText = TextPreview = error.Message; }
 
         PreviewResult result;
         if (!provider.CanPreview(format))
@@ -861,7 +1056,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // scripts.arc taking 80.8 ms of it and the two next largest, shaders.arc and samples.arc, 44.1 ms
     // and 42.9 ms (2026-09-30) - which is why it is deferred to the selection rather than done for all
     // sixteen archives at load.
-    private CatalogEntryRow[] BuildRows(ArchiveDiscovery discovery)
+    private CatalogEntryRow[] BuildRows(ArchiveDiscovery discovery, CancellationToken token)
     {
         OpenArchive archive = OpenArchiveFile(discovery.Archive);
         using FileStream stream = archive.Stream;
@@ -869,6 +1064,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         var rows = new CatalogEntryRow[discovery.Entries.Count];
         for (int i = 0; i < rows.Length; i++)
         {
+            token.ThrowIfCancellationRequested();
             AssetCatalogEntry entry = discovery.Entries[i];
             ArcEntry arc = MatchEntry(archive.Cached, entry);
             var probe = new byte[(int)Math.Min(AssetFormatDetector.ProbeLength, arc.Size)];
@@ -879,6 +1075,14 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             rows[i] = new CatalogEntryRow(entry, AssetFormatDetector.Detect(probe, entry.EntryName));
         }
         return rows;
+    }
+
+    private AssetInspection InspectEntry(AssetCatalogEntry entry, CancellationToken token)
+    {
+        OpenArchive archive = OpenArchiveFile(entry.Archive);
+        using FileStream stream = archive.Stream;
+        using Stream payload = archive.Reader.OpenEntry(MatchEntry(archive.Cached, entry));
+        return AssetInspection.Read(payload, token);
     }
 
     private byte[] ReadEntryPayload(AssetCatalogEntry entry)
@@ -1007,6 +1211,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
+        CancelExport();
         _previewCts.Cancel();
         _listingCts.Cancel();
         _thumbnailCts.Cancel();
