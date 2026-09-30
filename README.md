@@ -97,11 +97,15 @@ since fixed:
 After the fixes, on the installed game: the catalog loads **16,322** entries;
 `textures.arc` lists **1,703**; a 128×128 DXT1 texture draws in the pane; the
 grid fills its first screenful with no scrolling and every band stays populated
-across nineteen scroll notches, with working set oscillating 330–365 MB rather
-than climbing; and `Splash.arc` renders right-side up at 512×512.
+across the scroll checks, with working set oscillating rather than climbing; and
+`Splash.arc` renders right-side up at 512×512. Those figures come from one
+archive in one session and are not a budget: `textures.arc` in a maximised
+window, 1,703 entries, working set 331–360 MB over nineteen wheel notches and
+350–365 MB over a later run of six, against 301 → 370 MB climbing before the
+fix. Evidence that the grid is bounded, not a number to design against.
 
 Still not observed: the app on macOS or Linux, and the greyscale Targa files,
-whose row order needs a frame captured from the running game rather than a
+whose row order needs an asymmetric still frame captured from the running game —
 still.
 
 `gizmo86 verify` remains a read-side guarantee: it says an export is

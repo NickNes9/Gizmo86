@@ -107,8 +107,8 @@ public partial class MainWindow : Window
             {
                 // Switching modes rebinds nothing - the bands are cut from the same entries and land
                 // on the same range - but MaxEdge changes with the mode, and its setter empties the
-                // thumbnail cache. An unchanged range would otherwise be suppressed on the strength
-                // of a cache that has just been cleared, and the grid would come up blank.
+                // thumbnail cache. Without the null, a range recorded at the other bound would be
+                // suppressed and those rows would never be re-decoded at this one.
                 _lastThumbnailRequest = null;
                 RequestThumbnailsOnceLaidOut();
             }

@@ -201,7 +201,7 @@ Premises to re-check before implementing:
 **Shipped 2026-09-30, and measured the same day.** What follows is what exists in
 `src/Gizmo86.Core/Previews`, `src/Gizmo86.Desktop/ViewModels` and `MainWindow.axaml`, not what
 this design asked for. `dotnet test src/Gizmo86.Core.Tests -c Release` on 2026-09-30 reported
-780 passed, 0 failed and **0 skipped**, so the `[GameFact]` live tests ran rather than standing
+799 passed, 0 failed and **0 skipped**, so the `[GameFact]` live tests ran rather than standing
 down.
 
 ### What is built
