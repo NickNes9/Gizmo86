@@ -449,6 +449,67 @@ the whole tree and asserts 929/746/18/10. A new variant, a renamed file, or a
 damaged file moves those numbers, which is the point — the catalog's shape is
 pinned, and a drift is a change in the data rather than a codec regression.
 
+## Alpha: what the game actually stores
+
+Measured 2026-09-30 by decoding all 1,703 and reading every alpha byte. This
+answers "why is `wall_stone_brace` invisible in the preview", and the answer is
+**the file, not the codec**.
+
+| Format | Files | Alpha 0 in every pixel | Alpha 255 in every pixel | Alpha varies |
+| --- | --- | --- | --- | --- |
+| DXT1 | 929 | 10 | 919 | 0 |
+| BytePalette | 746 | 1 | 20 | 725 |
+| DXT3 | 18 | 7 | 10 | 1 |
+| RGBA32 | 10 | 3 | 6 | 1 |
+
+**21 textures carry alpha 0 in every pixel while their colour plane is fully
+populated.** Seven are DXT3, ten DXT1, three RGBA32 and one BytePalette. The
+names say what the game does with them: `___null`, `book_overlay_null`,
+`book_map_icon_normal_inside`, `bt_nightsky_bkground`,
+`a_dr_a02b_sky_bkground`, `s_jm_cave rock_frost`, `wall_stone_brace`, `s_kg_cliffs`,
+`c_dr_falling_star_reflection`, and ten `lightmap_lev_*` files. A sky
+background, a placeholder and a lightmap are all things a renderer draws without
+consulting alpha, so the zero reads as a placeholder the game ignores rather
+than as a claim that the texture is invisible.
+
+**This is not a claim about the renderer.** It is what the bytes hold, plus what
+the names imply. What the game actually does with the alpha channel cannot be
+measured without running it, and the repository has no copy of the executable —
+the same limitation as the greyscale row order below.
+
+`wall_stone_brace` is the clearest case and was checked byte by byte: 128x128
+DXT3, and **all 8,192 bytes of its alpha plane are zero** across all 1,024
+blocks, while its colour plane carries ordinary RGB565 blocks
+(`05 52 84 41 2b ab bd 75` and so on). `Dxt3Decoder` reads the alpha plane from
+the first 8 bytes of each 16-byte block and the colour from the second 8, which
+is the layout; the decoder is right and the file is empty.
+
+### DXT1's 1-bit alpha is never used by this game
+
+DXT1 carries 1-bit alpha — BC1's "punch-through" mode — when `colour0 >
+colour1` as RGB565, and `Dxt1Decoder` does not implement it: it treats every
+block as four-colour and opaque. **Measured 2026-09-30 across every block of
+all 929 DXT1 files: zero blocks have `colour0 > colour1`.** So on this game's
+data the omission costs nothing, and the row above showing *no* DXT1 file with
+varying alpha is the correct result rather than a gap in the decoder.
+
+It is still a limitation, and it is a real one for any other source: a DXT1
+texture using punch-through alpha would render here as fully opaque. Recorded
+rather than implemented, because implementing a mode no shipped file uses would
+be an untested branch, and the one thing this repository has learned fourteen
+times this session is the cost of a rule nobody measured.
+
+### What the app does about it
+
+Nothing to the data. The preview pane draws a **checkerboard behind every
+image**, so a transparent pixel is visibly transparent rather than showing the
+pane's own background — which is the same grey an empty or undecodable pane
+shows, so before the checkerboard the two could only be told apart by reading
+the caption. A texture whose alpha really is zero shows as checkerboard, which
+is the truth about the file. There is no override, and the export path is
+untouched: `gizmo86 export` writes the archive bytes verbatim and has always
+done so.
+
 ## `files.list` is the extractor's manifest, not a texture
 
 `PC\textures\files.list` is a 35,819-byte CRLF list of entry names. It is **not**

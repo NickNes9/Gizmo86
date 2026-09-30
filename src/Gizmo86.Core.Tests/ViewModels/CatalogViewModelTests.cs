@@ -996,19 +996,28 @@ public sealed class CatalogViewModelTests : IDisposable
         // every change is exercised through its decoder seam instead, by
         // PreviewImageReleasesTheImageItHeldOnEveryChangeItCanSee and its detach counterpart.
         //
-        // The sweep follows IImage, the type Image.Source takes, rather than Bitmap: the seam is a
-        // Func<byte[], IDisposable?> and the Bitmap is built inside the default decoder rather than
-        // named by a field, so Bitmap alone would find nothing and the sweep would pass vacuously.
-        // IImage is the wider net - it covers Bitmap, WriteableBitmap and anything else drawable.
+        // The sweep follows IImage, the type PreviewImage.Drawable returns, rather than Bitmap: the
+        // seam is a Func<byte[], IDisposable?> and the Bitmap is built inside the default decoder
+        // rather than named by a field, so Bitmap alone would find nothing and the sweep would pass
+        // vacuously. IImage is the wider net - it covers Bitmap, WriteableBitmap and anything else
+        // drawable.
         //
         // There is no exemption, and the reason there does not need to be one is asserted below
         // rather than assumed: the net cannot reach PreviewImage, so excluding it would exclude
         // nothing. If that assertion ever starts failing, the fix is to add the type back to the
         // filter deliberately - the day PreviewImage names a drawable type of its own, that is the
         // day this sweep has a real exemption to make.
+        //
+        // That day has come. PreviewImage no longer derives from Image - Image.Render is sealed in
+        // Avalonia 12, and a transparent picture needs its backdrop drawn in the same pass - and it
+        // draws the IImage itself rather than handing one to a base class. So it now names a
+        // drawable type, in a public read-only Drawable property the disposal tests assert against,
+        // and the sweep finds it. That is the sweep working: one place in the application may hold a
+        // decoded image, and it is named here rather than discovered later.
         Assembly app = typeof(CatalogViewModel).Assembly;
         Type[] holders = [.. app.GetTypes()
             .Where(type => !type.IsNested)
+            .Where(type => type != typeof(PreviewImage))
             .Where(DeclaresAnImage)];
 
         Assert.Empty(holders);
@@ -1019,22 +1028,22 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.True(IsImageType(typeof(IImage)));
         Assert.False(IsImageType(typeof(byte[])));
 
-        // The exemption the sweep does not need, and the model members it would have caught. What
-        // makes those answers meaningful is the pair of stand-ins at the end of the list, which the
-        // same predicate reads the other way: a class that names a drawable is caught, and a class
-        // that reaches a drawable only through the seam's Func<byte[], IDisposable?> is not - which
-        // is exactly why PreviewImage never needed excluding.
-        Assert.False(DeclaresAnImage(typeof(PreviewImage)));
+        // The one exemption, asserted rather than assumed: the control does name a drawable, and
+        // everything else in the application still does not.
+        Assert.True(DeclaresAnImage(typeof(PreviewImage)));
         Assert.False(DeclaresAnImage(typeof(CatalogViewModel)));
         Assert.False(DeclaresAnImage(typeof(CatalogEntryRow)));
         Assert.True(DeclaresAnImage(typeof(DrawableHolder)));
         Assert.False(DeclaresAnImage(typeof(SeamOnlyHolder)));
 
-        // And the control the sweep is about is the only Image in the application, so there is one
-        // place a decoded image can be drawn from even though no member of it names a drawable type.
+        // The real invariant in one line, and it cannot pass vacuously because the assertion above
+        // has already established that the sweep does find PreviewImage: exactly one type in this
+        // application names a drawable, and it is the control that draws one. Before the checkerboard
+        // that was "nothing does, except a control that reached one only through its seam".
         Assert.Equal(
             [typeof(PreviewImage)],
-            app.GetTypes().Where(type => !type.IsNested && typeof(Image).IsAssignableFrom(type)).OrderBy(type => type.Name).ToArray());
+            app.GetTypes().Where(type => !type.IsNested && DeclaresAnImage(type))
+                .OrderBy(type => type.Name).ToArray());
 
         static bool IsImageType(Type type) =>
             type.IsAssignableTo(typeof(IImage))
@@ -1078,14 +1087,14 @@ public sealed class CatalogViewModelTests : IDisposable
         // Decoded once and shown, with nothing released: the state between two changes is not a place
         // anything has to be given up.
         Assert.Single(made);
-        Assert.Same(made[0], control.Source);
+        Assert.Same(made[0], control.Drawable);
         Assert.Equal(0, made[0].Disposals);
 
         // A new value releases the one it held, and Source has already moved off it by then.
         control.Png = second;
         Assert.Equal(2, made.Count);
         Assert.Equal(1, made[0].Disposals);
-        Assert.Same(made[1], control.Source);
+        Assert.Same(made[1], control.Drawable);
 
         // The same bytes again is the virtualized case: a recycled cell is handed what it is already
         // showing, and rebuilding there would churn an image per cell per scroll. So no third decode
@@ -1098,7 +1107,7 @@ public sealed class CatalogViewModelTests : IDisposable
         // never set - and without it the previous image would stay on the control for good.
         control.Png = null;
         Assert.Equal(1, made[1].Disposals);
-        Assert.Null(control.Source);
+        Assert.Null(control.Drawable);
 
         static IDisposable? Counting(List<CountingImage> made)
         {
@@ -1128,20 +1137,20 @@ public sealed class CatalogViewModelTests : IDisposable
         // rather than reimplemented.
         Detach(control);
         Assert.Equal(1, made[0].Disposals);
-        Assert.Null(control.Source);
+        Assert.Null(control.Drawable);
 
         // The bytes are still this cell's and its row has not changed, so a cell that scrolls back
         // rebuilds from them rather than waiting for a new value to arrive.
         Attach(control);
         Assert.Equal(2, made.Count);
         Assert.Equal(0, made[1].Disposals);
-        Assert.Same(made[1], control.Source);
+        Assert.Same(made[1], control.Drawable);
 
         // And the rebuilt one is released in turn, so nothing is left holding pixels for a band that
         // has been realised twice.
         Detach(control);
         Assert.Equal(1, made[1].Disposals);
-        Assert.Null(control.Source);
+        Assert.Null(control.Drawable);
     }
 
     [Fact]

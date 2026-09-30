@@ -164,7 +164,7 @@
                           <StackPanel Width="140" Margin="5">
                             <Border Height="108" Background="#2E2E2E">
                               <Panel>
-                                <ctl:PreviewImage Png="{Binding Thumbnail}" Stretch="Uniform" Margin="4" />
+                                <ctl:PreviewImage Png="{Binding Thumbnail}" Margin="4" />
                                 <TextBlock Text="{Binding ThumbnailPlaceholder}" Foreground="Gray"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" />
                               </Panel>
@@ -188,9 +188,10 @@
             <StackPanel>
               <TextBlock Text="{Binding Preview.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
               <Border Background="#2E2E2E" Margin="0,6,0,6" MinHeight="220">
-                <ctl:PreviewImage Png="{Binding Preview.Png}" Stretch="Uniform" IsVisible="{Binding Preview.HasImage}" />
+                <ctl:PreviewImage Png="{Binding Preview.Png}" IsVisible="{Binding Preview.HasImage}" />
               </Border>
               <TextBlock Text="{Binding Preview.Message}" Foreground="Gray" TextWrapping="Wrap" />
+
             </StackPanel>
           </Border>
         </Grid>

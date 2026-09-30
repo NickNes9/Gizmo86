@@ -62,4 +62,43 @@ public class LiveTxflVariantScanTests
         // actually covers: 929 + 746 + 18 + 10, the same split LooseTreeFormatCountsHold asserts.
         Assert.Equal(1703, decoded);
     }
+
+    // Why a texture can look invisible in the preview and be nothing wrong with the codec: measured
+    // 2026-09-30 over all 1,703 decoded textures, 21 store alpha 0 in EVERY pixel while their colour
+    // plane is fully populated. `wall_stone_brace` is one - a 128x128 DXT3 whose alpha plane is zero
+    // across all 1,024 blocks - and so are the `___null` placeholders, the two sky backgrounds and ten
+    // lightmaps. The game draws those without consulting alpha; what it does is not measurable here
+    // because the repository has no copy of the executable. See docs/formats/txfl.md (Alpha).
+    [LooseTreeFact]
+    public void TheGameStoresTwentyOneTexturesWithNoAlphaAtAll()
+    {
+        var fixture = GameFixture.Discover();
+        string texturesDir = Path.Combine(fixture.LooseTree!, "textures");
+        var zeroAlpha = new List<string>();
+        int decoded = 0;
+
+        foreach (string path in Directory.EnumerateFiles(texturesDir))
+        {
+            TxflTexture texture;
+            try { texture = TxflCodec.Decode(File.ReadAllBytes(path)); }
+            catch (TxflException) { continue; }
+            decoded++;
+
+            bool allZero = true;
+            for (int i = 3; i < texture.Rgba32.Length; i += 4)
+            {
+                if (texture.Rgba32[i] != 0) { allZero = false; break; }
+            }
+            if (allZero)
+                zeroAlpha.Add(Path.GetFileName(path));
+        }
+
+        Assert.Equal(1703, decoded);
+        Assert.Equal(21, zeroAlpha.Count);
+        // Named rather than counted alone, because a count of 21 could be satisfied by 21 different
+        // files if the data changed. The two named here are the one a person reported and the
+        // placeholder, and the format split is the part that tells a reader where to look.
+        Assert.Contains("wall_stone_brace", zeroAlpha);
+        Assert.Contains("___null", zeroAlpha);
+    }
 }
