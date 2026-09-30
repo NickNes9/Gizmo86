@@ -137,6 +137,32 @@ dotnet run --project src/Gizmo86.Desktop
 dotnet test Gizmo86.sln
 ```
 
+### A runnable .exe
+
+`dotnet run` needs the SDK. To get a file that runs on a machine with no .NET on
+it, publish the desktop project self-contained:
+
+```powershell
+# One portable file, nothing else required beside it. 46 MB.
+dotnet publish src/Gizmo86.Desktop -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true -o artifacts\Gizmo86-singlefile
+
+# Or the plain self-contained folder - 225 files, 204 MB, no compression step.
+dotnet publish src/Gizmo86.Desktop -c Release -r win-x64 --self-contained true -o artifacts\Gizmo86
+```
+
+`IncludeNativeLibrariesForSelfExtract` is what makes the single file work:
+Avalonia loads Skia and HarfBuzz as native libraries, and without it they are
+left beside the exe. Verified 2026-09-30 on this build: the published exe opens
+`Game\data`, lists 16,322 entries and decodes and draws a texture, with
+`PATH` stripped of `dotnet` so nothing could have come from the SDK.
+
+Both forms take the game folder as an argument, which skips the native folder
+picker: `Gizmo86.Desktop.exe "D:\Games\Pitfall - TLE"`. Without an argument the
+window opens empty and **Choose data folder…** does the same job interactively.
+`artifacts/` is git-ignored, so neither build is committed.
+
 `arc extract` never overwrites an existing output file: it stops at the first
 clash, so re-running into the same directory is safe on any platform. On
 Windows, a name that ends in a space or dot is truncated by the filesystem; when
