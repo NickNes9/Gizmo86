@@ -22,14 +22,22 @@ public enum PreviewResultKind
     Failed,
 }
 
-// One preview outcome, named. Png is null wherever the outcome is not a rendered image and
-// Detail is null where there is nothing to say, which is what tells a format nobody claims
-// apart from one a decoder refused, and both of those apart from a failure. Width and Height
-// are 0 rather than null where there is no image, so a caller can read them without a null
-// check and get a size that cannot be mistaken for a real one.
+// One preview outcome, named. What each field means follows from Kind, and null is how a field
+// says it has nothing to say rather than carrying a placeholder a consumer could mistake for a
+// value:
+//   Ready        - Png, Width and Height all non-null; Detail null, there is nothing to explain
+//                  about a success. Width and Height are the edges of Png.
+//   Undecodable  - all three null; Detail is the decoder's message.
+//   Unsupported  - all four null: no image because no preview was attempted, and no Detail
+//                  because nobody failed - there was simply nothing to render.
+//   Failed       - Png, Width and Height null; Detail is the caught message.
+// Nothing enforces that pairing at construction - a record cannot - so it is stated here, and
+// nothing in Core constructs one yet. Nullability is still the mechanism worth having: a
+// consumer switching on Kind still has to decide what a missing field means instead of reading
+// a 0 that is indistinguishable from a real width.
 public sealed record PreviewResult(
     PreviewResultKind Kind,
     byte[]? Png,
-    int Width,
-    int Height,
+    int? Width,
+    int? Height,
     string? Detail);

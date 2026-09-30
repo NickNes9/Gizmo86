@@ -126,13 +126,16 @@ public sealed class ThumbnailEncoderTests
     }
 
     [Fact]
-    public void AThreefoldReductionAveragesAllNineSourcePixels()
+    public void ANineSampleBoxRoundsHalfUpRatherThanTruncating()
     {
         // Red in tens from 0 to 70 with the last at 76, summing to 356 over nine samples. Nine
         // into 39 leaves a remainder of 5, so the exact mean is 39.55...: rounding half up
-        // gives 40 and truncating gives 39. The count is 9 because every source pixel maps into
-        // the one destination pixel, and the 76 is there so a filter that sampled a single
-        // pixel instead of averaging all nine would not reach the expected value either way.
+        // gives 40 and truncating gives 39. The count is 9 because every source pixel of a 3x3
+        // falls into the one destination pixel, and the 76 is what carries the remainder past a
+        // half - at the ramp's own 80 the sum is 360, the mean is exactly 40, and both rules
+        // return it, so nothing would separate them. What this pins is the rounding; the fact
+        // below pins the summing, because 40 here is also the centre pixel and so cannot tell
+        // the two apart.
         byte[] rgba =
         [
             0, 0, 0, 255, 10, 0, 0, 255, 20, 0, 0, 255,
@@ -145,6 +148,32 @@ public sealed class ThumbnailEncoderTests
         var (width, height, decoded) = Decode(thumbnail);
         Assert.Equal((1, 1), (width, height));
         Assert.Equal(40, decoded[0]);
+    }
+
+    [Fact]
+    public void AThreefoldReductionSumsEverySourcePixelInTheBox()
+    {
+        // Red in steps of nine: the rows are 0, 0, 0 / 9, 18, 27 / 36, 45, 54, summing to 189
+        // over nine samples. 189 is nine times 21, so the mean is exactly 21 and no rounding is
+        // involved. The point of the grid is that 21 is not one of its pixels: the values it
+        // holds are 0, 9, 18, 27, 36, 45 and 54, and 21 falls in the gap between 18 and 27,
+        // while the centre pixel is 18. A filter that read a single pixel out of the box,
+        // whichever one it picked, could not produce the value asserted here - which is the
+        // property the name claims and the rounding fact above cannot show, because its
+        // expected value of 40 is its own centre pixel and a centre-sampling downscale would
+        // return 40 and pass.
+        byte[] rgba =
+        [
+            0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255,
+            9, 0, 0, 255, 18, 0, 0, 255, 27, 0, 0, 255,
+            36, 0, 0, 255, 45, 0, 0, 255, 54, 0, 0, 255,
+        ];
+
+        byte[] thumbnail = ThumbnailEncoder.Encode(rgba, 3, 3, 1);
+
+        var (width, height, decoded) = Decode(thumbnail);
+        Assert.Equal((1, 1), (width, height));
+        Assert.Equal(21, decoded[0]);
     }
 
     [Fact]
@@ -193,10 +222,11 @@ public sealed class ThumbnailEncoderTests
     [Fact]
     public void AnAspectThatDoesNotDivideStillFitsInsideTheBound()
     {
-        // 12x8 is 1.5:1, and 8x5 is 1.6:1: no integer pair is exactly 1.5, so one of the two
-        // edges has to give. The larger axis drives the scale, which keeps the result inside
-        // the bound on both edges - the property the bound exists for - at the cost of the
-        // exact ratio, which integer dimensions cannot preserve.
+        // 12x8 is 3:2, and 8x5 is 1.6:1. An exact ratio was available - 6x4 is 3:2 and still
+        // fits inside an 8px bound - but it fills 6 of the bound's 8 columns and 4 of its 8 rows.
+        // The longer edge drives the scale, so the result fills all 8 columns and takes the most
+        // rows the ratio allows: the bound stays full on both edges, at the cost of the exact
+        // ratio.
         byte[] rgba = RampRgba(12, 8, (x, y) => x + y, (_, _) => 255);
 
         var (width, height, _) = Decode(ThumbnailEncoder.Encode(rgba, 12, 8, 8));
@@ -235,8 +265,11 @@ public sealed class ThumbnailEncoderTests
     public void RepeatedRunsProduceIdenticalBytes()
     {
         // The PNG bytes are cached in the browser, so a second encode of the same pixels has to
-        // be the same bytes or the cache is a source of visible jitter. Nothing here is random
-        // and nothing is time-dependent, so three runs is enough to fail on any of it.
+        // be the same bytes or the cache is a source of visible jitter. Encode is a pure
+        // function of the buffer and the three arguments - no clock, no RNG, no hashing, and
+        // PngWriter picks its per-row filter on a strict less-than, so a tie resolves to the
+        // lower filter number rather than to whatever ran last - which is why this holds the
+        // property against regression instead of sampling three runs for it.
         byte[] rgba = RampRgba(37, 23, (x, y) => (x * 5) ^ (y * 3), (x, y) => (x * 3) + y);
 
         byte[] first = ThumbnailEncoder.Encode(rgba, 37, 23, 16);
