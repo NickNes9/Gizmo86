@@ -437,7 +437,9 @@ defensible; keeping it was also a standing invitation, and the reason it went is
 that every future session otherwise re-reads the paragraph and re-decides. If a
 future slice genuinely needs a general-purpose decoder, it adds the package and
 the caller together, and deletes
-`DependencyHygieneTests.NoProjectReferencesAnImagingPackage` in the same change.
+`DependencyHygieneTests.NoProjectReferencesAnImagingPackage` **and**
+`NoSourceFileImportsAnImagingPackage` in the same change — both guard the
+absence, and the first cannot see a decoder arriving transitively.
 
 **Closed 2026-09-30.** `AssetFormatDetector` now recognises both shapes from
 their leading bytes, so a content-sniffed listing calls all four of these files
@@ -474,29 +476,43 @@ The bit counts the format defines for pixel data are 1, 4, 8, 16, 24 and 32;
 both game files declare 24.
 
 **`biBitCount` and `biCompression` are one decision, not two checks.** Zero is
-the one value outside that set which the format itself defines, and it defines
-it *only* beside `BI_JPEG` (3) or `BI_PNG` (6) compression, where the pixel
-data is a JPEG or a PNG stream rather than rows of BGR. A real `BI_JPEG`
-bitmap is therefore **required** to declare 0 there. So:
+the one value outside that set which the format still defines, and it defines it
+*only* beside `BI_JPEG` (**4**) or `BI_PNG` (**5**) compression, where the pixel
+data is a JPEG or a PNG stream rather than rows of BGR and the depth is implied
+by that stream instead of stored. The numbers are the SDK's own, not the game's:
+read 2026-09-30 from the `/* constants for the biCompression field */` block of
+`wingdi.h` as published at
+`generation/WinSDK/RecompiledIdlHeaders/um/wingdi.h` in
+`github.com/microsoft/win32metadata`, which defines `BI_RGB` 0, `BI_RLE8` 1,
+`BI_RLE4` 2, `BI_BITFIELDS` 3, `BI_JPEG` 4 and `BI_PNG` 5 — six values and no
+other, so there is no compression 6 at all. The pairing is Microsoft Learn's
+`BITMAPV5HEADER` reference, whose `bV5BitCount` table gives 0 the meaning
+"specified or implied by the JPEG or PNG file format" and whose `bV5Compression`
+table names those same six. **An earlier revision of this document recorded
+`BI_JPEG` as 3 and `BI_PNG` as 6**, which are `BI_BITFIELDS` and a value the
+header does not define; it was corrected on 2026-09-30. `BI_BITFIELDS` is
+uncompressed pixels described by colour masks at 16 or 32 a pixel, so it carries
+its own depth and is **not** part of the exemption. So:
 
 | `biBitCount` | `biCompression` | Reported |
 | --- | --- | --- |
 | 1, 4, 8, 16, 24, 32 | anything | `Image`; a non-zero compression is named in `Detail` |
-| 0 | 3 (`BI_JPEG`) or 6 (`BI_PNG`) | `Image` — a real bitmap whose pixels are a compressed stream, with the compression named in `Detail` |
-| 0 | anything else | refusal naming `biBitCount` at 28 and the value |
+| 0 | 4 (`BI_JPEG`) or 5 (`BI_PNG`) | `Image` — a real bitmap whose pixels are a compressed stream, with the compression named in `Detail` |
+| 0 | anything else, including 3 (`BI_BITFIELDS`) | refusal naming `biBitCount` at 28, the value 0, and the compression found at 30 |
 | any other value | anything | refusal naming `biBitCount` at 28 and the value |
 
-The third row is the only one that is a fault: nothing in the header explains a
-zeroed pixel depth, and reporting it as an image would put "0-bit" in a browser
-listing. The second row is the case a field-by-field reading gets wrong — a
-`compression` value that has already been read *exonerates* the zero, and
-refusing on the strength of a field another field has explained would report a
-genuine image as `data` for a reason that is false about the format in exactly
-that case. This was corrected on 2026-09-30: the rule read `biCompression` and
-never consulted it. Neither game file is a probe for it — both declare 24 beside
-compression 0 — which is why no live fact catches it and
+The third and fourth rows are faults: nothing in the header explains a zeroed
+pixel depth, or a depth outside the six the format defines, and reporting either
+as an image would put "0-bit" or "7-bit" in a browser listing. The second row is
+the case a field-by-field reading gets wrong — a `compression` value that has
+already been read *explains* the zero, and refusing on the strength of a field
+another field has explained would report a genuine image as `data` for a reason
+that is false about the format in exactly that case. This was corrected on
+2026-09-30: the rule read `biCompression` and never consulted it. Neither game
+file is a probe for it — both declare 24 beside compression 0 — which is why no
+live fact catches it and
 `AZeroBitCountBesideJpegOrPngCompressionIsABitmapRatherThanARefusal` is
-hand-built from the format's own definition.
+hand-built from the SDK's constants rather than from the game's bytes.
 
 ## The game's own greyscale images
 

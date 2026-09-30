@@ -97,15 +97,16 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     private int _cacheEpoch;
 
     // Archive entry tables, keyed by file name and invalidated by the file's length and write time.
-    // The table is what is worth keeping, not the handle. Measured 2026-09-30 on the installed game,
-    // nine runs each: ArcArchiveReader.Read took a median of 2.20 ms for textures.arc (1,703
-    // entries), 4.04 ms for scripts.arc (3,584) and 2.16 ms for sounds.arc (1,813), against a file
-    // open of 0.020 ms to 0.035 ms - so opening the file is cheap and parsing its table is not, and
-    // the table is parsed per payload read rather than once. That matters on the texture category,
-    // where every one of the 1,703 payloads is preceded by a read: without the cache a sweep would
-    // add 1,703 x 2.20 ms, about 3.7 s of table parsing, to a sweep the design spec measures at
-    // 4.3-6.4 s. Holding the file open instead of re-opening it would cost a handle and make the
-    // file undeletable for as long as the browser was open.
+    // What is worth keeping is the index built over the table, not the table itself and not the
+    // handle. Measured 2026-09-30 on the installed game, nine runs each: ArcArchiveReader.Read took
+    // a median of 2.20 ms for textures.arc (1,703 entries), 4.04 ms for scripts.arc (3,584) and
+    // 2.16 ms for sounds.arc (1,813), against a file open of 0.020 ms to 0.035 ms - so opening the
+    // file is cheap and parsing its table is not, and the shipped path parses it once per unchanged
+    // archive behind this cache rather than once per payload read. That matters on the texture
+    // category, where every one of the 1,703 payloads is preceded by a read: without the cache a
+    // sweep would add 1,703 x 2.20 ms, about 3.7 s of table parsing, to a sweep the design spec
+    // measures at 4.3-6.4 s. Holding the file open instead of re-opening it would cost a handle
+    // and make the file undeletable for as long as the browser was open.
     private readonly object _tableGate = new();
     private readonly Dictionary<string, CachedTable> _tables = [];
 
@@ -927,9 +928,9 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         return index;
     }
 
-    // One open archive at a time, per call. The entry table it parsed is kept and reused, and so is
-    // the index built over that table; the handle is not, so the file stays as available as it was
-    // before the browser was open.
+    // One open archive at a time, per call. The index built over the entry table is kept and reused;
+    // neither the table nor the handle is, so the file stays as available as it was before the
+    // browser was open.
     private OpenArchive OpenArchiveFile(string archiveFileName)
     {
         string path = Path.Combine(_dataDirectory, archiveFileName);
@@ -957,7 +958,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                 else
                 {
                     ArcArchive parsed = reader.Read(archiveFileName);
-                    table = new CachedTable(length, writeTime, parsed, IndexByNameAndOffset(parsed));
+                    table = new CachedTable(length, writeTime, IndexByNameAndOffset(parsed));
                     _tables[archiveFileName] = table;
                 }
             }
@@ -1035,13 +1036,15 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     private readonly record struct CacheSlot(ThumbnailKey Key, byte[] Png);
 
+    // The length and write time the index below was built under, and the index itself. The parsed
+    // ArcArchive is not carried: nothing reads it, the index is every lookup goes through, and a
+    // second copy of the table would only be a second thing to go stale.
     private sealed record CachedTable(
         long Length,
         DateTime WriteTimeUtc,
-        ArcArchive Table,
         Dictionary<(string Name, long Offset), ArcEntry> ByNameAndOffset);
 
-    // Carries the table rather than the archive alone, because the index is what every payload read
-    // goes through and reparsing to get at it would defeat the cache.
+    // Carries the cached index rather than the reader alone, because the index is what every payload
+    // read goes through and reparsing to get at it would defeat the cache.
     private sealed record OpenArchive(FileStream Stream, ArcArchiveReader Reader, CachedTable Cached);
 }

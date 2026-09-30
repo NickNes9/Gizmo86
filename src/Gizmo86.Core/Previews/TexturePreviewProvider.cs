@@ -28,13 +28,23 @@ namespace Gizmo86.Core.Previews;
 // format travels in rather than being re-probed, and re-probing would be a second opinion about
 // bytes somebody has already read.
 //
-// The work runs off the calling thread. Measured 2026-09-30 over three sessions of five warm runs
-// of one 512x512 texture, native_athlete_torso: a full-size preview took a median of 63.9, 38.4
-// and 37.8 ms, and the same texture at the 128px bound a median of 7.8, 4.7 and 4.6 ms. Both cases
-// run the same decode, so the ratio between them is the difference in encode - about eight to one,
-// which is what the bound is for - and a pane that ran either on the thread that owns the tree
-// would stop drawing for every entry the user scrolls past. README § The Game Data tab and the
-// design spec § Measured carry the figures and the 1,703-entry sweep they came from.
+// The work runs off the calling thread. A full-size preview of a 512x512 texture is tens of
+// milliseconds and a thumbnail at the 128px bound is single-digit, so a pane that ran either on
+// the thread that owns the tree would stop drawing for every entry the user scrolls past; both
+// cases run the same decode, so the ratio between them is the difference in encode - about eight
+// to one, which is what the bound is for.
+//
+// **Two measurement sets exist for this figure and they are not reconciled.** Commit 9d28500
+// recorded, for native_athlete_torso over three sessions of five warm runs, medians of 65.8, 71.0
+// and 79.9 ms full-size (samples 43.6-90.7 ms) and 5.1, 6.4 and 6.9 ms at 128px, and those are
+// what README § The Game Data tab, ROADMAP ticket 3f and design spec § Measured carry. Commit
+// 430428f recorded, for the same texture and the same shape of run, medians of 63.9, 38.4 and
+// 37.8 ms (samples 37.5-79.0 ms) and 7.8, 4.7 and 4.6 ms at 128px, and cited the README and the
+// spec as their source. They are two sessions of one procedure rather than one figure recorded
+// twice, they cannot both be the same run, and neither was re-measured afterwards - so neither is
+// "the" figure and a regression has to be judged against the set it was measured against, since
+// they differ by up to 2x. What both agree on is the order of magnitude, which is all the
+// decision above rests on.
 public sealed class TexturePreviewProvider : IPreviewProvider
 {
     // The bound the design spec chose for a grid card, which is why it is a constant here rather
@@ -131,11 +141,11 @@ public sealed class TexturePreviewProvider : IPreviewProvider
         // which is how a fact asserting the mid-flight behaviour came to pass with both of these
         // checks deleted, and why that fact was removed rather than kept. They stay because the
         // grid cancels a pending decode when a cell scrolls out of view, and a full-size preview of
-        // a 512x512 texture is tens of milliseconds of work - medians of 63.9, 38.4 and 37.8 ms
-        // over three sessions of five warm runs on 2026-09-30, individual samples 37.5-79.0 ms,
-        // which is a range and not a figure to quote as a constant - and that is worth abandoning
-        // when the cell it was for has gone: a decision about what this provider is for, not a
-        // claim a test proves.
+        // a 512x512 texture is tens of milliseconds of work - every set of medians measured for it
+        // is tens, whether it is the 65.8, 71.0 and 79.9 ms the README carries or the 63.9, 38.4
+        // and 37.8 ms this file's own comment above records, and that disagreement is not settled
+        // - which is worth abandoning when the cell it was for has gone: a decision about what this
+        // provider is for, not a claim a test proves.
         cancellationToken.ThrowIfCancellationRequested();
 
         byte[] rgba;

@@ -43,7 +43,12 @@ with `FileShare.Read`, and nothing under `Game\data` written:
   session: **65.8 ms, 71.0 ms and 79.9 ms** at full size (individual samples
   43.6–90.7 ms — a range, not a figure to quote as a constant) and **5.1 ms,
   6.4 ms and 6.9 ms** at the 128px bound. A full-size preview of a large texture
-  is therefore tens of milliseconds, and a thumbnail is single-digit.
+  is therefore tens of milliseconds, and a thumbnail is single-digit. **A second,
+  unreconciled set exists** for the same measurement — 63.9, 38.4 and 37.8 ms
+  full-size and 7.8, 4.7 and 4.6 ms at 128px, recorded in `TexturePreviewProvider`
+  by commit `430428f` — and neither set was re-measured afterwards; see the
+  comment at the top of that file. Judge a regression against the set it was
+  measured against.
 - Thumbnails are encoded at a **128px** bound and cached **2,048** at a time,
   keyed by archive, entry name and offset, which covers every entry that can
   produce one. Over the whole texture category the encoded PNGs came to

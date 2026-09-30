@@ -41,10 +41,18 @@ public static class AssetFormatDetector
     private const int BmpInfoHeaderReadLength = 34;
 
     // The two biCompression values the format defines as carrying a compressed stream rather than
-    // rows of pixels, and the only ones it pairs with a biBitCount of 0. Read from the Windows
-    // BITMAPINFOHEADER definition; neither game bitmap uses them, so nothing here measures them.
-    private const int BiJpegCompression = 3;
-    private const int BiPngCompression = 6;
+    // rows of pixels, and the only two it pairs with a biBitCount of 0. The numbers are the SDK's
+    // own, read 2026-09-30 from the "constants for the biCompression field" block in wingdi.h as
+    // published at generation/WinSDK/RecompiledIdlHeaders/um/wingdi.h in github.com/microsoft/
+    // win32metadata: BI_RGB 0, BI_RLE8 1, BI_RLE4 2, BI_BITFIELDS 3, BI_JPEG 4, BI_PNG 5. That
+    // header defines those six and no other, so there is no compression 6 for this rule to exempt,
+    // and the 3 that an earlier revision of this file used here is BI_BITFIELDS - uncompressed
+    // pixels with colour masks. The pairing with a zero bit count is Microsoft Learn's
+    // BITMAPV5HEADER bV5BitCount table, which gives 0 the meaning "specified or implied by the
+    // JPEG or PNG file format". Neither game bitmap uses any of these - both declare 24 beside
+    // compression 0 - so nothing in this file measures them.
+    private const int BiJpegCompression = 4;
+    private const int BiPngCompression = 5;
 
     // A geometry chunk opens with a bone-matrix dword run, a terminator, then a vertex count.
     // The bound mirrors what the two independent Blender importers accept.
@@ -212,19 +220,26 @@ public static class AssetFormatDetector
         int compression = BinaryPrimitives.ReadInt32LittleEndian(leadBytes[30..]);
 
         // The two fields are one decision, and that is the point of reading the compression here.
-        // The bit counts the format defines for pixel data are 1, 4, 8, 16, 24 and 32; both game
-        // files declare 24. Zero is the one value outside that set that the format itself defines,
-        // and it defines it only beside BI_JPEG or BI_PNG compression, where the pixel data is a
-        // JPEG or a PNG stream rather than rows of BGR. So a header declaring 0 beside either of
-        // those is a real bitmap this build cannot show - and refusing it would report a genuine
-        // image as "data" on the strength of a field another field has already exonerated, which is
-        // the one thing this rule's own principle above forbids. A 0 beside any other compression,
-        // and any other value outside the set, is refused: nothing explains it and the bytes past
-        // the header cannot be read as pixels.
+        // The bit counts the format defines for stored pixel data are 1, 4, 8, 16, 24 and 32; both
+        // game files declare 24. Zero is the one value outside that set which the format still
+        // defines, and it defines it beside BI_JPEG and BI_PNG, where the pixel data is a JPEG or
+        // a PNG stream rather than rows of BGR and the depth is implied by that stream instead of
+        // stored. So a header declaring 0 beside either of those two is a real bitmap this build
+        // cannot show - and refusing it would report a genuine image as "data" on the strength of
+        // a field another field has already explained, which is the one thing this rule's own
+        // principle above forbids. A 0 beside any other compression is refused, and that includes
+        // the 3 the SDK calls BI_BITFIELDS: that one is uncompressed pixels described by colour
+        // masks at 16 or 32 a pixel, so it has a depth of its own and a 0 beside it is
+        // unexplained rather than implied.
         if (bitCount is not (1 or 4 or 8 or 16 or 24 or 32)
             && !(bitCount == 0 && compression is BiJpegCompression or BiPngCompression))
         {
-            rejection = $"biBitCount at offset 28 is {bitCount}; a bitmap stores its pixels at 1, 4, 8, 16, 24 or 32 bits a pixel.";
+            // A zero beside a compression that does not imply a depth is refused for a different
+            // reason than any other value outside the set, and saying so keeps the message true in
+            // the one case where the bit count alone would be a false statement about the format.
+            rejection = bitCount == 0
+                ? $"biBitCount at offset 28 is 0; the format defines that beside biCompression {BiJpegCompression} (BI_JPEG) or {BiPngCompression} (BI_PNG) alone, and the value at offset 30 is {compression}."
+                : $"biBitCount at offset 28 is {bitCount}; a bitmap stores its pixels at 1, 4, 8, 16, 24 or 32 bits a pixel.";
             return null;
         }
 

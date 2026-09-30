@@ -87,8 +87,10 @@ A third finding drove slice 0: `PngWriter.WritePng` was exercised only by tests.
 
 > **Partly superseded 2026-09-30.** The BMP/JPEG removal stands. The `StbImageSharp` paragraphs
 > below do not: they assume slice 1's preview provider decodes the game's own bitmaps with that
-> package, and it does not. § Slice 1 — built records what happened and why the package now has
-> no caller at all.
+> package, and it does not — `Gizmo86.Core.Images` decodes them. § Slice 1 — built records what
+> happened, and **`StbImageSharp` was removed on 2026-09-30**, so what the paragraphs below describe
+> is a decision that was taken, overtaken and then unwound. They are kept as the record of it; the
+> state of the tree today is that `Gizmo86.Core` references no imaging package at all.
 
 BMP and JPEG export are not wanted. The tool exports **raw, PNG and DDS only**: the archive's own bytes, a PNG written by this repository's `PngWriter`, and a DDS container wrapping the game's verbatim DXT1/DXT3 payload. DDS stays because it performs no pixel conversion — it is the original format under a different header.
 
@@ -119,8 +121,8 @@ Consequences recorded here so they are not re-litigated:
 | App shell | Catalog as the main tab, existing folder browser kept as a second tab | The folder browser reaches loose files (`Start.exe`, `ReadMe.txt`, two `.url` files) that no catalog covers. Removing it would be a regression. |
 | Entry pane | Both a details list and a thumbnail grid, behind a toolbar toggle | 512x512 sheets are unrecognisable at thumbnail size, so a full-size preview pane is required in both modes; the list is still needed for offset and CRC. |
 | Preview decode path | In-process through `Gizmo86.Core` | Reuses the decode path already verified live against the game, and keeps Avalonia out of Core. |
-| Imaging dependency | One decode-only Public Domain package in Core (`StbImageSharp`); PNG written by the BCL `PngWriter` | `PngWriter` already covers PNG writing, so the package earns its place only by decoding the game's own BMPs. No image *writer* dependency. |
-| Exported formats | raw, PNG, DDS — **not** BMP or JPEG | BMP and JPEG were never wanted, and removing them removed the only reason any imaging **writer** package was added. The decode-only `StbImageSharp` remains, to read the game's own BMPs. DDS stays: it converts no pixels. |
+| Imaging dependency | **Superseded 2026-09-30.** As written: one decode-only Public Domain package in Core (`StbImageSharp`); PNG written by the BCL `PngWriter`. Now: none — `Gizmo86.Core` references no imaging package, and `PngWriter` plus `Gizmo86.Core.Images` do the work | The choice as written was that `PngWriter` already covers PNG writing, so the package earned its place only by decoding the game's own BMPs. It never got that caller: slice 1 decoded them through `Gizmo86.Core.Images` instead, and the package was removed rather than kept with no caller. `DependencyHygieneTests` now guards the absence in both directions. |
+| Exported formats | raw, PNG, DDS — **not** BMP or JPEG | BMP and JPEG were never wanted, and removing them removed the only reason any imaging **writer** package was added. The decode-only `StbImageSharp` was to remain to read the game's own BMPs; it was removed on 2026-09-30 for the same reason its premise failed. DDS stays: it converts no pixels. |
 | Architecture | Codecs in Core, Avalonia-free view model in `Gizmo86.Desktop`, tests reference the Desktop project | Fixes the existing testability gap without adding a project. |
 | Preview extensibility | Provider interface with one implementation | Audio, 3D models, fonts and movies are all future needs; a hardcoded TXFL path would be rewritten. |
 | Mis-named archives | Sniff and label honestly | Two of the four are viewable images. |
@@ -233,6 +235,12 @@ By a throwaway console harness over `Gizmo86.Core`, every file opened `FileAcces
 | One 512x512 texture, full size | median 65.8 / 71.0 / 79.9 ms across three sessions of five warm runs; individual samples 43.6–90.7 ms |
 | The same texture at 128px | median 5.1 / 6.4 / 6.9 ms on the same three sessions |
 | 1,703 encoded thumbnails | 28,966,748 bytes, median 15,391, largest 55,509 — so 2,048 at the median is 31,520,768 bytes, about 30 MiB |
+
+The two rows about one 512x512 texture are **not the only set recorded for that measurement**:
+`TexturePreviewProvider` carries a second one — medians 63.9, 38.4 and 37.8 ms full-size and 7.8,
+4.7 and 4.6 ms at 128px, written by commit `430428f` after this table. The two cannot both be the
+run this table describes and neither was re-run, so neither is "the" figure; they differ by up to
+2×, and both agree only on the order of magnitude the thumbnail bound was chosen against.
 
 The per-category entry counts in § Findings reproduced exactly, all sixteen of them.
 

@@ -204,34 +204,51 @@ public class AssetFormatDetectorTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(64)]
-    public void ABitmapHeaderWhoseBitCountTheFormatDoesNotDefineIsRefused(int bitCount)
+    [InlineData(0, 0)]
+    [InlineData(64, 0)]
+    [InlineData(0, 3)]
+    public void ABitmapHeaderWhoseBitCountTheFormatDoesNotDefineIsRefused(int bitCount, int compression)
     {
         // The bit counts a bitmap's pixels are stored at are 1, 4, 8, 16, 24 and 32, so neither 0
         // nor 64 is one of them and the bytes past the header cannot be read as pixels. Both game
         // files declare 24. A header carrying 0 beside BI_RGB is a zeroed header rather than an
         // image, and reporting one would put "0-bit" in a browser listing - which is why the case
         // below, where the compression field does explain the zero, is a different answer.
-        AssetFormat format = AssetFormatDetector.Detect(ABmpHeader(64, 64, bitCount));
+        //
+        // The third case is the one that had been reversed: a zero beside 3, which wingdi.h calls
+        // BI_BITFIELDS. That compression is uncompressed pixels described by colour masks at 16 or
+        // 32 a pixel, so it carries its own depth and a zero beside it is unexplained rather than
+        // implied. An earlier revision of this file exempted 3 and 6 as if they were the JPEG and
+        // PNG values, which accepted this header as an "Image" labelled "0-bit" and refused the
+        // genuine JPEG and PNG headers instead. The numbers come from wingdi.h, cited below; this
+        // case is here so that a wrong number in either direction fails.
+        AssetFormat format = AssetFormatDetector.Detect(ABmpHeader(64, 64, bitCount, compression));
 
         AssertARefusalNaming(format, "biBitCount", 28, bitCount.ToString());
     }
 
     [Theory]
     // The two values the format pairs with a zero bit count, BI_JPEG and BI_PNG, where the pixel
-    // data is a JPEG or a PNG stream rather than rows of BGR. Read from the format, not from the
-    // game: both installed bitmaps declare 24 beside compression 0, so a probe of their bytes
-    // cannot exercise this and a rule that refused it would never be caught by them.
-    [InlineData(3)]
-    [InlineData(6)]
+    // data is a JPEG or a PNG stream rather than rows of BGR. The numbers are not from the game:
+    // both installed bitmaps declare 24 beside compression 0, so a probe of their bytes cannot
+    // exercise this. They are from the Windows SDK, read 2026-09-30 from the "constants for the
+    // biCompression field" block of wingdi.h as published at
+    // generation/WinSDK/RecompiledIdlHeaders/um/wingdi.h in github.com/microsoft/win32metadata:
+    // BI_RGB 0, BI_RLE8 1, BI_RLE4 2, BI_BITFIELDS 3, BI_JPEG 4, BI_PNG 5. That header defines no
+    // compression 6. The pairing itself is Microsoft Learn's BITMAPV5HEADER bV5BitCount table,
+    // whose value 0 means "specified or implied by the JPEG or PNG file format". An earlier
+    // revision of this file pinned 3 and 6 and said they had been read from the format; they had
+    // not been, and the fact recorded below is that the game cannot catch that mistake.
+    [InlineData(4)]
+    [InlineData(5)]
     public void AZeroBitCountBesideJpegOrPngCompressionIsABitmapRatherThanARefusal(int compression)
     {
-        // A real BI_JPEG bitmap is required to declare biBitCount 0, so refusing that combination
-        // reports a genuine image as "data" and blames a field that another field has already
-        // exonerated. It is the case that makes the reading of the two fields together a rule
-        // rather than two independent checks: 0 with BI_RGB is a zeroed header, 0 with BI_JPEG is
-        // an image this build cannot show, and only the first is a fault.
+        // A JPEG or PNG payload declared beside one of those two compressions is exactly the case
+        // the format gives a zero biBitCount to, so refusing that combination reports a genuine
+        // image as "data" and blames a field that another field has already explained. It is what
+        // makes the reading of the two fields together a rule rather than two independent checks: 0
+        // with BI_RGB is a zeroed header, 0 with BI_JPEG is an image this build cannot show, and
+        // only the first is a fault.
         AssetFormat format = AssetFormatDetector.Detect(ABmpHeader(64, 64, bitCount: 0, compression));
 
         Assert.Equal(AssetKind.Image, format.Kind);
