@@ -207,8 +207,14 @@ public sealed class PreservationVerifierTests : IDisposable
         Assert.Contains("manifest.json", error.Message);
     }
 
+    // Scoped to what this repository reads: the 16,322 entries of the sixteen archives plus the
+    // four non-archives. Game\data also holds 2,137 files outside that scope - 2,061 .geb under
+    // Geb\, 68 .dee under Dee\, 6 .smo under smo\, plus index.ind and an .ico, 338 MB in all. The
+    // walk is deliberately non-recursive over top-level .arc files, so none of those is exported
+    // or verified. Naming the scope in the fact name keeps it from reading as a claim about the
+    // whole directory.
     [GameFact]
-    public void EveryInstalledGameFileMatchesTheInstallAndTheFourNonArchivesRoundTrip()
+    public void EveryArchivedAssetAndNonArchiveMatchesTheInstallAndTheFourNonArchivesRoundTrip()
     {
         // The acceptance criterion, against the real bytes. 16,326 is 16,322 archive entries plus
         // the four files the game keeps behind .arc names; if this returns 16,322 the exporter is

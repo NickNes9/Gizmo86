@@ -7,10 +7,16 @@ Read-only specification of the `.arc` containers shipped with the PC edition of
 in [the writer design spec](../superpowers/specs/2026-09-27-arc-writer-design.md),
 implemented, and proven by byte-for-byte rebuild parity over the real containers
 — that is, a rewrite that copies entries verbatim reproduces every archive exactly.
-**Reading the game is now proven to be lossless end to end**: `gizmo86 verify`
+**Reading the game's archives is now proven to be lossless end to end**: `gizmo86 verify`
 re-reads the install and a whole-game export independently and compares SHA-256 on
-all 16,326 files — see [`verify`: preservation as a checked
-fact](#verify-preservation-as-a-checked-fact). Changed content is still blocked:
+all 16,326 files — the 16,322 entries of the sixteen archives plus the four files the game
+keeps behind `.arc` names. See [`verify`: preservation as a checked
+fact](#verify-preservation-as-a-checked-fact). **That guarantee is scoped to those files and does
+not cover the rest of `Game\data`**, which also holds 2,137 files — 2,061 `.geb` under `Geb\`,
+68 `.dee` under `Dee\`, 6 `.smo` under `smo\`, plus `index.ind` and an `.ico`, 338 MB in all. None
+of those is exported or verified, because the walk covers top-level `.arc` files only. They are
+model and audio streams in containers this repository does not read, and bringing them inside the
+guarantee is open work rather than a claim. Changed content is still blocked:
 nothing here yet establishes that any asset may be replaced, or that the game
 plays back a modified archive. Both need the repeatable in-game check on a
 disposable copy described at the end of this document, and the open questions
@@ -380,10 +386,9 @@ codec](#this-repositorys-own-bmp-codec).
 `BmpImage.Decode`, `BmpWriter.Write24` (also reachable as `BmpImage.Encode`),
 and `BmpImage.Create` for an image that did not come from a file. It handles
 **24-bit `BI_RGB` and nothing else**, and every guard names the field, its offset
-and the value it found: a wrong magic, a `bfSize` that is not the file's own
-length, a pixel offset other than 54, a DIB header that is not the 40-byte
-`BITMAPINFOHEADER`, a non-positive width, a zero or negative height (a negative
-one is how a bitmap declares top-down rows), more or fewer than one plane, any
+and the value it found: a wrong magic, a pixel offset other than 54, a DIB header
+that is not the 40-byte `BITMAPINFOHEADER`, a non-positive width, a zero or negative
+height (a negative one is how a bitmap declares top-down rows), more or fewer than one plane, any
 bit depth but 24, any compression but 0, a non-zero `biClrUsed` or
 `biClrImportant`, a file too short for its own headers, and a payload shorter
 than `height · stride`. Between them those guards are also what makes the
