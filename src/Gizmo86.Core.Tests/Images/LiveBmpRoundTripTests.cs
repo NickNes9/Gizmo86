@@ -7,7 +7,7 @@ public class LiveBmpRoundTripTests
     // The acceptance criterion for this codec: decode a real game BMP and re-encode it to the
     // same bytes. Read from the installed D:\Games\Pitfall - TLE on 2026-09-30, both files are a
     // 14-byte file header plus a 40-byte BITMAPINFOHEADER plus height*stride payload bytes, 24-bit
-    // BI_RGB, a positive height (so rows run bottom-up), BGR triples, no palette and no trailing
+    // BI_RGB, a positive height, BGR triples, no palette and no trailing
     // bytes: 14 + 40 + 64*192 = 12,342 and 14 + 40 + 512*1536 = 786,486, each file's exact length.
     // A writer that got the row order, the byte order or a header field wrong cannot pass here.
     // Neither width needs a padding byte - 192 and 1536 are both already multiples of 4 - so the

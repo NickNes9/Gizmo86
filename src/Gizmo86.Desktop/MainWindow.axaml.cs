@@ -288,17 +288,25 @@ public partial class MainWindow : Window
         // LayoutUpdated is hot enough that skipping them is worth the remembered value.
         if (_lastThumbnailRequest == range)
             return;
-        _lastThumbnailRequest = range;
 
         // Sequential inside the model, so a fast scroll queues a bounded run rather than one decode
         // per row it flashed past.
         await _catalog.EnsureThumbnailsAsync(_catalog.Entries.Skip(range.First).Take(range.Count));
+
+        // Remembered only once the ask has come back, and that ordering is load-bearing rather than
+        // tidiness. Marking the range before the await meant a request that faulted counted as done,
+        // so the next layout pass skipped it and those bands stayed grey for the rest of the session
+        // with nothing in the status line. A range that was actually delivered is the only one worth
+        // suppressing.
+        _lastThumbnailRequest = range;
     }
 
     // The last band range asked for, and the reason the LayoutUpdated net is not a busy loop.
-    // Nulled whenever the rows behind the range change - a different archive, a different mode, a
-    // different column count - because the same numbers then name different entries, and a gate that
-    // could not tell those apart would skip a request it owes.
+    // Nulled at the three places that replace the rows behind the range - entering Thumbnails mode,
+    // selecting a different archive node, and loading a different data directory - because the same
+    // band numbers then name different entries, and a gate that could not tell those apart would skip
+    // a request it owes. A change in column count needs no null of its own: it moves the range, and
+    // a moved range differs.
     private (int First, int Count)? _lastThumbnailRequest;
 
     // The bands this grid has built, and so the entries on screen. Read from the containers rather

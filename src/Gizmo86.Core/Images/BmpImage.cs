@@ -96,7 +96,7 @@ public sealed class BmpImage
         if (height == 0)
             throw new BmpFormatException(22, "biHeight is 0; a bitmap is at least one pixel tall.");
         if (height < 0)
-            throw new BmpFormatException(22, $"biHeight is {height}, which is how a bitmap declares top-down rows: the height is the negation of the row count. This codec reads the bottom-up rows a positive height means, and both game files declare a positive one.");
+            throw new BmpFormatException(22, $"biHeight is {height}, which is how a bitmap declares top-down rows: the height is the negation of the row count. This codec passes the rows through in the order the file stores them, and neither game file declares a negative one, so there is no evidence here about which order a negative height would arrive in.");
 
         ushort planes = BinaryPrimitives.ReadUInt16LittleEndian(file.Slice(26));
         if (planes != 1)
