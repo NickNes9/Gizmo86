@@ -390,7 +390,7 @@ git commit -m "feat(verify): prove every exported file matches the install"
 - [ ] `dotnet build Gizmo86.sln -c Release` — 0 errors, 3 pre-existing warnings, no more.
 - [ ] `dotnet run --project src/Gizmo86.Cli -- verify 'D:\Games\Pitfall - TLE' --out "$env:TEMP\gizmo86-final"` — 16,326 of 16,326, exit 0.
 - [ ] `git status` — clean apart from ignored `.superpowers/`.
-- [ ] `git grep -n -i "targa" -- src` — the only hits are comments explaining that these files are **not** Targa.
+- [ ] `git grep -n -i "targa" -- src` — every hit describes the **container** accurately. `damp.arc` and `fade.arc` *are* Targa 2.0 files (an 18-byte Targa header plus a 26-byte Targa 2.0 footer); what is wrong with them is one header field, `image_type = 3` claiming uncompressed true-colour against `pixel_depth = 8`. A hit saying otherwise is the failure. Note that five of these hits predate this plan (`Program.cs:793`, `arc.md:183-184`, the 2026-09-26 spec), so sweep all of them rather than only the ones this plan added.
 
 ## Out of Scope
 
