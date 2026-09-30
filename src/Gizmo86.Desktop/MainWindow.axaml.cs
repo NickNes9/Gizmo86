@@ -17,8 +17,21 @@ public partial class MainWindow : Window
     // rather than through a binding, which is what leaves the existing browser's markup untouched.
     private readonly CatalogViewModel _catalog = new();
 
+    // Named on the command line, or null. Loaded from Opened rather than from the constructor,
+    // because the catalog reads archives off the disk and the constructor runs before there is a
+    // window to show the result on. The parameterless constructor above is not a convenience: it is
+    // what the XAML compiler looks for when it builds this window's resource, and without it the
+    // build warns AVLN3001.
+    private readonly string? _startupPath;
+
     public MainWindow()
+        : this(null)
     {
+    }
+
+    public MainWindow(string? startupPath)
+    {
+        _startupPath = startupPath;
         InitializeComponent();
         DataContext = _model;
         BrowseButton.Click += async (_, _) => await BrowseAsync();
@@ -50,6 +63,9 @@ public partial class MainWindow : Window
         // constructor is still executing.
         Opened += async (_, _) =>
         {
+            if (_startupPath is not null)
+                await LoadCatalogPathAsync(_startupPath);
+
             ScrollViewer? gridScroller = ScrollViewerOf(CatalogGrid);
             if (gridScroller is null)
                 return;
@@ -61,11 +77,23 @@ public partial class MainWindow : Window
         // Which bands are on screen is read from the containers the grid has built, so the events
         // that matter are the generator's: ContainerPrepared for a band that was not there before,
         // and ContainerIndexChanged for one that was reused for a different band, which is what a
-        // virtualizing panel does instead of building a second one. The scroll event above asks as
-        // well, as a net - when the offset moves and nothing is built, the read returns the bands it
-        // already asked for and every row in them is a cache hit.
+        // virtualizing panel does instead of building a second one.
         CatalogGrid.ContainerPrepared += (_, _) => _ = RequestVisibleThumbnailsAsync(ScrollViewerOf(CatalogGrid));
         CatalogGrid.ContainerIndexChanged += (_, _) => _ = RequestVisibleThumbnailsAsync(ScrollViewerOf(CatalogGrid));
+
+        // The net under those two, and the reason the grid is not left with grey bands.
+        //
+        // Both generator events fire DURING realization, so a read taken from inside one can miss the
+        // container being built - the band is laid out and captioned but not yet in the panel's list,
+        // and the range comes back without it. Measured on the installed game 2026-09-30: scrolling
+        // the thumbnail grid five notches left the first five bands populated and the next four grey,
+        // with no error in the status line, because every trigger had asked for a range computed
+        // before those four bands existed.
+        //
+        // LayoutUpdated fires after the pass that registered them, which is the only ordering that
+        // can be relied on, and asking only when the range has actually changed is what keeps it
+        // from re-decoding what is already on screen - see the gate in RequestVisibleThumbnailsAsync.
+        CatalogGrid.LayoutUpdated += (_, _) => RequestThumbnailsOnceLaidOut();
 
         // Switching into Thumbnails is the one route into the grid that is not a scroll and not a
         // selection, and the request below needs a laid-out grid to work out which rows are on
@@ -76,7 +104,12 @@ public partial class MainWindow : Window
         _catalog.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(CatalogViewModel.IsThumbnailsMode) && _catalog.IsThumbnailsMode)
+            {
+                // The gate cannot tell one mode's bands from another's when the numbers coincide, so
+                // switching modes forgets what was asked for rather than trusting the range to differ.
+                _lastThumbnailRequest = null;
                 RequestThumbnailsOnceLaidOut();
+            }
         };
         CatalogGrid.SizeChanged += (_, _) =>
         {
@@ -170,17 +203,28 @@ public partial class MainWindow : Window
         if (folders.Count == 0)
             return;
 
+        await LoadCatalogPathAsync(folders[0].Path.LocalPath);
+    }
+
+    // What the picker and the command line share: resolve the folder, load the catalog from it, and
+    // ask for the thumbnails the grid has on screen. The catch is the picker's own - a folder named
+    // on a command line can be just as wrong as one chosen wrongly, and either way the message goes
+    // to the status line rather than escaping an async void handler into the unhandled-exception
+    // path, which would kill the app.
+    private async Task LoadCatalogPathAsync(string path)
+    {
         try
         {
             // Resolved by GameInstallScanner inside the model, so either the install root or the Game
             // folder leads to the same data directory and the window shows which one it settled on.
-            await _catalog.LoadDataDirectoryAsync(folders[0].Path.LocalPath);
+            await _catalog.LoadDataDirectoryAsync(path);
         }
         catch (Exception error) when (error is ArgumentException or DirectoryNotFoundException or UnauthorizedAccessException)
         {
             _catalog.Status = error.Message;
         }
 
+        _lastThumbnailRequest = null;
         await RequestVisibleThumbnailsAsync(ScrollViewerOf(CatalogGrid));
     }
 
@@ -192,6 +236,10 @@ public partial class MainWindow : Window
         // The model offloads the per-entry probe and the decode to Task.Run and resumes on this
         // context, so the tree, the list and the pane all update on the UI thread.
         await _catalog.SelectNodeAsync(node);
+
+        // A different archive means a different set of rows behind the same band numbers, so the
+        // gate has to forget rather than treat an unchanged range as already asked for.
+        _lastThumbnailRequest = null;
         await RequestVisibleThumbnailsAsync(ScrollViewerOf(CatalogGrid));
     }
 
@@ -233,10 +281,25 @@ public partial class MainWindow : Window
         if (range.Count <= 0)
             return;
 
+        // Ask only when the range has moved. This is what makes the LayoutUpdated net above safe to
+        // run on every layout pass: an unchanged range is work already done and cached, and a
+        // changed one is exactly the bands a scroll has just brought on screen. The cache inside the
+        // model would absorb the repeats too, but the range read and the cache lookup would not, and
+        // LayoutUpdated is hot enough that skipping them is worth the remembered value.
+        if (_lastThumbnailRequest == range)
+            return;
+        _lastThumbnailRequest = range;
+
         // Sequential inside the model, so a fast scroll queues a bounded run rather than one decode
         // per row it flashed past.
         await _catalog.EnsureThumbnailsAsync(_catalog.Entries.Skip(range.First).Take(range.Count));
     }
+
+    // The last band range asked for, and the reason the LayoutUpdated net is not a busy loop.
+    // Nulled whenever the rows behind the range change - a different archive, a different mode, a
+    // different column count - because the same numbers then name different entries, and a gate that
+    // could not tell those apart would skip a request it owes.
+    private (int First, int Count)? _lastThumbnailRequest;
 
     // The bands this grid has built, and so the entries on screen. Read from the containers rather
     // than worked out from a height: ItemsControl.GetRealizedContainers and IndexFromContainer are

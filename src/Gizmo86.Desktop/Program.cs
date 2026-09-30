@@ -21,7 +21,7 @@ internal static class Program
             .AfterSetup(builder => builder.Instance?.Styles.Add(new FluentTheme()))
             .SetupWithLifetime(lifetime);
 
-        lifetime.MainWindow = new MainWindow();
+        lifetime.MainWindow = new MainWindow(StartupPath.From(lifetime.Args));
         lifetime.Start(args);
     }
 }
