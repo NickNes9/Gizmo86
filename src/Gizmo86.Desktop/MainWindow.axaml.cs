@@ -105,8 +105,10 @@ public partial class MainWindow : Window
         {
             if (change.PropertyName == nameof(CatalogViewModel.IsThumbnailsMode) && _catalog.IsThumbnailsMode)
             {
-                // The gate cannot tell one mode's bands from another's when the numbers coincide, so
-                // switching modes forgets what was asked for rather than trusting the range to differ.
+                // Switching modes rebinds nothing - the bands are cut from the same entries and land
+                // on the same range - but MaxEdge changes with the mode, and its setter empties the
+                // thumbnail cache. An unchanged range would otherwise be suppressed on the strength
+                // of a cache that has just been cleared, and the grid would come up blank.
                 _lastThumbnailRequest = null;
                 RequestThumbnailsOnceLaidOut();
             }

@@ -1,7 +1,7 @@
 # Catalog browser and texture previews — design
 
 **Date:** 2026-09-29
-**Status:** Implemented. **Slice 0 and Slice 1 shipped** (2026-09-30). Slice 1's behaviour is pinned by tests and measured against the installed game, but **the desktop application has not been run against it** — see § Slice 1 — built.
+**Status:** Implemented. **Slice 0 and Slice 1 shipped** (2026-09-30), and the desktop application was run against Slice 1 the same day, which found three defects and settled the one question the code could not answer — see § Run 2026-09-30, and what it settled.
 **Scope:** ROADMAP ticket 3f, delivered as two slices. **Slice 0** removes the Six Labors ImageSharp dependency. **Slice 1** adds a read-only game-data catalog browser to the desktop app with an in-process texture preview and a thumbnail grid. Deferred to later slices: entry search, the Metadata and Hex detail tabs, and an on-disk thumbnail cache.
 
 ## Problem and goals
@@ -289,18 +289,37 @@ was kept is the measurement rather than the estimate.
    `APngShapedEntryIsReportedUndecodableAndThePaneDoesNotCallTheFileUnreadable` carries it
    through the model and the pane.
 
-### Not observed, and not settled
+### Run 2026-09-30, and what it settled
 
-**The application has never been run against this code.** Everything above is a test result or a
-measurement of Core, none of it is a screenshot. Three things are unobserved: the preview pane's
-`HasImage` notification and the banded grid, both pinned by tests, and the
-`ContainerPrepared` / `ContainerIndexChanged` ask, which is Avalonia behaviour that no test in
-this repository can pin. **The open question that cannot be answered
-by reading the code is whether those two generator events fire for a `ListBox` over a
-`VirtualizingStackPanel` in Avalonia 12.1.3.** They are the only hooks that tell the window
-which band rows the panel has realised; `ScrollChanged` is a fallback net covering only a scroll
-that builds nothing. If neither fires, the grid goes grey on scroll. Entry search, the Metadata
-and Hex tabs and the on-disk thumbnail cache remain out of scope and unbuilt, as designed.
+**The application WAS run against this code**, pointed at the installed game by a command-line path
+argument added for the purpose, and driven through its own accessibility tree. Everything above it
+says was a test result or a measurement of Core; this is a screenshot, and it changed three
+answers.
+
+- **The preview pane had never drawn an image.** `HasImage` was a getter that recomputed its value
+  without raising the name, so `IsVisible` was read once at bind time — when nothing was selected —
+  and the control stayed collapsed for the life of the window. A test now records the names `Show`
+  and `Clear` raise and would catch it.
+- **The grid went grey on scroll**, which is the failure this section predicted: five bands
+  populated, the next four captioned and empty, no error anywhere. `ContainerPrepared` and
+  `ContainerIndexChanged` *do* fire for a `ListBox` over a `VirtualizingStackPanel` in Avalonia
+  12.1.3 — but they fire **during** realization, so a read of the realised-container list taken
+  from inside one misses the band being built. The `ScrollChanged` net never caught it, because the
+  scroll in question *did* build. A `LayoutUpdated` net, asked only when the band range has moved,
+  is the fix. **This question is settled; do not re-derive it from the code.**
+- **`Splash.arc` and `brush.arc` rendered upside down.** Both halves of the BMP codec reversed the
+  rows on the format's bottom-up rule for a positive height, and two reversals are the identity — so
+  every round trip stayed byte-exact while every preview was inverted. They are stored top-down.
+  See [docs/formats/arc.md](../../../formats/arc.md).
+
+After the fixes: 16,322 entries load, `textures.arc` lists 1,703, a 128×128 DXT1 texture draws,
+the grid fills its first screenful with no scrolling and stays fully populated across nineteen
+scroll notches with working set oscillating 330–365 MB rather than climbing, and the splash renders
+right-side up at 512×512.
+
+**Still out of scope and unbuilt, as designed:** entry search, the Metadata and Hex detail tabs, and
+the on-disk thumbnail cache. **Still unobserved:** the app on macOS or Linux, and the greyscale
+Targa row order, which needs a frame captured from the running game.
 
 ## Slice 1 — architecture
 

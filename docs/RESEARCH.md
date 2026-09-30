@@ -97,20 +97,24 @@ these is a roadmap ticket, not a research question.
   deliberate accepted trade that no session will re-derive, which is why it is
   written here.
 
-- **The catalog browser has never been run against its own fix set.** The preview
-  pane's `HasImage` notification (a getter that recomputed the value without
-  raising the name collapsed the image control from first layout, for the life of
-  the window) and the banded thumbnail grid are pinned by tests in
-  `Gizmo86.Core.Tests`; neither has been observed in the application, and neither
-  can be from a test run. The specific open question cannot be settled by reading
-  the code: **whether
-  `ContainerPrepared` and `ContainerIndexChanged` fire for a `ListBox` over a
-  `VirtualizingStackPanel` in Avalonia 12.1.3.** They are the only hooks that tell
-  the window which band rows the panel has realised; `ScrollChanged` is a
-  fallback net covering only a scroll that builds nothing, so if neither generator
-  event fires the grid goes grey on scroll. A future session must not "confirm"
-  this from the code — run the app, or read Avalonia's own
-  `VirtualizingStackPanel`, and say which.
+- **The catalog browser WAS run on 2026-09-30, and it settled three questions
+  and found three defects.** The application was pointed at the installed game by
+  a command-line path argument (added for the purpose, so no native folder picker
+  is involved) and driven through its own accessibility tree, so the evidence is
+  a screenshot rather than a test result.
+  - **Settled:** `ContainerPrepared` and `ContainerIndexChanged` DO fire for a
+    `ListBox` over a `VirtualizingStackPanel` in Avalonia 12.1.3, and a
+    `LayoutUpdated` net fires after the pass that registers the new containers.
+    Do not re-derive this from the code — run the app and say which.
+  - **Found and fixed:** the preview pane's `HasImage` notification was a getter
+    that recomputed the value without raising the name, which collapsed the image
+    control from first layout for the life of the window, so **no preview had ever
+    been drawn**; the thumbnail grid went grey on scroll (five bands populated,
+    the next four empty, no error) because the generator events fire *during*
+    realization; and `Splash.arc` and `brush.arc` rendered upside down because
+    both halves of the BMP codec reversed the rows.
+  - **Still not observed:** the app on macOS or Linux, and the greyscale Targa
+    files, whose row order needs a frame captured from the running game.
 
 - `gizmo86 export --dry-run --search <text> --category <X>` **filters** on the
   category and never validates it, so a category that names no archive reports

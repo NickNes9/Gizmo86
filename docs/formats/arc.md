@@ -396,7 +396,9 @@ files below, and it is still open there — see [the open question](#open-questi
 So `BmpImage` and `BmpWriter` now pass the rows straight through, which is
 top-down, and `gizmo86 verify` still reports 16,326 of 16,326 with 4
 non-archive codec round trips: identity on both sides reproduces the install
-byte for byte, and now the preview is the right way up as well.
+byte for byte. The preview follows from that, since the decoded pixels are the
+file's rows in the file's order — and was confirmed by running the app on
+2026-09-30, after the change, and looking at the splash again.
 
 This is a fact about **these two files**, not about the BMP format. A
 spec-conformant positive-height bitmap from anywhere else is still stored

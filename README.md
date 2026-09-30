@@ -75,18 +75,34 @@ with `FileShare.Read`, and nothing under `Game\data` written:
   `QuickDatas` 72, `Binaries` 3, `Fonts` 2): **14,619 of the 16,322 archived
   entries, 89.6%.**
 
-**The desktop app has not been run against this code.** `dotnet test
-src/Gizmo86.Core.Tests -c Release` on 2026-09-30 reported 780 passed, 0 failed, 0
-skipped — 0 skipped means the live tests ran rather than standing down — but no
-session has launched the application since the last three fixes, so what a person
-sees is not yet observed: that the preview pane actually shows an image, that the
-thumbnail grid fills and scrolls, and that memory stays flat. One question there
-cannot be settled by reading the code — whether `ContainerPrepared` and
-`ContainerIndexChanged` fire for a `ListBox` over a `VirtualizingStackPanel`. The
-grid asks for the bands those two events report; `ScrollChanged` is only a
-fallback net, and it covers a scroll that builds nothing. If neither generator
-event fires, the grid goes grey on scroll. That is the first thing to watch at
-the run gate.
+**The desktop app was run against this code on 2026-09-30**, pointed at the
+install by a command-line path argument rather than the native folder picker,
+and driven through its own accessibility tree. It found three real defects, all
+since fixed:
+
+- the preview pane's `HasImage` was never raised, so `IsVisible` was read once
+  at bind time and the image stayed collapsed for the life of the window — no
+  preview had ever been drawn;
+- the thumbnail grid went **grey on scroll** — five bands populated, the next four
+  empty with captions and no error — because `ContainerPrepared` and
+  `ContainerIndexChanged` fire *during* realization, so a read taken inside one
+  misses the band being built. A `LayoutUpdated` net, gated on the range actually
+  moving, is the fix, and that generator-event question is now answered by
+  observation rather than argument;
+- `Splash.arc` and `brush.arc` rendered **upside down**, because both halves of
+  the BMP codec reversed the rows on the format's bottom-up rule. Two
+  reversals are the identity, so `verify` and every round-trip test stayed green
+  throughout. See [docs/formats/arc.md](docs/formats/arc.md).
+
+After the fixes, on the installed game: the catalog loads **16,322** entries;
+`textures.arc` lists **1,703**; a 128×128 DXT1 texture draws in the pane; the
+grid fills its first screenful with no scrolling and every band stays populated
+across nineteen scroll notches, with working set oscillating 330–365 MB rather
+than climbing; and `Splash.arc` renders right-side up at 512×512.
+
+Still not observed: the app on macOS or Linux, and the greyscale Targa files,
+whose row order needs a frame captured from the running game rather than a
+still.
 
 `gizmo86 verify` remains a read-side guarantee: it says an export is
 byte-identical to the install, not that the game plays a rebuilt archive. Nothing
