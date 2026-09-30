@@ -42,13 +42,14 @@ lives instead of re-deriving or re-researching it.
 | Does the game read `index.ind` at load? Same-size edit rules | `docs/formats/index.md` (probe section + open questions 1–2) | answered by disposable-copy probe |
 | `storedCrc`: global asset identity, not a checksum; name evidence | `docs/formats/index.md` (§ What the CRC field is), `docs/formats/assets.md` | settled |
 | TXFL: header, DXT1/DXT3/BytePalette payloads, mipmap flag | `docs/formats/txfl.md`, `docs/superpowers/specs/2026-09-28-txfl-codec-design.md` | codec done |
-| Whole-game `gizmo86 export`: 20 archives / 16 with entries / 4 skipped, 16,322 entries, the decoded-output format matrix, and the 811-`.dds` check | `docs/formats/txfl.md` (§ Decoded outputs, § How these claims were verified), `docs/formats/dds.md` | read side closed; the external-viewer `.dds` check is outstanding |
+| Whole-game `gizmo86 export`: 20 archives / 16 readable / 4 skipped, 16,322 entries, the decoded-output format matrix, and the 811-`.dds` check | `docs/formats/txfl.md` (§ Decoded outputs, § How these claims were verified), `docs/formats/dds.md` | read side closed; the external-viewer `.dds` check is outstanding |
 | Encoded outputs: which library writes each of the three formats the tool exports, why Six Labors was removed, what verifies PNG, and the PNG compression-level trade | `docs/formats/txfl.md` (§ Encoders) | settled, live-verified 2026-09-29 |
-| The game's own BMPs: `brush.arc` 64x64 and `Splash.arc` 512x512, both 24-bit `BI_RGB`, the declared `biSizeImage` and pixels-per-metre of each, why the decode-only `StbImageSharp` is kept in `Gizmo86.Core`, and the missing detector case | `docs/formats/arc.md` (§ The game's own BMPs) | bytes re-verified 2026-09-30; the repo's own BCL codec round-trips both files byte-exactly, but neither is replaceable yet |
+| The game's own BMPs: `brush.arc` 64x64 and `Splash.arc` 512x512, both 24-bit `BI_RGB`, the declared `biSizeImage` and pixels-per-metre of each, why the decode-only `StbImageSharp` is kept in `Gizmo86.Core`, and the missing detector case | `docs/formats/arc.md` (§ The game's own BMPs) | bytes re-verified 2026-09-30; the repo's own BCL codec round-trips both files byte-exactly, but neither is replaceable yet. **`StbImageSharp` now has no caller at all** — see § Known gaps |
 | The four non-archives in `Game\data` are exported verbatim under one `Images` category: whole-game raw is 16,326 artifacts, their SHA-256 and CRC-32, and why `storedCrc` on those rows is the file's own CRC-32 and not an archive's | `docs/formats/arc.md` (§ The four non-archives are exported) | settled, live-verified 2026-09-30 |
 | **Preservation is a checked fact:** `gizmo86 verify` re-reads the install and an export independently and compares SHA-256 on all 16,326 files, and the four states it reports apart — mismatched, missing, extra, roundtrip — and why it is its own verb rather than a flag on `export` | `docs/formats/arc.md` (§ `verify`: preservation as a checked fact) | settled, live-verified 2026-09-30: 16,326 of 16,326, exit 0 |
 | The two 8-bit greyscale files: a Targa 2.0 container whose image is greyscale, `18 + 16,384 + 26 = 16,428` closing on the length, `image_type` 3 and `pixel_depth` 8 agreeing, and why the 26 trailing bytes are a footer rather than padding | `docs/formats/arc.md` (§ The game's own greyscale images, § This repository's own greyscale codec) | settled, live-verified 2026-09-30 |
 | **Open: which way up the game draws the rows of `damp.arc` and `fade.arc`.** A decoder and a writer agreeing on the wrong order round-trip exactly, so neither `verify` nor the byte-exact codec test can settle it; the descriptor's origin bit is the only evidence and it is one declaration, not a measurement | `docs/formats/arc.md` (§ Open questions for the writer, question 6) | **unresolved** — needs a screenshot of a known asymmetric frame on a disposable copy |
+| The read-only catalog browser (`Game Data` tab): what it covers (16 parsable archives — 15 of them with entries — 16,322 entries, four standalone images, nothing in `Geb\`/`Dee\`/`smo\`), what its one preview provider claims (1,703 of 16,322) and does not, the 128px thumbnail bound, the 2,048-entry cache and what a full one costs in bytes, and the decode timings behind all of it | `docs/superpowers/specs/2026-09-29-catalog-browser-texture-previews-design.md` (§ Slice 1 — built), `README.md` (§ The Game Data tab), `docs/ROADMAP.md` (§ 3f) | built and measured 2026-09-30 against the installed PC game; **never run at run time** |
 | Byte order per platform (PC/PS2 little-endian, GC/Wii big-endian) | `docs/formats/platforms.md` | settled |
 | Asset categories list, entry counts, per-format notes | `docs/formats/assets.md` | settled |
 | Movies discrepancy (index lists 4, `movies.arc` is 0 bytes) | `docs/formats/index.md` (§ The Movies discrepancy is real) | settled |
@@ -60,6 +61,38 @@ lives instead of re-deriving or re-researching it.
 Facts about this repository's behaviour that are settled but not yet fixed, so a
 future session does not re-derive them or trust a wrong answer. Fixing any of
 these is a roadmap ticket, not a research question.
+
+- **`StbImageSharp` 2.30.16 in `Gizmo86.Core` has no caller anywhere.** Verified
+  2026-09-30 by searching the whole tree: no source file has a
+  `using StbImageSharp`, and `TexturePreviewProvider` — the one consumer its
+  package comment and two format docs promised — decodes the game's BMPs and
+  greyscale images through `Gizmo86.Core.Images` (`BmpImage.Decode`,
+  `GreyscaleImage.Decode`) instead. The plan that promoted it from the test
+  project to production asserted the preview provider would be its first consumer;
+  that premise did not survive the code, so "it has no caller until the preview
+  pane" — repeated in `docs/formats/arc.md`, `docs/formats/txfl.md` and ROADMAP 3e
+  — is now false rather than merely stale.
+  `DependencyHygieneTests.CoreKeepsTheDecodeOnlyStbDependency` still passes,
+  because it asserts the *reference* exists and not that anything calls it: a
+  guard test is currently protecting a package nothing uses. **Dropping it, and
+  that fact with it, is an open decision nobody has taken.** Do not treat the
+  package as load-bearing — `gizmo86 verify` covers all four standalone images
+  without it.
+
+- **The catalog browser has never been run against its own fix set.** The preview
+  pane's `HasImage` notification (a getter that recomputed the value without
+  raising the name collapsed the image control from first layout, for the life of
+  the window) and the banded thumbnail grid are pinned by tests in
+  `Gizmo86.Core.Tests`; neither has been observed in the application, and neither
+  can be from a test run. The specific open question cannot be settled by reading
+  the code: **whether
+  `ContainerPrepared` and `ContainerIndexChanged` fire for a `ListBox` over a
+  `VirtualizingStackPanel` in Avalonia 12.1.3.** They are the only hooks that tell
+  the window which band rows the panel has realised; `ScrollChanged` is a
+  fallback net covering only a scroll that builds nothing, so if neither generator
+  event fires the grid goes grey on scroll. A future session must not "confirm"
+  this from the code — run the app, or read Avalonia's own
+  `VirtualizingStackPanel`, and say which.
 
 - `gizmo86 export --dry-run --search <text> --category <X>` **filters** on the
   category and never validates it, so a category that names no archive reports

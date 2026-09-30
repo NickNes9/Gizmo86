@@ -1,7 +1,7 @@
 # Catalog browser and texture previews — design
 
 **Date:** 2026-09-29
-**Status:** Approved for implementation planning
+**Status:** Implemented. **Slice 0 and Slice 1 shipped** (2026-09-30). Slice 1's behaviour is pinned by tests and measured against the installed game, but **the desktop application has not been run against it** — see § Slice 1 — built.
 **Scope:** ROADMAP ticket 3f, delivered as two slices. **Slice 0** removes the Six Labors ImageSharp dependency. **Slice 1** adds a read-only game-data catalog browser to the desktop app with an in-process texture preview and a thumbnail grid. Deferred to later slices: entry search, the Metadata and Hex detail tabs, and an on-disk thumbnail cache.
 
 ## Problem and goals
@@ -85,6 +85,11 @@ A third finding drove slice 0: `PngWriter.WritePng` was exercised only by tests.
 
 ## Scope change — BMP and JPEG export removed
 
+> **Partly superseded 2026-09-30.** The BMP/JPEG removal stands. The `StbImageSharp` paragraphs
+> below do not: they assume slice 1's preview provider decodes the game's own bitmaps with that
+> package, and it does not. § Slice 1 — built records what happened and why the package now has
+> no caller at all.
+
 BMP and JPEG export are not wanted. The tool exports **raw, PNG and DDS only**: the archive's own bytes, a PNG written by this repository's `PngWriter`, and a DDS container wrapping the game's verbatim DXT1/DXT3 payload. DDS stays because it performs no pixel conversion — it is the original format under a different header.
 
 This removes the reason `StbImageWriteSharp` was ever added: it only ever encoded BMP and JPEG, so it goes. `ImageExporter` goes with it, since it would otherwise be a façade over a single method — `PngWriter` gains an `Encode` returning `byte[]` and `AssetExporter` calls it directly. `Gizmo86.Core` therefore ends up with **one** imaging package rather than none.
@@ -167,11 +172,14 @@ settled facts rather than plans:
   files byte for byte. The four files behind `.arc` names are first-class export artifacts under
   the `Images` category, and `gizmo86 verify` proves all 16,326 archived assets round-trip.
 - **`StbImageSharp` is a Core dependency with a guard test**, and is the right tool for image
-  bytes this repository does not itself round-trip.
+  bytes this repository does not itself round-trip. **Falsified as a plan, 2026-09-30:** it never
+  got that caller. See § Slice 1 — built.
 
 Still to build, unchanged from the original design: `ThumbnailEncoder`, the
 `AssetFormatDetector` BMP case, the Avalonia-free `CatalogViewModel`, the two-tab window, the
-`IPreviewProvider` seam, and the test-to-Desktop reference that does not exist yet.
+`IPreviewProvider` seam, and the test-to-Desktop reference that does not exist yet. **All of
+these shipped on 2026-09-30** — § Slice 1 — built below is the record, including the three
+places this design turned out to be wrong.
 
 Premises to re-check before implementing:
 
@@ -185,6 +193,87 @@ Premises to re-check before implementing:
 - `gizmo86 verify` covers the sixteen archives and the four non-archives. `Game\data` also
   holds 2,137 files in `Geb\`, `Dee\` and `smo\` that no read path touches. The browser
   should say so rather than implying the directory is fully covered.
+
+## Slice 1 — built
+
+**Shipped 2026-09-30, and measured the same day.** What follows is what exists in
+`src/Gizmo86.Core/Previews`, `src/Gizmo86.Desktop/ViewModels` and `MainWindow.axaml`, not what
+this design asked for. `dotnet test src/Gizmo86.Core.Tests -c Release` on 2026-09-30 reported
+780 passed, 0 failed and **0 skipped**, so the `[GameFact]` live tests ran rather than standing
+down.
+
+### What is built
+
+- `ThumbnailEncoder` — the BCL box filter of § Core additions, unchanged in shape. An image
+  already inside the bound is passed through rather than resampled.
+- `IPreviewProvider` with `PreviewRequest` (bytes, entry name, the format the caller was shown)
+  and `PreviewResult` (Ready / Undecodable / Unsupported / Failed), plus the one implementation,
+  `TexturePreviewProvider`. `CanPreview` keys on `AssetFormat.Kind` and claims `Texture` and
+  `Image`; the decode runs off the calling thread with a cancellation token.
+- The Avalonia-free `CatalogViewModel`, `CatalogTreeNode`, `CatalogEntryRow`, `PreviewPane` and
+  `ThumbnailBand`, and the two-tab `MainWindow` — **Game Data** and the untouched **Files**
+  browser.
+- The in-memory LRU the design called required rather than optional: **2,048** entries keyed by
+  (archive, entry name, offset), at a **128px** bound, with an epoch so a bound change cannot
+  serve a previous bound's bytes. The on-disk cache remains deferred, as designed.
+- `Gizmo86.Core.Tests` references `Gizmo86.Desktop`, which closes the testability gap this
+  design was written against.
+
+### Measured, read-only, against `D:\Games\Pitfall - TLE` on 2026-09-30
+
+By a throwaway console harness over `Gizmo86.Core`, every file opened `FileAccess.Read` /
+`FileShare.Read`:
+
+| Figure | Value |
+| --- | --- |
+| Discovery | 20 `.arc` files, 4 carrying a note, 16 parsing — 15 with entries and `Movies` with none — 16,322 entries in all |
+| Entries the provider claims | 1,703 (all of `textures.arc`), leaving 14,619 — 89.6% — with no preview |
+| Textures that render | 1,703 of 1,703, at the 128px bound, swept in 4.3 s / 4.6 s / 6.4 s over three sessions |
+| The four files behind `.arc` names | all four `Ready`: `brush.arc` 64x64, `Splash.arc` 512x512, `damp.arc` and `fade.arc` 128x128 |
+| One 512x512 texture, full size | median 65.8 / 71.0 / 79.9 ms across three sessions of five warm runs; individual samples 43.6–90.7 ms |
+| The same texture at 128px | median 5.1 / 6.4 / 6.9 ms on the same three sessions |
+| 1,703 encoded thumbnails | 28,966,748 bytes, median 15,391, largest 55,509 — so 2,048 at the median is 31,520,768 bytes, about 30 MiB |
+
+The per-category entry counts in § Findings reproduced exactly, all sixteen of them.
+
+**This design's own estimate of the cache was low.** § Data flow predicted 3–6 KB of PNG per
+entry and about 8 MB for the whole texture category; the median is 15 KB and the category is
+27.6 MiB. The bound stayed at 2,048 entries, which is what the grid asks for, but the reason it
+was kept is the measurement rather than the estimate.
+
+### Where this design was wrong
+
+1. **`StbImageSharp` never became the preview provider's decoder.** § Scope change, § Decisions
+   and the error-handling table all assume the provider opens `brush.arc` and `Splash.arc` with
+   it. It does not: `TexturePreviewProvider` decodes "BM" bytes with `BmpImage.Decode` and
+   Targa bytes with `GreyscaleImage.Decode`, both from `Gizmo86.Core.Images`, because the
+   preservation slice had already written codecs that round-trip those files byte-exactly. The
+   package consequently has **no caller at all**, and the `Gizmo86.Core.csproj` comment calling
+   it "the preview pane's first caller" was corrected on 2026-09-30. Dropping the package and
+   the `DependencyHygieneTests` fact that guards it is still an open decision.
+2. **The details list carries no CRC column and no thumbnail column.** § UI said "the existing
+   Name, Format, Size, Offset and CRC columns plus a 40px thumbnail column"; the shipped list
+   is Name, Format, Size and Offset, and thumbnails live in the grid mode only.
+3. **Transparency is not shown over a checkerboard.** § UI and § Error handling both promise one;
+   the shipped preview sits on a flat `#2E2E2E` backing.
+4. **The grid's items are bands of cards, not entries.** § UI said a virtualized grid of cards,
+   and it is one — but Avalonia 12.1.3 ships no virtualizing wrap panel, so the list holds one
+   item per band of `CardsPerRow` cards and the realised count becomes a function of the
+   viewport rather than of the archive.
+
+### Not observed, and not settled
+
+**The application has never been run against this code.** Everything above is a test result or a
+measurement of Core, none of it is a screenshot. Three things are unobserved: the preview pane's
+`HasImage` notification and the banded grid, both pinned by tests, and the
+`ContainerPrepared` / `ContainerIndexChanged` ask, which is Avalonia behaviour that no test in
+this repository can pin. **The open question that cannot be answered
+by reading the code is whether those two generator events fire for a `ListBox` over a
+`VirtualizingStackPanel` in Avalonia 12.1.3.** They are the only hooks that tell the window
+which band rows the panel has realised; `ScrollChanged` is a fallback net covering only a scroll
+that builds nothing. If neither fires, the grid goes grey on scroll. Entry search, the Metadata
+and Hex tabs and the on-disk thumbnail cache remain out of scope and unbuilt, as designed.
+
 ## Slice 1 — architecture
 
 ### Core additions
@@ -262,7 +351,7 @@ Virtualization is not optional: 1,703 rows in the texture category, and 3,584 in
 
 ## Testing
 
-**Slice 0, as it now stands.** PNG output is verified for exact pixel parity by the existing independent `TestPngReader`, and `LivePngExportParityTests` proves that round trip over real decoded game textures. A test asserts no `SixLabors` reference remains in the repository, and a second asserts no `SixLabors*.dll` in any build output. There is no second raster **encoder** to verify, so nothing can drift out of step with anything else on the write side. `Gizmo86.Core` does carry one imaging package, the decode-only Public Domain `StbImageSharp`, and nothing calls it yet: it is there so slice 1 can decode the game's own `brush.arc` and `Splash.arc`.
+**Slice 0, as it now stands.** PNG output is verified for exact pixel parity by the existing independent `TestPngReader`, and `LivePngExportParityTests` proves that round trip over real decoded game textures. A test asserts no `SixLabors` reference remains in the repository, and a second asserts no `SixLabors*.dll` in any build output. There is no second raster **encoder** to verify, so nothing can drift out of step with anything else on the write side. `Gizmo86.Core` does carry one imaging package, the decode-only Public Domain `StbImageSharp`, and nothing calls it: it was there so slice 1 could decode the game's own `brush.arc` and `Splash.arc`, and slice 1 decoded them through `Gizmo86.Core.Images` instead. See § Slice 1 — built.
 
 **Slice 1, Core.** `ThumbnailEncoder` is a no-op when the texture already fits, exact on 2x and 3x reductions against hand-computed expectations, and correct on 1x1 and 8x8 inputs, with alpha preserved and byte-identical output across repeated runs. `PngWriter.WritePng(Stream)` produces bytes identical to the path overload. BMP sniffing is covered by fixtures carrying the real leading bytes of the four files.
 

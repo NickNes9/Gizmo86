@@ -424,10 +424,13 @@ bitmap as an *export format* — see [txfl.md](txfl.md#encoders) — but a tool 
 this game should be able to *show* the bitmaps the game ships, and
 `StbImageSharp` 2.30.16 (Public Domain / Unlicense, a pure-managed port of
 `stb_image.h` with no dependencies) is the package `Gizmo86.Core` carries for
-that, and it has no caller until the preview pane that will display them. The
-codec above now reads both files without it, so that package is no longer
-load-bearing for BMP; removing it, and the `DependencyHygieneTests` fact that
-guards it, is a separate decision this change does not make.
+that. **As of the catalog browser shipping on 2026-09-30 it has no caller at
+all:** `TexturePreviewProvider` shows both of these files through the codecs
+above, not through that package, so the sentence this paragraph used to carry —
+that it was waiting for "the preview pane that will display them" — was wrong.
+The package is no longer load-bearing for BMP; removing it, and the
+`DependencyHygieneTests` fact that guards it, is a separate decision this change
+does not make.
 
 **Closed 2026-09-30.** `AssetFormatDetector` now recognises both shapes from
 their leading bytes, so a content-sniffed listing calls all four of these files

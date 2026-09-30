@@ -333,8 +333,11 @@ forced, and the one known gap are in
 Two decoded formats, two writers, both this repository's own; the raw copy needs
 neither. Writing an image needs no package at all: the only imaging package
 `Gizmo86.Core` carries is `StbImageSharp` 2.30.16, a **decoder** kept because the
-game ships 24-bit BMPs as `brush.arc` and `Splash.arc` and nothing else in the tree
-can read one. It has no caller until the preview pane that will display them.
+game ships 24-bit BMPs as `brush.arc` and `Splash.arc`. **It has had no caller
+at all since the catalog browser shipped on 2026-09-30** — that pane decodes both
+files through `Gizmo86.Core.Images` (see [arc.md](arc.md#the-games-own-bmps)), so
+neither it nor `gizmo86 verify` needs the package, and dropping it is an open
+decision rather than an oversight.
 
 | Format | Writer | Licence | Native code |
 | --- | --- | --- | --- |
