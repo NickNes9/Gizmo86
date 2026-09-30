@@ -13,6 +13,7 @@ using Gizmo86.Core.Previews;
 using Gizmo86.Core.Tests.Previews;
 using Gizmo86.Core.Textures;
 using Gizmo86.Core.Textures.Encoding;
+using Gizmo86.Desktop;
 using Gizmo86.Desktop.Controls;
 using Gizmo86.Desktop.ViewModels;
 
@@ -593,12 +594,12 @@ public sealed class CatalogViewModelTests : IDisposable
         // Three decodes: the warm-up above, the parked one, and this one. Two would mean the in-flight
         // map survived the clear and the caller after it was handed the parked decode's bytes.
         Assert.Equal(3, provider.Calls);
-        Assert.NotNull(stale);
         Assert.NotNull(fresh);
-        Assert.NotSame(stale, fresh);
-        // The late result was encoded at the previous bound, and it is the last thing to arrive. It is
-        // in neither the cache nor the row, so nothing is served under this key at a bound the bytes
-        // do not belong to.
+        // The late result is refused by all three of the writers that would otherwise publish it: it
+        // is not in the cache, it is not on the row, and it is not what the caller is handed back.
+        // The method's return value is under the same epoch guard as the other two, so a public
+        // method cannot serve bytes the model has already decided are stale.
+        Assert.Null(stale);
         Assert.Equal(1, vm.ThumbnailCacheCount);
         Assert.Same(fresh, rows[0].Thumbnail);
         Assert.Same(fresh, await vm.EnsureThumbnailAsync(rows[0]));
@@ -705,6 +706,40 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.Equal(["pitfall_harry"], vm.ThumbnailBands[1].Cells.Select(cell => cell.Name).ToArray());
     }
 
+    [Fact]
+    public async Task TheRangeOfTheBandsTheGridHasBuiltIsExactlyTheEntriesOfThoseBands()
+    {
+        // The window asks for a range rather than for a band because a request covers whatever the
+        // panel has built, and the answer has to be the cells of those bands and no others: a range
+        // that started one band early would decode rows nobody can see, and one that stopped one
+        // band short would leave a grey row. The bands here are the model's own, so the arithmetic in
+        // ThumbnailBandLayout is checked against the banding it is paired with rather than against a
+        // second implementation of it.
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        Assert.Equal(3, vm.Entries.Count);
+
+        foreach (int cardsPerRow in new[] { 1, 2, 3, 4 })
+        {
+            vm.CardsPerRow = cardsPerRow;
+            IReadOnlyList<ThumbnailBand> bands = vm.ThumbnailBands;
+
+            for (int first = 0; first < bands.Count; first++)
+                for (int last = first; last < bands.Count; last++)
+                {
+                    (int rangeFirst, int rangeCount) = ThumbnailBandLayout.RangeOfRealisedBands(first, last, cardsPerRow, vm.Entries.Count);
+
+                    Assert.Equal(
+                        bands.Skip(first).Take(last - first + 1).SelectMany(band => band.Cells).ToArray(),
+                        vm.Entries.Skip(rangeFirst).Take(rangeCount).ToArray());
+                    // Never past the end, whatever the pair of indices.
+                    Assert.InRange(rangeFirst, 0, vm.Entries.Count - 1);
+                    Assert.InRange(rangeCount, 1, vm.Entries.Count - rangeFirst);
+                }
+        }
+    }
+
     // ---- the Avalonia-free boundary ------------------------------------------------------------
 
     [Fact]
@@ -766,23 +801,41 @@ public sealed class CatalogViewModelTests : IDisposable
         // Func<byte[], IDisposable?> and the Bitmap is built inside the default decoder rather than
         // named by a field, so Bitmap alone would find nothing and the sweep would pass vacuously.
         // IImage is the wider net - it covers Bitmap, WriteableBitmap and anything else drawable.
+        //
+        // There is no exemption, and the reason there does not need to be one is asserted below
+        // rather than assumed: the net cannot reach PreviewImage, so excluding it would exclude
+        // nothing. If that assertion ever starts failing, the fix is to add the type back to the
+        // filter deliberately - the day PreviewImage names a drawable type of its own, that is the
+        // day this sweep has a real exemption to make.
         Assembly app = typeof(CatalogViewModel).Assembly;
         Type[] holders = [.. app.GetTypes()
-            .Where(type => type != typeof(PreviewImage) && !type.IsNested)
+            .Where(type => !type.IsNested)
             .Where(DeclaresAnImage)];
 
         Assert.Empty(holders);
-        // Not vacuous twice over. The predicate is the one the sweep runs and it recognises the types
-        // that hold decoded pixels; and the exempt control is the only Image in the application, so
-        // there is exactly one place a dispose call has to be rather than none.
+
+        // Non-vacuous: the predicate is the one the sweep runs, it recognises the types that hold
+        // decoded pixels, and it does not recognise every member of every type.
         Assert.True(IsImageType(typeof(Bitmap)));
         Assert.True(IsImageType(typeof(IImage)));
         Assert.False(IsImageType(typeof(byte[])));
+
+        // The exemption the sweep does not need, and the model members it would have caught. What
+        // makes those answers meaningful is the pair of stand-ins at the end of the list, which the
+        // same predicate reads the other way: a class that names a drawable is caught, and a class
+        // that reaches a drawable only through the seam's Func<byte[], IDisposable?> is not - which
+        // is exactly why PreviewImage never needed excluding.
+        Assert.False(DeclaresAnImage(typeof(PreviewImage)));
+        Assert.False(DeclaresAnImage(typeof(CatalogViewModel)));
+        Assert.False(DeclaresAnImage(typeof(CatalogEntryRow)));
+        Assert.True(DeclaresAnImage(typeof(DrawableHolder)));
+        Assert.False(DeclaresAnImage(typeof(SeamOnlyHolder)));
+
+        // And the control the sweep is about is the only Image in the application, so there is one
+        // place a decoded image can be drawn from even though no member of it names a drawable type.
         Assert.Equal(
             [typeof(PreviewImage)],
             app.GetTypes().Where(type => !type.IsNested && typeof(Image).IsAssignableFrom(type)).OrderBy(type => type.Name).ToArray());
-        Assert.False(DeclaresAnImage(typeof(CatalogViewModel)));
-        Assert.False(DeclaresAnImage(typeof(CatalogEntryRow)));
 
         static bool IsImageType(Type type) =>
             type.IsAssignableTo(typeof(IImage))
@@ -1216,6 +1269,21 @@ public sealed class CatalogViewModelTests : IDisposable
             throw new NotSupportedException("Nothing is drawn in a test.");
 
         public void Dispose() => Disposals++;
+    }
+
+    // The two shapes the ownership sweep has to tell apart, so that it can be shown to do so rather
+    // than asserted to: one holds a drawable by naming its type, the other can only ever produce one
+    // through a delegate, which is the shape PreviewImage's decoder seam gives it.
+    private sealed class DrawableHolder
+    {
+        public CountingImage? Held { get; set; }
+    }
+
+    private sealed class SeamOnlyHolder
+    {
+        public Func<byte[], IDisposable?> Decode { get; } = _ => new CountingImage();
+
+        public byte[]? Held { get; set; }
     }
 
     // A VisualTreeAttachmentEventArgs cannot be built the ordinary way here: its constructor needs an

@@ -17,14 +17,6 @@ public partial class MainWindow : Window
     // rather than through a binding, which is what leaves the existing browser's markup untouched.
     private readonly CatalogViewModel _catalog = new();
 
-    // The card size MainWindow.axaml gives the band template. Repeated here because two things in the
-    // window need both numbers: the model's CardsPerRow, which cuts the entries into bands, and the
-    // band range a scroll offset names. They are the same two numbers the XAML comment names, and a
-    // layout that disagreed with them would ask the model for the wrong rows rather than fail
-    // visibly.
-    private const double CardWidth = 150;
-    private const double CardHeight = 140;
-
     public MainWindow()
     {
         InitializeComponent();
@@ -62,13 +54,18 @@ public partial class MainWindow : Window
             if (gridScroller is null)
                 return;
 
-            // Only the bands on screen are asked for. The grid's layout is a vertical
-            // VirtualizingStackPanel of fixed-height bands, so the visible range is arithmetic on
-            // the scroll offset rather than a count of realised containers: bands from the top of
-            // the viewport, as many as fit, one spare band for a partial scroll.
             gridScroller.ScrollChanged += async (_, _) => await RequestVisibleThumbnailsAsync(gridScroller);
             await RequestVisibleThumbnailsAsync(gridScroller);
         };
+
+        // Which bands are on screen is read from the containers the grid has built, so the events
+        // that matter are the generator's: ContainerPrepared for a band that was not there before,
+        // and ContainerIndexChanged for one that was reused for a different band, which is what a
+        // virtualizing panel does instead of building a second one. The scroll event above asks as
+        // well, as a net - when the offset moves and nothing is built, the read returns the bands it
+        // already asked for and every row in them is a cache hit.
+        CatalogGrid.ContainerPrepared += (_, _) => _ = RequestVisibleThumbnailsAsync(ScrollViewerOf(CatalogGrid));
+        CatalogGrid.ContainerIndexChanged += (_, _) => _ = RequestVisibleThumbnailsAsync(ScrollViewerOf(CatalogGrid));
 
         // Switching into Thumbnails is the one route into the grid that is not a scroll and not a
         // selection, and the request below needs a laid-out grid to work out which rows are on
@@ -91,7 +88,7 @@ public partial class MainWindow : Window
     // Asked immediately and again on the grid's next size change, whichever of the two lands on a
     // laid-out grid. The second is the one that matters: the mode change is raised from the toggle's
     // click, before the layout pass that gives the grid a viewport, so a single immediate request can
-    // read an empty rect and decode nothing.
+    // read an empty rect and ask for nothing.
     private void RequestThumbnailsOnceLaidOut()
     {
         _ = RequestVisibleThumbnailsAsync(ScrollViewerOf(CatalogGrid));
@@ -216,29 +213,61 @@ public partial class MainWindow : Window
             _ = _catalog.SelectEntryAsync(row);
     }
 
-    // Asks for the thumbnails of the rows in the bands on screen, and only those. Also hands the grid
-    // the width it measured, because how many cards fit across it is what decides how the entries are
-    // cut into bands - a resize that changed the column count without recutting would leave the last
-    // band of each screenful either clipped or short.
+    // Asks for the thumbnails of the entries in the bands on screen, and only those. Also hands the
+    // grid the width it measured, because how many cards fit across it is what decides how the
+    // entries are cut into bands - a resize that changed the column count without recutting would
+    // leave the last band of each screenful either clipped or short.
     private async Task RequestVisibleThumbnailsAsync(ScrollViewer? viewer)
     {
         if (viewer is null || _catalog.Entries.Count == 0 || !_catalog.ShowsThumbnails)
             return;
 
-        _catalog.CardsPerRow = Math.Max(1, (int)Math.Floor(viewer.Viewport.Width / CardWidth));
+        // The card's declared width, read from the markup rather than written here: how many fit
+        // across the viewport is the viewport's width over the width the layout gives a card.
+        // Nothing declared leaves the model where it was - one card per band - rather than dividing
+        // by a default that might be the wrong number.
+        if (ThumbnailBandLayout.DeclaredWidth(this) is { } cardWidth)
+            _catalog.CardsPerRow = Math.Max(1, (int)Math.Floor(viewer.Viewport.Width / cardWidth));
 
-        int columns = _catalog.CardsPerRow;
-        int firstBand = Math.Max(0, (int)Math.Floor(viewer.Offset.Y / CardHeight));
-        int bands = Math.Max(1, (int)Math.Ceiling(viewer.Viewport.Height / CardHeight) + 1);
-
-        int first = Math.Min(firstBand * columns, _catalog.Entries.Count - 1);
-        int count = Math.Min(bands * columns, _catalog.Entries.Count - first);
-        if (count <= 0)
+        (int First, int Count) range = VisibleBandRange(viewer);
+        if (range.Count <= 0)
             return;
 
         // Sequential inside the model, so a fast scroll queues a bounded run rather than one decode
         // per row it flashed past.
-        await _catalog.EnsureThumbnailsAsync(_catalog.Entries.Skip(first).Take(count));
+        await _catalog.EnsureThumbnailsAsync(_catalog.Entries.Skip(range.First).Take(range.Count));
+    }
+
+    // The bands this grid has built, and so the entries on screen. Read from the containers rather
+    // than worked out from a height: ItemsControl.GetRealizedContainers and IndexFromContainer are
+    // the panel's own account of what it has realised, and a band it has built is asked for whatever
+    // height the layout gave it - which is what makes the declared height a fallback rather than a
+    // second number that has to agree with anything. It is here rather than in CatalogViewModel
+    // because both of those are Avalonia calls, and the model is free of Avalonia types so that all
+    // of the above can be tested with no application running; which of the two ranges this is is
+    // ThumbnailBandLayout.VisibleRange, and
+    // TheBandsThePanelHasBuiltAreTheAnswerAndTheOffsetOnlySpeaksWhenThereAreNone is where that is
+    // tested.
+    private (int First, int Count) VisibleBandRange(ScrollViewer viewer)
+    {
+        int? first = null;
+        int? last = null;
+
+        foreach (Control container in CatalogGrid.GetRealizedContainers())
+        {
+            int index = CatalogGrid.IndexFromContainer(container);
+            first = first is { } lowest ? Math.Min(lowest, index) : index;
+            last = last is { } highest ? Math.Max(highest, index) : index;
+        }
+
+        return ThumbnailBandLayout.VisibleRange(
+            first,
+            last,
+            _catalog.CardsPerRow,
+            _catalog.Entries.Count,
+            viewer.Offset.Y,
+            viewer.Viewport.Height,
+            ThumbnailBandLayout.DeclaredHeight(this));
     }
 
     protected override void OnClosed(EventArgs e)

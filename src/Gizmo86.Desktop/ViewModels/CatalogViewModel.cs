@@ -315,8 +315,9 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // ---- loading ------------------------------------------------------------------------------
 
     // Reads a chosen folder into a tree. The tree is emptied here and written once at the end, so a
-    // discovery that fails, is cancelled, or is superseded always leaves the empty state: there is no
-    // window in which one load's nodes are in the tree and another's are not.
+    // discovery that fails or is cancelled leaves the empty state, and a load that a newer one has
+    // superseded returns without publishing anything at all - which leaves whatever the newer load
+    // has already published, which is the point.
     public async Task LoadDataDirectoryAsync(string selectedPath, CancellationToken cancellationToken = default)
     {
         string dataDirectory = GameInstallScanner.ResolveDataDirectory(selectedPath);
@@ -659,9 +660,13 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         ThumbnailBands = bands;
     }
 
-    // Produces one entry's thumbnail if it is not already held, and returns its PNG bytes or null.
-    // Concurrent callers asking for the same entry share one decode rather than starting two, which
-    // matters because the grid asks for a row again every time it scrolls back into view.
+    // Produces one entry's thumbnail if it is not already held, and returns the bytes it published
+    // for the row - or null when it published none, which is also the answer for a decode that
+    // finished under a cache epoch that has since moved: the cache store and the row assignment both
+    // refuse those bytes, and so does this, so a public method cannot hand back what the two writers
+    // beside it have already refused. Concurrent callers asking for the same entry share one decode
+    // rather than starting two, which matters because the grid asks for a row again every time it
+    // scrolls back into view.
     public async Task<byte[]?> EnsureThumbnailAsync(CatalogEntryRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
@@ -723,15 +728,17 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             }
         }
 
-        if (result.Kind == PreviewResultKind.Ready && result.Png is not null)
+        if (result.Kind == PreviewResultKind.Ready && result.Png is not null && CacheEpochIs(epoch))
         {
             // Under the same epoch as the decode. The cache was emptied and refilled at another bound
             // while this was running, so the row is left holding what it had rather than the bytes
-            // that are now stale.
-            if (CacheEpochIs(epoch))
-                row.Thumbnail = result.Png;
+            // that are now stale - and this returns nothing rather than handing back bytes that were
+            // not published, which is the same guard the other two writers of these bytes obey.
+            row.Thumbnail = result.Png;
+            return result.Png;
         }
-        return result.Png;
+
+        return null;
     }
 
     private bool CacheEpochIs(int epoch)

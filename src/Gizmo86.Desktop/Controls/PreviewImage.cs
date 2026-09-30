@@ -71,7 +71,10 @@ public sealed class PreviewImage : Image
     {
         base.OnAttachedToVisualTree(e);
         // The bytes are still this cell's and its row has not changed, so the bitmap released on the
-        // way out is rebuilt here rather than waiting for a new value.
+        // way out is rebuilt here rather than waiting for a new value. That is one decode per cell per
+        // re-attach, and it is the deliberate price of releasing on the way out: the pixels are what
+        // the release gives back, and a cell that kept them would hold a decoded image for every band
+        // the user has ever scrolled past.
         if (_owned is null && _ownedBytes is not null)
             Adopt(_ownedBytes);
     }
