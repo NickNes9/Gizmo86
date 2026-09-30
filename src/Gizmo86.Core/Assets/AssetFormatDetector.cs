@@ -12,6 +12,8 @@ namespace Gizmo86.Core.Assets;
 // The order of the checks matters. Specific magic numbers are tried before the two structural
 // heuristics, because a texture whose interior name happens to begin with its entry name is still
 // a texture, and reporting it as a name-led script would be a worse answer than a specific one.
+// The two image header rules sit with the specific ones and above the heuristics for the same
+// reason, and their placement in that group is measured rather than tidied - see InspectBmp.
 public static class AssetFormatDetector
 {
     // The TXFL header is 4 magic + NUL-terminated name + 20 fixed bytes. 256 covers names
@@ -22,6 +24,14 @@ public static class AssetFormatDetector
     // is short in practice, so the field is bounded rather than scanning to the first NUL.
     private const int ModelNameOffset = 6;
     private const int MaximumModelNameLength = 96;
+
+    // A bitmap's 14-byte file header is a 2-byte magic, a 4-byte declared size, 4 bytes the
+    // format leaves undefined, and a 4-byte offset to the pixels, so the DIB header follows at 14.
+    // A Targa's header is 18 bytes and carries no magic at all: an id length, a colour map type
+    // and an image type, then the colour map's origin, length and depth, then the image's two
+    // origins, then width at 12, height at 14, pixel_depth at 16 and the descriptor at 17.
+    private const int BmpInfoHeaderOffset = 14;
+    private const int TargaHeaderLength = 18;
 
     // A geometry chunk opens with a bone-matrix dword run, a terminator, then a vertex count.
     // The bound mirrors what the two independent Blender importers accept.
@@ -64,6 +74,22 @@ public static class AssetFormatDetector
         if (LooksLikeWav(leadBytes))
             return InspectWav(leadBytes);
 
+        // Above both structural heuristics. damp.arc and fade.arc open 00 00, which is the opening
+        // the zero-run heuristics look for, and what keeps them out is the image_type byte at
+        // offset 2 - every image type the format defines is non-zero, so a Targa header always
+        // stops them there, and always on one byte. That is a coincidence of layout rather than a
+        // rule, and the eighteen bytes the game wrote are the better answer than a shape two of
+        // those rules would infer from them. brush.arc and Splash.arc begin "BM" and clear both
+        // heuristics on their first byte, so nothing about their own placement is at stake.
+        //
+        // The header fields are read here rather than through BmpImage and GreyscaleImage, which
+        // decode the pixels a classification has no use for and can throw on a truncated probe.
+        if (InspectBmp(leadBytes, out string? notABitmap) is { } bitmap)
+            return bitmap;
+
+        if (InspectTarga(leadBytes, out string? notATarga) is { } targa)
+            return targa;
+
         if (FollowedByAsciiRepeat(leadBytes, out _))
             return new AssetFormat(AssetKind.Script, "Sound cue or name-led definition",
                 "Six zero bytes then a name that is repeated, which is how a cue definition opens.");
@@ -92,8 +118,159 @@ public static class AssetFormatDetector
             return new AssetFormat(AssetKind.Script, "Name-led data",
                 $"The payload begins with its own name '{entryName}', which is how this family identifies itself.");
 
-        return new AssetFormat(AssetKind.Unknown, "data", null);
+        // A refusal is held until here rather than used to classify, because a file that is not a
+        // bitmap is still some other format this detector has not met yet, and naming a field of
+        // a format it is not would be the guess the rules above exist to avoid. Whichever rule
+        // saw the file first owns the reason; anything a later rule recognised supersedes it.
+        return new AssetFormat(AssetKind.Unknown, "data", notABitmap ?? notATarga);
     }
+
+    // brush.arc and Splash.arc are 24-bit BI_RGB bitmaps the game keeps behind .arc names, read
+    // from the installed D:\Games\Pitfall - TLE: both declare a 40-byte BITMAPINFOHEADER at
+    // offset 14, one plane, 24 bits, compression 0, and 64x64 and 512x512 dimensions whose
+    // arithmetic closes on their own lengths - 14 + 40 + 64*192 = 12,342 and
+    // 14 + 40 + 512*1536 = 786,486.
+    //
+    // Two bytes of magic cannot answer the question on their own, so this reads the DIB header
+    // that follows and refuses a file whose bytes are not one. It does not narrow to 24-bit
+    // BI_RGB: that is the shape Gizmo86.Core.Images can decode, and calling an 8-bit or
+    // run-length-encoded bitmap "data" would hide a real image from a browser rather than refuse
+    // a broken one. The bit depth and the compression go in the Detail instead, which is where a
+    // consumer reads whether this build can show it.
+    private static AssetFormat? InspectBmp(ReadOnlySpan<byte> leadBytes, out string? rejection)
+    {
+        rejection = null;
+
+        if (leadBytes.Length < 2 || leadBytes[0] != (byte)'B' || leadBytes[1] != (byte)'M')
+            return null;
+
+        // Too short for the dword at the header's own offset there is nothing further to read, so
+        // the magic answers alone. The PNG signature gets the same answer from eight bytes, and
+        // RIFF/WAVE from twelve.
+        if (leadBytes.Length < BmpInfoHeaderOffset + sizeof(int))
+            return new AssetFormat(AssetKind.Image, "BMP image", null);
+
+        int infoHeaderSize = BinaryPrimitives.ReadInt32LittleEndian(leadBytes[BmpInfoHeaderOffset..]);
+        if (infoHeaderSize is not (12 or 40 or 108 or 124))
+        {
+            rejection = $"biSize at offset {BmpInfoHeaderOffset} is {infoHeaderSize}; a bitmap carries a 12, 40, 108 or 124-byte DIB header there, and a file that only starts \"BM\" is not one.";
+            return null;
+        }
+
+        // The offsets read below are the 40-byte BITMAPINFOHEADER's, which is the header both game
+        // files declare. The other three are sizes the same format defines at the same offset 14,
+        // so they are reported as bitmaps without a geometry rather than measured at offsets that
+        // belong to a header this rule has not read.
+        if (infoHeaderSize != 40)
+            return new AssetFormat(AssetKind.Image, "BMP image", $"{infoHeaderSize}-byte DIB header at offset {BmpInfoHeaderOffset}");
+
+        int width = BinaryPrimitives.ReadInt32LittleEndian(leadBytes[18..]);
+        if (width <= 0)
+        {
+            rejection = $"biWidth at offset 18 is {width}; a bitmap is at least one pixel wide.";
+            return null;
+        }
+
+        // Zero is refused and a negative value is not: the format declares a negative height as
+        // the negation of the row count, which is how a bitmap says its rows run top-down, and the
+        // reported geometry below is the row count rather than the number the field holds. Both
+        // game files declare a positive height.
+        int height = BinaryPrimitives.ReadInt32LittleEndian(leadBytes[22..]);
+        if (height == 0)
+        {
+            rejection = "biHeight at offset 22 is 0; a bitmap is at least one pixel tall.";
+            return null;
+        }
+
+        // biPlanes at offset 26 is left unread: the format fixes it at one, so a value there would
+        // not make the file a different format, and both game files declare 1.
+        ushort bitCount = BinaryPrimitives.ReadUInt16LittleEndian(leadBytes[28..]);
+        int compression = BinaryPrimitives.ReadInt32LittleEndian(leadBytes[30..]);
+
+        string layout = $"{width}x{Math.Abs(height)} · {bitCount}-bit";
+        if (compression != 0)
+            layout += $" · biCompression at offset 30 is {compression}, so the rows are not stored as plain BGR";
+
+        return new AssetFormat(AssetKind.Image, "BMP image", layout);
+    }
+
+    // damp.arc and fade.arc are 8-bit greyscale in Targa 2.0 containers, and the 18 header bytes
+    // of both - read from the installed D:\Games\Pitfall - TLE - are id_length 0, colour_map_type
+    // 0, image_type 3, every colour-map and origin field zero, 128x128, pixel_depth 8 and
+    // descriptor 0x08. There is no magic here, so what identifies the container is a run of fields
+    // that all have to agree, and the rule declines silently until they do: a file it has not
+    // recognised is not a Targa it can explain, and a reason invented for one would then sit on
+    // every unknown asset in a listing.
+    private static AssetFormat? InspectTarga(ReadOnlySpan<byte> leadBytes, out string? rejection)
+    {
+        rejection = null;
+
+        if (leadBytes.Length < TargaHeaderLength) return null;
+
+        // An id field is how the format carries text ahead of the header, so a non-zero length puts
+        // the image data past offset 18 and every field below is somewhere other than where this
+        // rule reads it. Nothing to blame, and nothing to say.
+        if (leadBytes[0] != 0) return null;
+
+        byte colourMapType = leadBytes[1];
+        if (colourMapType > 1) return null;
+        if (!IsTargaImageType(leadBytes[2])) return null;
+
+        // From here the container is identified, so every refusal has a field to name.
+        int width = BinaryPrimitives.ReadUInt16LittleEndian(leadBytes[12..]);
+        if (width == 0)
+        {
+            rejection = "width at offset 12 is 0; the format carries the image's width there, and an image is at least one pixel wide.";
+            return null;
+        }
+
+        int height = BinaryPrimitives.ReadUInt16LittleEndian(leadBytes[14..]);
+        if (height == 0)
+        {
+            rejection = "height at offset 14 is 0; the format carries the image's height there, and an image is at least one pixel tall.";
+            return null;
+        }
+
+        byte pixelDepth = leadBytes[16];
+        if (pixelDepth is not (8 or 16 or 24 or 32))
+        {
+            rejection = $"pixel_depth at offset 16 is {pixelDepth}; the format defines 8, 16, 24 and 32 bits a pixel.";
+            return null;
+        }
+
+        return new AssetFormat(AssetKind.Image, TargaName(pixelDepth, colourMapType), TargaDetail(width, height, pixelDepth, colourMapType, leadBytes[2]));
+    }
+
+    // The image types the format defines: 1, 2 and 3 uncompressed colour-mapped, true-colour and
+    // greyscale; 9, 10 and 11 the same three run-length encoded; 32 and 33 the Targa 2.0
+    // extensions for run-length encoded colour-mapped and greyscale. 0 is the type a file carries
+    // when it has no image at all, so it is not one of these. So 3 is greyscale, one byte a pixel,
+    // and it agrees with the pixel_depth 8 both game files declare rather than contradicting it -
+    // which corrects docs/formats/arc.md and the greyscale codec's own comments, and which this
+    // rule never depended on, because the name below is built from the depth and the colour map
+    // rather than from this byte.
+    private static bool IsTargaImageType(byte imageType) =>
+        imageType is 1 or 2 or 3 or 9 or 10 or 11 or 32 or 33;
+
+    // The name says what the bytes can be rather than what image_type claims. Eight bits a pixel
+    // with colour_map_type 0 is greyscale, because the file holds no palette for that byte to
+    // select from and one value a pixel can only be a level. The same eight bits with
+    // colour_map_type 1 are a palette index, and the colour is in the map, so that is a different
+    // name rather than a greyscale one. Both game files declare colour_map_type 0, and that byte
+    // - not their pixel_depth alone - is what makes them greyscale. The remaining depths are
+    // named from the number the file holds, so the name cannot claim a depth it did not read.
+    private static string TargaName(byte pixelDepth, byte colourMapType) =>
+        colourMapType == 1 ? "Targa indexed image"
+        : pixelDepth == 8 ? "Targa greyscale image"
+        : $"Targa {pixelDepth}-bit colour image";
+
+    // image_type is reported rather than trusted. The format gives it a meaning, but the depth and
+    // the presence or absence of a colour map are the fields that decide what the payload can be,
+    // and a name built on image_type alone would be a reader believing a label over the data.
+    private static string TargaDetail(int width, int height, byte pixelDepth, byte colourMapType, byte imageType) =>
+        pixelDepth == 8 && colourMapType == 0
+            ? $"{width}x{height} · 8-bit levels rather than palette indices, because colour_map_type at offset 1 is 0 · image_type {imageType} at offset 2"
+            : $"{width}x{height} · {pixelDepth} bits a pixel · colour_map_type at offset 1 is {colourMapType} · image_type {imageType} at offset 2";
 
     // sounds.arc entries open the same way models do - six zero bytes then a name - and are told
     // apart by what follows it. A model continues with a scale float and a bone matrix, which is

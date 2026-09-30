@@ -429,11 +429,14 @@ codec above now reads both files without it, so that package is no longer
 load-bearing for BMP; removing it, and the `DependencyHygieneTests` fact that
 guards it, is a separate decision this change does not make.
 
-**Known gap, stated rather than assumed:** `AssetFormatDetector` recognises
-`TXFL`, PNG, VAG, RIFF/WAVE and a few structural shapes, and **has no BMP case**,
-so a content-sniffed listing calls both of these files `data` / `Unknown` today.
-Only their extension and the inventory rows above identify them. Adding a
-recognizer is a deliberate edit, not a byproduct of keeping the decoder.
+**Closed 2026-09-30.** `AssetFormatDetector` now recognises both shapes from
+their leading bytes, so a content-sniffed listing calls all four of these files
+`Image` rather than `data` / `Unknown`. It reads the 40-byte `BITMAPINFOHEADER`
+for the bitmaps and the 18-byte Targa header for the greyscale files, and it
+names them from what the bytes carry — `pixel_depth` 8 with `colour_map_type` 0
+is greyscale because the file holds no palette for a level to select from. The
+new rules claim **nothing** inside the fifteen containers, which is pinned by
+`NoArchiveEntryIsClaimedAsAnImage` over all 16,322 entries.
 
 ## The game's own greyscale images
 
@@ -477,12 +480,7 @@ from the installed `D:\Games\Pitfall - TLE`:
 and the 26 trailing bytes are a Targa 2.0 footer, so calling these files "not
 Targa" is false — the correction this section records, because an earlier draft
 of this document and an earlier draft of the codec's own comments both said it.
-What is wrong is one field. `image_type` 3 declares *uncompressed true-colour*,
-which is three bytes a pixel, and a reader that believed it would ask for
-128 · 128 · 3 = **49,152** bytes between the header and the footer. The files
-hold **16,384**. `pixel_depth` 8 and the payload agree with each other, and
-`image_type` 3 agrees with neither, so **the codec reads `pixel_depth` and
-believes it**, and refuses any other `image_type` rather than guessing.
+What the image is, and why, is the subject of the next section.
 
 **The 26 trailing bytes are a footer, not padding.** 26 is the length of the
 Targa 2.0 footer: a 4-byte extension-area offset, a 4-byte developer-directory
@@ -493,6 +491,64 @@ are 2 past a four-byte boundary, which is the measurement that rules out the
 padding reading: nothing here moves the trailer onto an alignment, because it is
 not aligned. A writer built to the Targa specification drops this region and
 emits a 16,402-byte file, so the round trip fails at 16,402.
+
+### Correction: `image_type` 3 is greyscale, and the header is not self-contradictory
+
+**The paragraph this replaces said `image_type` 3 declares *uncompressed
+true-colour*, and that the field therefore contradicts `pixel_depth` 8. That was
+wrong, and the two declarations agree.** In the Targa 2.0 image-type table, 3 is
+**uncompressed greyscale**, which is one byte a pixel — so `image_type` 3 and
+`pixel_depth` 8 say the same thing, and there is no contradiction to resolve.
+
+| Value | Meaning (Targa 2.0) | Bytes a pixel in the image data |
+| --- | --- | --- |
+| 0 | no image data | — |
+| 1 | uncompressed colour-mapped | 1 index, colour from the map |
+| 2 | uncompressed true-colour | 3 |
+| **3** | **uncompressed greyscale** | **1** |
+| 9 | run-length encoded colour-mapped | 1 index, variable |
+| 10 | run-length encoded true-colour | 3 |
+| 11 | run-length encoded greyscale | 1, variable |
+| 32 | run-length encoded colour-mapped (2.0 extension) | 1 index, variable |
+| 33 | run-length encoded greyscale (2.0 extension) | 1, variable |
+
+The old reading came from the Targa 1.0 habit of calling 2 "RGB" and numbering
+from a different list; `2` is the true-colour type and `3` is not. So the
+**49,152**-byte figure that used to appear here — 128 · 128 · 3, the payload a
+reader would ask for if it believed `image_type` 3 meant true-colour — describes
+a reader that misread the field, not a fault in the file. **16,384** is what both
+files hold, `18 + 16,384 + 26 = 16,428` is their exact length, and every
+declaration in the header accounts for it.
+
+Provenance: the image-type table is the published Truevision Targa 2.0
+specification as reproduced by Paul Bourke (`paulbourke.net/dataformats/tga`,
+Data Type field) and the PS/DEV wiki, cross-checked against Pillow's
+`TgaImagePlugin`, a production reader: it maps `(3, 8) → "L"` (greyscale),
+`(1, 8) → "P"` (palette), `(2, 24) → "BGR"` and `(2, 32) → "BGRA"`, and rejects a
+header unless `colour_map_type` is 0 or 1 and `pixel_depth` is 1, 8, 16, 24 or
+32. The file's own bytes were re-read 2026-09-30 from the installed
+`D:\Games\Pitfall - TLE`; no byte of either file changed, and `image_type` 3 at
+offset 2 was, and still is, 3.
+
+**What is affected, and what is not.** The conclusion every part of this
+repository already reached is unaffected: the files hold 8-bit greyscale, the
+codec reads `pixel_depth` and believes it, and refusing any other `image_type` is
+still right. Reading `pixel_depth` was never a workaround for a broken field — it
+is simply the field that says how many bytes a pixel is, and reading it is correct
+whether or not `image_type` agrees. The reading also made a stronger claim than
+the evidence supports, because "the game pairs two contradicting declarations
+anyway" said something about the game that is not true; the game wrote a
+consistent header.
+
+**Two places still repeat the old claim and are not corrected by this note**,
+because they are production comments outside the scope of the change that found
+it: the class comment of `Gizmo86.Core.Images.GreyscaleImage`, the `image_type`
+guard message in `GreyscaleImage.Decode`, and the header table comment in
+`Gizmo86.Core.Images.GreyscaleWriter`. `AssetFormatDetector` names the two files
+"greyscale" from `pixel_depth` 8 together with `colour_map_type` 0 and never
+consults `image_type` for the name, so it does not repeat the claim either way —
+the byte that makes them greyscale is the one saying there is no palette for a
+level to select from.
 
 ## This repository's own greyscale codec
 
@@ -587,8 +643,10 @@ dropped.** The category is keyed by file name
 cannot come back as a raw copy under an invented category. Name-keyed because an
 `.arc` opens with a little-endian entry count and no leading bytes rule out a
 file that merely begins `BM`; a recogniser that can tell these four apart belongs
-with the codecs that read them, which is where the missing `AssetFormatDetector`
-BMP and Targa cases [above](#the-games-own-bmps) already say it belongs.
+with the codecs that read them, and as of 2026-09-30 `AssetFormatDetector` is
+that recogniser — its BMP and Targa cases read the same two headers the codecs
+do, and `NoArchiveEntryIsClaimedAsAnImage` is what keeps the addition from
+costing an entry elsewhere.
 
 ## `verify`: preservation as a checked fact
 
