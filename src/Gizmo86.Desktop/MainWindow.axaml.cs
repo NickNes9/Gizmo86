@@ -302,11 +302,13 @@ public partial class MainWindow : Window
     }
 
     // The last band range asked for, and the reason the LayoutUpdated net is not a busy loop.
-    // Nulled at the three places that replace the rows behind the range - entering Thumbnails mode,
-    // selecting a different archive node, and loading a different data directory - because the same
-    // band numbers then name different entries, and a gate that could not tell those apart would skip
-    // a request it owes. A change in column count needs no null of its own: it moves the range, and
-    // a moved range differs.
+    // Nulled at the three places that change the rows or the work behind the range. Archive
+    // selection and loading a data directory replace the rows outright, so the same band numbers
+    // then name different entries. Entering Thumbnails mode rebinds nothing - the bands are cut from
+    // the same entries - but MaxEdge changes, and its setter empties the thumbnail cache, so an
+    // unchanged range here would be suppressed on the strength of a cache that has just been
+    // cleared. A change in column count needs no null of its own: it moves the range, and a moved
+    // range differs.
     private (int First, int Count)? _lastThumbnailRequest;
 
     // The bands this grid has built, and so the entries on screen. Read from the containers rather

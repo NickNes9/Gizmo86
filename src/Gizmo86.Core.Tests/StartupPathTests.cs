@@ -42,8 +42,8 @@ public class StartupPathTests
     [Fact]
     public void TheSeparatorIsSkippedRatherThanTakenAsAFolder()
     {
-        // Avalonia's convention for "--" is "the rest are not for the framework", which is the
-        // opposite of what is wanted here, so it is skipped instead of being read as a path.
+        // Skipped so that writing "--" before the application's own arguments - the usual
+        // convention - does not make the separator itself the folder to open.
         Assert.Equal("after", StartupPath.From(["--", "after"]));
     }
 

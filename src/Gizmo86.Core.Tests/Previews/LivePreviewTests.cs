@@ -102,8 +102,12 @@ public sealed class LivePreviewTests
         // against the decoder, and it is Splash.arc that can carry it: measured 2026-09-30,
         // brush.arc holds exactly one distinct channel triple across all 4,096 pixels, so a flat
         // colour cannot tell BGR from RGB or a channel swap from a correct decode. Splash.arc holds
-        // 256 distinct triples over 512x512 - one per value of the red channel, so the green and
-        // blue channels vary within each - and the numbers below come from it.
+        // 118,099 distinct triples over 512x512, and the numbers below come from it.
+        //
+        // Count it with a key wide enough to hold three bytes, and check the key's own type: a
+        // [byte] shifted left by 16 comes back a [byte] and truncates to its low 8 bits, which
+        // collapses most of these triples and reports 256 - the count of distinct red values, not
+        // of distinct colours. That mistake was made here once and is the reason this note exists.
         //
         // The arithmetic: a 512-pixel row is 512*3 = 1,536 bytes with no padding, the rows are
         // stored in the image's own order, and 14 + 40 = 54 bytes of header precede them - so the

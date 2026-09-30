@@ -404,9 +404,9 @@ bottom-up, and this codec will render that one inverted. Nothing in this
 repository produces or consumes such a file, and the run gate is the only
 thing that can tell the two cases apart, so the limitation is recorded here
 rather than papered over. `BmpImage` **refuses** a negative `biHeight` — the
-format's own way of declaring top-down — with the row count it implies named in
-the message, because neither game file declares one and there is no evidence
-here about which order such a file would arrive in.
+format's own way of declaring top-down — and the message names the value and the
+rule that produced it, because neither game file declares one and there is no
+evidence here about which order such a file would arrive in.
 
 The last three rows are the reason a writer has to be careful. `brush.arc`
 declares its true payload size and a resolution; `Splash.arc` declares zero for
@@ -991,7 +991,7 @@ understanding the format.
 - **Row order cannot be verified by comparing bytes, and the only method that
   settles it is looking at the picture.** A reader and a writer that both
   reverse the rows are the identity on each other, so `verify` and a byte-exact
-  codec test are silent about it — that is exactly how both bitmap codecs were
+  codec test are silent about it — that is exactly how both halves of the BMP codec were
   wrong while every round trip stayed green. The bitmap question was settled on
   2026-09-30 by running the installed `Splash.arc` through this repository's
   preview pipeline and reading the result: the title screen came out inverted,

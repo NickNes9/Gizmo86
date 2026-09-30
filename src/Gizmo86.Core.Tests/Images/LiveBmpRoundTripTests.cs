@@ -9,7 +9,13 @@ public class LiveBmpRoundTripTests
     // 14-byte file header plus a 40-byte BITMAPINFOHEADER plus height*stride payload bytes, 24-bit
     // BI_RGB, a positive height, BGR triples, no palette and no trailing
     // bytes: 14 + 40 + 64*192 = 12,342 and 14 + 40 + 512*1536 = 786,486, each file's exact length.
-    // A writer that got the row order, the byte order or a header field wrong cannot pass here.
+    // A writer that got the byte order or a header field wrong cannot pass here. It does NOT catch
+    // a reversed row order, and the reason is the trap this file's own history records: a reader and
+    // a writer that both reverse are the identity on each other, so a consistent pair reproduces
+    // the file exactly. Both halves of this codec did that until 2026-09-30, and this test was green
+    // throughout while every preview rendered upside down. The row order is pinned instead by
+    // BmpCodecTests.TheFirstRowInTheFileIsTheFirstRowOfTheImageAndNotItsMirror, which names a
+    // physical row of the file, and by looking at the splash screen - see docs/formats/arc.md.
     // Neither width needs a padding byte - 192 and 1536 are both already multiples of 4 - so the
     // row padding is covered by BmpCodecTests instead, on widths the game does not ship.
     [GameTheory]

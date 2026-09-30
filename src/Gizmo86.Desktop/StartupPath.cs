@@ -14,12 +14,13 @@ public static class StartupPath
 {
     // The first argument that is not a switch, or null. Avalonia takes its own switches -- such as
     // --renderer-software -- and those are handed to it rather than treated as a path, so a leading
-    // '-' is what distinguishes them. A bare "--" is skipped as well, so that the usual convention
-    // of writing one before an application's own arguments does not make the separator itself the
-    // folder to open. The cost of that choice is that a switch's own value, which follows its flag
-    // with no separator, is taken as a path: "--renderer-software value" opens "value". No switch
-    // this application or Avalonia documents takes a bare value, and accepting an unknown argument
-    // as the folder to open is the whole point of the feature.
+    // '-' is what distinguishes them. A bare "--" is skipped as well, so that the usual convention of
+    // writing one before an application's own arguments does not make the separator itself the folder
+    // to open. The cost of that choice is that a switch's own value, which follows its flag with no
+    // separator, is taken as a path: "--renderer-software value" opens "value". Every switch this
+    // application understands is a bare flag, so nothing it is given trips on this; a switch from
+    // elsewhere that took a bare value would, and there is no way to tell one from a folder without
+    // knowing the switch.
     public static string? From(IReadOnlyList<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
