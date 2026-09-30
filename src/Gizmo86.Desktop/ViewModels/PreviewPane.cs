@@ -27,6 +27,7 @@ public sealed class PreviewPane : INotifyPropertyChanged
     private string _title = NothingSelectedTitle;
     private string _message = NothingSelectedMessage;
     private bool _hasSelection;
+    private bool _hasImage;
 
     private const string NothingSelectedTitle = "Nothing selected";
     private const string NothingSelectedMessage = "Choose an archive, then an entry, to preview it.";
@@ -34,7 +35,7 @@ public sealed class PreviewPane : INotifyPropertyChanged
     public bool HasSelection
     {
         get => _hasSelection;
-        private set { if (_hasSelection != value) { _hasSelection = value; OnPropertyChanged(); } }
+        private set { if (_hasSelection != value) { _hasSelection = value; RefreshHasImage(); OnPropertyChanged(); } }
     }
 
     public PreviewResultKind Kind
@@ -46,7 +47,7 @@ public sealed class PreviewPane : INotifyPropertyChanged
     public byte[]? Png
     {
         get => _png;
-        private set { if (!ReferenceEquals(_png, value)) { _png = value; OnPropertyChanged(); } }
+        private set { if (!ReferenceEquals(_png, value)) { _png = value; RefreshHasImage(); OnPropertyChanged(); } }
     }
 
     public int? Width
@@ -82,7 +83,22 @@ public sealed class PreviewPane : INotifyPropertyChanged
 
     // Whether there is an image to draw. Checks the bytes rather than the Kind alone, because
     // PreviewResultKind.Ready is the enum's zero value and an empty pane would otherwise report it.
-    public bool HasImage => _hasSelection && _png is not null;
+    //
+    // Raised from the two setters whose fields decide it rather than from Show and Clear, because the
+    // window binds this name to the image control's IsVisible and a OneWay binding reads its source
+    // once at bind time and again only when the source raises the name again. A version that
+    // recomputed this in the getters never raised it, so the control was collapsed from first layout
+    // for the life of the window and no outcome was ever drawn.
+    public bool HasImage => _hasImage;
+
+    private void RefreshHasImage()
+    {
+        bool next = _hasSelection && _png is not null;
+        if (_hasImage == next)
+            return;
+        _hasImage = next;
+        OnPropertyChanged(nameof(HasImage));
+    }
 
     // Drops back to the empty state. Called when the selection stops being an entry the pane can be
     // about, because leaving the last image up while the list underneath it has been replaced would

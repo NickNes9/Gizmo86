@@ -70,6 +70,11 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // row at the same time. This is a display choice rather than a measurement of anything.
     private const int MaxConcurrentThumbnailDecodes = 4;
 
+    // The band width before the window has measured the grid, and the floor a width of zero gives.
+    // One card per band is not a good-looking grid; it is a bounded one, because a vertical
+    // VirtualizingStackPanel realises only the bands on screen whatever their contents.
+    private const int DefaultCardsPerRow = 1;
+
     private readonly Func<int, IPreviewProvider> _providerFactory;
     private readonly Func<string, IReadOnlyList<ArchiveDiscovery>> _discover;
     private readonly int _cacheCapacity;
@@ -82,6 +87,14 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     private readonly Dictionary<ThumbnailKey, LinkedListNode<CacheSlot>> _cache = [];
     private readonly LinkedList<CacheSlot> _recent = [];
     private readonly Dictionary<ThumbnailKey, Task<PreviewResult>> _inFlight = [];
+
+    // Moved by every cache clear, and the reason a decode that is in flight when it moves stores
+    // nothing: its bytes were encoded at the previous bound, and a key of (archive, entry name,
+    // offset) cannot tell a 128px PNG from a full-size one. Both writers check the epoch they
+    // started under, and clearing the in-flight map is the other half - a caller arriving after the
+    // clear has to start a new decode rather than join the one that is finishing and be handed its
+    // bytes.
+    private int _cacheEpoch;
 
     // Archive entry tables, keyed by file name and invalidated by the file's length and write time.
     // The table is what is worth keeping, not the handle: ArcArchiveReader.Read measured 1.08 ms for
@@ -107,6 +120,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     private int _loadGeneration;
 
     private CatalogEntryRow[] _entries = [];
+    private IReadOnlyList<ThumbnailBand> _thumbnailBands = [];
+    private int _cardsPerRow = DefaultCardsPerRow;
     private CatalogTreeNode? _selectedNode;
     private string? _noteText;
     private string _status = "Choose the game folder. Nothing will be changed.";
@@ -145,7 +160,37 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     public IReadOnlyList<CatalogEntryRow> Entries
     {
         get => _entries;
-        private set { if (!ReferenceEquals(_entries, value)) { _entries = (CatalogEntryRow[])value; OnPropertyChanged(); } }
+        private set
+        {
+            if (ReferenceEquals(_entries, value)) return;
+            _entries = (CatalogEntryRow[])value;
+            RebandThumbnails();
+            OnPropertyChanged();
+        }
+    }
+
+    // The thumbnail grid's items: bands of CardsPerRow cards, in entry order, the last one short.
+    // Rebuilt from Entries and from CardsPerRow and nowhere else, and read by the window's grid, which
+    // is a ListBox over a VirtualizingStackPanel - so the count of items is a function of the
+    // viewport rather than of the archive, and a cell is only realised while it is on screen.
+    public IReadOnlyList<ThumbnailBand> ThumbnailBands
+    {
+        get => _thumbnailBands;
+        private set { _thumbnailBands = value; OnPropertyChanged(); }
+    }
+
+    // How many cards fit across the grid, which is the window to measure and the model to own: the
+    // model is what has to cut the entries into bands, and it cannot do that without the width.
+    public int CardsPerRow
+    {
+        get => _cardsPerRow;
+        set
+        {
+            int wanted = Math.Max(1, value);
+            if (_cardsPerRow == wanted) return;
+            _cardsPerRow = wanted;
+            RebandThumbnails();
+        }
     }
 
     public CatalogTreeNode? SelectedNode
@@ -270,8 +315,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // ---- loading ------------------------------------------------------------------------------
 
     // Reads a chosen folder into a tree. The tree is emptied here and written once at the end, so a
-    // discovery that fails, is cancelled, or is superseded leaves no half-built catalog behind: the
-    // only states reachable from a bad load are the previous state and an empty one.
+    // discovery that fails, is cancelled, or is superseded always leaves the empty state: there is no
+    // window in which one load's nodes are in the tree and another's are not.
     public async Task LoadDataDirectoryAsync(string selectedPath, CancellationToken cancellationToken = default)
     {
         string dataDirectory = GameInstallScanner.ResolveDataDirectory(selectedPath);
@@ -490,7 +535,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         {
             return;
         }
-        catch (Exception error) when (error is ArcFormatException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (IsPayloadFailure(error))
         {
             if (generation == _selectionGeneration)
                 Status = $"{node.Name}: {error.Message}";
@@ -535,7 +580,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         {
             return;
         }
-        catch (Exception error) when (error is ArcFormatException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (IsPayloadFailure(error))
         {
             result = new PreviewResult(PreviewResultKind.Failed, null, null, null, error.Message);
         }
@@ -590,6 +635,30 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     // ---- thumbnails ---------------------------------------------------------------------------
 
+    // Cuts the current entries into bands of CardsPerRow, in entry order. Rebuilt rather than
+    // adjusted in place because a width change renumbers every band after the first, and one
+    // property change is cheaper than telling a grid which of its items moved.
+    private void RebandThumbnails()
+    {
+        CatalogEntryRow[] entries = _entries;
+        if (entries.Length == 0)
+        {
+            ThumbnailBands = [];
+            return;
+        }
+
+        int perRow = _cardsPerRow;
+        var bands = new ThumbnailBand[(entries.Length + perRow - 1) / perRow];
+        for (int start = 0, band = 0; start < entries.Length; start += perRow, band++)
+        {
+            int length = Math.Min(perRow, entries.Length - start);
+            var cells = new CatalogEntryRow[length];
+            Array.Copy(entries, start, cells, 0, length);
+            bands[band] = new ThumbnailBand(cells);
+        }
+        ThumbnailBands = bands;
+    }
+
     // Produces one entry's thumbnail if it is not already held, and returns its PNG bytes or null.
     // Concurrent callers asking for the same entry share one decode rather than starting two, which
     // matters because the grid asks for a row again every time it scrolls back into view.
@@ -602,10 +671,12 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             return null;
 
         ThumbnailKey key = row.Key;
+        int epoch;
         Task<PreviewResult> work;
         bool startedHere;
         lock (_cacheGate)
         {
+            epoch = _cacheEpoch;
             if (_cache.TryGetValue(key, out LinkedListNode<CacheSlot>? slot))
             {
                 // A hit also makes this entry the most recent. Without that move the cache is an
@@ -617,7 +688,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
             if (!_inFlight.TryGetValue(key, out work!))
             {
-                work = ProduceThumbnailAsync(row, provider, _thumbnailCts.Token);
+                work = ProduceThumbnailAsync(row, provider, _thumbnailCts.Token, epoch);
                 _inFlight[key] = work;
                 startedHere = true;
             }
@@ -640,13 +711,32 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         {
             if (startedHere)
             {
-                lock (_cacheGate) _inFlight.Remove(key);
+                lock (_cacheGate)
+                {
+                    // Removed by identity, not by key: a clear between the registration and here
+                    // empties the map, and a second caller may have registered a fresh decode under
+                    // the same key. Removing that one would leave two decodes running for one entry
+                    // and a cache neither of them could find.
+                    if (_inFlight.TryGetValue(key, out Task<PreviewResult>? current) && ReferenceEquals(current, work))
+                        _inFlight.Remove(key);
+                }
             }
         }
 
         if (result.Kind == PreviewResultKind.Ready && result.Png is not null)
-            row.Thumbnail = result.Png;
+        {
+            // Under the same epoch as the decode. The cache was emptied and refilled at another bound
+            // while this was running, so the row is left holding what it had rather than the bytes
+            // that are now stale.
+            if (CacheEpochIs(epoch))
+                row.Thumbnail = result.Png;
+        }
         return result.Png;
+    }
+
+    private bool CacheEpochIs(int epoch)
+    {
+        lock (_cacheGate) return _cacheEpoch == epoch;
     }
 
     // What the grid asks for, one row at a time as cells are realised. Sequential by design: each call
@@ -659,16 +749,21 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             await EnsureThumbnailAsync(row);
     }
 
+    // Empties the cache and moves the epoch, and the in-flight map with it. Every one of those three
+    // is load-bearing: the map holds a task whose result is the previous bound's bytes, and a caller
+    // who asked after the clear must not be answered from it.
     public void ClearThumbnailCache()
     {
         lock (_cacheGate)
         {
             _cache.Clear();
             _recent.Clear();
+            _inFlight.Clear();
+            _cacheEpoch++;
         }
     }
 
-    private async Task<PreviewResult> ProduceThumbnailAsync(CatalogEntryRow row, IPreviewProvider provider, CancellationToken token)
+    private async Task<PreviewResult> ProduceThumbnailAsync(CatalogEntryRow row, IPreviewProvider provider, CancellationToken token, int epoch)
     {
         await _thumbnailWork.WaitAsync(token).ConfigureAwait(false);
         try
@@ -678,14 +773,14 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                 new PreviewRequest(bytes, row.Entry.EntryName, row.Format), token).ConfigureAwait(false);
 
             if (result.Kind == PreviewResultKind.Ready && result.Png is not null)
-                Store(row.Key, result.Png);
+                Store(row.Key, result.Png, epoch);
             return result;
         }
         catch (OperationCanceledException)
         {
             throw;
         }
-        catch (Exception error) when (error is ArcFormatException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (IsPayloadFailure(error))
         {
             // Not cached: a failed read is worth retrying, and an entry nobody can read has no reason
             // to occupy one of the cache's slots.
@@ -700,10 +795,16 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // Insertion at the front and eviction from the back, which is all an LRU is. The bound is on the
     // number of entries rather than on their size, because nothing here knows an entry's size before
     // it has been encoded.
-    private void Store(ThumbnailKey key, byte[] png)
+    private void Store(ThumbnailKey key, byte[] png, int epoch)
     {
         lock (_cacheGate)
         {
+            // The epoch this decode started under is not the current one, so the cache it was going
+            // to land in has been emptied since and something else may already own this key. These
+            // bytes were encoded at the previous bound and are dropped rather than kept.
+            if (_cacheEpoch != epoch)
+                return;
+
             if (_cache.TryGetValue(key, out LinkedListNode<CacheSlot>? existing))
             {
                 _recent.Remove(existing);
@@ -722,6 +823,15 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             }
         }
     }
+
+    // What a read of an entry's payload can fail with, named once because three call sites catch it.
+    // ArcFormatException and InvalidDataException both derive from Exception rather than from
+    // IOException - InvalidDataException lives in the System.IO namespace and is not an IOException -
+    // so a filter reading "IOException" alone lets a stale offset out as an unhandled exception. That
+    // is not a hypothetical: MatchEntry's own refusal was thrown out of SelectEntryAsync and out of a
+    // SelectionChanged handler that discards its task.
+    private static bool IsPayloadFailure(Exception error) =>
+        error is ArcFormatException or InvalidDataException or IOException or UnauthorizedAccessException;
 
     // ---- reading ------------------------------------------------------------------------------
 
@@ -766,10 +876,12 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         return buffer;
     }
 
-    // An entry is matched on its name and its offset together rather than on either. The reader
-    // refuses an archive that repeats a name, so the name is unique inside one archive - but the
-    // offset is what makes the match about a position rather than about a label, and it is the field
-    // the catalog and the archive's own table are known to agree on, since both were read from it.
+    // An entry is matched on its name and its offset together rather than on either, and the offset
+    // is the part that carries the weight. The reader refuses an archive that repeats a name, so the
+    // name alone would match - which is exactly the problem: the catalog's table and the archive's
+    // own table were read at different times, and an archive rewritten in between puts the same name
+    // at a different position. Matching on the name would then read that other entry's bytes and
+    // report it as this one; matching on both leaves the row Failed and the listing intact.
     private static ArcEntry MatchEntry(ArcArchive table, AssetCatalogEntry entry)
     {
         foreach (ArcEntry candidate in table.Entries)
@@ -857,7 +969,13 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         _previewCts.Cancel();
         _listingCts.Cancel();
         _thumbnailCts.Cancel();
-        _thumbnailWork.Dispose();
+        // The decode semaphore is deliberately not disposed. Thumbnail requests arrive from scroll
+        // handlers as fire-and-forget tasks, so a WaitAsync can be pending right now, and disposing
+        // the semaphore under a pending wait turns that wait's cancellation into an
+        // ObjectDisposedException - which is in no catch filter on those paths and reaches the
+        // unhandled-exception handler at close. Cancelling the token makes every pending and every
+        // later wait throw OperationCanceledException instead, which is caught. The semaphore holds
+        // no unmanaged resource of its own; letting it go with the view model is that.
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

@@ -6,30 +6,21 @@ using Gizmo86.Core.Catalog;
 namespace Gizmo86.Desktop.ViewModels;
 
 // The identity a cached thumbnail is filed under: the archive, the entry's stored name, and the
-// entry's payload offset. All three, and the name is one of them because a rename is a different
-// entry - serving the old PNG under a new name would show the user one texture's pixels labelled as
-// another's. The offset is the third field rather than a fourth identity: it is what tells two
-// archives apart, and what tells an entry from a standalone file carrying the same name.
+// entry's payload offset. The name is one field because a rename is a different entry - serving the
+// old PNG under a new name would show the user one texture's pixels labelled as another's. The offset
+// is the third for the same reason the reader matches an entry on name and offset together: an
+// archive rewritten between the catalog's read and the browser's puts the same name at a different
+// position, and a key without the offset would serve one entry's bytes for another.
+//
+// The four standalone .arc files are not keyed at all. They are whole files read from the data
+// directory, they are previewed in the pane rather than in the grid, and they never enter the
+// thumbnail cache, so there is no key for them to collide with.
 public readonly record struct ThumbnailKey(string Archive, string EntryName, long Offset)
 {
-    // The sentinel the four standalone .arc files are keyed under. Negative, and that is the whole
-    // mechanism: ArcArchiveReader.Read rejects an entry whose offset points inside the 4-byte
-    // header, so no PayloadOffset the catalog can report is below zero and this value cannot be one
-    // of them. The smallest offset anywhere in the installed game is 4.
-    public const long StandaloneFileOffset = -1;
-
     public static ThumbnailKey ForEntry(AssetCatalogEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
         return new ThumbnailKey(entry.Archive, entry.EntryName, entry.PayloadOffset);
-    }
-
-    // The file name is both the archive and the entry name, because that is what it is: one file in
-    // the data directory, with no entry inside anything.
-    public static ThumbnailKey ForStandaloneFile(string fileName)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-        return new ThumbnailKey(fileName, fileName, StandaloneFileOffset);
     }
 }
 
@@ -84,13 +75,10 @@ public sealed class CatalogEntryRow : INotifyPropertyChanged
             {
                 _thumbnail = value;
                 OnPropertyChanged();
-                OnPropertyChanged(nameof(HasThumbnail));
                 OnPropertyChanged(nameof(ThumbnailPlaceholder));
             }
         }
     }
-
-    public bool HasThumbnail => _thumbnail is not null;
 
     // What a grid cell shows before its bytes arrive, and what it shows for an entry nothing can
     // render. Neither is an error: on this install 1,703 of 1,703 textures render, and the entries

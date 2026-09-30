@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -16,9 +17,11 @@ public partial class MainWindow : Window
     // rather than through a binding, which is what leaves the existing browser's markup untouched.
     private readonly CatalogViewModel _catalog = new();
 
-    // The card size the grid's WrapPanel is given in MainWindow.axaml. Repeated here because turning a
-    // scroll offset back into a range of row indices needs both numbers, and a layout that disagreed
-    // with these would ask the model for the wrong rows rather than fail visibly.
+    // The card size MainWindow.axaml gives the band template. Repeated here because two things in the
+    // window need both numbers: the model's CardsPerRow, which cuts the entries into bands, and the
+    // band range a scroll offset names. They are the same two numbers the XAML comment names, and a
+    // layout that disagreed with them would ask the model for the wrong rows rather than fail
+    // visibly.
     private const double CardWidth = 150;
     private const double CardHeight = 140;
 
@@ -43,9 +46,11 @@ public partial class MainWindow : Window
 
         // Both middle panes select entries, and both have to: the details list and the thumbnail grid
         // are the same rows shown two ways, and choosing an entry in either one is what the preview
-        // pane is for.
+        // pane is for. The grid's list is a list of card bands rather than of entries, so a card is
+        // pressed rather than selected - its Click bubbles out of the item template to here, and it
+        // carries the row it stands for as its CommandParameter.
         CatalogDetails.SelectionChanged += (_, _) => _ = OnCatalogEntrySelectedAsync();
-        CatalogGrid.SelectionChanged += (_, _) => _ = OnCatalogEntrySelectedAsync();
+        CatalogGrid.AddHandler(Button.ClickEvent, OnThumbnailCardPressed);
 
         // The grid's scroll viewer is looked for once the window is up rather than in the
         // constructor, and the result is null-checked: a control's template - the ScrollViewer the
@@ -57,11 +62,10 @@ public partial class MainWindow : Window
             if (gridScroller is null)
                 return;
 
-            // Only the rows on screen are asked for thumbnails. Avalonia.Controls 12.1.3 has no
-            // virtualizing wrap layout, so every card in the list is realised; what is bounded here
-            // is the decode, and that is the expensive half by two orders of magnitude - decoding and
-            // encoding the whole texture category measured 3,734 ms against 33.4 ms for listing its
-            // 1,703 entries (2026-09-30).
+            // Only the bands on screen are asked for. The grid's layout is a vertical
+            // VirtualizingStackPanel of fixed-height bands, so the visible range is arithmetic on
+            // the scroll offset rather than a count of realised containers: bands from the top of
+            // the viewport, as many as fit, one spare band for a partial scroll.
             gridScroller.ScrollChanged += async (_, _) => await RequestVisibleThumbnailsAsync(gridScroller);
             await RequestVisibleThumbnailsAsync(gridScroller);
         };
@@ -196,29 +200,39 @@ public partial class MainWindow : Window
 
     private async Task OnCatalogEntrySelectedAsync()
     {
-        // Both lists hold the same rows, so whichever one the user clicked answers for itself.
-        CatalogEntryRow? row = CatalogDetails.SelectedItem as CatalogEntryRow
-            ?? CatalogGrid.SelectedItem as CatalogEntryRow;
-        if (row is null)
+        // The details list holds the rows themselves, so its own selection answers for itself.
+        if (CatalogDetails.SelectedItem is not CatalogEntryRow row)
             return;
 
         await _catalog.SelectEntryAsync(row);
     }
 
-    // Asks for the thumbnails of the rows on screen, and only those. The grid's layout is a wrap panel
-    // with a fixed card size, so the visible range is arithmetic on the scroll offset rather than a
-    // count of realised containers: columns across, rows down, one spare row for a partial scroll.
+    // A card in the grid. The click arrives from a Button inside the band template, so the row is
+    // read from the parameter the template bound rather than from any selection: the band around it
+    // holds six of them and selecting it would name all six.
+    private void OnThumbnailCardPressed(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is Button { CommandParameter: CatalogEntryRow row })
+            _ = _catalog.SelectEntryAsync(row);
+    }
+
+    // Asks for the thumbnails of the rows in the bands on screen, and only those. Also hands the grid
+    // the width it measured, because how many cards fit across it is what decides how the entries are
+    // cut into bands - a resize that changed the column count without recutting would leave the last
+    // band of each screenful either clipped or short.
     private async Task RequestVisibleThumbnailsAsync(ScrollViewer? viewer)
     {
         if (viewer is null || _catalog.Entries.Count == 0 || !_catalog.ShowsThumbnails)
             return;
 
-        int columns = Math.Max(1, (int)Math.Floor(viewer.Viewport.Width / CardWidth));
-        int firstRow = Math.Max(0, (int)Math.Floor(viewer.Offset.Y / CardHeight));
-        int rows = Math.Max(1, (int)Math.Ceiling(viewer.Viewport.Height / CardHeight) + 1);
+        _catalog.CardsPerRow = Math.Max(1, (int)Math.Floor(viewer.Viewport.Width / CardWidth));
 
-        int first = Math.Min(firstRow * columns, _catalog.Entries.Count - 1);
-        int count = Math.Min(rows * columns, _catalog.Entries.Count - first);
+        int columns = _catalog.CardsPerRow;
+        int firstBand = Math.Max(0, (int)Math.Floor(viewer.Offset.Y / CardHeight));
+        int bands = Math.Max(1, (int)Math.Ceiling(viewer.Viewport.Height / CardHeight) + 1);
+
+        int first = Math.Min(firstBand * columns, _catalog.Entries.Count - 1);
+        int count = Math.Min(bands * columns, _catalog.Entries.Count - first);
         if (count <= 0)
             return;
 
@@ -229,9 +243,8 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
-        // Cancels the preview, listing and thumbnail work and releases the decode semaphore. The
-        // model holds no open file handle - the entry tables are cached and the handles are not - so
-        // this is the whole of what it owns.
+        // Cancels the preview, listing and thumbnail work. The model holds no open file handle - the
+        // entry tables are cached and the handles are not - so this is the whole of what it owns.
         _catalog.Dispose();
         base.OnClosed(e);
     }

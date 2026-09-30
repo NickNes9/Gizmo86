@@ -1,5 +1,10 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Assets;
 using Gizmo86.Core.Catalog;
@@ -548,6 +553,57 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.Same(provider.PngFor(row), row.Thumbnail);
     }
 
+    [Fact]
+    public async Task AThumbnailStillDecodingWhenTheBoundChangesIsNeitherCachedNorServedAfterwards()
+    {
+        // The same fact as the case above, for the case above's version could not see: that one awaited
+        // the first decode before changing the bound, so there was nothing in flight. A decode that is
+        // still running was handed the provider built for the old bound, and its result is stale the
+        // moment the cache is emptied - so the change has to move an epoch, empty the in-flight map so
+        // the next caller starts a fresh decode rather than joining the stale one, and refuse the late
+        // result on both the paths that would otherwise publish it.
+        var provider = new GatedThumbnailsProvider("tex_ok");
+        using var vm = new CatalogViewModel(providerFactory: _ => provider);
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        CatalogEntryRow[] rows = vm.Entries.ToArray();
+
+        // A second entry's thumbnail is cached first, so the clear below has something to remove and
+        // the count is evidence rather than a foregone zero.
+        await vm.EnsureThumbnailAsync(rows[1]);
+        Assert.Equal(1, vm.ThumbnailCacheCount);
+
+        Task<byte[]?> inFlight = vm.EnsureThumbnailAsync(rows[0]);
+        await provider.Parked;                                    // the stale-bound decode is inside the provider
+
+        vm.MaxEdge = TexturePreviewProvider.ThumbnailEdge;
+        Assert.Equal(0, vm.ThumbnailCacheCount);
+
+        // Asked again without waiting for the parked decode. A cache that still had it in its
+        // in-flight map would answer from it and this would never complete, so the wait is bounded -
+        // and completing at all is part of what is being asserted.
+        Task<byte[]?> current = vm.EnsureThumbnailAsync(rows[0]);
+        await Task.WhenAny(current, Task.Delay(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.True(current.IsCompleted, "The caller after the clear waited on the decode already in flight rather than starting its own.");
+
+        byte[]? fresh = await current;
+        provider.Release();                                       // the old-bound decode finishes, last
+        byte[]? stale = await inFlight;
+
+        // Three decodes: the warm-up above, the parked one, and this one. Two would mean the in-flight
+        // map survived the clear and the caller after it was handed the parked decode's bytes.
+        Assert.Equal(3, provider.Calls);
+        Assert.NotNull(stale);
+        Assert.NotNull(fresh);
+        Assert.NotSame(stale, fresh);
+        // The late result was encoded at the previous bound, and it is the last thing to arrive. It is
+        // in neither the cache nor the row, so nothing is served under this key at a bound the bytes
+        // do not belong to.
+        Assert.Equal(1, vm.ThumbnailCacheCount);
+        Assert.Same(fresh, rows[0].Thumbnail);
+        Assert.Same(fresh, await vm.EnsureThumbnailAsync(rows[0]));
+    }
+
     // ---- the standalone .arc files -------------------------------------------------------------
 
     [Fact]
@@ -567,22 +623,86 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.Equal((4, 4), (vm.Preview.Width, vm.Preview.Height));
     }
 
+    // ---- matching an entry to its position ------------------------------------------------------
+
     [Fact]
-    public void TheStandaloneFileCacheKeyCannotCollideWithAnArchiveEntrys()
+    public async Task AStaleOffsetIsReportedRatherThanQuietlyServingAnotherEntrysBytes()
     {
-        // The collision the sentinel exists to prevent: a real entry at offset 0 in an archive that
-        // carries the same name as one of the four files. Both keys are built here rather than looked
-        // up, so this fails if either factory stops using the offset.
-        var entry = new AssetCatalogEntry("Images", "brush.arc", "brush.arc", 0, 12, 0, 0);
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        CatalogEntryRow row = Assert.Single(vm.Entries, r => r.Name == "tex_ok");
+        long staleOffset = row.Entry.PayloadOffset;
 
-        ThumbnailKey fromEntry = ThumbnailKey.ForEntry(entry);
-        ThumbnailKey fromFile = ThumbnailKey.ForStandaloneFile("brush.arc");
+        // The same three names with different payloads, in a different order, so the entry called
+        // tex_ok now sits at a different offset and holds a different texture. This is the shape of an
+        // archive rewritten between the catalog's read and the browser's: the row carries the old
+        // table, and the reader reads the new one.
+        WriteArchive("textures.arc",
+            ("tex_third", Texture("third")),
+            ("tex_ok", Texture("other")),
+            ("tex_cut", Texture("cut")));
 
-        Assert.NotEqual(fromEntry, fromFile);
-        Assert.Equal(0, fromEntry.Offset);
-        Assert.Equal(-1, fromFile.Offset);
-        // It is the offset alone that separates them: same archive, same name, one field apart.
-        Assert.Equal(fromEntry with { Offset = fromFile.Offset }, fromFile);
+        // Measured rather than assumed, because a writer that laid the two archives out identically
+        // would make everything below pass without testing the match at all.
+        using (FileStream stream = File.OpenRead(Path.Combine(_data, "textures.arc")))
+        {
+            ArcArchive onDisk = new ArcArchiveReader(stream).Read("textures.arc");
+            Assert.NotEqual(staleOffset, Assert.Single(onDisk.Entries, e => e.Name == "tex_ok").Offset);
+        }
+
+        await vm.SelectEntryAsync(row);
+
+        // Matched on the name alone this is a Ready showing another texture's pixels under tex_ok's
+        // name - the failure is a wrong answer, not a missing one. Matched on the name and the offset
+        // the row is Failed, says which offset it looked for, and the listing survives.
+        Assert.Equal(PreviewResultKind.Failed, vm.Preview.Kind);
+        Assert.Null(vm.Preview.Png);
+        Assert.Equal($"textures.arc no longer holds an entry named 'tex_ok' at offset 0x{staleOffset:X}.", vm.Preview.Detail);
+        Assert.Equal(3, vm.Entries.Count);
+    }
+
+    // ---- the thumbnail grid is banded ----------------------------------------------------------
+
+    [Fact]
+    public async Task TheThumbnailGridIsBandsOfCardsSoItsItemCountTracksTheScreenNotTheArchive()
+    {
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        Assert.Equal(3, vm.Entries.Count);
+
+        // One card per band until the window measures the grid, and then as many as fit across it.
+        // What this pins is the shape the grid is given: items are bands, so a VirtualizingStackPanel
+        // recycles them and the number of realised cards is a function of the viewport rather than
+        // of the archive. A grid given one item per entry would satisfy nothing here.
+        Assert.Equal(1, vm.CardsPerRow);
+        Assert.Equal(3, vm.ThumbnailBands.Count);
+        Assert.Equal(["tex_ok"], vm.ThumbnailBands[0].Cells.Select(cell => cell.Name).ToArray());
+
+        vm.CardsPerRow = 2;
+
+        // Two bands, in entry order, the last one short - and the cells are the very rows the details
+        // list holds, so banding costs an array of references and not a second copy of any entry.
+        Assert.Equal(2, vm.ThumbnailBands.Count);
+        Assert.Equal(["tex_ok", "tex_cut"], vm.ThumbnailBands[0].Cells.Select(cell => cell.Name).ToArray());
+        Assert.Equal(["tex_third"], vm.ThumbnailBands[1].Cells.Select(cell => cell.Name).ToArray());
+        Assert.Same(vm.Entries[0], vm.ThumbnailBands[0].Cells[0]);
+
+        // Wider than the entry list is one band, not a set of empty ones.
+        vm.CardsPerRow = 10;
+        Assert.Equal(vm.Entries.ToArray(), vm.ThumbnailBands[0].Cells.ToArray());
+
+        // A width of zero cannot mean zero cards, or the grid would have nothing to show at all
+        // before its first layout pass.
+        vm.CardsPerRow = 0;
+        Assert.Equal(1, vm.CardsPerRow);
+
+        // And listing another archive cuts the new entries, not the ones just replaced.
+        await vm.SelectNodeAsync(Leaf(vm, "fonts.arc"));
+        Assert.Equal(2, vm.ThumbnailBands.Count);
+        Assert.Equal(["systemfont"], vm.ThumbnailBands[0].Cells.Select(cell => cell.Name).ToArray());
+        Assert.Equal(["pitfall_harry"], vm.ThumbnailBands[1].Cells.Select(cell => cell.Name).ToArray());
     }
 
     // ---- the Avalonia-free boundary ------------------------------------------------------------
@@ -590,7 +710,7 @@ public sealed class CatalogViewModelTests : IDisposable
     [Fact]
     public void NoModelTypeDerivesFromAvaloniaOrExposesAnAvaloniaType()
     {
-        Type[] model = [typeof(CatalogViewModel), typeof(CatalogTreeNode), typeof(CatalogEntryRow), typeof(PreviewPane), typeof(ThumbnailKey)];
+        Type[] model = [typeof(CatalogViewModel), typeof(CatalogTreeNode), typeof(CatalogEntryRow), typeof(PreviewPane), typeof(ThumbnailKey), typeof(ThumbnailBand)];
 
         foreach (Type type in model)
         {
@@ -632,26 +752,43 @@ public sealed class CatalogViewModelTests : IDisposable
     }
 
     [Fact]
-    public void TheAvaloniaBitmapIsHeldByPreviewImageAndByNothingElseInTheApp()
+    public void TheDrawableImageIsHeldByPreviewImageAndByNothingElseInTheApp()
     {
-        // The disposal half of the constraint. Without a platform, Avalonia.Media.Imaging.Bitmap
-        // cannot be constructed - its constructor throws InvalidOperationException("Unable to locate
-        // 'Avalonia.Platform.IPlatformRenderInterface'"), and Avalonia.Headless is not a package this
-        // project may take - so what PreviewImage does on every change cannot be exercised here. What
-        // can be is the ownership: exactly one type in the application may hold one, so there is
-        // exactly one place a dispose call has to be, and it is not somewhere the model reaches.
+        // The ownership half of the constraint, so that there is exactly one place a dispose call has
+        // to be and it is not somewhere the model reaches. Without a platform,
+        // Avalonia.Media.Imaging.Bitmap cannot be constructed - its constructor throws
+        // InvalidOperationException("Unable to locate 'Avalonia.Platform.IPlatformRenderInterface'"),
+        // and Avalonia.Headless is not a package this project may take - so what PreviewImage does on
+        // every change is exercised through its decoder seam instead, by
+        // PreviewImageReleasesTheImageItHeldOnEveryChangeItCanSee and its detach counterpart.
+        //
+        // The sweep follows IImage, the type Image.Source takes, rather than Bitmap: the seam is a
+        // Func<byte[], IDisposable?> and the Bitmap is built inside the default decoder rather than
+        // named by a field, so Bitmap alone would find nothing and the sweep would pass vacuously.
+        // IImage is the wider net - it covers Bitmap, WriteableBitmap and anything else drawable.
         Assembly app = typeof(CatalogViewModel).Assembly;
         Type[] holders = [.. app.GetTypes()
             .Where(type => type != typeof(PreviewImage) && !type.IsNested)
-            .Where(DeclaresABitmap)];
+            .Where(DeclaresAnImage)];
 
         Assert.Empty(holders);
-        // Not vacuous: the control the scan exempts does declare one, or the sweep would pass on an
-        // assembly that had no image in it at all.
-        Assert.True(DeclaresABitmap(typeof(PreviewImage)));
-        Assert.False(DeclaresABitmap(typeof(CatalogViewModel)));
+        // Not vacuous twice over. The predicate is the one the sweep runs and it recognises the types
+        // that hold decoded pixels; and the exempt control is the only Image in the application, so
+        // there is exactly one place a dispose call has to be rather than none.
+        Assert.True(IsImageType(typeof(Bitmap)));
+        Assert.True(IsImageType(typeof(IImage)));
+        Assert.False(IsImageType(typeof(byte[])));
+        Assert.Equal(
+            [typeof(PreviewImage)],
+            app.GetTypes().Where(type => !type.IsNested && typeof(Image).IsAssignableFrom(type)).OrderBy(type => type.Name).ToArray());
+        Assert.False(DeclaresAnImage(typeof(CatalogViewModel)));
+        Assert.False(DeclaresAnImage(typeof(CatalogEntryRow)));
 
-        static bool DeclaresABitmap(Type type)
+        static bool IsImageType(Type type) =>
+            type.IsAssignableTo(typeof(IImage))
+            || (type.IsGenericType && type.GetGenericArguments().Any(IsImageType));
+
+        static bool DeclaresAnImage(Type type)
         {
             foreach (MemberInfo member in type.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
             {
@@ -664,15 +801,124 @@ public sealed class CatalogViewModelTests : IDisposable
                         : [method.ReturnType, .. method.GetParameters().Select(p => p.ParameterType)],
                     _ => [],
                 };
-                if (reachable.Any(ContainsABitmap))
+                if (reachable.Any(IsImageType))
                     return true;
             }
             return false;
-
-            static bool ContainsABitmap(Type type) =>
-                type == typeof(Avalonia.Media.Imaging.Bitmap) ||
-                (type.IsGenericType && type.GetGenericArguments().Any(ContainsABitmap));
         }
+    }
+
+    // ---- PreviewImage, and the release paths it exists for --------------------------------------
+
+    [Fact]
+    public void PreviewImageReleasesTheImageItHeldOnEveryChangeItCanSee()
+    {
+        // The decoder seam, exercised. IImage is a platform-free interface - a size and a Draw - so a
+        // counting stand-in is enough to watch what the control does with what it is given, and
+        // Bitmap is not: constructing one needs a render interface no headless run has.
+        var made = new List<CountingImage>();
+        var control = new PreviewImage(_ => Counting(made));
+        byte[] first = [1, 2, 3];
+        byte[] second = [4, 5, 6];
+
+        control.Png = first;
+
+        // Decoded once and shown, with nothing released: the state between two changes is not a place
+        // anything has to be given up.
+        Assert.Single(made);
+        Assert.Same(made[0], control.Source);
+        Assert.Equal(0, made[0].Disposals);
+
+        // A new value releases the one it held, and Source has already moved off it by then.
+        control.Png = second;
+        Assert.Equal(2, made.Count);
+        Assert.Equal(1, made[0].Disposals);
+        Assert.Same(made[1], control.Source);
+
+        // The same bytes again is the virtualized case: a recycled cell is handed what it is already
+        // showing, and rebuilding there would churn an image per cell per scroll. So no third decode
+        // and, because the image it is showing was never dropped, no disposal either.
+        control.Png = second;
+        Assert.Equal(2, made.Count);
+        Assert.Equal(0, made[1].Disposals);
+
+        // A null replacement is a release as well - the scroll-away case for a row whose thumbnail was
+        // never set - and without it the previous image would stay on the control for good.
+        control.Png = null;
+        Assert.Equal(1, made[1].Disposals);
+        Assert.Null(control.Source);
+
+        static IDisposable? Counting(List<CountingImage> made)
+        {
+            var image = new CountingImage();
+            made.Add(image);
+            return image;
+        }
+    }
+
+    [Fact]
+    public void PreviewImageReleasesItsImageWhenItLeavesTheVisualTreeAndRebuildsItOnTheWayBack()
+    {
+        var made = new List<CountingImage>();
+        var control = new PreviewImage(_ =>
+        {
+            var image = new CountingImage();
+            made.Add(image);
+            return image;
+        });
+        control.Png = [7, 8, 9];
+        Assert.Single(made);
+
+        // A virtualized list detaches a cell as it scrolls away, and a detached cell that kept its
+        // image would hold decoded pixels for every entry the user had scrolled past. This is the one
+        // release path that is not a property change, and it is driven the way the visual tree drives
+        // it - OnDetachedFromVisualTree is protected and the control is sealed, so it is invoked
+        // rather than reimplemented.
+        Detach(control);
+        Assert.Equal(1, made[0].Disposals);
+        Assert.Null(control.Source);
+
+        // The bytes are still this cell's and its row has not changed, so a cell that scrolls back
+        // rebuilds from them rather than waiting for a new value to arrive.
+        Attach(control);
+        Assert.Equal(2, made.Count);
+        Assert.Equal(0, made[1].Disposals);
+        Assert.Same(made[1], control.Source);
+
+        // And the rebuilt one is released in turn, so nothing is left holding pixels for a band that
+        // has been realised twice.
+        Detach(control);
+        Assert.Equal(1, made[1].Disposals);
+        Assert.Null(control.Source);
+    }
+
+    [Fact]
+    public void APaneThatShowsAnImageRaisesHasImageSoTheImageControlIsNotLeftCollapsed()
+    {
+        byte[] png = PngWriter.Encode(2, 2, [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255]);
+        var pane = new PreviewPane();
+        var raised = new List<string?>();
+        pane.PropertyChanged += (_, change) => raised.Add(change.PropertyName);
+
+        Assert.False(pane.HasImage);
+
+        pane.Show(new PreviewResult(PreviewResultKind.Ready, png, 2, 2, null), new AssetFormat(AssetKind.Texture, "TXFL texture", "test"));
+
+        Assert.True(pane.HasImage);
+        int afterShow = raised.Count(name => name == nameof(PreviewPane.HasImage));
+
+        pane.Clear();
+
+        Assert.False(pane.HasImage);
+        int inTotal = raised.Count(name => name == nameof(PreviewPane.HasImage));
+
+        // The window binds this name to the image control's IsVisible, and a OneWay binding reads its
+        // source once at bind time - when nothing is selected, so the control collapses - and again
+        // only when the source raises that name again. A pane that computed the property in its getter
+        // and never raised it therefore never showed an image at all, which is what a version of this
+        // that raised only the eight other names did.
+        Assert.True(afterShow >= 1, $"Show raised HasImage {afterShow} time(s).");
+        Assert.True(inTotal >= 2, $"Show and Clear between them raised HasImage {inTotal} time(s).");
     }
 
     // ---- live, read-only -----------------------------------------------------------------------
@@ -709,12 +955,14 @@ public sealed class CatalogViewModelTests : IDisposable
     // brush.arc is 64x64 and the two Targa greyscales are 128x128, both inside the bound, so their
     // reported edge is the file's own. Splash.arc is a 512x512 bitmap and the pane is at the
     // thumbnail bound, so its 128 is the encoded PNG's edge - the one case where the two differ,
-    // which is why it is written here rather than derived.
-    [InlineData("brush.arc", 64, 64)]
-    [InlineData("damp.arc", 128, 128)]
-    [InlineData("fade.arc", 128, 128)]
-    [InlineData("Splash.arc", 128, 128)]
-    public async Task TheInstalledStandaloneImagePreviewsAtThePaneBoundThroughTheCatalog(string name, int width, int height)
+    // which is why it is written here rather than derived. The format names are the detector's own
+    // and are what pins "all four of these preview as images": Targa greyscale is named for eight
+    // bits a pixel with no colour map, so the name is the depth.
+    [InlineData("brush.arc", 64, 64, "BMP image")]
+    [InlineData("damp.arc", 128, 128, "Targa greyscale image")]
+    [InlineData("fade.arc", 128, 128, "Targa greyscale image")]
+    [InlineData("Splash.arc", 128, 128, "BMP image")]
+    public async Task TheInstalledStandaloneImagePreviewsAtThePaneBoundThroughTheCatalog(string name, int width, int height, string formatName)
     {
         var fixture = GameFixture.Discover();
         using var vm = new CatalogViewModel();
@@ -722,15 +970,48 @@ public sealed class CatalogViewModelTests : IDisposable
         await vm.LoadDataDirectoryAsync(fixture.Root!);
         // The thumbnail bound, which is the mode the grid runs in and the one the cache was sized for.
         vm.Mode = CatalogPaneMode.Thumbnails;
-        await vm.SelectNodeAsync(Leaf(vm, name));
+        CatalogTreeNode node = Leaf(vm, name);
+        await vm.SelectNodeAsync(node);
 
         Assert.True(vm.Preview.HasSelection);
         Assert.Equal(PreviewResultKind.Ready, vm.Preview.Kind);
         Assert.Equal((width, height), (vm.Preview.Width, vm.Preview.Height));
         Assert.Empty(vm.Entries);
+        // The classification is read back from the node the model built out of the file's own leading
+        // bytes, and the pane carries it through rather than inventing a label of its own.
+        Assert.Equal(AssetKind.Image, node.Format?.Kind);
+        Assert.Equal(formatName, node.Format?.Name);
+        Assert.StartsWith(formatName, vm.Preview.Message, StringComparison.Ordinal);
         // The note is still the catalog's own, and the pane shows it as grey text rather than as an
         // error the user caused.
-        Assert.NotNull(Leaf(vm, name).Note);
+        Assert.NotNull(node.Note);
+    }
+
+    [GameFact]
+    public async Task TheLargestInstalledArchiveIsBandedSoTheGridHoldsHundredsOfItemsNotThousands()
+    {
+        // The archive the banding exists for. The count of items the grid is given is what decides how
+        // many cards a VirtualizingStackPanel can hold at once, so it is asserted at the size that made
+        // the unbanded grid a problem rather than only on a three-entry fixture.
+        var fixture = GameFixture.Discover();
+        using var vm = new CatalogViewModel();
+
+        await vm.LoadDataDirectoryAsync(fixture.Root!);
+        await vm.SelectNodeAsync(Leaf(vm, "scripts.arc"));
+        const int cardsPerRow = 6;
+
+        vm.CardsPerRow = cardsPerRow;
+
+        int entries = GameDataCatalog.Discover(GameInstallScanner.ResolveDataDirectory(fixture.Root!))
+            .Single(d => d.Archive == "scripts.arc").Entries.Count;
+        Assert.Equal(3_584, entries);
+        Assert.Equal(entries, vm.Entries.Count);
+        // Every entry is in exactly one band, in order, and the bands are the same row objects - so
+        // the whole band list for this archive is 3,584 references and no second copy of anything.
+        Assert.Equal((entries + cardsPerRow - 1) / cardsPerRow, vm.ThumbnailBands.Count);
+        Assert.Equal(entries, vm.ThumbnailBands.Sum(band => band.Cells.Count));
+        Assert.Equal(vm.Entries, vm.ThumbnailBands.SelectMany(band => band.Cells).ToArray());
+        Assert.True(vm.ThumbnailBands.Count < entries, "Banding did not reduce the number of items.");
     }
 
     [GameFact]
@@ -881,5 +1162,79 @@ public sealed class CatalogViewModelTests : IDisposable
         }
 
         public void Release() => _gate.SetResult();
+    }
+
+    // Parks the first decode of one named entry and releases it only when told to, so a test can
+    // finish a thumbnail after the work it belongs to has been superseded. Every other decode, and
+    // every later decode of that same name, answers at once with a PNG one pixel wider than the last,
+    // so the two decodes' bytes are told apart by the arrays themselves rather than by a counter. The
+    // token is never consulted, so the only thing that can stop the parked decode's bytes reaching the
+    // cache is the model refusing them.
+    private sealed class GatedThumbnailsProvider(string parkedName) : IPreviewProvider
+    {
+        private static readonly byte[] Ramp = [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255];
+        private readonly TaskCompletionSource _parked = new();
+        private readonly TaskCompletionSource _gate = new();
+        private int _calls;
+        private int _parkedOnce;
+
+        public Task Parked => _parked.Task;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public bool CanPreview(AssetFormat format) => format.Kind is AssetKind.Texture or AssetKind.Image;
+
+        public Task<PreviewResult> LoadAsync(PreviewRequest request, CancellationToken cancellationToken)
+        {
+            int call = Interlocked.Increment(ref _calls);
+            if (!string.Equals(request.Name, parkedName, StringComparison.Ordinal) || Interlocked.Exchange(ref _parkedOnce, 1) != 0)
+                return Task.FromResult(Ready(call));
+
+            _parked.SetResult();
+            return _gate.Task.ContinueWith(
+                _ => Ready(call),
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+
+        public void Release() => _gate.SetResult();
+
+        private static PreviewResult Ready(int call) => new(PreviewResultKind.Ready, PngWriter.Encode(call, 1, Ramp.AsSpan(0, call * 4)), call, 1, null);
+    }
+
+    // A drawable image that counts its own disposal. IImage is a size and a Draw, so this needs no
+    // render interface and no platform - which is the whole reason PreviewImage takes its decoder as
+    // an argument.
+    private sealed class CountingImage : IImage, IDisposable
+    {
+        public int Disposals { get; private set; }
+
+        public Size Size => new(8, 8);
+
+        public void Draw(DrawingContext context, Rect sourceRect, Rect destRect) =>
+            throw new NotSupportedException("Nothing is drawn in a test.");
+
+        public void Dispose() => Disposals++;
+    }
+
+    // A VisualTreeAttachmentEventArgs cannot be built the ordinary way here: its constructor needs an
+    // IPresentationSource, and that interface carries a member Avalonia marks as not implementable by
+    // user code. So the object is made without running its constructor and the one property the base
+    // implementation reads is set on it. If a future Avalonia changes either, this fails loudly rather
+    // than passing on a detach that never happened.
+    private static void Detach(PreviewImage control) => InvokeLifecycle(control, "OnDetachedFromVisualTree");
+
+    private static void Attach(PreviewImage control) => InvokeLifecycle(control, "OnAttachedToVisualTree");
+
+    private static void InvokeLifecycle(PreviewImage control, string method)
+    {
+        var treeArgs = (VisualTreeAttachmentEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(VisualTreeAttachmentEventArgs));
+        typeof(VisualTreeAttachmentEventArgs)
+            .GetProperty("RootVisual", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(treeArgs, new Border());
+        typeof(PreviewImage)
+            .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(control, [treeArgs]);
     }
 }

@@ -57,8 +57,10 @@ public sealed class CatalogTreeNode : INotifyPropertyChanged
 
     // The catalog's own note, verbatim. It is shown as ordinary grey text rather than as an error:
     // all four of the files that carry one on the installed game preview as images - two bitmaps and
-    // two 8-bit greyscale Targas - and a note saying "does not leave room for a 4-byte entry count" is
-    // true of the archive reader and false of what the user did.
+    // two 8-bit greyscale Targa files, which is what the detector names them - and a note saying
+    // "does not leave room for a 4-byte entry count" is true of the archive reader and false of what
+    // the user did. The names are asserted where they are read, by
+    // CatalogViewModelTests.TheInstalledStandaloneImagePreviewsAtThePaneBoundThroughTheCatalog.
     public string? Note { get; }
 
     // The classification of this node's own leading bytes, for a StandaloneImage. Null otherwise:

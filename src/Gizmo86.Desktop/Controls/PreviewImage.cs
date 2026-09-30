@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 
@@ -11,24 +12,39 @@ namespace Gizmo86.Desktop.Controls;
 // whole catalog browser be tested with no application running. Something has to turn those bytes
 // into something drawable, and this is it - and the reason it exists rather than the window setting
 // an <Image Source> directly is disposal. A Bitmap owns decoded pixels, so replacing one without
-// releasing the last grows the process without bound as a grid scrolls; every path that drops a
-// bitmap here releases the one it held, including a null replacement, a repeated value, and the
-// control leaving the visual tree.
+// releasing the last grows the process without bound as a grid scrolls, and every path that drops a
+// bitmap here releases the one it held: a new value, a null value, and the control leaving the
+// visual tree.
 //
-// Repeated values are the case that matters most for a virtualized grid: Avalonia reuses a cell's
-// data context as it scrolls, so the same bytes arrive on a control that is already showing them.
-// Rebuilding there would churn a bitmap per row per scroll for no visual change, so the bytes are
-// compared by reference first and the existing bitmap is left alone.
+// The decoder is a seam rather than a hard-coded new Bitmap because those three release paths are
+// the entire purpose of this control and none of them can be exercised with a real one: constructing
+// a Bitmap needs Avalonia.Platform.IPlatformRenderInterface, which a headless test run has no way
+// to supply, and Avalonia.Headless is a package this project may not take. The seam is typed as
+// IDisposable because that is what says who releases the decoded pixels - IImage, the type Source
+// takes, is not disposable - and what the default builds is a Bitmap, which is both.
 public sealed class PreviewImage : Image
 {
     public static readonly StyledProperty<byte[]?> PngProperty =
         AvaloniaProperty.Register<PreviewImage, byte[]?>(nameof(Png));
 
-    private Bitmap? _owned;
+    private readonly Func<byte[], IDisposable?> _decode;
+
+    private IDisposable? _owned;
 
     // The bytes _owned was built from. Kept across a detach so a cell that scrolls back into view
     // rebuilds from the same bytes rather than needing its row to change.
     private byte[]? _ownedBytes;
+
+    public PreviewImage()
+        : this(static png => new Bitmap(new MemoryStream(png, writable: false)))
+    {
+    }
+
+    public PreviewImage(Func<byte[], IDisposable?> decode)
+    {
+        ArgumentNullException.ThrowIfNull(decode);
+        _decode = decode;
+    }
 
     public byte[]? Png
     {
@@ -43,6 +59,9 @@ public sealed class PreviewImage : Image
             return;
 
         byte[]? next = change.GetNewValue<byte[]?>();
+        // Reference equality, not contents: Avalonia reuses a cell's data context as a virtualized
+        // list scrolls, so the same bytes arrive on a control already showing them. Rebuilding there
+        // would churn a bitmap per cell per scroll for no visual change.
         if (_owned is not null && ReferenceEquals(_ownedBytes, next))
             return;
         Adopt(next);
@@ -68,14 +87,16 @@ public sealed class PreviewImage : Image
 
     private void Adopt(byte[]? png)
     {
-        Bitmap? previous = _owned;
-        Bitmap? next = null;
+        IDisposable? previous = _owned;
+        IDisposable? next = null;
+        IImage? drawable = null;
 
         if (png is { Length: > 0 })
         {
             try
             {
-                next = new Bitmap(new MemoryStream(png, writable: false));
+                next = _decode(png);
+                drawable = next as IImage;
             }
             catch (Exception)
             {
@@ -84,14 +105,15 @@ public sealed class PreviewImage : Image
                 // cannot be decoded shows nothing and the row still lists; letting it escape would
                 // take the list down over one image.
                 next = null;
+                drawable = null;
             }
         }
 
         _owned = next;
-        // Only remembered once a bitmap actually exists, so a payload that failed to decode is not
+        // Only remembered once something drawable exists, so a payload that failed to decode is not
         // retried on every attach.
-        _ownedBytes = next is null ? null : png;
-        Source = next;
+        _ownedBytes = drawable is null ? null : png;
+        Source = drawable;
         // Assigned before released, so Source never points at a disposed bitmap - not even for the
         // length of one statement.
         previous?.Dispose();
@@ -99,7 +121,7 @@ public sealed class PreviewImage : Image
 
     private void Release()
     {
-        Bitmap? previous = _owned;
+        IDisposable? previous = _owned;
         _owned = null;
         Source = null;
         previous?.Dispose();
