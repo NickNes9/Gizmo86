@@ -13,5 +13,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Gizmo86.Core/Gizmo86.Core.csproj" />
+    <!-- The catalog browser's view models live in Gizmo86.Desktop so the window can bind to
+         them, and they are deliberately Avalonia-free. Referencing a WinExe from a test project
+         is otherwise fine: the test host loads the assembly as a plain library and never needs a
+         running Avalonia application to construct a view model. DesktopReferenceTests exists to
+         keep that true. -->
+    <ProjectReference Include="../Gizmo86.Desktop/Gizmo86.Desktop.csproj" />
   </ItemGroup>
 </Project>
