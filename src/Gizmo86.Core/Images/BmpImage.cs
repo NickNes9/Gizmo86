@@ -139,11 +139,22 @@ public sealed class BmpImage
         var rgba = new byte[rgbaBytes];
         for (int row = 0; row < height; row++)
         {
-            // A positive height means the rows are stored bottom-up, so the first row in the file
-            // is the last row of the image. Each row's stride includes its padding, which is why
-            // the row below starts at pixelOffset + row*stride and not at the end of the last one.
+            // Rows are read in the order the file stores them, with no reversal. The BMP format says
+            // a positive biHeight means the rows are stored bottom-up, and this codec's writer acted
+            // on that: both reversed, which made a decode/encode round trip byte-exact while
+            // rendering every bitmap vertically flipped. Measured 2026-09-30 on the installed
+            // Splash.arc, whose biHeight is +512: previewed through this codec, the PITFALL logo, the
+            // ACTIVISION mark and the body text all render upside down, and a game's own title
+            // screen is not stored that way. The two game bitmaps are therefore stored TOP-DOWN
+            // despite the positive height, and this is the only way to see it: the round trip agrees
+            // with itself either way, so no byte comparison can settle it. The reasoning and its
+            // provenance are in docs/formats/arc.md; the open question over the two greyscale
+            // Targa files is separate and is still open.
+            //
+            // Each row's stride includes its padding, which is why the row below starts at
+            // pixelOffset + row*stride and not at the end of the last one.
             int source = pixelOffset + (int)(row * stride);
-            int target = (height - 1 - row) * width * 4;
+            int target = row * width * 4;
             for (int x = 0; x < width; x++)
             {
                 rgba[target++] = file[source + 2];

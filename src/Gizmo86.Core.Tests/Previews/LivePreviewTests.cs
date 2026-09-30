@@ -96,7 +96,7 @@ public sealed class LivePreviewTests
     }
 
     [GameFact]
-    public async Task TheFirstPreviewedPixelOfTheSplashBitmapIsTheFileOwnLastRowReadAsBgr()
+    public async Task TheFirstPreviewedPixelOfTheSplashBitmapIsTheFileOwnFirstRowReadAsBgr()
     {
         // The byte-order and row-order evidence, checked against the game's own bytes rather than
         // against the decoder, and it is Splash.arc that can carry it: measured 2026-09-30,
@@ -105,10 +105,18 @@ public sealed class LivePreviewTests
         // 118,099 distinct triples over 512x512 and the numbers below come from it.
         //
         // The arithmetic: a 512-pixel row is 512*3 = 1,536 bytes with no padding, the rows are
-        // stored bottom-up, and 14 + 40 = 54 bytes of header precede them - so the first image row
-        // is the file's last, at 54 + 511*1,536 = 784,950, and its first pixel's three bytes are
-        // B, G, R. Read 2026-09-30, those bytes are 54, 94 and 60.
-        const int firstRowOffset = 784_950;
+        // stored in the image's own order, and 14 + 40 = 54 bytes of header precede them - so the
+        // first image row is the file's FIRST, at offset 54, and its first pixel's three bytes are
+        // B, G, R. Read from the installed file on 2026-09-30, those bytes are 30, 53 and 60.
+        //
+        // The row order was settled by looking at the picture, not by these bytes: a preview whose
+        // rows are reversed is byte-identical to its own input, so no comparison can see it. Run
+        // through this codec on 2026-09-30, Splash.arc rendered with the PITFALL logo, the
+        // ACTIVISION mark and every line of body text upside down, and a game's own title screen is
+        // not stored that way - so the file is top-down despite biHeight +512, which the BMP format
+        // says means bottom-up. See docs/formats/arc.md for the reasoning and its provenance.
+        const int firstRowOffset = 54;
+        const int lastRowOffset = 784_950; // 54 + 511 * 1,536
         var fixture = GameFixture.Discover();
         byte[] file = File.ReadAllBytes(fixture.ArchivePath("Splash.arc"));
         var provider = new TexturePreviewProvider();
@@ -119,15 +127,21 @@ public sealed class LivePreviewTests
         var (_, _, pixels) = PreviewPng.Read(result.Png!);
 
         Assert.Equal(PreviewResultKind.Ready, result.Kind);
-        Assert.Equal(54, file[firstRowOffset + 0]);
-        Assert.Equal(94, file[firstRowOffset + 1]);
+        Assert.Equal(30, file[firstRowOffset + 0]);
+        Assert.Equal(53, file[firstRowOffset + 1]);
         Assert.Equal(60, file[firstRowOffset + 2]);
         // The outer channels differ, so this is the assertion that fails on a byte order or a row
         // order rather than passing on a coincidence.
         Assert.Equal(60, pixels[0]);
-        Assert.Equal(94, pixels[1]);
-        Assert.Equal(54, pixels[2]);
+        Assert.Equal(53, pixels[1]);
+        Assert.Equal(30, pixels[2]);
         Assert.Equal(255, pixels[3]);
+        // The row this came from, named against the file's own last row. Red happens to be 60 in
+        // both, so the witness is green and blue, which are 53 and 30 here against 94 and 54 there.
+        Assert.Equal(94, file[lastRowOffset + 1]);
+        Assert.Equal(54, file[lastRowOffset + 0]);
+        Assert.NotEqual(file[lastRowOffset + 1], pixels[1]);
+        Assert.NotEqual(file[lastRowOffset + 0], pixels[2]);
     }
 
     [GameTheory]

@@ -56,10 +56,14 @@ public static class BmpWriter
 
         for (int row = 0; row < image.Height; row++)
         {
-            // The image's first row is its top row and the file's first row is its bottom, so the
-            // two run in opposite directions. The padding that fills the rest of each stride stays
-            // zero: the array is zero-initialised and nothing writes past the last pixel.
-            int source = (image.Height - 1 - row) * image.Width * 4;
+            // Rows are written in the order the image holds them, with no reversal, matching the
+            // reader and the two game files - see BmpImage.Decode for why, and for the measurement
+            // that settled it. The BMP format's bottom-up rule for a positive biHeight does not
+            // describe these files, and honouring it on this side while the reader also honoured it
+            // is what made a round trip byte-exact and every preview upside down. The padding that
+            // fills the rest of each stride stays zero: the array is zero-initialised and nothing
+            // writes past the last pixel.
+            int source = row * image.Width * 4;
             int target = PixelOffset + row * stride;
             for (int x = 0; x < image.Width; x++)
             {

@@ -230,7 +230,7 @@ public sealed class TexturePreviewProviderTests
     }
 
     [Fact]
-    public async Task TheFirstPreviewedBitmapPixelIsTheLastRowOfTheFileReadAsBgr()
+    public async Task TheFirstPreviewedBitmapPixelIsTheFirstRowOfTheFileReadAsBgr()
     {
         // Read from the ramp's second row, because the ramp's (0,0) is (0,0,0) and on a black pixel
         // red and blue are the same byte - the channel assertions below would compare 0 with 0 and
@@ -244,17 +244,27 @@ public sealed class TexturePreviewProviderTests
         var (_, _, pixels) = PreviewPng.Read(result.Png!);
 
         // The arithmetic, so the assertion is checkable by hand: a 4-pixel row is 12 bytes after
-        // padding, the rows are stored bottom-up, and the file header and the 40-byte DIB header
-        // occupy 14 + 40 = 54 bytes - so the file's first image row starts at 54 + 3*12 = 90, and
-        // its first pixel's three bytes are B, G, R, which is why the R byte is two further in.
-        // At 90..92 that is the pixel 1, 5, 3, and the preview has to answer 3, 5, 1.
-        int firstRowOffset = BmpWriter.PixelOffset + 3 * BmpWriter.RowStride(4);
+        // padding, the rows are stored in the image's own order, and the file header and the 40-byte
+        // DIB header occupy 14 + 40 = 54 bytes - so the file's first image row starts at 54, and its
+        // first pixel's three bytes are B, G, R, which is why the R byte is two further in.
+        // At 54..56 that is the pixel 1, 5, 3, and the preview has to answer 3, 5, 1.
+        //
+        // The row this reads is the assertion that matters. A preview whose rows are reversed is
+        // still byte-identical to its own input, so nothing above can see it: this names the
+        // physical row in the FILE and requires the preview's first pixel to come from the file's
+        // FIRST row. A reversal would answer with the row at 54 + 3*12 = 90 instead.
+        int firstRowOffset = BmpWriter.PixelOffset;
         Assert.Equal(3, file[firstRowOffset + 2]);
         Assert.Equal(5, file[firstRowOffset + 1]);
         Assert.Equal(1, file[firstRowOffset + 0]);
         Assert.Equal(file[firstRowOffset + 2], pixels[0]);
         Assert.Equal(file[firstRowOffset + 1], pixels[1]);
         Assert.Equal(file[firstRowOffset + 0], pixels[2]);
+        // The previewed first row is the file's first row, and the file's LAST row is a different
+        // pixel - so this fails on a reversal rather than passing by symmetry.
+        Assert.NotEqual(
+            file[firstRowOffset + 2],
+            file[BmpWriter.PixelOffset + 3 * BmpWriter.RowStride(4) + 2]);
         // 255 rather than the ramp's 200: a 24-bit bitmap carries no alpha byte a pixel, so
         // BmpImage.Decode writes 0xFF into that fourth byte of every pixel it decodes.
         Assert.Equal(255, pixels[3]);

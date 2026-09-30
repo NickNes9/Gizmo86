@@ -363,13 +363,49 @@ installed `D:\Games\Pitfall - TLE`, and the last three rows re-read 2026-09-30:
 | Pixels per metre | 3,779 both ways (96 dpi truncated) | 0 both ways |
 | `biClrUsed` / `biClrImportant` | 0 / 0 | 0 / 0 |
 
-So the payload is `BGR`, bottom-up, three bytes per pixel, with **no alpha
+So the payload is `BGR`, three bytes per pixel, with **no alpha
 channel and no channel masks**. 54 + 64·64·3 = 12,342 and 54 + 512·512·3 =
 786,486, which is both files' exact length: there is no palette and no trailing
 data, so the arithmetic closes on the sizes without a further assumption. At
 both widths the row is 192 and 1536 bytes, and **neither is padded to a
 four-byte boundary because neither needs to be** — the padding rule is real
 (3 wide pads a 9-byte row to 12) and neither game file exercises it.
+
+### The rows are stored TOP-DOWN, and the positive `biHeight` says otherwise
+
+Both files declare a **positive** `biHeight` (+64 and +512), and the BMP format
+says a positive height means the rows are stored bottom-up. **These two files
+are not stored that way, and the picture is what proves it.**
+
+Measured 2026-09-30, by running the installed `Splash.arc` through this
+repository's own preview pipeline and looking at it: the PITFALL logo, the
+ACTIVISION and ASPYR marks, the ESRB box and every line of body text all
+rendered **upside down**. A game's own title screen is not shipped inverted, so
+the file's first row is its first image row. `brush.arc` cannot carry the
+evidence — it holds exactly one distinct channel triple across all 4,096
+pixels, so it is a flat colour either way up.
+
+**No byte comparison can settle this, and that is the whole point.** A reader
+and a writer that both reverse the rows are the identity on each other, so
+`gizmo86 verify` reported a byte-exact round trip on both files while every
+preview was inverted. The earlier version of this codec did exactly that:
+`BmpImage.Decode` reversed, `BmpWriter` reversed, two reversals cancelled, and
+the round trip stayed green. The same trap is open for the two greyscale Targa
+files below, and it is still open there — see [the open question](#open-questions-for-the-writer).
+
+So `BmpImage` and `BmpWriter` now pass the rows straight through, which is
+top-down, and `gizmo86 verify` still reports 16,326 of 16,326 with 4
+non-archive codec round trips: identity on both sides reproduces the install
+byte for byte, and now the preview is the right way up as well.
+
+This is a fact about **these two files**, not about the BMP format. A
+spec-conformant positive-height bitmap from anywhere else is still stored
+bottom-up, and this codec will render that one inverted. Nothing in this
+repository produces or consumes such a file, and the run gate is the only
+thing that can tell the two cases apart, so the limitation is recorded here
+rather than papered over. A negative `biHeight` — which the format *does* use
+for top-down — is accepted and reported as the row count; neither game file
+declares one.
 
 The last three rows are the reason a writer has to be careful. `brush.arc`
 declares its true payload size and a resolution; `Splash.arc` declares zero for
@@ -673,6 +709,15 @@ is how the format declares a bottom-left origin and so a bottom-up first row. Th
 codec therefore writes bottom-up rows, and that is an inference from one
 declaration rather than a measurement of what the game displays. **This is
 recorded as open question 6 below.**
+
+**This is about `damp.arc` and `fade.arc` only, and the two bitmap files are not
+in the same state.** The equivalent question for `brush.arc` and `Splash.arc` has
+been *answered*, by looking at the splash screen: they are stored top-down
+despite a positive `biHeight`, and their codec has been corrected. See
+[§ The rows are stored TOP-DOWN](#the-rows-are-stored-top-down-and-the-positive-biheight-says-otherwise).
+The greyscale files have no such picture to look at — `damp.arc` and `fade.arc`
+are transition effects, and an asymmetric still frame of one has never been
+captured from the running game — so their question stays open.
 
 ## The four non-archives are exported, and what that costs the manifest
 
@@ -1017,6 +1062,15 @@ understanding the format.
    then the row order is an inference from one declaration, and a writer that
    changes a greyscale image and gets it upside down would still pass every test
    in this repository.
+
+   The identical question for `brush.arc` and `Splash.arc` is **no longer open**:
+   it was settled on 2026-09-30 by previewing the installed splash screen and
+   looking at it, which showed the title screen inverted and therefore the files
+   stored top-down against a positive `biHeight`. Their codec was corrected and
+   `gizmo86 verify` still round-trips both files byte for byte. That is the shape
+   of the evidence question 6 needs and does not yet have, and it is why the
+   method is recorded rather than just the answer. See
+   [§ The rows are stored TOP-DOWN](#the-rows-are-stored-top-down-and-the-positive-biheight-says-otherwise).
 
 Each needs a repeatable in-game check on a disposable copy before any asset is
 declared replaceable.

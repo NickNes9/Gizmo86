@@ -40,11 +40,11 @@ public class BmpCodecTests
     }
 
     [Fact]
-    public void ARowIsWrittenBottomUpInBlueGreenRedOrder()
+    public void RowsAreWrittenInTheOrderTheImageHoldsThemAndInBlueGreenRedOrder()
     {
-        // Two rows of two distinct pixels, top row first as an image is indexed. A file storing
-        // the rows top-down writes these two colours the other way round, so the assertions below
-        // fail on the swap rather than on a comparison that happens to be symmetric.
+        // Two rows of two distinct pixels, top row first as an image is indexed. Both the reader and
+        // the writer pass the rows straight through, so the file carries the first row first - which
+        // is what the two game bitmaps do, and is measured rather than assumed: see BmpImage.Decode.
         byte[] rgba =
         {
             0x11, 0x22, 0x33, 0xFF, 0x44, 0x55, 0x66, 0xFF,
@@ -54,16 +54,47 @@ public class BmpCodecTests
         byte[] written = BmpWriter.Write24(BmpImage.Create(2, 2, rgba));
 
         // 2 wide is 6 bytes a row, padded to 8, so the file is 14 + 40 + 2*8 = 70 bytes: the
-        // bottom row first (99 88 77 CC BB AA, then two padding bytes), the top row second
-        // (33 22 11 66 55 44, then two more).
+        // image's first row first (33 22 11 66 55 44, then two padding bytes), the second row
+        // second (99 88 77 CC BB AA, then two more).
         Assert.Equal(70, written.Length);
-        Assert.Equal("998877CCBBAA0000", Convert.ToHexString(written.AsSpan(54, 8)));
-        Assert.Equal("3322116655440000", Convert.ToHexString(written.AsSpan(62, 8)));
+        Assert.Equal("3322116655440000", Convert.ToHexString(written.AsSpan(54, 8)));
+        Assert.Equal("998877CCBBAA0000", Convert.ToHexString(written.AsSpan(62, 8)));
 
         var decoded = BmpImage.Decode(written);
         Assert.Equal(2, decoded.Width);
         Assert.Equal(2, decoded.Height);
         Assert.Equal(rgba, decoded.Rgba);
+    }
+
+    [Fact]
+    public void TheFirstRowInTheFileIsTheFirstRowOfTheImageAndNotItsMirror()
+    {
+        // The one test here that can fail if the row order is reversed on EITHER side, and it is
+        // built to fail loudly rather than by comparison. A round trip cannot see a reversal: the
+        // reader and the writer both reversing makes a decode/encode pair the identity, so
+        // Assert.Equal(rgba, decoded.Rgba) above stays green with every bitmap upside down. What
+        // catches it is asking which physical row of the FILE the image's first row came from, and
+        // this file has only one row that can answer: two rows, so the two orders differ, and a
+        // decode that reversed would put the second row's colour where the first belongs.
+        byte[] rgba =
+        {
+            0x11, 0x22, 0x33, 0xFF, 0x44, 0x55, 0x66, 0xFF,   // row 0
+            0x77, 0x88, 0x99, 0xFF, 0xAA, 0xBB, 0xCC, 0xFF,   // row 1
+        };
+        byte[] file = BmpWriter.Write24(BmpImage.Create(2, 2, rgba));
+
+        var decoded = BmpImage.Decode(file);
+
+        // The image's first pixel is 0x11,0x22,0x33, and the file's first pixel is stored B, G, R -
+        // so 33, 22, 11 at offsets 54, 55, 56 - the same pixel, in the file's FIRST row rather than
+        // its second. A reversal would put the second row's colour where the first belongs, which
+        // here is 8 bytes of stride away.
+        Assert.Equal(0x11, decoded.Rgba[0]);
+        Assert.Equal(0x33, file[BmpWriter.PixelOffset + 0]);
+        Assert.Equal(0x11, file[BmpWriter.PixelOffset + 2]);
+        Assert.Equal(0x77, decoded.Rgba[8]);
+        Assert.Equal(0x99, file[BmpWriter.PixelOffset + BmpWriter.RowStride(2) + 0]);
+        Assert.Equal(0x77, file[BmpWriter.PixelOffset + BmpWriter.RowStride(2) + 2]);
     }
 
     [Fact]
