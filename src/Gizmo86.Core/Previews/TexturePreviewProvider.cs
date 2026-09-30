@@ -117,17 +117,18 @@ public sealed class TexturePreviewProvider : IPreviewProvider
     {
         // Before the decode and again before the encode, and outside the try below both times: the
         // catch that turns a failed read into Failed would otherwise report a cancel as a broken
-        // file. A cancel arriving between them is honoured for the rest of the work; one arriving
-        // earlier is honoured by the pre-check in LoadAsync, which is the case the tests pin.
+        // file. A cancel that arrived before the call never reaches this far - the pre-check in
+        // LoadAsync hands back an already-cancelled task, and that is the case the tests pin.
         //
-        // The second check is best-effort and nothing in the suite can reach it. The three decoders
-        // take a span and no token, so there is nothing inside this work to cancel from, and
-        // measured on 2026-09-30 a cancel issued on the calling thread immediately after the call
-        // was observed to beat the pool thread to its first instruction in every run tried - which
-        // is how a fact asserting the mid-flight behaviour came to pass with both of these checks
-        // deleted, and why that fact was removed rather than kept. It stays because the grid cancels
-        // a pending decode when a cell scrolls out of view, and 61.1 ms of work is worth
-        // abandoning: a decision about what this provider is for, not a claim a test proves.
+        // Neither of these two checks is observed by the suite: deleting both of them left every
+        // case in it passing, measured on 2026-09-30. The reason is structural rather than a gap in
+        // a fact. The three decoders take a span and no token, so there is nothing between the two
+        // checks to cancel from, and a cancel issued on the calling thread immediately after the
+        // call was observed to beat the pool thread to its first instruction in every run tried -
+        // which is how a fact asserting the mid-flight behaviour came to pass with both of these
+        // checks deleted, and why that fact was removed rather than kept. They stay because the
+        // grid cancels a pending decode when a cell scrolls out of view, and 61.1 ms of work is
+        // worth abandoning: a decision about what this provider is for, not a claim a test proves.
         cancellationToken.ThrowIfCancellationRequested();
 
         byte[] rgba;

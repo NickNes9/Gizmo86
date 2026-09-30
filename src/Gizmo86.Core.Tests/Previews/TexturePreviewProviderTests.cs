@@ -21,18 +21,21 @@ public sealed class TexturePreviewProviderTests
 {
     // A deterministic per-pixel pattern. No value here is chosen for how it survives a codec: the
     // oracle for every parity assertion below is the decoder's own output, so a ramp is enough and
-    // a permutation or a channel swap in the provider cannot pass.
-    private static byte[] Ramp(int width, int height)
+    // a permutation or a channel swap in the provider cannot pass. firstRampRow moves the window
+    // read, and exists because the ramp's own (0,0) is (0,0,0): on a black pixel red and blue are
+    // the same byte, so nothing asserted about that pixel can tell the two channels apart.
+    private static byte[] Ramp(int width, int height, int firstRampRow = 0)
     {
         var rgba = new byte[width * height * 4];
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
             {
+                int row = y + firstRampRow;
                 int i = (y * width + x) * 4;
-                rgba[i + 0] = (byte)(x * 7 + y * 3);
-                rgba[i + 1] = (byte)(x ^ (y * 5));
-                rgba[i + 2] = (byte)(x + y);
-                rgba[i + 3] = (byte)(y == 0 ? 255 : 200);
+                rgba[i + 0] = (byte)(x * 7 + row * 3);
+                rgba[i + 1] = (byte)(x ^ (row * 5));
+                rgba[i + 2] = (byte)(x + row);
+                rgba[i + 3] = (byte)(row == 0 ? 255 : 200);
             }
         return rgba;
     }
@@ -40,8 +43,8 @@ public sealed class TexturePreviewProviderTests
     private static byte[] Dxt1File(int width, int height) =>
         TxflCodec.EncodeDxt1(Ramp(width, height), width, height, "meet");
 
-    private static byte[] BmpFile(int width, int height) =>
-        BmpWriter.Write24(BmpImage.Create(width, height, Ramp(width, height)));
+    private static byte[] BmpFile(int width, int height, int firstRampRow = 0) =>
+        BmpWriter.Write24(BmpImage.Create(width, height, Ramp(width, height, firstRampRow)));
 
     private static byte[] GreyscaleFile(int width, int height, byte[] levels) =>
         GreyscaleImage.Encode(GreyscaleImage.Create(width, height, levels));
@@ -228,7 +231,12 @@ public sealed class TexturePreviewProviderTests
     [Fact]
     public async Task TheFirstPreviewedBitmapPixelIsTheLastRowOfTheFileReadAsBgr()
     {
-        byte[] file = BmpFile(4, 4);
+        // Read from the ramp's second row, because the ramp's (0,0) is (0,0,0) and on a black pixel
+        // red and blue are the same byte - the channel assertions below would compare 0 with 0 and
+        // hold under a swap, so the fact would be named for a check it could not make. Ramp's (0,1)
+        // is 3, 5, 1 in colour, red 3 against blue 1. The geometry is untouched by the shift: still
+        // four rows, still 54 bytes of header, still a 12-byte stride.
+        byte[] file = BmpFile(4, 4, firstRampRow: 1);
         var provider = new TexturePreviewProvider();
 
         var result = await provider.LoadAsync(Request(file, "brush.arc", BmpFormat), CancellationToken.None);
@@ -238,10 +246,16 @@ public sealed class TexturePreviewProviderTests
         // padding, the rows are stored bottom-up, and the file header and the 40-byte DIB header
         // occupy 14 + 40 = 54 bytes - so the file's first image row starts at 54 + 3*12 = 90, and
         // its first pixel's three bytes are B, G, R, which is why the R byte is two further in.
+        // At 90..92 that is the pixel 1, 5, 3, and the preview has to answer 3, 5, 1.
         int firstRowOffset = BmpWriter.PixelOffset + 3 * BmpWriter.RowStride(4);
+        Assert.Equal(3, file[firstRowOffset + 2]);
+        Assert.Equal(5, file[firstRowOffset + 1]);
+        Assert.Equal(1, file[firstRowOffset + 0]);
         Assert.Equal(file[firstRowOffset + 2], pixels[0]);
         Assert.Equal(file[firstRowOffset + 1], pixels[1]);
         Assert.Equal(file[firstRowOffset + 0], pixels[2]);
+        // 255 rather than the ramp's 200: a 24-bit bitmap carries no alpha byte a pixel, so
+        // BmpImage.Decode writes 0xFF into that fourth byte of every pixel it decodes.
         Assert.Equal(255, pixels[3]);
     }
 
