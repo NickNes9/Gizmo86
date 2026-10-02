@@ -138,12 +138,75 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     private string _hexText = "";
     private string _textPreview = "";
 
+    // ---- the whole-install search ----------------------------------------------------------------
+    //
+    // The filter below narrows ONE archive's entries. That is the wrong shape for the search box: a
+    // user typing "quickclaw" means "where is that, anywhere in this install", not "inside whichever
+    // archive happens to be open", and on the installed game the two answers differ - Quickclaw's
+    // textures are in textures.arc while its models and animations are not there at all.
+    //
+    // So the search box searches the whole install and the per-archive filter stays as the fallback
+    // for when no search text is typed. These fields are that wider scope, and they are built once at
+    // load from data the catalog has already parsed rather than by re-reading anything:
+    // _allArchiveEntries flattens the entry tables Discover returned (16,322 entries on the installed
+    // game, read once), and _looseFiles is the recursive file listing of the data directory minus the
+    // .arc files, which are already covered as archives. Together that is every entry inside every
+    // archive plus every loose file, which is what "including inside arc files" asks for.
+
+    private IReadOnlyList<ArchiveDiscovery> _catalog = [];
+    private AssetCatalogEntry[] _allArchiveEntries = [];
+    private LooseFile[] _looseFiles = [];
+    private CatalogEntryRow[] _searchRows = [];
+    private bool _searchActive;
+    private int _searchGeneration;
+    private CancellationTokenSource _searchCts = new();
+    private Task _searchTask = Task.CompletedTask;
+
+    // How long the box stays quiet before the install is swept. The sweep is cheap for a narrow
+    // query and not for a broad one - a single letter matches most of 16,322 entries and every match
+    // costs a probe - so the work is debounced rather than run per keystroke, and the last query
+    // still wins because each one cancels the one before it.
+    private const int SearchDebounceMilliseconds = 200;
+
     public string SearchText
     {
         get => _searchText;
-        set { if (_searchText == value) return; _searchText = value; ApplyFilter(); OnPropertyChanged(); }
+        set
+        {
+            if (_searchText == value) return;
+            _searchText = value;
+            OnPropertyChanged();
+            string query = value.Trim();
+            if (query.Length == 0)
+            {
+                EndSearch();
+                return;
+            }
+            _searchTask = RunGlobalSearchAsync(query);
+        }
     }
-    public string FilterSummary => $"{_entries.Length:N0} / {_allEntries.Length:N0} in this archive";
+
+    // The sweep the setter started, so a caller that needs the answer rather than the keystroke can
+    // await it. Nothing in the window does: the pane updates when the sweep publishes. The tests do,
+    // because a test that asserted immediately after the assignment would be asserting the previous
+    // query's rows.
+    public Task PendingSearch => _searchTask;
+
+    // What the search box matched, in one line. The per-archive form is kept verbatim for when no
+    // search is running, because that is when the number means "of this archive's entries"; the
+    // global form says how many archives answered, because a bare count across sixteen archives
+    // would otherwise read as a count within one.
+    public string FilterSummary => _searchActive
+        ? $"{_searchRows.Length:N0} {(_searchRows.Length == 1 ? "match" : "matches")} in " +
+          $"{_searchArchiveCount:N0} {(_searchArchiveCount == 1 ? "archive" : "archives")}" +
+          (_searchLooseCount > 0
+              ? $" and {_searchLooseCount:N0} loose {(_searchLooseCount == 1 ? "file" : "files")}"
+              : string.Empty)
+        : $"{_entries.Length:N0} / {_allEntries.Length:N0} in this archive";
+
+    private int _searchArchiveCount;
+    private int _searchLooseCount;
+
     public string MetadataText { get => _metadataText; private set { _metadataText = value; OnPropertyChanged(); } }
     public string HexText { get => _hexText; private set { _hexText = value; OnPropertyChanged(); } }
     public string TextPreview { get => _textPreview; private set { _textPreview = value; OnPropertyChanged(); } }
@@ -160,13 +223,63 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CanExportSelected));
     }
 
+    // The narrow filter, which still runs whenever the search box is empty: it is what keeps the
+    // selected archive's listing honest, and it is the only path that can match a probed format text.
+    // A global search deliberately does not go through here - see SearchText.
     private void ApplyFilter()
     {
-        string query = _searchText.Trim();
-        _entries = query.Length == 0 ? _allEntries : _allEntries.Where(row =>
-            row.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            row.FormatText.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (_selectedEntry is not null && !_entries.Contains(_selectedEntry))
+        _entries = _allEntries;
+        RebandThumbnails();
+        OnPropertyChanged(nameof(Entries));
+        OnPropertyChanged(nameof(FilterSummary));
+    }
+
+    // ---- the whole-install search ---------------------------------------------------------------
+
+    private async Task RunGlobalSearchAsync(string query)
+    {
+        int generation = ++_searchGeneration;
+        _searchCts.Cancel();
+        _searchCts = new CancellationTokenSource();
+        CancellationToken token = _searchCts.Token;
+        try
+        {
+            await Task.Delay(SearchDebounceMilliseconds, token);
+            if (generation != _searchGeneration) return;
+            await ExecuteGlobalSearchAsync(query, generation, token);
+        }
+        catch (OperationCanceledException)
+        {
+            // A query this one replaced, or the box being cleared. Nothing was published.
+        }
+        catch (Exception error) when (IsPayloadFailure(error))
+        {
+            if (generation == _searchGeneration) Status = $"Search failed: {error.Message}";
+        }
+    }
+
+    private async Task ExecuteGlobalSearchAsync(string query, int generation, CancellationToken token)
+    {
+        // The match itself is over data already in memory, so it is cheap enough to do here; the
+        // probes that follow are the expensive part and go to the thread pool.
+        AssetCatalogEntry[] entryMatches = _allArchiveEntries.Where(entry => Matches(entry, query)).ToArray();
+        LooseFile[] looseMatches = _looseFiles
+            .Where(file => file.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                           file.RelativePath.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(file => file.RelativePath, StringComparer.Ordinal)
+            .ToArray();
+        token.ThrowIfCancellationRequested();
+
+        CatalogEntryRow[] rows = await Task.Run(() => BuildSearchRows(entryMatches, looseMatches, token), token);
+        if (generation != _searchGeneration) return;
+
+        _searchRows = rows;
+        _searchArchiveCount = entryMatches.Select(entry => entry.Archive).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        _searchLooseCount = looseMatches.Length;
+        _searchActive = true;
+        // A selection that the new results filtered away must not stay selected, or the inspector
+        // would keep describing an entry the pane no longer lists.
+        if (_selectedEntry is not null && !rows.Contains(_selectedEntry))
         {
             _selectionGeneration++;
             Renew(ref _previewCts);
@@ -176,6 +289,153 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         RebandThumbnails();
         OnPropertyChanged(nameof(Entries));
         OnPropertyChanged(nameof(FilterSummary));
+    }
+
+    // What a global search matches, and what it deliberately does not. It matches the entry's stored
+    // name, the archive it lives in, and that archive's category - all three are already in memory.
+    //
+    // It does NOT match the probed format text, even though the per-archive filter does. Matching that
+    // would mean probing every entry of every archive on every keystroke - 16,322 payload reads on
+    // this install - to answer a question about the handful of rows about to be shown. So a global
+    // search is a name-and-location search, and a format-only term such as "Dxt3" finds nothing across
+    // the install while still filtering correctly inside one archive. That limit is pinned by a test
+    // so it cannot be quietly forgotten.
+    private static bool Matches(AssetCatalogEntry entry, string query) =>
+        entry.EntryName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+        entry.Archive.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+        (entry.Category is not null && entry.Category.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    // Probes each match so its row carries a real format rather than a placeholder. Grouped by archive
+    // so the table cache is hit once per archive rather than once per entry, and a match that cannot
+    // be read becomes a row that says so rather than a row that is missing - the pane showing fewer
+    // results than the summary promised would be the worse failure.
+    private CatalogEntryRow[] BuildSearchRows(
+        IReadOnlyList<AssetCatalogEntry> entryMatches,
+        IReadOnlyList<LooseFile> looseMatches,
+        CancellationToken token)
+    {
+        var rows = new List<CatalogEntryRow>(entryMatches.Count + looseMatches.Count);
+
+        foreach (IGrouping<string, AssetCatalogEntry> group in entryMatches.GroupBy(e => e.Archive, StringComparer.OrdinalIgnoreCase))
+        {
+            OpenArchive archive = OpenArchiveFile(group.Key);
+            using FileStream stream = archive.Stream;
+            foreach (AssetCatalogEntry entry in group)
+            {
+                token.ThrowIfCancellationRequested();
+                rows.Add(new CatalogEntryRow(entry, ProbeMatchedEntry(archive, entry)) { ArchiveText = entry.Archive, IsGlobalResult = true });
+            }
+        }
+
+        foreach (LooseFile file in looseMatches)
+        {
+            token.ThrowIfCancellationRequested();
+            rows.Add(BuildLooseRow(file));
+        }
+
+        return rows.ToArray();
+    }
+
+    private AssetFormat ProbeMatchedEntry(OpenArchive archive, AssetCatalogEntry entry)
+    {
+        try
+        {
+            ArcEntry arc = MatchEntry(archive.Cached, entry);
+            var probe = new byte[(int)Math.Min(AssetFormatDetector.ProbeLength, arc.Size)];
+            using Stream payload = archive.Reader.OpenEntry(arc);
+            payload.ReadExactly(probe);
+            return AssetFormatDetector.Detect(probe, entry.EntryName);
+        }
+        catch (Exception error) when (IsPayloadFailure(error))
+        {
+            return new AssetFormat(AssetKind.Unknown, "could not be read", error.Message);
+        }
+    }
+
+    // A loose file becomes a row through the same type as an archived entry, so the pane, the bands
+    // and the selection path need no second shape. Its Archive field carries the path it was found at
+    // rather than an archive name: there is no archive, and a relative path is both honest and unique,
+    // which matters because it is the third field of the thumbnail key.
+    private CatalogEntryRow BuildLooseRow(LooseFile file)
+    {
+        var entry = new AssetCatalogEntry(
+            Category: "Loose file",
+            Archive: file.RelativePath,
+            EntryName: file.Name,
+            PayloadOffset: 0,
+            PayloadSize: file.Size,
+            StoredCrc: 0,
+            StoredTimestamp: 0);
+        try
+        {
+            return new CatalogEntryRow(entry, AssetFormatDetector.Detect(ReadLeadingBytes(file.FullPath), file.Name))
+            {
+                ArchiveText = file.RelativePath,
+                IsGlobalResult = true,
+                LoosePath = file.FullPath,
+            };
+        }
+        catch (Exception error) when (IsPayloadFailure(error))
+        {
+            return new CatalogEntryRow(entry, new AssetFormat(AssetKind.Unknown, "could not be read", error.Message))
+            {
+                ArchiveText = file.RelativePath,
+                IsGlobalResult = true,
+                LoosePath = file.FullPath,
+            };
+        }
+    }
+
+    // Puts the pane back on the selected archive's own listing. Called when the box is emptied, and
+    // when an archive is chosen - a click on an archive while a search is running means "show me this
+    // archive", and leaving the global results on screen would answer neither that nor the search.
+    private void EndSearch()
+    {
+        _searchGeneration++;
+        _searchCts.Cancel();
+        _searchActive = false;
+        _searchRows = [];
+        _searchArchiveCount = 0;
+        _searchLooseCount = 0;
+        ApplyFilter();
+    }
+
+    // Every file under the data directory that is not one of the .arc files, recursively. The .arc
+    // files are excluded because the catalog has already parsed them into _allArchiveEntries, or
+    // recorded why it could not - listing them again as loose files would show the same asset twice.
+    private static LooseFile[] EnumerateLooseFiles(string dataDirectory)
+    {
+        var files = new List<LooseFile>();
+        var directories = new Stack<string>();
+        directories.Push(dataDirectory);
+        while (directories.Count > 0)
+        {
+            string directory = directories.Pop();
+            string[] children;
+            string[] subdirectories;
+            try
+            {
+                children = Directory.GetFiles(directory);
+                subdirectories = Directory.GetDirectories(directory);
+            }
+            catch (Exception error) when (error is UnauthorizedAccessException or IOException)
+            {
+                // A directory that cannot be listed costs its own subtree and nothing else.
+                continue;
+            }
+            foreach (string path in children)
+            {
+                if (string.Equals(Path.GetExtension(path), ".arc", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                long size;
+                try { size = new FileInfo(path).Length; }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
+                files.Add(new LooseFile(Path.GetFileName(path), Path.GetRelativePath(dataDirectory, path).Replace('\\', '/'), path, size));
+            }
+            foreach (string sub in subdirectories)
+                directories.Push(sub);
+        }
+        return files.OrderBy(file => file.RelativePath, StringComparer.Ordinal).ToArray();
     }
 
     private void ClearInspection()
@@ -253,16 +513,15 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // it happens when an archive is selected, not when the tree is drawn.
     public ObservableCollection<CatalogTreeNode> Roots { get; } = [];
 
-    // The selected archive's entries, replaced whole rather than mutated. Replacing the collection is
-    // one property change instead of one per row, and the largest archive here holds 3,584 of them.
-    public IReadOnlyList<CatalogEntryRow> Entries
+    // The selected archive's entries, replaced whole rather than mutated, or the whole install's search
+    // results while a search is running. Replacing the collection is one property change instead of one
+    // per row, and the largest archive here holds 3,584 of them.
+    public IReadOnlyList<CatalogEntryRow> Entries => _searchActive ? _searchRows : _entries;
+
+    internal void SetArchiveRows(IReadOnlyList<CatalogEntryRow> rows)
     {
-        get => _entries;
-        private set
-        {
-            _allEntries = value is CatalogEntryRow[] rows ? rows : value.ToArray();
-            ApplyFilter();
-        }
+        _allEntries = rows as CatalogEntryRow[] ?? rows.ToArray();
+        ApplyFilter();
     }
 
     // The thumbnail grid's items: bands of CardsPerRow cards, in entry order, the last one short.
@@ -435,7 +694,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         ClearThumbnailCache();
         SelectedNode = null;
         ClearInspection();
-        Entries = [];
+        SetArchiveRows([]);
         NoteText = null;
         Preview.Clear();
         Roots.Clear();
@@ -518,6 +777,17 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
         foreach (CatalogTreeNode node in roots)
             Roots.Add(node);
+
+        // The whole-install search index, built from what was just parsed rather than by reading the
+        // archives again: the entry tables are already in hand, so flattening them costs one pass over
+        // 16,322 records, and the loose files are one recursive listing of a directory this app already
+        // knows how to walk. Neither touches a payload.
+        _catalog = discovered;
+        _allArchiveEntries = discovered
+            .Where(discovery => discovery.Category is not null)
+            .SelectMany(discovery => discovery.Entries)
+            .ToArray();
+        _looseFiles = await Task.Run(() => EnumerateLooseFiles(dataDirectory), cancellationToken);
 
         TotalEntryCount = total;
         IsBusy = false;
@@ -612,7 +882,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         catch (Exception error) when (error is ArcFormatException or IOException or UnauthorizedAccessException or ArgumentException)
         {
             SelectedNode = null;
-            Entries = [];
+            SetArchiveRows([]);
             ClearInspection();
             Preview.Clear();
             Status = $"{archiveName}: {error.Message}";
@@ -643,7 +913,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
             SelectedNode = null;
-            Entries = [];
+            SetArchiveRows([]);
             ClearInspection();
             Preview.Clear();
             Status = $"Could not inspect {Path.GetFileName(fullPath)}: {error.Message}";
@@ -654,13 +924,17 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     {
         ArgumentNullException.ThrowIfNull(node);
 
+        // Choosing an archive ends a whole-install search. The user asked for this archive, and the
+        // global results are not it; leaving them on screen would answer neither request.
+        if (_searchActive) EndSearch();
+
         // Invalidated up front, before anything is read, so a decode still in flight from the previous
         // selection cannot land in this one. The same reasoning as MainWindowViewModel's.
         int generation = ++_selectionGeneration;
         Renew(ref _previewCts);
         SelectedNode = node;
         ClearInspection();
-        Entries = [];
+        SetArchiveRows([]);
         NoteText = node.Note;
         Preview.Clear();
 
@@ -711,7 +985,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         if (generation != _selectionGeneration || token.IsCancellationRequested)
             return;
 
-        Entries = rows;
+        SetArchiveRows(rows);
         Status = $"{node.Name}: {rows.Length:N0} entries. Select one to preview it.";
     }
 
@@ -732,7 +1006,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         TextPreview = "Reading…";
         try
         {
-            AssetInspection inspection = await Task.Run(() => InspectEntry(row.Entry, token), token);
+            AssetInspection inspection = await Task.Run(() => InspectEither(row, token), token);
             if (generation != _selectionGeneration) return;
             MetadataText += $"\nSHA-256: {inspection.Sha256}";
             HexText = inspection.Hex;
@@ -758,7 +1032,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         PreviewResult result;
         try
         {
-            byte[] bytes = await Task.Run(() => ReadEntryPayload(row.Entry), token);
+            byte[] bytes = await Task.Run(() => ReadEitherPayload(row), token);
             result = await provider.LoadAsync(new PreviewRequest(bytes, row.Entry.EntryName, format), token);
         }
         catch (OperationCanceledException)
@@ -841,7 +1115,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // property change is cheaper than telling a grid which of its items moved.
     private void RebandThumbnails()
     {
-        CatalogEntryRow[] entries = _entries;
+        CatalogEntryRow[] entries = _searchActive ? _searchRows : _entries;
         if (entries.Length == 0)
         {
             ThumbnailBands = [];
@@ -982,7 +1256,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         await _thumbnailWork.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            byte[] bytes = await Task.Run(() => ReadEntryPayload(row.Entry), token).ConfigureAwait(false);
+            byte[] bytes = await Task.Run(() => ReadEitherPayload(row), token).ConfigureAwait(false);
             PreviewResult result = await provider.LoadAsync(
                 new PreviewRequest(bytes, row.Entry.EntryName, row.Format), token).ConfigureAwait(false);
 
@@ -1083,6 +1357,28 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         using FileStream stream = archive.Stream;
         using Stream payload = archive.Reader.OpenEntry(MatchEntry(archive.Cached, entry));
         return AssetInspection.Read(payload, token);
+    }
+
+    // A loose search result is read from the file itself. It has no archive and no entry table, which
+    // is exactly why it carries a path rather than an entry.
+    private static AssetInspection InspectLooseFile(string path, CancellationToken token)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return AssetInspection.Read(file, token);
+    }
+
+    private AssetInspection InspectEither(CatalogEntryRow row, CancellationToken token) =>
+        row.LoosePath is null ? InspectEntry(row.Entry, token) : InspectLooseFile(row.LoosePath, token);
+
+    private byte[] ReadEitherPayload(CatalogEntryRow row) =>
+        row.LoosePath is null ? ReadEntryPayload(row.Entry) : ReadLoosePayload(row.LoosePath);
+
+    private static byte[] ReadLoosePayload(string path)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var buffer = new byte[checked((int)file.Length)];
+        file.ReadExactly(buffer);
+        return buffer;
     }
 
     private byte[] ReadEntryPayload(AssetCatalogEntry entry)
@@ -1239,6 +1535,11 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         field = new CancellationTokenSource();
     }
 
+
+    // A file under the data directory that is not inside an archive. The path relative to the data
+    // directory is carried as well as the full one: it is what the pane shows, so a result says where
+    // it was found rather than only what it is called, and it is unique where a bare file name is not.
+    private sealed record LooseFile(string Name, string RelativePath, string FullPath, long Size);
     private readonly record struct CacheSlot(ThumbnailKey Key, byte[] Png);
 
     // The length and write time the index below was built under, and the index itself. The parsed

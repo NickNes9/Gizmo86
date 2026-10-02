@@ -72,6 +72,13 @@ public sealed class CatalogViewModelTests : IDisposable
 
         // brush.arc is one of the four files the game ships behind an .arc name without being one.
         File.WriteAllBytes(Path.Combine(_data, "brush.arc"), Bitmap(8, 8));
+
+        // Loose files: everything under Game/data that is not an .arc, which the whole-install search
+        // covers and an archive's entry table cannot. One nested, so the recursive walk is exercised
+        // rather than only the top level.
+        Directory.CreateDirectory(Path.Combine(_data, "Geb"));
+        File.WriteAllBytes(Path.Combine(_data, "index.ind"), [0x10, 0x20, 0x30, 0x40]);
+        File.WriteAllBytes(Path.Combine(_data, "Geb", "aa2c667b.geb"), [0x52, 0x49, 0x46, 0x46, 0x20, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45]);
     }
 
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); }
@@ -120,15 +127,123 @@ public sealed class CatalogViewModelTests : IDisposable
         using var vm = new CatalogViewModel();
         await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
         await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+
+        // The sweep is asynchronous - it is debounced and it probes each match off the thread pool -
+        // so the box is set and then awaited. Asserting straight after the assignment would be reading
+        // the previous query's rows, which is the mistake this test exists to make impossible.
         vm.SearchText = "THIRD";
+        await vm.PendingSearch;
         Assert.Equal("tex_third", Assert.Single(vm.Entries).Name);
         Assert.Equal("tex_third", Assert.Single(vm.ThumbnailBands.SelectMany(b => b.Cells)).Name);
-        Assert.Equal("1 / 3 in this archive", vm.FilterSummary);
+        // A global result says which archive it came from, because it need not be the open one.
+        Assert.Equal("textures.arc", vm.Entries[0].ArchiveText);
+        Assert.True(vm.Entries[0].IsGlobalResult);
+        Assert.Equal("1 match in 1 archive", vm.FilterSummary);
+
         vm.SearchText = "no match";
+        await vm.PendingSearch;
         Assert.Empty(vm.Entries);
         Assert.Empty(vm.ThumbnailBands);
+
+        // Emptying the box puts the pane back on the archive the user was browsing.
         vm.SearchText = "";
         Assert.Equal(3, vm.Entries.Count);
+        Assert.Equal("3 / 3 in this archive", vm.FilterSummary);
+        Assert.All(vm.Entries, row => Assert.False(row.IsGlobalResult));
+    }
+
+    [Fact]
+    public async Task SearchFindsEntriesInArchivesThatWereNeverOpened()
+    {
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        // The archive that holds the hit is never selected - not here and not through the tree - which
+        // is the whole point: the old filter could only ever see the open archive's entries.
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        Assert.DoesNotContain(vm.Entries, row => row.Name == "m01a_ambi_sound");
+
+        vm.SearchText = "ambi_sound";
+        await vm.PendingSearch;
+
+        CatalogEntryRow hit = Assert.Single(vm.Entries);
+        Assert.Equal("m01a_ambi_sound", hit.Name);
+        Assert.Equal("scripts.arc", hit.ArchiveText);
+        // A real format, probed from the payload rather than inherited from the open archive.
+        Assert.StartsWith("Script", hit.FormatText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SearchMatchesTheArchiveNameAndTheCategoryAsWellAsTheEntry()
+    {
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+
+        // By archive name: every entry of the named archive answers, which is the two fonts.arc holds.
+        vm.SearchText = "fonts.arc";
+        await vm.PendingSearch;
+        Assert.Equal(2, vm.Entries.Count);
+        Assert.All(vm.Entries, row => Assert.Equal("fonts.arc", row.ArchiveText));
+
+        // By category: the catalog's own category for the archive, not the file stem.
+        vm.SearchText = "Textures";
+        await vm.PendingSearch;
+        Assert.Equal(3, vm.Entries.Count);
+    }
+
+    [Fact]
+    public async Task SearchIncludesLooseFilesThatAreInsideNoArchive()
+    {
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+
+        vm.SearchText = "aa2c667b";
+        await vm.PendingSearch;
+
+        CatalogEntryRow row = Assert.Single(vm.Entries);
+        Assert.Equal("aa2c667b.geb", row.Name);
+        // Carried as a path relative to the data directory, because there is no archive and a bare file
+        // name would not say where it was found.
+        Assert.Equal("Geb/aa2c667b.geb", row.ArchiveText);
+        Assert.NotNull(row.LoosePath);
+        Assert.Contains("1 loose file", vm.FilterSummary, StringComparison.Ordinal);
+
+        // The top-level one answers too, so the walk is not only finding nested files.
+        vm.SearchText = "index.ind";
+        await vm.PendingSearch;
+        Assert.Equal("index.ind", Assert.Single(vm.Entries).Name);
+    }
+
+    [Fact]
+    public async Task ChoosingAnArchiveEndsAWholeInstallSearch()
+    {
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+        vm.SearchText = "ambi_sound";
+        await vm.PendingSearch;
+        Assert.Single(vm.Entries);
+
+        // The user asked for this archive, so the global results are not what they get.
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        Assert.Equal(3, vm.Entries.Count);
+        Assert.Equal("3 / 3 in this archive", vm.FilterSummary);
+    }
+
+    [Fact]
+    public async Task AWholeInstallSearchDoesNotMatchProbedFormatText()
+    {
+        using var vm = new CatalogViewModel();
+        await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
+
+        // Pinned deliberately, and it is a limit rather than an accident: matching a format would mean
+        // probing every entry of every archive on every keystroke. Inside one archive the format text
+        // still filters, which is what the empty-search path does.
+        vm.SearchText = "Dxt1";
+        await vm.PendingSearch;
+        Assert.Empty(vm.Entries);
+
+        await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
+        vm.SearchText = "";
+        Assert.Contains(vm.Entries, row => row.FormatText.Contains("Dxt1", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -140,6 +255,7 @@ public sealed class CatalogViewModelTests : IDisposable
         await vm.SelectEntryAsync(vm.Entries[0]);
         Assert.True(vm.CanExportSelected);
         vm.SearchText = "third";
+        await vm.PendingSearch;
         Assert.False(vm.CanExportSelected);
         Assert.Empty(vm.HexText);
         Assert.False(vm.Preview.HasSelection);

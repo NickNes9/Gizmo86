@@ -50,10 +50,26 @@ public sealed class CatalogEntryRow : INotifyPropertyChanged
 
     public ThumbnailKey Key { get; }
 
+    // Set only on a row that came out of a search across the whole install. A global search returns
+    // entries from every archive at once, so two rows can carry the same name and the pane has to say
+    // which archive each came from - without this column a result is unattributable.
+    public string ArchiveText { get; init; } = "";
+
+    // Whether this row is a global result, which is what shows that column. A row from browsing one
+    // archive leaves it false and the column collapses to nothing, rather than repeating the same
+    // archive name down 1,703 rows.
+    public bool IsGlobalResult { get; init; }
+
+    // Set when the row is a loose file rather than an entry inside an archive, and the absolute path
+    // it was found at. Null for every archived entry, and every archived read path here goes through
+    // the archive's own table instead - which is why this is a separate field rather than an entry
+    // with an empty Archive field: an entry with no archive is not something the reader can open.
+    public string? LoosePath { get; init; }
+
     // The stored name, verbatim. Sixteen entry names in this install carry trailing spaces and are
     // not trimmed here either, because the name is part of the cache key above and trimming it would
     // file two entries under one key.
-    public string Name => Entry.EntryName;
+    public string Name => LoosePath is null ? Entry.EntryName : Path.GetFileName(LoosePath);
 
     public string SizeText => $"{Entry.PayloadSize:N0} B";
 
