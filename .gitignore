@@ -9,5 +9,11 @@ artifacts/
 *.TNT
 *.tnt
 
+# Built native shim. A DLL dropped beside a game executable is the shape of
+# malware, and a committed binary next to the source that builds it is also
+# exactly the kind of thing that should never be trusted. Build it with
+# native/d3d9proxy/build.ps1; verify it with the assertions in that script.
+native/d3d9proxy/out/
+
 # Agent scratch space: superpowers plans, ledgers, and brainstorm sessions.
 .superpowers/

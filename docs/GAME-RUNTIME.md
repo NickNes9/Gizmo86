@@ -208,6 +208,88 @@ invisible on disk. The behavioural evidence argues against it — the intro rend
 in the game's own 3D style with live geometry, not as a compressed video — but
 settling it needs a memory dump of the running process.
 
+## 6. Building the D3D9 proxy: four traps that each would have shipped a broken DLL
+
+The proxy lives in [`native/d3d9proxy`](../native/d3d9proxy). Everything here was
+established by building and testing on 2026-10-02, not taken on trust.
+
+### The vtable order had to be measured
+
+A COM proxy must call the right function for each slot. The method order in
+`d3d9.h` was **not** assumed. `native/d3d9proxy/slotscan.c` sweeps slots 3–20,
+one process per slot (a mismatched stdcall leaves the stack unbalanced, so a
+crash must not take the sweep with it), calling each with a valid `CreateDevice`
+argument list.
+
+**Result: only slot 16 returned `S_OK` with a non-null device.** `CreateDevice`
+is vtable slot 16, and MinGW-w64's declared `IDirect3D9` order matches the real
+`d3d9.dll`. An assumption made from memory about "the Windows SDK order" would
+have produced a proxy that silently called the wrong functions.
+
+### `D3DPRESENT_PARAMETERS` rules learned from `control.c`
+
+Creating a device in this session works, and the accepted shape is narrow:
+
+| Attempt | Result |
+| --- | --- |
+| windowed, `A8R8G8B8`, `DISCARD`, **0x0** size | `D3DERR_INVALIDCALL` |
+| windowed, **`800x600`**, `A8R8G8B8`, `DISCARD`, count 0 | **`S_OK`** |
+| windowed, **`D3DFMT_UNKNOWN`**, `DISCARD`, count 0 | `D3DERR_INVALIDCALL` |
+| windowed, `A8R8G8B8`, `DISCARD`, count **1** | `D3DERR_INVALIDCALL` |
+
+So: windowed with an explicit backbuffer format needs **non-zero** width and
+height, `D3DFMT_UNKNOWN` is rejected, and `D3DSWAPEFFECT_DISCARD` requires
+`BackBufferCount = 0`. The first sweep returned `INVALIDCALL` from three slots
+and read that as "wrong slot" when it was really "wrong arguments".
+
+### Three build flags that are load-bearing
+
+| Flag | Without it |
+| --- | --- |
+| `-DCINTERFACE` | `IDirect3D9` is not the real COM layout and there is no `lpVtbl` |
+| `-Wl,--kill-at` | Exports come out **stdcall-decorated** — `Direct3DCreate9@4` — so `GetProcAddress(h, "Direct3DCreate9")` returns **NULL**. The DLL loads and then every call fails, which is the worst possible failure. |
+| `D3D_DISABLE_9EX` | MinGW declares `Direct3DCreate9Ex(UINT, IDirect3D9Ex**) -> HRESULT`, but the real export is `(UINT) -> IDirect3D9Ex*`. Implementing MinGW's version makes the stdcall stack cleanup disagree with the caller and corrupts the stack. |
+
+`IID_IUnknown` / `IID_IDirect3D9` are **defined locally** in `proxy.c` rather than
+linked from `d3d9guid`/`ole32`, because a proxy that deliberately imports nothing
+but the kernel should not gain import-table entries to compare two GUIDs.
+
+`build.ps1` asserts the machine type is `0x14C` and that both `Direct3DCreate9`
+exports exist undecorated, so a regression here fails the build instead of
+reaching a user's game folder.
+
+**Known limitation:** the `api-ms-win-crt-*` imports persist despite `-static`.
+They resolve from `System32` on Windows 10/11, so this is cosmetic rather than
+broken, but it should be eliminated before shipping.
+
+### Why every vtable slot needs an explicit stub
+
+Copying the real vtable and overwriting only `CreateDevice` is **wrong**: the
+engine holds a pointer to *our* wrapper, so every un-overwritten slot would
+receive our address as `this` and corrupt the real interface. All 17 slots get a
+forwarding stub. `proxy.c` copies the real table first only so a slot nobody
+thought of still behaves correctly.
+
+## 7. Force-killing the game breaks the Windows taskbar
+
+**Close the game with `CloseMainWindow`, never `Stop-Process -Force`.**
+
+Observed twice on 2026-10-02, and the user independently identified opening and
+closing the game as the trigger. The game switches the display mode to
+1600x1200; killing it mid-change strands the desktop compositor.
+
+The cheap fix does not work here either: killing `ShellExperienceHost` **did not
+respawn** (Windows normally restarts it within a second), and nothing was logged
+in the Application or System event log. The shell had to be recovered by
+restarting `explorer.exe`, which closes every open File Explorer window. The
+`Shell_TrayWnd` window itself stays present, visible and correctly sized
+throughout (1829x48 across the full 1829-wide screen), so **"the taskbar window
+exists" is not evidence the taskbar works.**
+
+`%LOCALAPPDATA%\Temp\opencode\game-common.ps1` holds `Stop-GameGracefully`,
+which requests a close, waits, and escalates only on timeout — treating the
+timeout as a finding to report rather than something to paper over.
+
 ## Method
 
 Three traps, each of which produced a wrong intermediate conclusion:

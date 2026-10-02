@@ -1,0 +1,96 @@
+# Builds the 32-bit d3d9 proxy with LLVM-MinGW.
+#
+#   .\build.ps1
+#
+# Produces d3d9.dll (i386) and the two measurement tools.
+#
+# The toolchain is LLVM-MinGW, because no MSVC or Windows SDK is installed on
+# this machine. It cross-compiles to i686 and ships d3d9.h / d3d9types.h.
+#
+#   winget install --id MartinStorsjo.LLVM-MinGW.UCRT
+
+[CmdletBinding()]
+param(
+    [string]$OutputDir = (Join-Path $PSScriptRoot 'out')
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Find-Clang {
+    $onPath = Get-Command 'i686-w64-mingw32-clang' -ErrorAction SilentlyContinue
+    if ($onPath) { return $onPath.Source }
+
+    $pkgRoot = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
+    if (Test-Path -LiteralPath $pkgRoot) {
+        $found = Get-ChildItem -LiteralPath $pkgRoot -Directory -ErrorAction SilentlyContinue |
+                 Where-Object { $_.Name -match '(?i)llvm.*mingw' } |
+                 ForEach-Object {
+                     Get-ChildItem -LiteralPath $_.FullName -Recurse -Filter 'i686-w64-mingw32-clang.exe' -ErrorAction SilentlyContinue
+                 } |
+                 Select-Object -First 1
+        if ($found) { return $found.FullName }
+    }
+    throw "i686-w64-mingw32-clang not found. Install with: winget install --id MartinStorsjo.LLVM-MinGW.UCRT"
+}
+
+$clang = Find-Clang
+$root  = Split-Path -Parent $clang
+$readobj = Join-Path $root 'llvm-readobj.exe'
+
+Write-Host "clang : $clang"
+
+if (-not (Test-Path -LiteralPath $OutputDir)) { New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null }
+
+# -DCINTERFACE        : makes IDirect3D9 use the real COM lpVtbl layout.
+# -static             : avoid a CRT DLL dependency beside the game executable.
+# -Wl,--kill-at       : CRITICAL. Without it the exports come out stdcall
+#                       decorated (Direct3DCreate9@4) and GetProcAddress for the
+#                       real name "Direct3DCreate9" returns NULL. The DLL would
+#                       load and then every call would fail.
+# -shared             : build a DLL.
+$common = @('--target=i686-w64-windows-gnu', '-DCINTERFACE', '-static', '-Wl,--kill-at')
+
+& $clang @common -shared -O2 -o (Join-Path $OutputDir 'd3d9.dll') (Join-Path $PSScriptRoot 'proxy.c')
+if ($LASTEXITCODE -ne 0) { throw "proxy build failed ($LASTEXITCODE)" }
+
+& $clang @common -O1 -o (Join-Path $OutputDir 'slotscan.exe') (Join-Path $PSScriptRoot 'slotscan.c')
+if ($LASTEXITCODE -ne 0) { throw "slotscan build failed ($LASTEXITCODE)" }
+
+& $clang @common -O1 -o (Join-Path $OutputDir 'control.exe') (Join-Path $PSScriptRoot 'control.c')
+if ($LASTEXITCODE -ne 0) { throw "control build failed ($LASTEXITCODE)" }
+
+# Verify what we shipped rather than trusting the build succeeding.
+$dll = Join-Path $OutputDir 'd3d9.dll'
+$bytes = [System.IO.File]::ReadAllBytes($dll)
+$pe = [BitConverter]::ToInt32($bytes, 0x3C)
+$machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+
+Write-Host ""
+Write-Host ("d3d9.dll  {0} bytes, machine=0x{1:X}" -f $bytes.Length, $machine)
+if ($machine -ne 0x14C) { throw "expected i386 (0x14C) for a 32-bit game; got 0x$('{0:X}' -f $machine)" }
+Write-Host "          machine is i386 as required"
+
+if (Test-Path -LiteralPath $readobj) {
+    Write-Host ""
+    Write-Host "exports:"
+    $names = & $readobj --coff-exports $dll 2>&1 |
+             Select-String -Pattern 'Name:' |
+             ForEach-Object { ($_.Line -replace '.*Name:\s*', '').Trim() }
+    $names | ForEach-Object { Write-Host "  $_" }
+
+    if ($names -contains 'Direct3DCreate9' -and $names -contains 'Direct3DCreate9Ex') {
+        Write-Host "          Direct3DCreate9 / Direct3DCreate9Ex present and undecorated"
+    }
+    else {
+        throw "Direct3DCreate9 exports are missing or stdcall-decorated (see -Wl,--kill-at)"
+    }
+
+    Write-Host ""
+    Write-Host "imports:"
+    & $readobj --coff-imports $dll 2>&1 |
+        Select-String -Pattern 'Name:' |
+        ForEach-Object { Write-Host "  " + $_.Line.Trim() }
+}
+
+Write-Host ""
+Write-Host "built into $OutputDir"
