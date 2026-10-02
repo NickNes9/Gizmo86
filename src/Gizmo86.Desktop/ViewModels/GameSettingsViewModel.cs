@@ -80,10 +80,13 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         IGameSettingsStore store = OperatingSystem.IsWindows()
             ? new AspyrGameSettingsStore()
             : new UnavailableGameSettingsStore();
-        // Guarded here rather than inside the store: the analyzer has to see the platform
-        // check at the call site, and the store's own guard only exists for the same reason.
+        // Guarded here rather than only inside the store: the analyzer has to see the
+        // platform check at the call site. The locator is an instance method because the
+        // key path is a constructor parameter, which is what lets the tests point it at a
+        // temporary key instead of the user's real settings.
+        var registry = store as AspyrGameSettingsStore;
         Func<GameInstallLocation?> locate = () =>
-            OperatingSystem.IsWindows() ? AspyrGameSettingsStore.ReadInstallLocation() : null;
+            OperatingSystem.IsWindows() && registry is not null ? registry.ReadInstallLocation() : null;
 
         return new GameSettingsViewModel(
             store,

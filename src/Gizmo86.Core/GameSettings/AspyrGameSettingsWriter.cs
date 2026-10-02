@@ -1,0 +1,185 @@
+using System.Runtime.Versioning;
+using Microsoft.Win32;
+
+namespace Gizmo86.Core.GameSettings;
+
+/// <summary>
+/// Writes the game's graphics settings back to its own registry key.
+/// </summary>
+/// <remarks>
+/// This exists because the user asked to be able to change the three toggles and the
+/// resolution, and both were deliberately absent until now. They are absent no longer:
+/// every member here has a caller, which is the bar DependencyHygieneTests sets.
+///
+/// Two rules, both learned from this repository's own mistakes:
+///
+/// <list type="bullet">
+/// <item><b>Never rebuild a value from its parts.</b> <c>options</c> is a bit field with
+/// bits this design has not decoded. Writing back three booleans would silently clear
+/// them, so every write reads the current word, flips only the bits it owns, and writes
+/// the rest back unchanged.</item>
+/// <item><b>Snapshot before the first write</b>, and restore from it on request. The
+/// registry key is the user's, not ours.</item>
+/// </list>
+///
+/// Every write is followed by a read-back that is compared against what was intended. A
+/// write that reports success without being verified is how a setting gets silently lost.
+/// </remarks>
+[SupportedOSPlatform("windows")]
+public sealed class AspyrGameSettingsWriter
+{
+    private readonly AspyrGameSettingsStore _store;
+
+    /// <summary>Writes the game's own key by default; the path is a parameter for tests.</summary>
+    public AspyrGameSettingsWriter(string? settingsKeyPath = null, string? installKeyPath = null)
+        : this(new AspyrGameSettingsStore(settingsKeyPath, installKeyPath))
+    {
+    }
+
+    public AspyrGameSettingsWriter(AspyrGameSettingsStore store)
+    {
+        _store = store;
+    }
+
+    /// <summary>The value <c>options</c> had before this session wrote to it.</summary>
+    public int? OptionsBackup { get; private set; }
+
+    /// <summary>The value <c>resolution</c> had before this session wrote to it.</summary>
+    public int? ResolutionBackup { get; private set; }
+
+    /// <summary>
+    /// Sets the three decoded toggles, leaving every other bit of <c>options</c> exactly
+    /// as it was.
+    /// </summary>
+    public GameSettingsWriteResult SetGraphicsOptions(GameGraphicsOptions wanted)
+    {
+        using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
+        if (key is null) return failure!;
+        {
+            int current = ReadInt(key, "options");
+            OptionsBackup ??= current;
+
+            // Flip only the three bits we own; everything else, decoded or not, survives.
+            int mask = GameSettingsVocabulary.OptionDetailedShadows
+                       | GameSettingsVocabulary.OptionHiResWater
+                       | GameSettingsVocabulary.OptionFullScreenAntiAliasing;
+            int next = current & ~mask;
+            if (wanted.DetailedShadows) next |= GameSettingsVocabulary.OptionDetailedShadows;
+            if (wanted.HiResWater) next |= GameSettingsVocabulary.OptionHiResWater;
+            if (wanted.FullScreenAntiAliasing) next |= GameSettingsVocabulary.OptionFullScreenAntiAliasing;
+
+            if (next == current)
+                return GameSettingsWriteResult.Unchanged($"Already {(wanted.FullScreenAntiAliasing ? "on" : "off")} — nothing written.");
+
+            key.SetValue("options", next, RegistryValueKind.DWord);
+            return Verify("options", next);
+        }
+    }
+
+    /// <summary>
+    /// Sets the game's own resolution. Only the five the game knows are accepted: an
+    /// index outside that range is refused rather than written, because the game would
+    /// read a value it cannot display and the Configuration Utility would offer nothing
+    /// sensible. Custom sizes are the shim's job, not this value's.
+    /// </summary>
+    public GameSettingsWriteResult SetResolution(int index)
+    {
+        if (index < 0 || index >= GameSettingsVocabulary.KnownResolutionCount)
+        {
+            return GameSettingsWriteResult.Failed(
+                $"{index} is not one of the game's {GameSettingsVocabulary.KnownResolutionCount} resolutions. " +
+                "Windowed mode and other sizes are set under Modern graphics.");
+        }
+
+        using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
+        if (key is null) return failure!;
+        {
+            int current = ReadInt(key, "resolution");
+            ResolutionBackup ??= current;
+            if (current == index) return GameSettingsWriteResult.Unchanged("Already set.");
+
+            key.SetValue("resolution", index, RegistryValueKind.DWord);
+            return Verify("resolution", index);
+        }
+    }
+
+    /// <summary>Puts both values back exactly as they were before this session wrote.</summary>
+    public GameSettingsWriteResult Restore()
+    {
+        if (OptionsBackup is null && ResolutionBackup is null)
+            return GameSettingsWriteResult.Unchanged("Nothing has been changed by this session.");
+
+        using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
+        if (key is null) return failure!;
+        {
+            if (OptionsBackup is int options) key.SetValue("options", options, RegistryValueKind.DWord);
+            if (ResolutionBackup is int resolution) key.SetValue("resolution", resolution, RegistryValueKind.DWord);
+
+            GameSettingsWriteResult outcome =
+                (OptionsBackup, ResolutionBackup) switch
+                {
+                    (null, not null) => Verify("resolution", ResolutionBackup!.Value),
+                    (not null, null) => Verify("options", OptionsBackup!.Value),
+                    _ => GameSettingsWriteResult.Ok("Restored."),
+                };
+
+            OptionsBackup = null;
+            ResolutionBackup = null;
+            return outcome;
+        }
+    }
+
+    private GameSettingsWriteResult Verify(string name, int expected)
+    {
+        // A read-back through the same store the page renders from, so what the page shows
+        // afterwards is the thing that was actually verified.
+        GameSettingsRead read = _store.Read();
+        if (read.Snapshot is null)
+            return GameSettingsWriteResult.Failed("The settings could not be read back to confirm the change.");
+
+        int actual = name == "options"
+            ? read.Snapshot.Options
+            : read.Snapshot.ResolutionIndex;
+
+        return actual == expected
+            ? GameSettingsWriteResult.Ok($"{name} is now {actual}.")
+            : GameSettingsWriteResult.Failed($"Wrote {name} = {expected} but it reads back as {actual}.");
+    }
+
+    private RegistryKey? TryOpenForWrite(out GameSettingsWriteResult? failure)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            failure = GameSettingsWriteResult.Failed("Changing the game's settings needs Windows.");
+            return null;
+        }
+
+        try
+        {
+            RegistryKey? opened = Registry.CurrentUser.OpenSubKey(_store.SettingsPath, writable: true);
+            if (opened is null)
+            {
+                failure = GameSettingsWriteResult.Failed(
+                    "The game's settings were not found. Start the game once, then try again.");
+                return null;
+            }
+            failure = null;
+            return opened;
+        }
+        catch (System.Security.SecurityException)
+        {
+            failure = GameSettingsWriteResult.Failed("Windows refused access to the game's settings.");
+            return null;
+        }
+    }
+
+    private static int ReadInt(RegistryKey key, string name) =>
+        key.GetValue(name) switch { int i => i, long l => unchecked((int)l), _ => 0 };
+}
+
+public sealed record GameSettingsWriteResult(bool Success, string Message, bool Changed = true)
+{
+    public static GameSettingsWriteResult Ok(string message) => new(true, message);
+    public static GameSettingsWriteResult Unchanged(string message) => new(true, message, Changed: false);
+    public static GameSettingsWriteResult Failed(string message) => new(false, message, Changed: false);
+}

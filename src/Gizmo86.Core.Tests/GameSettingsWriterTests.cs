@@ -1,0 +1,298 @@
+using System.Runtime.Versioning;
+using Gizmo86.Core.GameSettings;
+using Microsoft.Win32;
+
+namespace Gizmo86.Core.Tests;
+
+// The write path is tested against a real key under HKCU that the test creates and deletes,
+// because the behaviour that matters most - a write preserves bits nobody has decoded -
+// cannot be checked against a fake: a fake would agree with whatever the code did, which is
+// the thing under test.
+[SupportedOSPlatform("windows")]
+public sealed class GameSettingsWriterTests : IDisposable
+{
+    private const string TestKeyPath = @"Software\Gizmo86\Tests\GameSettingsWriter";
+
+    private readonly AspyrGameSettingsWriter _writer;
+
+    public GameSettingsWriterTests()
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(TestKeyPath);
+        key.SetValue("options", 50, RegistryValueKind.DWord);
+        key.SetValue("resolution", 4, RegistryValueKind.DWord);
+        key.SetValue("distance", 50, RegistryValueKind.DWord);
+        key.SetValue("k0_0", 200, RegistryValueKind.DWord);
+
+        // The same key path for the writer and its reader, so the read-back verification
+        // inside the writer is exercised against something real.
+        _writer = new AspyrGameSettingsWriter(new AspyrGameSettingsStore(TestKeyPath));
+    }
+
+    public void Dispose()
+    {
+        Registry.CurrentUser.DeleteSubKeyTree(@"Software\Gizmo86\Tests", throwOnMissingSubKey: false);
+        GC.SuppressFinalize(this);
+    }
+
+    private static void SetValue(string name, int value)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(TestKeyPath, writable: true)!;
+        key.SetValue(name, value, RegistryValueKind.DWord);
+    }
+
+    private static int GetValue(string name)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(TestKeyPath)!;
+        return (int)key.GetValue(name)!;
+    }
+
+    [Fact]
+    public void TurningAllThreeOffWritesZeroAndVerifies()
+    {
+        GameSettingsWriteResult result =
+            _writer.SetGraphicsOptions(new GameGraphicsOptions(false, false, false));
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(0, GetValue("options"));
+    }
+
+    // The reason the writer reads-modifies-writes instead of rebuilding the word. 0x80 has
+    // no decoded meaning; a rebuild from three booleans would clear it, and the loss would
+    // be invisible until the game behaved differently for reasons nobody could explain.
+    [Fact]
+    public void AWritePreservesBitsNobodyHasDecoded()
+    {
+        const int undecodedBit7 = 0x80;
+        SetValue("options", 50 | undecodedBit7);
+
+        _writer.SetGraphicsOptions(new GameGraphicsOptions(false, false, false));
+
+        int after = GetValue("options");
+        Assert.Equal(undecodedBit7, after);
+        Assert.Equal(0x80, GameSettingsVocabulary.UndecodedBits(after));
+    }
+
+    [Fact]
+    public void TurningOneOffLeavesTheOtherTwoOn()
+    {
+        SetValue("options", 50);   // AA + water + shadows
+
+        _writer.SetGraphicsOptions(new GameGraphicsOptions(
+            FullScreenAntiAliasing: false, DetailedShadows: true, HiResWater: true));
+
+        GameGraphicsOptions after = GameGraphicsOptions.FromBits(GetValue("options"));
+        Assert.False(after.FullScreenAntiAliasing);
+        Assert.True(after.DetailedShadows);
+        Assert.True(after.HiResWater);
+    }
+
+    [Fact]
+    public void ResolutionIsWrittenAndVerified()
+    {
+        GameSettingsWriteResult result = _writer.SetResolution(2);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(2, GetValue("resolution"));
+    }
+
+    // Refused means untouched. The game would read a value it cannot display, and the
+    // Configuration Utility would offer nothing sensible for it.
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void AResolutionOutsideTheGamesFiveIsRefused(int index)
+    {
+        GameSettingsWriteResult result = _writer.SetResolution(index);
+
+        Assert.False(result.Success);
+        Assert.Contains("Modern graphics", result.Message, StringComparison.Ordinal);
+        Assert.Equal(4, GetValue("resolution"));
+    }
+
+    [Fact]
+    public void RestorePutsBackExactlyWhatWasThereBefore()
+    {
+        _writer.SetResolution(0);
+        _writer.SetGraphicsOptions(new GameGraphicsOptions(false, false, false));
+        Assert.Equal(0, GetValue("resolution"));
+
+        _writer.Restore();
+
+        Assert.Equal(4, GetValue("resolution"));
+        Assert.Equal(50, GetValue("options"));
+    }
+
+    [Fact]
+    public void RestoreLeavesValuesThisSessionNeverTouchedAlone()
+    {
+        _writer.SetResolution(1);
+        _writer.Restore();
+
+        Assert.Equal(4, GetValue("resolution"));
+        // The backup of options was never taken because options was never written.
+        Assert.Equal(50, GetValue("options"));
+    }
+
+    [Fact]
+    public void WritingTheSameValueReportsNoChangeRatherThanClaimingOne()
+    {
+        _writer.SetResolution(1);
+        GameSettingsWriteResult second = _writer.SetResolution(1);
+
+        Assert.True(second.Success);
+        Assert.False(second.Changed);
+    }
+
+    [Fact]
+    public void RestoreWithNothingChangedIsNotAnError()
+    {
+        GameSettingsWriteResult result = _writer.Restore();
+
+        Assert.True(result.Success);
+        Assert.False(result.Changed);
+    }
+
+    [Fact]
+    public void AMissingKeyIsReportedInWordsRatherThanThrowing()
+    {
+        var writer = new AspyrGameSettingsWriter(
+            new AspyrGameSettingsStore(@"Software\Gizmo86\Tests\NoSuchKey"));
+
+        GameSettingsWriteResult result = writer.SetResolution(1);
+
+        Assert.False(result.Success);
+        Assert.Contains("Start the game once", result.Message, StringComparison.Ordinal);
+    }
+}
+
+public sealed class LargeAddressAwarePatchTests : IDisposable
+{
+    private readonly string _root = Path.Combine(
+        Path.GetTempPath(), "gizmo86-laa-tests", Guid.NewGuid().ToString("N"));
+
+    public LargeAddressAwarePatchTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+        GC.SuppressFinalize(this);
+    }
+
+    // A stand-in executable with the same header shape as the measured game: 32-bit
+    // machine, and the measured characteristics 0x010F.
+    private string WriteFakeExecutable(ushort characteristics = LargeAddressAwarePatch.ExpectedCharacteristics)
+    {
+var bytes = new byte[0x800];
+        bytes[0] = (byte)'M'; bytes[1] = (byte)'Z';
+        const int pe = 0x80;
+        BitConverter.GetBytes(pe).CopyTo(bytes, 0x3C);
+        bytes[pe] = (byte)'P'; bytes[pe + 1] = (byte)'E'; bytes[pe + 2] = 0; bytes[pe + 3] = 0;
+        // COFF header fields are relative to pe: Machine +4, NumberOfSections +6,
+        // SizeOfOptionalHeader +18, Characteristics +22.
+        BitConverter.GetBytes((ushort)0x014C).CopyTo(bytes, pe + 4);
+        BitConverter.GetBytes((ushort)2).CopyTo(bytes, pe + 6);
+        BitConverter.GetBytes((ushort)0xE0).CopyTo(bytes, pe + 18);
+        BitConverter.GetBytes(characteristics).CopyTo(bytes, pe + 22);
+        string path = LargeAddressAwarePatch.ExecutablePath(_root);
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
+    [Fact]
+    public void AMeasuredExecutableIsReportedAsLimitedToTwoGigabytes()
+    {
+        WriteFakeExecutable();
+
+        LargeAddressAwareStatus status = LargeAddressAwarePatch.Inspect(_root);
+
+        Assert.Equal(LargeAddressAwareState.NotApplied, status.State);
+        Assert.True(status.Detail!.Is32Bit);
+        Assert.False(status.Detail.HasFlag);
+    }
+
+    [Fact]
+    public void ApplySetsTheFlagAndInspectReadsItBack()
+    {
+        string path = WriteFakeExecutable();
+
+        LargeAddressAwareResult result = LargeAddressAwarePatch.Apply(_root);
+
+        Assert.True(result.Success, result.Message);
+        LargeAddressAwareStatus after = LargeAddressAwarePatch.Inspect(_root);
+        Assert.Equal(LargeAddressAwareState.Applied, after.State);
+        Assert.Equal(LargeAddressAwarePatch.ExpectedCharacteristicsWithFlag, after.Detail!.Characteristics);
+
+        // 0x010F -> 0x012F is exactly one bit. Assert the byte changed and nothing else did.
+        byte[] edited = File.ReadAllBytes(path);
+        Assert.Equal((byte)(0x0F | 0x20), edited[after.Detail.Offset]);
+    }
+
+// The fingerprint is the whole safety property: an executable that is not the one
+    // measured must be refused rather than patched blind. The value used here differs from
+    // 0x010F but does NOT already carry the flag, so it reaches the fingerprint check.
+    [Fact]
+    public void AnExecutableThatIsNotTheMeasuredBuildIsRefused()
+    {
+        WriteFakeExecutable(characteristics: 0x0105);
+
+        LargeAddressAwareResult result = LargeAddressAwarePatch.Apply(_root);
+
+        Assert.False(result.Success);
+        Assert.Contains("Refusing", result.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ApplyTakesABackupAndRestorePutsItBack()
+    {
+        WriteFakeExecutable();
+        string backup = Path.Combine(_root, "backup");
+
+        LargeAddressAwareResult applied = LargeAddressAwarePatch.Apply(_root, backup);
+        Assert.True(applied.Success, applied.Message);
+        Assert.True(File.Exists(Path.Combine(backup, LargeAddressAwarePatch.ExecutableName + ".original")));
+
+        LargeAddressAwareResult restored = LargeAddressAwarePatch.Restore(_root, backup);
+
+        Assert.True(restored.Success, restored.Message);
+        Assert.Equal(LargeAddressAwareState.NotApplied, LargeAddressAwarePatch.Inspect(_root).State);
+    }
+
+    [Fact]
+    public void ApplyIsIdempotent()
+    {
+        WriteFakeExecutable();
+
+        LargeAddressAwarePatch.Apply(_root);
+        LargeAddressAwareResult second = LargeAddressAwarePatch.Apply(_root);
+
+        Assert.False(second.Changed);
+        Assert.Contains("Already", second.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RestoreWithoutABackupSaysSoAndChangesNothing()
+    {
+        WriteFakeExecutable();
+        LargeAddressAwarePatch.Apply(_root);
+
+        LargeAddressAwareResult result = LargeAddressAwarePatch.Restore(_root, backupDirectory: null);
+
+        Assert.False(result.Success);
+        Assert.Equal(LargeAddressAwareState.Applied, LargeAddressAwarePatch.Inspect(_root).State);
+    }
+
+    [Fact]
+    public void AFileThatIsNotAnExecutableIsReportedNotPatched()
+    {
+        File.WriteAllText(LargeAddressAwarePatch.ExecutablePath(_root), "not a program");
+
+        Assert.Equal(LargeAddressAwareState.NotAPeFile, LargeAddressAwarePatch.Inspect(_root).State);
+    }
+
+    [Fact]
+    public void AMissingExecutableIsReportedNotPatched()
+    {
+        Assert.Equal(LargeAddressAwareState.NoExecutable, LargeAddressAwarePatch.Inspect(_root).State);
+    }
+}

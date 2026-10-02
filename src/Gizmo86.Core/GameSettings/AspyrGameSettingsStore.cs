@@ -27,6 +27,22 @@ public sealed class AspyrGameSettingsStore : IGameSettingsStore
 
     private const int BindingCount = 20;
 
+    /// <summary>
+    /// Reads the game's own key by default. The path is a parameter so the writer's
+    /// read-back verification can be tested against a temporary key instead of the user's
+    /// real settings - the behaviour that matters most is that a write preserves bits
+    /// nobody has decoded, and a fake store would agree with whatever the code did, which
+    /// is the thing under test.
+    /// </summary>
+    public AspyrGameSettingsStore(string? settingsKeyPath = null, string? installKeyPath = null)
+    {
+        SettingsPath = settingsKeyPath ?? SettingsKeyPath;
+        InstallPath = installKeyPath ?? InstallKeyPath;
+    }
+
+    public string SettingsPath { get; }
+    public string InstallPath { get; }
+
     public GameSettingsRead Read()
     {
         if (!OperatingSystem.IsWindows())
@@ -34,7 +50,7 @@ public sealed class AspyrGameSettingsStore : IGameSettingsStore
 
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(SettingsKeyPath);
+            using var key = Registry.CurrentUser.OpenSubKey(SettingsPath);
             if (key is null)
             {
                 return GameSettingsRead.Failed(
@@ -81,13 +97,13 @@ public sealed class AspyrGameSettingsStore : IGameSettingsStore
     /// The folder the game is installed in, from the game's own <c>Install\path</c>
     /// value. This is how the app finds the game without asking the user to pick it.
     /// </summary>
-    public static GameInstallLocation? ReadInstallLocation()
+    public GameInstallLocation? ReadInstallLocation()
     {
         if (!OperatingSystem.IsWindows()) return null;
 
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(InstallKeyPath);
+            using var key = Registry.CurrentUser.OpenSubKey(InstallPath);
             if (key?.GetValue("path") is not string path || string.IsNullOrWhiteSpace(path))
                 return null;
 
