@@ -69,9 +69,32 @@ Gate: the Windows EXE meets the agreed read/preview/export scope, with documente
 
 `.TNT` loader hardening, validated import/encoding, no-change ARC/index round trips, disposable-game texture replacement and rollback first. General mod installation, dependencies/conflicts and independent replacement types follow. New levels and playable-character changes require registration, script, collision, rig and animation research. Each feature needs a repeatable in-game result and restoration; the installed baseline stays untouched until those gates pass.
 
+## Active milestone — Game Settings page — started 2026-10-02
+
+Brought forward from the deferred item below at the user's request. V1 Stage 3 remains awaiting
+approval. Design: [2026-10-02-game-settings-design.md](superpowers/specs/2026-10-02-game-settings-design.md).
+
+The game keeps its graphics settings in `HKCU\Software\Aspyr Media\PITFALL The Lost Expedition\Settings`
+— registry, not a file; the install has no settings file at all — and the install's `Start.exe` is
+the game's own Configuration Utility. The vocabulary was measured on 2026-10-02 by driving that
+utility and diffing the registry, restoring and hash-verifying the key after every change:
+`resolution` indexes a fixed five-entry table (Low 640x480 … Extreme 1600x1200), and the three
+toggles are bits 1 (Detailed Shadows), 4 (hi-res water) and 5 (full screen anti-aliasing).
+
+**Milestone 1 is read-only**: a second page beside Files & Assets showing those settings under the
+game's own names, with undecoded values (`distance`, the key and gamepad bindings) listed rather
+than guessed at. No writes, and no write API shipped — a member with no caller is what
+`DependencyHygieneTests` exists to prevent.
+
+**Milestone 2 is the presentation wrapper**, and is the only route to the two things milestone 1
+provably cannot deliver. Windowed mode is absent from the game's settings — bit 0 was the only
+unset unlabelled bit and a control run showed it changes nothing — and the resolution table does
+not extend past five, so custom resolutions cannot come from a setting either. Both were measured,
+not assumed.
+
 ## Later separate milestone — Modern Windows game settings — deferred
 
-Resolution/aspect ratio/window mode first; antialiasing, filtering, effects and frame rates after measured compatibility tests. Version-specific EXE patches require fingerprints, expected bytes, backups and restoration. Wrappers/configuration remain separate from asset packages. Do not distribute patched game executables.
+Resolution/aspect ratio/window mode first; antialiasing, filtering, effects and frame rates after measured compatibility tests. Version-specific EXE patches require fingerprints, expected bytes, backups and restoration. Wrappers/configuration remain separate from asset packages. Do not distribute patched game executables. **Superseded in part by the active milestone above**, which covers the settings that do exist; the wrapper and the DirectX question are not.
 
 ## Deferred platforms and historical research
 
