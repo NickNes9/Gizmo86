@@ -574,6 +574,83 @@ Tooling: `scripts/research/dump_engine.cs` (module image),
 `scripts/research/fix-pe.cs` (rewrite section headers so a memory image disassembles),
 `scripts/research/xref.cs` (find copies of a string, then pointers to each copy).
 
+## 13. The engine's own setting names — and `distance` is `dist`
+
+Strings recovered from the unpacked module image, each with its surrounding context so the
+neighbours are not lost. These are the engine's own words for what it stores.
+
+### `config.cfg` and the graphics vocabulary
+
+```
+rva 0x04B0C8C:  fog|dist||||||||X||||||||||||||||||| |||||||||||@|||
+               res|qualityshadows||fsaa||||config.cfg||rt||
+               EStream: Error loading unregistered type - key: 0x%08X
+```
+
+`config.cfg` is a **file-based graphics configuration**, and the keys sitting around it are the
+engine's setting names:
+
+| Key | Meaning | Maps to |
+| --- | --- | --- |
+| `res` | resolution | registry `resolution` |
+| `quality` | quality level | part of `options` |
+| `shadows` | shadows | `options` bit 1 |
+| `fsaa` | full-screen anti-aliasing | `options` bit 5 |
+| `fog` | fog | — |
+| **`dist`** | **distance** | registry `distance` |
+| `rt` | render target | — |
+
+**This settles `distance`.** The registry value is the engine's `dist`, and it sits directly
+beside `fog` — so it is a distance setting of the same family as fog, which is consistent with
+view or draw distance. The user's own guess was right, and it is still not *measured*: nothing
+outside the 3D renderer has been observed to change with it (§10).
+
+**No `config.cfg` exists anywhere on this machine**, and the game writes nothing outside
+`Game\data`. The PC release keeps its settings in the registry instead, which is what we
+measure. `config.cfg` is the engine's vocabulary, not its PC storage.
+
+### `d:\tweak.txt` — a live tweak facility
+
+```
+rva 0x047F05B:  ...|%d not equal to [%s]||d:\tweak.txt||_slingCameraPitch|||
+               _slingCameraRadius||_slingCameraTilt|||_maxSneakSpeed|||
+               _maxGroundSpeed|_maxA...
+```
+
+The engine carries a **developer tweak file** naming live variables — `_slingCameraPitch`,
+`_slingCameraRadius`, `_slingCameraTilt`, `_maxSneakSpeed`, `_maxGroundSpeed`. An absolute
+`d:\` path is a developer's own machine, so this was almost certainly never a supported user
+feature on this release. It is worth knowing it exists: it shows the engine's variables are
+externally reachable by name, which is the same shape as a settings surface and the reason a
+toggle list is a plausible feature rather than a fantasy.
+
+### The settings, window and keyboard-hook strings are one block
+
+```
+rva 0x04A4E48:  ...boardProc||SetCurrentHook||PITFALL CLASS|||PITFALL CLASS|||
+               Software\Aspyr Media\PITFALL The Lost Expedition\Settings|||
+               PitFall - The Lost Expedition|
+rva 0x04A4EC4:  ...|A:\|PTLE CD2||||Shell_Traywnd|||
+               Software\Aspyr Media\PITFALL The Lost Expedition\Settings|||
+               CD #2 not found|PitFall Harry
+```
+
+Four things in one place, and all four are things already measured from outside:
+
+- **`KeyboardProc` / `SetCurrentHook`** — the two exports of `Game\Kbhook.dll`, already
+  measured, sitting next to the code that uses them.
+- **`PITFALL CLASS`** — the window class, and `Shell_Traywnd` beside it.
+- **The full registry path** — so the engine reads and writes
+  `HKCU\Software\Aspyr Media\PITFALL The Lost Expedition\Settings` itself, which is what the
+  registry measurements were observing.
+- **`A:\|PTLE CD2` and `CD #2 not found`** — the engine looks for a **second disc**, which is
+  exactly the disc that carries the four cutscenes this install is missing (§5). The PC disc-1
+  install has no movies because the engine expects them on disc 2.
+
+That last one is the first explanation for the absent cutscenes that does not depend on the
+index manifest at all: the engine asks for disc 2 by drive letter and logs `CD #2 not found`
+when it is absent.
+
 ## Method
 
 Three traps, each of which produced a wrong intermediate conclusion:
