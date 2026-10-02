@@ -11,6 +11,9 @@ namespace Gizmo86.Desktop.ViewModels;
 // visible to the user instead of buried in a commit message.
 public sealed record DisplayModeOption(DisplayModeChoice Mode, string Text, string Note);
 
+/// <summary>One of the game's own five resolutions, kept separate from the shim's list.</summary>
+public sealed record GameResolutionOption(int Index, string Text);
+
 /// <summary>
 /// The Game Settings page: the game's own graphics settings shown as the game names them,
 /// plus the modern-graphics switch that installs the display shim.
@@ -30,13 +33,20 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private readonly IGameSettingsStore _store;
     private readonly Func<GameInstallLocation?> _locate;
     private readonly Func<string> _shimSourcePath;
+    private readonly IGameSettingsWriter? _writer;
+    private readonly Func<string> _backupDirectory;
     private int _displayWidth;
     private int _displayHeight;
+
+    private GameResolutionOption? _selectedGameResolution;
+    private string _applyNotice = string.Empty;
+    private string _memoryStatus = string.Empty;
+    private string _bindingValues = "—";
+    private bool _canWriteSettings;
 
     private bool _modernGraphicsEnabled;
     private DisplayModeOption? _selectedMode;
     private string _resolutionText = "—";
-    private bool _resolutionIsKnown = true;
     private bool _antiAliasing;
     private bool _detailedShadows;
     private bool _hiResWater;
@@ -51,11 +61,26 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public GameSettingsViewModel(
         IGameSettingsStore store,
         Func<GameInstallLocation?> locate,
-        Func<string> shimSourcePath)
+        Func<string> shimSourcePath,
+        IGameSettingsWriter? writer = null,
+        Func<string>? backupDirectory = null)
     {
         _store = store;
         _locate = locate;
         _shimSourcePath = shimSourcePath;
+        _writer = writer;
+        // Backups sit beside the application's own data, never in the game folder: the game
+        // folder must come away clean, and a stray .original next to a game executable is
+        // the sort of thing that confuses antivirus further.
+        _backupDirectory = backupDirectory ?? (() => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Gizmo86", "backup"));
+
+        ApplyGraphicsCommand = new Relay(ApplyGraphicsToggles);
+        ApplyGameResolutionCommand = new Relay(ApplyGameResolution);
+        RestoreSettingsCommand = new Relay(RestoreSettings);
+        ToggleMemoryCommand = new Relay(ToggleLargeAddressAware);
+
         Load();
     }
 
@@ -88,10 +113,15 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         Func<GameInstallLocation?> locate = () =>
             OperatingSystem.IsWindows() && registry is not null ? registry.ReadInstallLocation() : null;
 
+        IGameSettingsWriter? writer = OperatingSystem.IsWindows() && registry is not null
+            ? new AspyrGameSettingsWriter(registry)
+            : null;
+
         return new GameSettingsViewModel(
             store,
             locate,
-            () => Path.Combine(AppContext.BaseDirectory, DisplayShim.PackagedShimFileName));
+            () => Path.Combine(AppContext.BaseDirectory, DisplayShim.PackagedShimFileName),
+            writer);
     }
 
     public string Subtitle => "The game's own graphics settings, and modern display options";
@@ -104,16 +134,124 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         private set { if (_resolutionText != value) { _resolutionText = value; OnPropertyChanged(); } }
     }
 
-    public bool AntiAliasing { get => _antiAliasing; private set { if (_antiAliasing != value) { _antiAliasing = value; OnPropertyChanged(); } } }
-    public bool DetailedShadows { get => _detailedShadows; private set { if (_detailedShadows != value) { _detailedShadows = value; OnPropertyChanged(); } } }
-    public bool HiResWater { get => _hiResWater; private set { if (_hiResWater != value) { _hiResWater = value; OnPropertyChanged(); } } }
+    public bool AntiAliasing
+    {
+        get => _antiAliasing;
+        set { if (_antiAliasing != value) { _antiAliasing = value; OnPropertyChanged(); } }
+    }
+
+    public bool DetailedShadows
+    {
+        get => _detailedShadows;
+        set { if (_detailedShadows != value) { _detailedShadows = value; OnPropertyChanged(); } }
+    }
+
+    public bool HiResWater
+    {
+        get => _hiResWater;
+        set { if (_hiResWater != value) { _hiResWater = value; OnPropertyChanged(); } }
+    }
 
     /// <summary>
-    /// These three are shown disabled and always will be. The controls are visible rather
-    /// than hidden so the page mirrors what the game has, and a visible control that cannot
-    /// be used yet is more honest than one that is missing.
+    /// True when there is a store that can write, which is what makes the three toggles and
+    /// the game's own resolution editable. It is a capability, not a preference: on a
+    /// platform with no registry the controls stay visible and disabled, which is more
+    /// honest than hiding settings that exist.
     /// </summary>
-    public bool SettingsEditable => false;
+    public bool SettingsEditable
+    {
+        get => _canWriteSettings;
+        private set { if (_canWriteSettings != value) { _canWriteSettings = value; OnPropertyChanged(); } }
+    }
+
+    /// <summary>The three decoded toggles, gathered for one write.</summary>
+    public GameGraphicsOptions GraphicsToggles => new(AntiAliasing, DetailedShadows, HiResWater);
+
+    /// <summary>Writes the three toggles, then re-reads so the page shows what is true.</summary>
+    public void ApplyGraphicsToggles()
+    {
+        if (_writer is null) { ApplyNotice = "This build cannot change the game's settings."; return; }
+
+        GameSettingsWriteResult result = _writer.SetGraphicsOptions(GraphicsToggles);
+        ApplyNotice = result.Message;
+        if (result.Changed) LoadSettings();
+    }
+
+    /// <summary>The game's own five resolutions, which is what the <c>resolution</c> value selects.</summary>
+    public ObservableCollection<GameResolutionOption> GameResolutions { get; } = [];
+
+    public GameResolutionOption? SelectedGameResolution
+    {
+        get => _selectedGameResolution;
+        set
+        {
+            if (!ReferenceEquals(_selectedGameResolution, value)) { _selectedGameResolution = value; OnPropertyChanged(); }
+        }
+    }
+
+    /// <summary>Writes the game's own resolution. Custom sizes are the shim's job, not this value's.</summary>
+    public void ApplyGameResolution()
+    {
+        if (_writer is null) { ApplyNotice = "This build cannot change the game's settings."; return; }
+        if (_selectedGameResolution is null) return;
+
+        GameSettingsWriteResult result = _writer.SetResolution(_selectedGameResolution.Index);
+        ApplyNotice = result.Message;
+        LoadSettings();
+    }
+
+    /// <summary>Puts back the values this session changed.</summary>
+    public void RestoreSettings()
+    {
+        if (_writer is null) return;
+
+        GameSettingsWriteResult result = _writer.Restore();
+        ApplyNotice = result.Message;
+        LoadSettings();
+    }
+
+    public string ApplyNotice
+    {
+        get => _applyNotice;
+        private set { if (_applyNotice != value) { _applyNotice = value; OnPropertyChanged(); } }
+    }
+
+    // ---- memory ------------------------------------------------------------------------
+
+    public string MemoryStatus
+    {
+        get => _memoryStatus;
+        private set { if (_memoryStatus != value) { _memoryStatus = value; OnPropertyChanged(); } }
+    }
+
+    public bool CanPatchMemory => _locate()?.IsPlausible == true;
+
+    /// <summary>
+    /// Raises the game's address space from 2 GB to 4 GB. One byte of the PE header, which
+    /// the packer left alone - see LargeAddressAwarePatch for why this is possible at all
+    /// when patching the engine is not.
+    /// </summary>
+    public void ToggleLargeAddressAware()
+    {
+        GameInstallLocation? location = _locate();
+        if (location is null || !location.IsPlausible) return;
+
+        LargeAddressAwareStatus status = LargeAddressAwarePatch.Inspect(location.GameDirectory);
+        LargeAddressAwareResult result = status.State == LargeAddressAwareState.Applied
+            ? LargeAddressAwarePatch.Restore(location.GameDirectory, _backupDirectory())
+            : LargeAddressAwarePatch.Apply(location.GameDirectory, _backupDirectory());
+
+        ApplyNotice = result.Message;
+        RefreshMemory();
+    }
+
+    private void RefreshMemory()
+    {
+        GameInstallLocation? location = _locate();
+        MemoryStatus = location is null
+            ? "The game was not found on this computer."
+            : LargeAddressAwarePatch.Inspect(location.GameDirectory).Message;
+    }
 
     public string UndecodedText
     {
@@ -185,13 +323,18 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     /// <summary>Re-reads everything. Cheap, and called when the page is shown.</summary>
     public void Load()
     {
+        BuildGameResolutions();
         LoadSettings();
         BuildModes();
         RefreshShim();
+        RefreshMemory();
+        OnPropertyChanged(nameof(CanPatchMemory));
     }
 
     private void LoadSettings()
     {
+        SettingsEditable = _writer is not null;
+
         GameSettingsRead read = _store.Read();
         if (!read.IsSupported || read.Snapshot is null)
         {
@@ -199,6 +342,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             ResolutionText = "—";
             UndecodedText = "—";
             BindingsText = "—";
+            BindingValues = "—";
             return;
         }
 
@@ -206,7 +350,6 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         ResolutionText = snapshot.ResolutionIsKnown
             ? snapshot.Resolution.ToString()
             : $"{snapshot.Resolution.Name} — outside the five the game knows about";
-        _resolutionIsKnown = snapshot.ResolutionIsKnown;
 
         AntiAliasing = snapshot.Graphics.FullScreenAntiAliasing;
         DetailedShadows = snapshot.Graphics.DetailedShadows;
@@ -221,7 +364,39 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         UndecodedText = string.Join(" · ", undecoded);
 
         BindingsText = $"{snapshot.KeyboardBindings.Count} keyboard and {snapshot.GamepadBindings.Count} gamepad bindings, meanings not established";
+        BindingValues = DescribeBindings(snapshot);
+
+        // Keep the picker's selection on whatever the game actually has.
+        _selectedGameResolution = GameResolutions.FirstOrDefault(r => r.Index == snapshot.ResolutionIndex);
+
         SettingsStatus = read.Reason;
+    }
+
+    /// <summary>
+    /// The binding values as the launcher stores them: a number per binding, with the name
+    /// the registry gives it. The game never says what the numbers mean, so they are shown
+    /// raw rather than dressed up as key names - a plausible-looking "Left Shift" that is a
+    /// guess would be worse than the number.
+    /// </summary>
+    private static string DescribeBindings(GameSettingsSnapshot snapshot)
+    {
+        static string Row(string prefix, IReadOnlyList<int> values) =>
+            prefix + " " + string.Join(", ", values.Select((v, i) => $"{i}:{v}"));
+
+        return Row("keyboard", snapshot.KeyboardBindings) + "   |   " + Row("gamepad", snapshot.GamepadBindings);
+    }
+
+    public string BindingValues
+    {
+        get => _bindingValues;
+        private set { if (_bindingValues != value) { _bindingValues = value; OnPropertyChanged(); } }
+    }
+
+    private void BuildGameResolutions()
+    {
+        if (GameResolutions.Count > 0) return;
+        for (int i = 0; i < GameSettingsVocabulary.KnownResolutionCount; i++)
+            GameResolutions.Add(new GameResolutionOption(i, GameSettingsVocabulary.Resolutions[i].Name));
     }
 
     private void BuildModes()
@@ -346,6 +521,22 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
 
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    // One button per action rather than a settings object with a single Save: each write is
+    // immediate and verified, and grouping them into one Save would hide which write failed.
+    // Commands rather than click handlers so the markup stays declarative.
+    public System.Windows.Input.ICommand ApplyGraphicsCommand { get; }
+    public System.Windows.Input.ICommand ApplyGameResolutionCommand { get; }
+    public System.Windows.Input.ICommand RestoreSettingsCommand { get; }
+    public System.Windows.Input.ICommand ToggleMemoryCommand { get; }
+
+    private sealed class Relay(System.Action action) : System.Windows.Input.ICommand
+    {
+        public event EventHandler? CanExecuteChanged;
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => action();
+        public void Raise() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+    }
 }
 
 /// <summary>

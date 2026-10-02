@@ -25,8 +25,22 @@ namespace Gizmo86.Core.GameSettings;
 /// Every write is followed by a read-back that is compared against what was intended. A
 /// write that reports success without being verified is how a setting gets silently lost.
 /// </remarks>
+/// <summary>
+/// Writes the game's graphics settings back to its own registry key. An interface so the
+/// page can be driven by a fake in tests without a real key anywhere near it.
+/// </summary>
+public interface IGameSettingsWriter
+{
+    GameSettingsWriteResult SetGraphicsOptions(GameGraphicsOptions wanted);
+    GameSettingsWriteResult SetResolution(int index);
+    GameSettingsWriteResult Restore();
+}
+
+/// <summary>
+/// Writes the game's graphics settings back to its own registry key.
+/// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class AspyrGameSettingsWriter
+public sealed class AspyrGameSettingsWriter : IGameSettingsWriter
 {
     private readonly AspyrGameSettingsStore _store;
 
