@@ -6,7 +6,10 @@ namespace Gizmo86.Core.GameSettings;
 /// <param name="Name">The game's own label, verbatim.</param>
 public sealed record GameResolution(string Name, int Width, int Height)
 {
-    public override string ToString() => $"{Name} ({Width} x {Height})";
+    // Just the name: every name in the table already carries its own dimensions
+    // ("Extreme (1600 x 1200)"), so appending them again produced
+    // "Extreme (1600 x 1200) (1600 x 1200)" on the page.
+    public override string ToString() => Name;
 }
 
 /// <summary>

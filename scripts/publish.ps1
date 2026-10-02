@@ -104,14 +104,52 @@ $published = foreach ($name in $targets) {
         Remove-Item -LiteralPath $symbol.FullName -Force
     }
 
-    # Anything else beside the exe means the bundle did not fully collapse.
-    $strays = @(Get-ChildItem -LiteralPath $output -File | Where-Object { $_.FullName -ne $file.FullName })
+    # The display shim has to sit BESIDE the executable, not inside it. It is loaded by
+    # name by the game, from the game's own folder, and a single-file bundle cannot
+    # provide that - so it is staged after publish under a different name than the one the
+    # game expects, and the app copies it into place with the name d3d9.dll only when the
+    # user switches modern graphics on.
+    $shimStaged = $false
+    if ($name -eq 'Desktop') {
+        $shimBuild = Join-Path $repoRoot 'native/d3d9proxy'
+        $shimDll = Join-Path $shimBuild 'out/d3d9.dll'
+        if (-not (Test-Path -LiteralPath $shimDll)) {
+            $shimScript = Join-Path $shimBuild 'build.ps1'
+            if (-not (Test-Path -LiteralPath $shimScript)) {
+                throw "The display shim is not built and native/d3d9proxy/build.ps1 is missing: $shimBuild"
+            }
+            Write-Output "Building the display shim first (native/d3d9proxy/build.ps1)…"
+            & $shimScript | Out-Null
+        }
+        if (-not (Test-Path -LiteralPath $shimDll)) {
+            throw "The display shim build did not produce $shimDll. See native/d3d9proxy/build.ps1."
+        }
+        # Verify it is the 32-bit binary: it loads into a 32-bit game, and an x64 build
+        # would be rejected by the loader at the worst possible moment.
+        $shimBytes = [IO.File]::ReadAllBytes($shimDll)
+        $shimPe = [BitConverter]::ToInt32($shimBytes, 0x3C)
+        $shimMachine = [BitConverter]::ToUInt16($shimBytes, $shimPe + 4)
+        if ($shimMachine -ne 0x14C) {
+            throw ("The display shim is not 32-bit (PE machine 0x{0:X}). It loads into a " +
+                   "32-bit game and would fail to load.") -f $shimMachine
+        }
+
+        Copy-Item -LiteralPath $shimDll -Destination (Join-Path $output 'gizmo86-d3d9-shim.dll') -Force
+        $shimStaged = $true
+    }
+
+    # Anything else beside the exe means the bundle did not fully collapse. The shim is the
+    # one deliberate exception, so it is excluded by name rather than by loosening the check.
+    $shimName = 'gizmo86-d3d9-shim.dll'
+    $strays = @(Get-ChildItem -LiteralPath $output -File |
+        Where-Object { $_.FullName -ne $file.FullName -and $_.Name -ne $shimName })
 
     [pscustomobject]@{
         Target = $name
         Executable = $file.FullName
         SizeMB = [math]::Round($file.Length / 1MB, 2)
         PrunedSymbols = $symbols.Count
+        ShimStaged = $shimStaged
         StrayFiles = $strays.Count
     }
 }

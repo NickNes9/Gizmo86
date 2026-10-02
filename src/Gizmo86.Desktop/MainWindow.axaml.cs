@@ -9,6 +9,15 @@ using Gizmo86.Core.Export;
 
 namespace Gizmo86.Desktop;
 
+internal static class NativeMethods
+{
+    internal const int SM_CXSCREEN = 0;
+    internal const int SM_CYSCREEN = 1;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    internal static extern int GetSystemMetrics(int index);
+}
+
 public partial class MainWindow : Window
 {
     private readonly MainWindowViewModel _model = new();
@@ -17,6 +26,10 @@ public partial class MainWindow : Window
     // view model is not given a second job. Its root Grid takes it as a DataContext in code-behind
     // rather than through a binding, which is what leaves the existing browser's markup untouched.
     private readonly CatalogViewModel _catalog = new();
+
+    // Same shape as _catalog: a field with its own model, attached to its own Grid as a
+    // DataContext in code-behind, so adding this page gave no new job to MainWindowViewModel.
+    private readonly GameSettingsViewModel _gameSettings = GameSettingsViewModel.CreateDefault();
 
     // Named on the command line, or null. Loaded from Opened rather than from the constructor,
     // because the catalog reads archives off the disk and the constructor runs before there is a
@@ -37,6 +50,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = _model;
         _catalog.Browser = _model;
+        GameSettingsRoot.DataContext = _gameSettings;
 
         // TreeViewItem.ExpandedEvent bubbles up to the TreeView; the container's
         // DataContext is the DirectoryNode we want to lazy-load.
@@ -73,6 +87,13 @@ public partial class MainWindow : Window
         // constructor is still executing.
         Opened += async (_, _) =>
         {
+            // The real display size, so the page can say which window sizes would hang off
+            // the screen. Avalonia already makes the process per-monitor DPI aware, so
+            // GetSystemMetrics answers in physical pixels here - which is the whole reason
+            // the shim asks the adapter instead, since 1829x1143 is the virtualised answer.
+            _gameSettings.SetDisplaySize(
+                NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSCREEN),
+                NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSCREEN));
             if (_startupPath is not null)
                 await LoadCatalogPathAsync(_startupPath);
 

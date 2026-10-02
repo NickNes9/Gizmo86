@@ -1,0 +1,191 @@
+using Gizmo86.Core.GameSettings;
+
+namespace Gizmo86.Core.Tests;
+
+// The installer's whole job is to be safe on someone else's computer, so these tests run
+// against a temporary folder rather than a real install. What they check is the contract:
+// it adds files, it removes exactly those files, and it never touches anything else.
+public sealed class DisplayShimTests : IDisposable
+{
+    private readonly string _root = Path.Combine(
+        Path.GetTempPath(), "gizmo86-shim-tests", Guid.NewGuid().ToString("N"));
+
+    private string GameDirectory => Path.Combine(_root, "Game");
+    private string ShimSource => Path.Combine(_root, "payload", "gizmo86-d3d9-shim.dll");
+
+    public DisplayShimTests()
+    {
+        Directory.CreateDirectory(GameDirectory);
+        Directory.CreateDirectory(Path.GetDirectoryName(ShimSource)!);
+        // The installer only needs the file to exist; its contents are the shim's business.
+        File.WriteAllText(Path.Combine(GameDirectory, GameInstallLocation.ExecutableName), "stub");
+        File.WriteAllText(ShimSource, "stub-dll");
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+        GC.SuppressFinalize(this);
+    }
+
+    private static GameInstallLocation LocationFor(string root) =>
+        GameInstallLocation.FromRoot(root);
+
+    [Fact]
+    public void AFreshGameFolderReportsNotInstalled()
+    {
+        DisplayShimStatus status = DisplayShim.Inspect(GameDirectory);
+
+        Assert.Equal(DisplayShimState.NotInstalled, status.State);
+        Assert.False(status.IsInstalled);
+    }
+
+    [Fact]
+    public void InstallAddsTwoFilesAndNothingElse()
+    {
+        string[] before = Directory.GetFiles(GameDirectory).Select(Path.GetFileName).OrderBy(n => n).ToArray()!;
+
+        DisplayShimOutcome outcome = DisplayShim.Install(
+            GameDirectory, ShimSource, DisplayModes.All.First(m => m.Label == "1920 x 1080"));
+
+        Assert.True(outcome.Success, outcome.Message);
+        string[] after = Directory.GetFiles(GameDirectory).Select(Path.GetFileName).OrderBy(n => n).ToArray()!;
+        Assert.Equal(before.Concat(new[] { DisplayShim.ConfigFileName, DisplayShim.ShimFileName }).OrderBy(n => n), after);
+
+        Assert.Equal(DisplayShimState.Installed, DisplayShim.Inspect(GameDirectory).State);
+    }
+
+    [Fact]
+    public void InstallNeverTouchesTheGamesOwnFiles()
+    {
+        string executable = Path.Combine(GameDirectory, GameInstallLocation.ExecutableName);
+        File.WriteAllText(executable, "the real executable would live here");
+
+        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+
+        Assert.Equal("the real executable would live here", File.ReadAllText(executable));
+    }
+
+    [Fact]
+    public void RemoveDeletesExactlyWhatInstallAdded()
+    {
+        Directory.CreateDirectory(Path.Combine(GameDirectory, "data"));
+        string dataFile = Path.Combine(GameDirectory, "data", "index.ind");
+        File.WriteAllText(dataFile, "game data");
+        File.WriteAllText(Path.Combine(GameDirectory, DisplayShim.LogFileName), "log");
+
+        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+        DisplayShimOutcome outcome = DisplayShim.Remove(GameDirectory);
+
+        Assert.True(outcome.Success, outcome.Message);
+        Assert.False(File.Exists(DisplayShim.ShimPath(GameDirectory)));
+        Assert.False(File.Exists(DisplayShim.ConfigPath(GameDirectory)));
+        Assert.False(File.Exists(DisplayShim.LogPath(GameDirectory)));
+        // The game's own data is still there, which is the whole point.
+        Assert.Equal("game data", File.ReadAllText(dataFile));
+    }
+
+    [Fact]
+    public void RemoveOnACleanFolderIsNotAnError()
+    {
+        DisplayShimOutcome outcome = DisplayShim.Remove(GameDirectory);
+
+        Assert.True(outcome.Success);
+    }
+
+    // The config is the whole contract between the app and the shim, so a change to either
+    // side that is not mirrored here would fail at run time with the game quietly doing
+    // nothing. The keys are asserted rather than round-tripped, because the shim's reader is
+    // a plain key=value loop and a subtle mismatch is exactly what would go unnoticed.
+    [Fact]
+    public void TheConfigCarriesTheKeysTheShimReads()
+    {
+        string config = DisplayShim.RenderConfig(DisplayModes.All.First(m => m.Label == "2560 x 1600"));
+
+        Assert.Contains("windowed=1", config, StringComparison.Ordinal);
+        Assert.Contains("width=2560", config, StringComparison.Ordinal);
+        Assert.Contains("height=1600", config, StringComparison.Ordinal);
+        Assert.Contains("log=1", config, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NativeIsWrittenAsZeroSoTheShimResolvesItAtRunTime()
+    {
+        // Not the display's size: a hard-coded size here would be wrong on every other
+        // machine, and GetSystemMetrics would report the DPI-virtualised one anyway.
+        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+
+        DisplayModeChoice? read = DisplayShim.ReadMode(GameDirectory);
+
+        Assert.NotNull(read);
+        Assert.True(read.IsNative);
+        Assert.Equal(0, read.Width);
+    }
+
+    [Fact]
+    public void TheModeIsReadBackFromTheFileNotFromTheUi()
+    {
+        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All.First(m => m.Label == "1920 x 1080"));
+
+        DisplayModeChoice? read = DisplayShim.ReadMode(GameDirectory);
+
+        Assert.NotNull(read);
+        Assert.Equal(1920, read.Width);
+        Assert.Equal(1080, read.Height);
+    }
+
+    // Antispyware deleting the shim is not an edge case for a DLL beside a game executable;
+    // it is the likely case. Saying "it is missing" would leave a user stuck.
+    [Fact]
+    public void SettingsWithoutTheDllIsReportedAsQuarantined()
+    {
+        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+        File.Delete(DisplayShim.ShimPath(GameDirectory));
+
+        DisplayShimStatus status = DisplayShim.Inspect(GameDirectory);
+
+        Assert.Equal(DisplayShimState.Quarantined, status.State);
+        Assert.Contains("antivirus", status.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("d3d9.dll", status.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DllWithoutSettingsIsReportedAsIncomplete()
+    {
+        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+        File.Delete(DisplayShim.ConfigPath(GameDirectory));
+
+        Assert.Equal(DisplayShimState.Incomplete, DisplayShim.Inspect(GameDirectory).State);
+    }
+
+    [Fact]
+    public void AFolderWithoutTheGameIsNotOffered()
+    {
+        string empty = Path.Combine(_root, "empty");
+        Directory.CreateDirectory(empty);
+
+        Assert.Equal(DisplayShimState.NoGame, DisplayShim.Inspect(empty).State);
+        Assert.Equal(DisplayShimState.NoGame, DisplayShim.Inspect(string.Empty).State);
+    }
+
+    [Fact]
+    public void AMissingShimBinaryIsReportedNotThrown()
+    {
+        DisplayShimOutcome outcome = DisplayShim.Install(
+            GameDirectory, Path.Combine(_root, "does-not-exist.dll"), DisplayModes.All[0]);
+
+        Assert.False(outcome.Success);
+        Assert.Contains("missing", outcome.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void TheGameFolderIsFoundFromEitherTheRootOrItsGameSubfolder()
+    {
+        GameInstallLocation fromRoot = LocationFor(_root);
+        GameInstallLocation fromGame = LocationFor(GameDirectory);
+
+        Assert.Equal(GameDirectory, fromRoot.GameDirectory);
+        Assert.Equal(GameDirectory, fromGame.GameDirectory);
+        Assert.True(fromRoot.IsPlausible);
+    }
+}

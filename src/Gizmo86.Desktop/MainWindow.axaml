@@ -239,5 +239,84 @@
         <TextBlock Grid.Row="2" Text="{Binding Status}" Margin="0,8,0,0" TextWrapping="Wrap" />
       </Grid>
     </TabItem>
+
+    <!-- The game's own graphics settings, shown under the names the game gives them and
+         never written, plus the modern-graphics switch that installs the display shim.
+         The view model is attached as a DataContext in code-behind, matching the Game Data
+         tab, so this markup depends on no new property on MainWindowViewModel. -->
+    <TabItem Header="Game Settings">
+      <Grid x:Name="GameSettingsRoot" RowDefinitions="Auto,*,Auto" Margin="12">
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+          <TextBlock Text="Game Settings" FontSize="16" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding Subtitle}" Foreground="Gray" Margin="0,2,0,0" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1">
+          <StackPanel>
+
+            <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4"
+                    Padding="12" Margin="0,0,0,12">
+              <StackPanel>
+                <TextBlock Text="The game's own settings" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <TextBlock Text="{Binding SettingsStatus}" Foreground="Gray"
+                           TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                <Grid ColumnDefinitions="220,*" Margin="0,0,0,6">
+                  <TextBlock Grid.Column="0" Text="Resolution" />
+                  <TextBlock Grid.Column="1" Text="{Binding ResolutionText}" />
+                </Grid>
+
+                <CheckBox Grid.Column="0" IsEnabled="{Binding SettingsEditable}" IsChecked="{Binding AntiAliasing}"
+                          Margin="0,4" Content="Full screen anti-aliasing" />
+                <CheckBox Grid.Column="0" IsEnabled="{Binding SettingsEditable}" IsChecked="{Binding DetailedShadows}"
+                          Margin="0,4" Content="Detailed shadows" />
+                <CheckBox Grid.Column="0" IsEnabled="{Binding SettingsEditable}" IsChecked="{Binding HiResWater}"
+                          Margin="0,4" Content="High-resolution water" />
+
+                <TextBlock Text="{Binding UndecodedText}" Foreground="Gray"
+                           Margin="0,10,0,0" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding BindingsText}" Foreground="Gray"
+                           Margin="0,4,0,0" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12">
+              <StackPanel>
+                <TextBlock Text="Modern graphics" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <TextBlock Foreground="Gray" Margin="0,0,0,10" TextWrapping="Wrap"
+                           Text="Runs the game in a window, at a resolution the game's own settings do not offer. This adds two files next to the game and changes none of the game's own." />
+
+                <CheckBox IsEnabled="{Binding CanChangeShim}" IsChecked="{Binding ModernGraphicsEnabled}"
+                          Content="Windowed mode and extra resolutions" Margin="0,0,0,10" />
+
+                <TextBlock Text="Window size" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <ComboBox ItemsSource="{Binding Modes}"
+                          SelectedItem="{Binding SelectedMode}"
+                          HorizontalAlignment="Stretch" Margin="0,0,0,6">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel>
+                        <TextBlock Text="{Binding Text}" />
+                        <TextBlock Text="{Binding Note}" Foreground="Gray" FontSize="11" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+
+                <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"
+                           Text="Takes effect the next time the game starts. Fullscreen is left as the game made it — a fullscreen mode has to be a real display mode, and this does not change those." />
+
+                <TextBlock Text="{Binding ShimStatus}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="Gray" />
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+
+        <TextBlock Grid.Row="2" Text="{Binding SettingsStatus}" Margin="0,8,0,0"
+                   Foreground="Gray" TextWrapping="Wrap" />
+      </Grid>
+    </TabItem>
   </TabControl>
 </Window>

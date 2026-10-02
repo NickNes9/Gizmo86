@@ -19,8 +19,16 @@ public sealed record GameInstallLocation(string Root, string GameDirectory, bool
     public static GameInstallLocation FromRoot(string root)
     {
         var full = Path.GetFullPath(root);
-        var withExe = File.Exists(Path.Combine(full, ExecutableName));
-        var gameDirectory = withExe ? full : Path.Combine(full, "Game");
-        return new GameInstallLocation(full, gameDirectory, withExe && Directory.Exists(gameDirectory));
+        var gameDirectory = File.Exists(Path.Combine(full, ExecutableName))
+            ? full
+            : Path.Combine(full, "Game");
+
+        // Plausibility is about the folder we resolved *to*, not the one we were given.
+        // Checking the root instead reports "no game" for every normal install, because a
+        // normal install's root has no executable in it - the executable is one level down.
+        var plausible = File.Exists(Path.Combine(gameDirectory, ExecutableName))
+                        && Directory.Exists(gameDirectory);
+
+        return new GameInstallLocation(full, gameDirectory, plausible);
     }
 }
