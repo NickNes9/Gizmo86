@@ -148,11 +148,65 @@ control case had the game telling us exactly which key it wanted. The port reads
 input through DirectInput and its own `Kbhook.dll`, and a message-injected key
 does not arrive that way.
 
-**The remaining viable route for skip-intro is the same mechanism as § 3:**
-`binkw32.dll` is loaded from the game folder *by name*, so a `binkw32.dll`
-placed beside the EXE would be loaded instead, and could end playback
-immediately. That is a hypothesis with a proven loading mechanism, not a
-measured result — no command-line switch has been tested either.
+**The remaining candidates were a command-line switch (never tested) and a
+`binkw32.dll` beside the EXE to end playback — `binkw32.dll` *is* loaded from the
+game folder by name, so the mechanism in § 3 would apply to it.**
+
+**The `binkw32` idea is wrong, and § 5 is why. There is no video to skip.**
+Recorded so it is not proposed a third time.
+
+## 5. There are no video files in this PC install
+
+The intro is **engine-rendered**, not played from a file. Three independent
+measurements agree:
+
+| Measurement | Result |
+| --- | --- |
+| Video-like files on disk | **none** — no `.bik`, `.avi`, `.mpg`, `.wmv`, `.mov` anywhere in the install |
+| `movies.arc` | **0 bytes** |
+| `BIKF` / `BIWF` Bink container signatures | **none**, in the EXE or any archive |
+
+The single `BIKF` byte-sequence hit in `datasets.arc` is a **false positive**:
+its surrounding bytes are the ASCII run `IBBEFEEEEBFEEHFFBIKFLIH\JBFEE`, not a
+header. Do not re-derive it.
+
+Four cutscenes are defined for the platform — `start_screen`, `attract`,
+`eor_logo`, `atvi_logo` — and PS2/Wii ship them as 3-79 MB files. **PC disc 1
+ships none of them.** `index.ind` still lists all four with matching CRCs
+because that manifest describes the platform's *full* archive set rather than
+this disc, which is why the install boots despite the disagreement. Recorded in
+[formats/platforms.md](formats/platforms.md) § Movies, entry counts in
+[formats/index.md](formats/index.md).
+
+What the game plays instead is scripted engine content:
+
+- `scripts.arc` carries a trigger named literally **`play intro`**, alongside
+  `Prefetching Level:` and `Marker Tree Sound Source`.
+- The legal screen is a Quickdata page —
+  `c:\eor\projects\pitfall\qdata\legal\legalscreen.qdp`.
+- In-level cinematics are the same kind of thing: `m05_cinematic_gizmo_start`,
+  `b05_cinematic03_start_script`, `a53-cinematic_sounds_nicole`, and per-level
+  `a01-nicole movie`, `m01a-after-movie-player-pt-set.5`, `b62-movie bflies`.
+
+### What this changes
+
+- **A `binkw32.dll` shim is pointless.** It would break nothing (no Bink data
+  exists) and skip nothing (no video exists). `binkw32.dll` loads from the game
+  folder but has no media to decode.
+- **In-game cinematics are unaffected by any D3D shim.** They are
+  engine-rendered, so a resolution or windowed-mode change applies to them like
+  any other frame.
+- **Skipping the intro is now the hardest of the three goals, not the easiest.**
+  It is a scripted engine sequence, so the options are a launch switch, a hook,
+  or an edit to `scripts.arc` / `quickdat.arc` — and archive editing is gated by
+  `AGENTS.md` behind "archive writing, validation, and rollback", which the
+  read path does not satisfy.
+
+**Residual unknown:** the EXE is packed, so its unpacked in-memory image was not
+scanned. Bink data could in principle exist inside the decompressed engine and be
+invisible on disk. The behavioural evidence argues against it — the intro renders
+in the game's own 3D style with live geometry, not as a compressed video — but
+settling it needs a memory dump of the running process.
 
 ## Method
 

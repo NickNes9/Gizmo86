@@ -212,22 +212,40 @@ restored by removing its folder.
 
 ### Skip intro
 
-Requested as a third milestone-2 item. There is **no setting for it** — the
-game's registry key contains only `version`, `pad0`, `resolution`, `options`,
-`distance` and the `k0_*` / `gp0_*` bindings. The startup sequence is a legal
-screen, then roughly 90 seconds of intro video, then a title screen reading
-"Press [Esc] to Begin".
+Requested as a third milestone-2 item, and it is the **hardest** of the three.
 
-**Sending the key does not work**, and the control run makes that a finding
-rather than a guess: 13 synthetic `ESC` presses at that very title screen changed
-nothing, and `ESC` during the video did not skip it. The port reads input via
-DirectInput and its own `Kbhook.dll`, which a message-injected key does not reach.
+**There is no setting for it.** The game's registry key contains only `version`,
+`pad0`, `resolution`, `options`, `distance` and the `k0_*` / `gp0_*` bindings.
 
-The remaining candidate uses the mechanism above: `binkw32.dll` is loaded from the
-game folder *by name*, so a `binkw32.dll` beside the EXE would be loaded instead
-and could end playback at once. That is a hypothesis with a proven loading
-mechanism behind it, not a result — no command-line switch has been tested
-either. Measured in `docs/GAME-RUNTIME.md` § 4.
+**There is also no video to skip.** This install ships no video files at all:
+nothing with a video extension anywhere, `movies.arc` is **0 bytes**, and no Bink
+(`BIKF`/`BIWF`) signature exists in the EXE or any archive. The four platform
+cutscenes — `start_screen`, `attract`, `eor_logo`, `atvi_logo` — ship on PS2 and
+Wii but not on PC disc 1, while `index.ind` still lists all four because that
+manifest describes the platform's full archive set.
+
+So the intro is **engine-rendered and scripted**: `scripts.arc` holds a trigger
+named `play intro`, and the legal screen is the Quickdata page
+`qdata\legal\legalscreen.qdp`. In-level cinematics are the same kind of thing
+(`m05_cinematic_gizmo_start`, `a01-nicole movie`, `b62-movie bflies`), which has
+one useful consequence — **they are unaffected by any D3D shim**, so windowed mode
+and a resolution override apply to them like any other frame.
+
+That leaves three routes, none of them free:
+
+1. **A launch switch.** Never tested, and the obvious candidates are guesswork.
+2. **A hook** that jumps past the sequence — the same interception point as the
+   shim, so it could ride along with it.
+3. **An archive edit** to `scripts.arc` / `quickdat.arc`. This is the most
+   direct, and `AGENTS.md` explicitly gates it behind "archive writing,
+   validation, and rollback", which the read path does not satisfy. It is also
+   the only route that edits game data, which this project has been careful to
+   avoid.
+
+A `binkw32.dll` proxy was considered and **discarded**: `binkw32.dll` does load
+from the game folder by name, so it would be interceptable, but with no Bink data
+in the install it would break nothing and skip nothing. Recorded in
+`docs/GAME-RUNTIME.md` § 5 so it is not proposed again.
 
 Also unanswered and recorded rather than guessed: what `distance` means, and what
 `k0_*` / `gp0_*` encode. Both are decodable by the same flip-and-observe method if
