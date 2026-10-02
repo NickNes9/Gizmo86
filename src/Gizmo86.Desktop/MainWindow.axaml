@@ -4,7 +4,7 @@
         xmlns:vmv="using:Gizmo86.Desktop.ViewModels"
         xmlns:ctl="using:Gizmo86.Desktop.Controls"
         x:Class="Gizmo86.Desktop.MainWindow"
-        Width="1100" Height="700" MinWidth="700" MinHeight="450"
+        Width="1160" Height="700" MinWidth="1040" MinHeight="450"
         Title="Gizmo 86">
   <!-- The card's size, written once. The card binds both of its numbers from here and so does the
        band that holds the cards, and MainWindow.axaml.cs reads the same two keys for the column
@@ -105,11 +105,18 @@
                      ItemsSource="{Binding Entries}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="2">
+                  <!-- The archive column is collapsed on every row that is not a whole-install search
+                       result, so browsing one archive does not repeat its name down 1,703 rows, while a
+                       search result - which can come from any of sixteen archives - says which one it
+                       came from. An Auto column takes a collapsed child's zero desired width, so the
+                       column closes rather than leaving a gap. -->
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="2">
                     <TextBlock Grid.Column="0" Text="{Binding Name}" MinWidth="180" />
-                    <TextBlock Grid.Column="1" Text="{Binding FormatText}" Margin="12,0,0,0" Foreground="Gray" />
-                    <TextBlock Grid.Column="2" Text="{Binding SizeText}" Margin="12,0,0,0" />
-                    <TextBlock Grid.Column="3" Text="{Binding OffsetText}" Margin="12,0,0,0" Foreground="DimGray" />
+                    <TextBlock Grid.Column="1" Text="{Binding ArchiveText}" Margin="12,0,0,0" Foreground="#7FA8C9"
+                               IsVisible="{Binding IsGlobalResult}" />
+                    <TextBlock Grid.Column="2" Text="{Binding FormatText}" Margin="12,0,0,0" Foreground="Gray" />
+                    <TextBlock Grid.Column="3" Text="{Binding SizeText}" Margin="12,0,0,0" />
+                    <TextBlock Grid.Column="4" Text="{Binding OffsetText}" Margin="12,0,0,0" Foreground="DimGray" />
                   </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
@@ -189,8 +196,28 @@
           <GridSplitter Grid.Column="3" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                         Background="#333333" ResizeDirection="Columns" ShowsPreview="False" />
 
-          <Border Grid.Column="4" BorderBrush="Gray" BorderThickness="1,1,0,0" Margin="8,0,0,0" Padding="8">
-            <TabControl>
+          <!-- MinWidth is the inspector's floor, and it is why the tab strip cannot be made to wrap by
+               dragging this pane narrower: the strip needs 341 logical pixels and this Border carries
+               its 8px margin and 16px padding on top, so below 368 the Grid would have to squeeze it
+               and the wrapping panel would break the headers onto extra rows. The window's own
+               MinWidth of 1040 is set to match - measured, the strip first fits at about 1050 - so
+               neither resizing nor a splitter drag can reach a wrapped strip. -->
+          <Border Grid.Column="4" BorderBrush="Gray" BorderThickness="1,1,0,0" Margin="8,0,0,0" Padding="8" MinWidth="368">
+            <TabControl x:Name="InspectorTabs">
+              <!-- The default tab panel is a wrapping one, so four headers that do not fit in the
+                   inspector column put "Text" on a second row and grow the strip downwards. The
+                   panel cannot be replaced: Avalonia's TabControl casts the result of its
+                 ItemsPanelTemplate to its own TabItemPanel, and substituting a ScrollViewer throws
+                   InvalidCastException out of OnApplyTemplate and the window never appears. So the
+                   width the strip needs is reduced here instead - the padding is what made these
+                   headers need 354 logical pixels against 351 available - and the window's default
+                   width is raised so there is real headroom rather than a few pixels. Measured after
+                   the change: see docs/DESKTOP-ACCEPTANCE.md. -->
+              <TabControl.Styles>
+                <Style Selector="TabItem">
+                  <Setter Property="Padding" Value="10,5,10,5" />
+                </Style>
+              </TabControl.Styles>
               <TabItem Header="Preview">
                 <Grid RowDefinitions="Auto,*,Auto">
                   <TextBlock Grid.Row="0" Text="{Binding Preview.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
