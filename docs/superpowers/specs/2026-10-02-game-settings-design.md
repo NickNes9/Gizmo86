@@ -177,20 +177,57 @@ if a future game version renumbers its bits, it fails.
 
 ## Milestone 2, not part of this design
 
-Two things milestone 1 provably cannot deliver, both of which need a
-**presentation wrapper** — launching the game and controlling its window:
+Three things milestone 1 cannot deliver, none of them reachable through the
+settings key. The blocking constraint was measured, not assumed.
 
-1. **Windowed mode.** Not in the settings (proven above).
-2. **Custom resolutions.** The table is fixed at five (proven above).
+### The EXE is packed, so there is nothing to patch
 
-An encouraging sign, offered as a hypothesis and not a promise: the game already
-presents in a **1600x1200 window at (0,0)** on a 3200x2000 panel rather than
-covering the screen, so a wrapper may only need to resize a window rather than
-break out of an exclusive fullscreen mode. That is the first thing to test.
+`Game\PITFALL The Lost Expedition.exe` has two sections, a `.text` entropy of
+**7.943 of 8.0**, and an import table containing **`kernel32.dll` and nothing
+else**. It is a compressed container that unpacks itself at load. So rebuilding
+is impossible (no source was ever released) and patching means dumping the
+unpacked engine, editing the dump and re-injecting — version-specific per build.
+Full evidence in `docs/GAME-RUNTIME.md` § 1.
 
-The plugin route (Gizmod's ABI, `WindowedMode.asi`) is the alternative and is not
-excluded — but it needs a loader and a licence, and neither has been located. See
-`docs/EXTERNAL-REFERENCES.md`.
+### What does work: an app-local DLL
+
+The packed engine resolves `d3d9.dll` by plain name, so the ordinary search order
+applies and **a DLL placed beside the executable is the one that loads.** Measured
+on a disposable copy: the baseline resolves `d3d9.dll` from `SYSTEM32`; with an
+export-less stub beside the EXE the loaded path becomes the game folder and the
+game fails with "Entry Point Not Found" — which is the proof, since the only
+thing wrong with the stub is that it exports no `Direct3DCreate9`.
+
+That makes these reachable, none of them touching the EXE, all reverted by
+deleting a file:
+
+| Goal | Mechanism | Notes |
+| --- | --- | --- |
+| Windowed mode | `D3D9On12` as `d3d9.dll` | Microsoft's own D3D9→D3D12 layer; their engineer documents app-local use as meaning windowed mode |
+| Custom resolutions | `dxwrapper` with `ForceDirect3D9On12` | 9on12 alone **cannot** do this — it translates calls, it does not change the five modes the engine believes in |
+
+`dxwrapper` is GPLv2. It ships as an optional external component with its
+licence, never linked into this repository's binaries, and the install is
+restored by removing its folder.
+
+### Skip intro
+
+Requested as a third milestone-2 item. There is **no setting for it** — the
+game's registry key contains only `version`, `pad0`, `resolution`, `options`,
+`distance` and the `k0_*` / `gp0_*` bindings. The startup sequence is a legal
+screen, then roughly 90 seconds of intro video, then a title screen reading
+"Press [Esc] to Begin".
+
+**Sending the key does not work**, and the control run makes that a finding
+rather than a guess: 13 synthetic `ESC` presses at that very title screen changed
+nothing, and `ESC` during the video did not skip it. The port reads input via
+DirectInput and its own `Kbhook.dll`, which a message-injected key does not reach.
+
+The remaining candidate uses the mechanism above: `binkw32.dll` is loaded from the
+game folder *by name*, so a `binkw32.dll` beside the EXE would be loaded instead
+and could end playback at once. That is a hypothesis with a proven loading
+mechanism behind it, not a result — no command-line switch has been tested
+either. Measured in `docs/GAME-RUNTIME.md` § 4.
 
 Also unanswered and recorded rather than guessed: what `distance` means, and what
 `k0_*` / `gp0_*` encode. Both are decodable by the same flip-and-observe method if
@@ -200,7 +237,12 @@ they are ever wanted.
 
 - Registry read and written read-only by this repository; the game's own utility
   was driven as the oracle, and the key was restored and hash-verified after every
-  change. Final state byte-identical to baseline.
+  change. Final state byte-identical to baseline
+  (`D04038308AF91052…C94370`).
 - Screenshots and probe logs: `C:\Users\Nick\AppData\Local\Temp\opencode\probe\`
   (`gamesettings`, `bitspike`, `bitspike2`, `spike2`, `control`) — uncommitted.
-- The game was launched once, read-only, and killed. No game file was modified.
+- Milestone-2 runtime probing ran on a disposable `robocopy` copy under
+  `%LOCALAPPDATA%\Temp\opencode\tle-probe`, never the install. Afterwards the
+  registry export hashed identically and a full recursive SHA-256 over all 2,164
+  installed files found 0 differing, 0 extra and 0 missing. See
+  `docs/GAME-RUNTIME.md` § Safety.
