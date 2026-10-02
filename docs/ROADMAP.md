@@ -25,7 +25,7 @@ Scope: fix audit findings 3/4/5, expose existing export features, clean and veri
 - [x] Focused regression tests and cleanup of affected compiler/analyzer warnings.
 - [x] Reconcile documentation and preserve earlier format requirements as historical reference.
 - [x] Before/after report recorded in [STAGE1-REPORT.md](STAGE1-REPORT.md); CLI-first checks documented in [TESTING.md](TESTING.md).
-- [ ] Final interactive search/texture-preview acceptance. Native export folder-picker completion remains unverified.
+- [ ] Final interactive search/texture-preview acceptance. **Partly closed 2026-10-02**: texture-preview acceptance and the *game* folder picker are verified, and the search box was fixed to filter the whole install (67 matches across 8 archives for `quickclaw`, with nothing open). Still open: the **export destination** picker is a different dialog that has never been confirmed end to end. See [DESKTOP-ACCEPTANCE.md](DESKTOP-ACCEPTANCE.md).
 
 Gate: clean build; full suite passes; packaged Windows EXE opens and reads the installed data; search/inspection/texture preview visibly work; export and preservation checks pass without modifying the game. Stop here after the gate.
 
@@ -39,7 +39,7 @@ Coverage: 16 ARC containers, 16,322 entries, four standalone image files. The 2,
 - [x] Add complete raw export, global search and honest per-family coverage/unknown status.
 - [x] Make the desktop browser filesystem-first: one ordinary folder/file tree, with ARC contents opened in place and loose files inspected in the same pane.
 
-Gate passed: 2,164 physical files and 16,322 ARC entries accounted for; 18,486 raw payloads verified. Nested ARC fixtures pass; opaque proprietary bundles remain intact and unresolved. See [STAGE2-REPORT.md](STAGE2-REPORT.md). Desktop visual acceptance remains unverified. The unified browser currently provides raw/text/hex inspection for loose files; decoded media previews remain in Stage 3. Stopped here.
+Gate passed: 2,164 physical files and 16,322 ARC entries accounted for; 18,486 raw payloads verified. Nested ARC fixtures pass; opaque proprietary bundles remain intact and unresolved. See [STAGE2-REPORT.md](STAGE2-REPORT.md). The unified browser's raw/text/hex inspection and the **All install files** window were visually accepted on 2026-10-02 — the inventory window settles at `18,486/18,486 items • 2,164 physical files`, matching this stage's figures: [DESKTOP-ACCEPTANCE.md](DESKTOP-ACCEPTANCE.md). Decoded media previews remain in Stage 3. Stopped here.
 
 ## V1 Stage 3 — Images, audio and video — awaiting approval
 

@@ -68,12 +68,73 @@ The roadmap now prioritizes complete reading/preview/export in V1. Modding and m
 | Movies discrepancy (index lists 4, `movies.arc` is 0 bytes) | `docs/formats/index.md` (§ The Movies discrepancy is real) | settled |
 | V1 read-side / V2 mod roadmap and tickets | `docs/ROADMAP.md` | current |
 | Probe harness and evidence (boot behaviour, launch screenshots) | `C:\Users\Nick\AppData\Local\Temp\opencode\probe\` (uncommitted), summarized in `docs/formats/index.md` | empirical |
+| **The installed game is *Pitfall: The Lost Expedition*, not *Pitfall* (1986/1998)** — settled by `README.md:3-5`, `docs/formats/txfl.md:3-4`, the asset names (`quickclaw_body`, `harry_run_01`, `native_athlete_torso`) and the install path. This is why every community source for PTLE is a candidate source for *our* bytes. | `README.md`, `docs/formats/txfl.md` | settled 2026-10-02 |
+| **Level display names live in `quickdat.arc` → `Levels`, as UTF-16LE** — 75 strings in 31,324 bytes; the tracker's 37 curated map names are a reworded subset (27 verbatim), and the game's list carries levels no tracker lists. Also in `quickdat\ui`, `bootstrap` (UTF-16) and `global` (ASCII). **`levels.arc`'s own entry names are 2–4 char codes** (`a01`, `s19`, `gym`) plus 27 `0-<developer>` names — **0 of 37 display names appear in `levels.arc`**. | `docs/EXTERNAL-REFERENCES.md` (§1) | measured 2026-10-02; 75-vs-90 gap open |
+| `PC\quickdat\files.list` is a 72-name semantic index of game subsystems (`havokbridgedata`, `mapdata`, `eventqdata`, ~33 `B*` creature prefabs) — free labelling vocabulary for Stage 5 | `docs/EXTERNAL-REFERENCES.md` (§1) | extracted, not yet used |
+| Helco's `TexConvert` decodes **13** texture formats, not our 4: `NintendoC4/C8/CMPR/CMPRAlpha`, `SonyPalette4/8/RGBA32`, `TwoPalette4/8`. `TextureHeader.cs` matches our TXFL spec field for field, and describes the 3 bytes we call "reserved" as a field its author *could not place*. | `docs/formats/txfl.md`, `docs/EXTERNAL-REFERENCES.md` (§3) | reference read; not tested |
+| Helco ships `pit-model.bt` and `pit-character.bt` — 010 Editor templates for the model and skeleton formats, aimed squarely at Stage 4/5. Every field is annotated as a guess, and it is **one author, so it is not independent confirmation** of the `q/` importers. | `docs/EXTERNAL-REFERENCES.md` (§3) | hypothesis only; unvalidated |
+| **A Gizmod plugin ABI exists for this PC build**: `.asi` plugins exporting `gizmodInstance` + `pluginInstance`. `Randomizer.asi` is headless file-I/O + shuffle, `CheatLab.asi` an in-game Win32 overlay, `WindowedMode.asi` a windowed-mode patch. Two different 108,544-byte Randomizer builds exist. **No loader was found in the install or the collection, and there is no source or licence.** | `docs/EXTERNAL-REFERENCES.md` (§4) | ABI symbols measured 2026-10-02; loader existence open |
+| **`Game\KBhook.dll` (2,560 B) exports `MyKeyboardProc`/`SetCurrentHook` and imports `CallNextHookEx`+`GetAsyncKeyState` but *not* `SetWindowsHookEx`** — so the EXE installs the hook and the DLL is the callback. The port already calls into a separate DLL. Relevant to the deferred modern-settings milestone. | `docs/EXTERNAL-REFERENCES.md` (§4) | measured 2026-10-02 |
+| **The install ships its own Bink decoder** (`Game\binkw32.dll`, 377,856 B, full BinkSDK exports incl. `BinkOpen`/`BinkDoFrame`/`BinkCopyToBuffer`), and a different 73,216-byte build sits in `_PROGRAMS\Gizmod`. A possible Stage 3 movie path — **not** a plan, and licence review gates any bundling. | `docs/formats/external-media.md`, `docs/EXTERNAL-REFERENCES.md` (§5) | observed, never called |
+| Four external sources (two Archipelago packs, `Avasam/ptle-tools`, `_PROGRAMS\Gizmod`) reviewed with provenance and explicitly marked research-only; what each gives, what it does not, and the six open questions they create | `docs/EXTERNAL-REFERENCES.md` | recorded 2026-10-02 |
+| **Desktop visual acceptance, re-run 2026-10-02 against the published EXE**: texture preview genuinely draws (`textures.arc` → `1,703 / 1,703`, `kh_healingfont_frosty` 256x256 Dxt1), thumbnails grid populates with checkerboard alpha, Metadata/Hex/Text panes work, the inventory window settles at `18,486/18,486 items • 2,164 physical files`, and the **native game-folder picker completes end to end** (`#32770` "Choose a folder to browse"). Plus three defects: the inspector tabs **wrap at the default window size**, `TreeViewItem` exposes no `ExpandCollapsePattern`, and virtualized tree-row UIA rects are wrong. | `docs/DESKTOP-ACCEPTANCE.md` | verified 2026-10-02; the search box and the **export** destination picker remain untested |
 
 ## Known gaps in our own tooling
 
 Facts about this repository's behaviour that are settled but not yet fixed, so a
 future session does not re-derive them or trust a wrong answer. Fixing any of
 these is a roadmap ticket, not a research question.
+
+- **The desktop's UI-automation surface cannot address the file tree, and two
+  false findings came from believing it could.** Measured 2026-10-02:
+  `TreeViewItem` supports **Scroll, SelectionItem and ScrollItem only — no
+  `ExpandCollapsePattern`** — so the tree cannot be expanded by keyboard or
+  assistive technology, only by clicking the chevron. Worse for automation, an
+  **off-screen virtualized row's `BoundingRectangle` describes the whole scroll
+  content**, not the row: `textures.arc` reported `35,391 777x2220` inside a
+  `777x1464` viewport, and the `TreeView`'s `ScrollPattern` reports
+  `VerticalScrollPercent = -1`, so it cannot be scrolled by script either. A click
+  computed from such a rect **silently lands on a different row** — one run
+  "selected textures.arc" and actually selected `fade.arc`, then produced a
+  plausible-looking screenshot of the wrong file. **`SelectionItem.IsSelected` and
+  the row's own label text are reliable; `BoundingRectangle` is not.** Drive the
+  tree with `VK_DOWN` plus a per-step selection assertion, or address only
+  genuinely visible rows by pixel position and assert the size label after.
+
+- **A desktop harness must set `PER_MONITOR_AWARE_V2` before any UI work, force
+  the window `HWND_TOPMOST`, and log to a file rather than stdout.** All three are
+  load-bearing, and each one produced a retracted false finding on 2026-10-02.
+  Without DPI awareness every Win32 metric is virtualised and every screenshot is
+  the whole 3200x2000 desktop downscaled to 1829x1143 — on this machine
+  (`GetDpiForWindow` = 168, 1.75x) that made the layout look 1.75x too large and
+  put the tab strip off-screen, when the real measurement is a
+  layout/client ratio of **exactly 1.0000 x 1.0000**. Plain
+  `SetForegroundWindow` also loses a race with the host UI reclaiming foreground
+  as output streams, and **`PrintWindow` returns a blank bitmap** for this
+  Avalonia/Skia window, so a real screen grab of a TOPMOST window is the only
+  trustworthy capture. And a screenshot crop taken too shallow *created* a
+  "clipped status line" that does not exist. The full method note, including two
+  `Add-Type`/PowerShell traps (`$pid` is read-only; embedded C# has no `-f`
+  operator), is in [DESKTOP-ACCEPTANCE.md](DESKTOP-ACCEPTANCE.md) § Harness
+  facts.
+
+- **`TabControl`'s header panel cannot be replaced, and the obvious fix kills the window.**
+  Setting `TabControl.ItemsPanel` to a `ScrollViewer` so a tab strip can scroll instead of
+  wrap throws `InvalidCastException` out of `OnApplyTemplate` — the process stays alive with
+  **no window ever appearing**, which reads as a silent hang rather than a crash. Avalonia
+  casts the result of its `ItemsPanelTemplate` to its own `TabItemPanel`. Measured 2026-10-02
+  while fixing the wrapping inspector tabs; a tab strip that does not fit has to be fixed by
+  making it fit, not by replacing the panel. Full before/after in
+  [DESKTOP-ACCEPTANCE.md](DESKTOP-ACCEPTANCE.md).
+
+- **A whole-install search cannot match probed format text without probing everything.**
+  The search box searches every entry in every archive plus every loose file, and does it
+  from data `Discover` already parsed. Format text is the one thing it will not match,
+  because a format is only known after reading a payload's leading bytes — 16,322 of them on
+  the installed game, per keystroke. So `quickclaw` finds 67 entries across 8 archives and
+  `Dxt3` finds nothing globally, while both still filter correctly inside one archive, which
+  is the no-search-text path. Pinned by `AWholeInstallSearchDoesNotMatchProbedFormatText` so
+  the limit cannot be forgotten.
 
 - **`Gizmo86.Core` carries no imaging package at all.** The decode-only
   `StbImageSharp` 2.30.16 was **removed on 2026-09-30**, together with the

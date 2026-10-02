@@ -1,0 +1,336 @@
+# External references and the mod-tooling folder — recorded 2026-10-02
+
+**Status: research only. Nothing here is a roadmap item, and nothing was built,
+installed or executed.** No game file was modified; the installed game was read
+only, and no third-party binary was run. This document exists so a future
+session does not re-derive these facts, and so the four sources are not mistaken
+for what they are not.
+
+Read with [RESEARCH.md](RESEARCH.md) (the index of where each topic lives) and
+[ROADMAP.md](ROADMAP.md) (the stage order this report deliberately does not
+touch).
+
+## Provenance
+
+Everything below was obtained on 2026-10-02 by:
+
+- reading this repository's own docs (`README.md`, `docs/formats/*.md`,
+  `docs/ROADMAP.md`) to establish which game is actually installed;
+- fetching the three public GitHub repositories through the GitHub REST API
+  (`/repos/...`, `/repos/.../git/trees/main?recursive=1`,
+  `raw.githubusercontent.com`) — read-only, no clone, nothing executed;
+- a read-only filesystem inspection of
+  `C:\Users\Nick\Downloads\Sort\PITFALL\_PROGRAMS\Gizmod` (4 files) using
+  `[System.IO.File]::ReadAllBytes`, SHA-256 via `Get-FileHash`, and a
+  hand-written PE import/export-table parser (PE32, `optmagic` 0x010B,
+  `machine` 0x014C = i386 for all four);
+- a read-only listing of `D:\Games\Pitfall - TLE`, byte scans of
+  `Game\data\levels.arc`, and string scans of the collection's
+  `PC\quickdat` and `PC\datasets` trees.
+
+## The single most important correction: this is the right game
+
+The game this repository targets is **Pitfall: The Lost Expedition** (the Aspyr
+PC edition), not *Pitfall* (1986/1998). `README.md:3-5` and
+`docs/formats/txfl.md:3-4` both already say so, and the asset names settle it
+independently: `quickclaw_body`, `harry_run_01`, `book_overlay_null`,
+`native_athlete_torso`, and 27 of the 37 level names checked below appear in this
+game's own data. The install path is `D:\Games\Pitfall - TLE`.
+
+This matters because it means **all four sources below target the same game this
+repository is decoding**, not a sibling title in the same franchise. A format
+note from any of them is a candidate fact about our own bytes. That is a very
+different status from "a similar game by the same studio", and it is the reason
+this report is worth having.
+
+## 1. `blupeecounter/pitfall-tracker` — an Archipelago item-tracker pack
+
+A [PopTracker](https://github.com/black-sliver/PopTracker) pack for the PTLE
+randomizer, ~110 files, overwhelmingly PNG assets. All four top-level groups are
+data, not code: `items/items.jsonc` (5.4 KB), `locations/locations.jsonc`
+(96 KB), `maps/maps.jsonc` (5.5 KB), `layouts/*.jsonc`, plus `manifest.json`,
+`locations/Tab_Change.lua` and ~10 small Lua scripts under `scripts/`.
+
+**What it gives us.** `maps/maps.jsonc` is a curated list of **37 human-readable
+level names**, and `locations.jsonc` associates gameplay locations with them. That
+is a candidate labelling source for the 90 entries of `levels.arc`.
+
+**What it does not give us, and the trap.** Those 37 names are the *game's display
+names*, not archive entry names. Verified: **0 of 37** appear anywhere in
+`Game\data\levels.arc`, even after normalising away spaces and punctuation. The
+entry names there are 2–4 character codes — `a01`, `b01`, `s19`, `gym`,
+`save_a3` (`PC\levels\files.list`, 598 bytes, 90 names) — and 27 of them are
+developer names (`0-jason`, `0-sneath`, `0-kreitler`, `0-stanbeasts`, …).
+
+**The authority is `quickdat.arc`, and it disagrees with the tracker.** The display
+names live in the game's own data as **UTF-16LE** strings. Scanning all 340 files
+of the collection's `PC\quickdat` + `PC\datasets` trees for ten of the tracker's
+names:
+
+| File | Encoding | Names found |
+| --- | --- | --- |
+| `quickdat/Levels` | UTF-16LE (plus some ASCII copies) | 6 of 10 |
+| `quickdat/ui` | UTF-16LE | 6 of 10 |
+| `quickdat/bootstrap` | UTF-16LE | 6 of 10 |
+| `quickdat/global` | ASCII | 4 of 10 |
+
+`quickdat\Levels` is **31,324 bytes** and yields **75** distinct UTF-16 strings.
+Of the tracker's 37 names, **27 appear verbatim**; the other 10 differ only in
+article/preposition/wording — and one differs by a typo in the *game's* data:
+
+| Tracker name | `quickdat\Levels` string |
+| --- | --- |
+| `Altar of Huitiaca` | `Altar of Huitaca` (game's own spelling) |
+| `Great Tree` | `The Great Tree` |
+| `Statues of Ayar` | `Statues of the Ayar` |
+| `Spinas Lair` | `Spinja Lair` |
+| `Valley of Spirits` | `Valley of the Spirits` |
+| `Teleporters` | `Teleport Room` |
+| `Mama Oullo`, `Bittenbinders Camp`, `Fire Bombed Towers`, `St Claires` | no match at all |
+
+And the game carries **levels the tracker omits**, including `Chameleon Temple`,
+`Ruins of El Dorado`, `The Spruce Moose`, `Gates of El Dorado`,
+`Ancient El Dorado`, `Monkey Temple`, `Flooded Cave`, `Scorpion Temple`,
+`Mysterious Temple`, `The Altar of Ages`, `Raft Bowling`, `Ice Race`,
+`Tuco Shoot`, `Penguin Temple`, `Cold Cave`, `Ekkeko Ice Cavern`,
+`Ladder of Miles`.
+
+**Conclusion to carry forward:** 75 game level names vs. the tracker's 37. Treat
+`quickdat.arc` → `Levels` as the source of record and the tracker as a derived,
+partly-reworded subset. Never quote the tracker as a level count.
+
+**A useful by-product.** `PC\quickdat\files.list` (72 names) is a ready-made
+semantic index of the game's subsystems — `Levels`, `harryparticledata`,
+`havokbridgedata`, `mapdata`, `bookmapconnections`, `bookdata`, `bookbestiary`,
+`bookjournal`, `cinematicsdata`, `eventqdata`, `savegametext`, `waterdata`,
+`animatedplants`, `breakables`, `projectiles`, `animplatformdata`, `rumble`,
+`bootstrapui`, `ui`, `credits`, `legalscreen`, `harrysave`, `belectriceel`,
+`hogansalley`, `shaman`, `explorer`, `miscloddata`, and ~33 `B*` entries that are
+creature prefabs (`Bats`, `BPenguin`, `BSupai`, `BHowlerMonkey`,
+`BMegaMonkeyC`, `BPusca`, `BBushNinja`, …). That is a labelling vocabulary for the
+72 `quickdat` entries that Stage 5's "parse dataset sections" work will want, and
+it costs nothing to extract.
+
+## 2. `blupeecounter/PTLE-Manual-Archipelago` — an Archipelago *manual*
+
+Created 2026-09-29, Python, ~250 KB, no README on `main` (404). `__init__.py`
+29 KB, `ManualClient.py` 61 KB, `Rules.py` 28 KB, `DataValidation.py` 30 KB,
+`Helpers.py` 15 KB, `Options.py` 13 KB, plus `hooks/` (`World.py` 10 KB) and
+`data/*.json`.
+
+It is a *manual-only* randomizer: the player plays from a PDF manual, and the
+pack's job is to cross-check the manual against the game's rules.
+`DataValidation.py` is the interesting part — it is a **data validator** written
+for exactly the failure mode this repository keeps hitting (a name in one table
+that must agree with a name in another).
+
+**Value to us: pattern, not data.** It demonstrates a validated-data-pack shape
+(typed tables in `data/*.json`, a validator that refuses inconsistency, a
+client) that is a reasonable model for Stage 5/6 coverage claims and for the
+future `.TNT` recipe files. It contains **no format knowledge** about ARC, TXFL,
+GEB, DEE, SMO, models or levels. Its `hooks/World.py` is Archipelago's
+multiworld layer, unrelated to this game engine. Do not mine it for bytes.
+
+## 3. `Avasam/ptle-tools` — the community monorepo, and the best source here
+
+A monorepo of git submodules plus notes. Its own README is an index, so the value
+is in what it points at.
+
+**Already in our knowledge base.** Its `TexConvert` submodule is
+[Helco/Pitfall](https://github.com/Helco/Pitfall), and
+`docs/formats/txfl.md:36-41` already names it as the reference tool that produced
+our `quickclaw_body.dds`/`.png` and whose `ZOrder2DIndex` our `Morton` ports. Re-reading
+`Helco/Pitfall`'s `TextureHeader.cs` confirms our spec field for field — magic
+`0x4C465854` vs. `0x5458464C` for the byte-reversed GameCube `LFXT`, NUL-terminated
+name, `formatId`, `width`, `height`, `subFormat`, 3 skipped bytes, `flags`, `mipmaps`,
+4 skipped bytes — and adds two honest details we should borrow in tone:
+its comment reads *"not the correct layout but it is effective for our purposes"*,
+i.e. the 3-byte block is **not** a known reserved block, it is a field the author
+could not place. Our `txfl.md` calls the same bytes "reserved"; that is a mild
+overstatement of our knowledge, not a wrong codec.
+
+**New and valuable — the cross-platform texture matrix.** Helco's
+`TexConvert/Formats/` decodes **13** texture formats, not our four:
+
+| Group | Formats |
+| --- | --- |
+| Ours (PC) | `DXT1`, `DXT3`, `BytePalette`, `RGBA32` |
+| GameCube/Wii | `NintendoC4`, `NintendoC8`, `NintendoCMPR`, `NintendoCMPRAlpha` |
+| PS2 | `SonyPalette4`, `SonyPalette8`, `SonyRGBA32` |
+| Also | `TwoPalette4`, `TwoPalette8` |
+
+That is the answer to "what do the console copies add" — and the collection's
+`_PITFALL/_ISO` has GameCube, PS2 and Wii copies to test it against.
+`docs/formats/platforms.md` currently records only byte order per platform; a
+palette-format table would be a natural next entry, and it is a Stage 3/4
+cross-reference, not a Stage 3 blocker.
+
+**New and valuable — 010 Editor binary templates for the two formats we have open
+questions about.** `pit-model.bt` (1,884 bytes) and `pit-character.bt` (552 bytes)
+are reverse-engineered structure templates with honest inline comments:
+
+- `pit-model.bt`: `byte zero[6]; string name; byte zero; float floatOne;
+  int subModelCount;` then sub-models of *variants*, each carrying
+  `uint vertexFlags` whose bits gate the vertex attributes — bit 2 → `Vec2f uv[vertexCount]`,
+  bit 4 and bit 8 → two `uint` per-vertex attribute arrays, bit 0x20 → `ushort indices[indexCount]`
+  — and a trailing `byte materialType` (*"just a guess that this is material related"*).
+  Positions are `Vec4f` per vertex.
+- `pit-character.bt`: a `Bone` tree — `parent`, `childCount`, `children[]`,
+  `pos[3]`, `rot[4]`, then two 4x4 matrices and a `string name` — under a
+  `boneCount`.
+
+This is directly aimed at our two largest open questions (Stage 4 "prove mesh
+boundaries, positions, normals, UVs, topology, transforms and material records";
+Stage 5 "decode native skeletons, weights, bind poses"). **It is a hypothesis
+source, not evidence.** Two specific cautions, both of which our own
+`COLLECTION-RESEARCH.md` has already learned the hard way about the `q/`
+importers:
+
+1. Every field is annotated with a guess (*"just a guess"*, *"bits are
+   distributed too regularly to have meaningful data"*, *"no model in models.arc
+   that has that one set"*, *"no bone count"*). These are observations that
+   happened to parse, not a specification.
+2. It has **no independent verification** — it is one author's template. Our
+   `COLLECTION-RESEARCH.md:13` already records the analogous failure
+   (`working_v6.py` and `Pitfall Import Model.py` are 0.9914-similar
+   near-duplicates, so their agreement was not independence). **Do not treat the
+   template's field set as a second confirming source.** Validate against our own
+   `models.arc` bytes, on the 8-char-truncated entry names our `arc.md` documents.
+
+Also in the monorepo: `PitfallARCTool` (UltiNaruto — same tool already in our
+collection as `_PROGRAMS/PitfallARCTool_v1.0`), `DolphinTextureExtraction-tool`
+(Venomalia), `Dolphin Memory Watches (DMW)` / Gecko codes, and
+`Various technical notes/world_infos.json` + `transition_infos.json` (43 KB of
+level/transition structure, likely another derived view like the tracker's).
+
+**One methodological note worth stealing.** `PTLE-Supai-Restored` is a texture
+mod whose README says *"The body had to be vertically flipped. The head required
+manual adjustments to align the texture elements."* That is the same class of
+evidence as our `arc.md` top-down BMP finding — a shipped-looking image that
+renders inverted, so someone flips it. It is a **different game build and a
+different platform texture**, so it is an analogy, **not** corroboration. It is
+worth one line in `arc.md` because it independently shows that "vertically
+flipped character texture" is a recurring, non-obvious failure mode in this
+series, and therefore that our still-open greyscale Targa row order
+(`RESEARCH.md` open question 6) is a reasonable thing to still expect.
+
+## 4. `_PROGRAMS/Gizmod` — the finding that changes the V2 picture
+
+Four files, no installer, no source, no README. Read-only PE inspection:
+
+| File | Size | SHA-256 (first 16) | Exports |
+| --- | ---: | --- | --- |
+| `Randomizer.asi` | 108,544 | `E2B4F6D19706A29F` | `gizmodInstance`, `pluginInstance` |
+| `CheatLab.asi` | 35,328 | `48A63D7627C5F585` | `gizmodInstance`, `pluginInstance` |
+| `WindowedMode.asi` | 13,824 | `762ADE5C6CB4904F` | `gizmodInstance`, `pluginInstance` |
+| `binkw32.dll` | 73,216 | `D2510B4713167DB9` | 176 BinkSDK exports |
+
+**A Gizmod plugin ABI exists, all three plugins implement it, and it is two
+exported symbols.** `.asi` is the classic `LoadLibrary`-able-plugin extension, and
+`gizmodInstance` + `pluginInstance` is the contract. The import tables say what
+each one is:
+
+- `Randomizer.asi` links **only** KERNEL32 and the CRT — no USER32, no DirectX, no
+  graphics. It imports `fopen/fread/fwrite/ftell/fseek`, `atoi`, `isspace`,
+  `strncmp`, and `rand/srand/qsort`. That is a headless plugin that reads and
+  writes files, parses text, and shuffles. It is the blupeecounter randomizer,
+  matching `pitfall-tracker`'s stated purpose.
+- `CheatLab.asi` imports `CreateWindowExA`, `AppendMenuA`, `CreateMenu`,
+  `SetTimer`, `GetAsyncKeyState`, `RegisterClassExA`, `EnumChildWindows`,
+  `CheckMenuItem`, `EnableMenuItem` — **an in-game Win32 overlay with a menu and
+  a hotkey timer**.
+- `WindowedMode.asi` imports only `IsWindowVisible` and `AdjustWindowRect` — a
+  small windowed-mode patch.
+
+**Two Randomizer builds exist.** `_PROGRAMS\Randomizer.asi`
+(`2107EF46318C62F0`) and `_PROGRAMS\Gizmod\Randomizer.asi`
+(`E2B4F6D19706A29F`) are **byte-different at identical size (108,544)** — two
+versions, not a duplicate. No source for either.
+
+**What this does and does not establish about modding.** It establishes that a
+**third party already ships working code-level mods for this exact PC build**, on
+disposable copies, without patching the executable — a `.asi` plugin plus a
+loader. `docs/ROADMAP.md` describes V2 modding purely in terms of `.TNT`
+("`.TNT` loader hardening, validated import/encoding, no-change ARC/index round
+trips…") and never mentions a code-mod path. That is a gap in the roadmap's
+framing, not a change to any gate.
+
+It does **not** establish that Gizmod still works with this install, that its ABI
+is stable or documented, or that we should adopt it. We have **no loader** (there
+is no `dinput8.dll`/`winmm.dll`/ASI-loader proxy anywhere in
+`D:\Games\Pitfall - TLE` — a full recursive scan for `*.asi`, `*.ini`, `*.cfg`,
+`*.txt` and the usual proxy-DLL names found only `ReadMe.txt`), no Gizmod source,
+and no licence. **The existence of a loader is an open question; the existence of
+the ABI's two symbols is measured.** Under `AGENTS.md`, "an asset type is
+replaceable" still requires a repeatable in-game check on a disposable copy — and
+this evidence is about *plugins*, not about archive writes, so it does not
+shortcut any gate.
+
+**The game already side-loads a module of its own accord.** `Game\KBhook.dll`
+(2,560 bytes, SHA-256 `DE680B99D7AF5CDDAF2B9`) exports `MyKeyboardProc` and
+`SetCurrentHook` and imports `CallNextHookEx` + `GetAsyncKeyState` from `USER32.dll`
+— nothing else, and notably **not** `SetWindowsHookEx`. Reading that shape: the
+DLL is the *hook procedure*, and the EXE installs it. So the port is already built
+to call into a separate DLL it does not contain the logic for. That is a real
+architectural fact about the PC build, and it is directly relevant to the
+deferred "Modern Windows game settings" milestone (input, window mode, hotkeys) —
+`WindowedMode.asi` is the same `AdjustWindowRect` idea, done as a plugin.
+
+## 5. The game ships its own Bink decoder
+
+`Game\binkw32.dll` is **377,856 bytes** — the install carries its own Bink, which
+matches `docs/formats/external-media.md`: all 68 `.dee` and six `.smo` files are
+`BIKi` Bink 1 with DCT audio, and the six `.smo` are real 640x480/512x448 movies.
+
+Its export table is the full BinkSDK, stdcall-decorated: `BinkOpen`, `BinkOpenWithOptions`,
+`BinkGetSummary`, `BinkGetTrackData`, `BinkDoFrame`, `BinkNextFrame`, `BinkGoto`,
+`BinkCopyToBuffer`, `BinkSetSoundTrack`, plus ~90 `_YUV_blit_*` / `_radmalloc`
+helpers. `_PROGRAMS\Gizmod\binkw32.dll` is a **different, smaller build**
+(73,216 bytes) of the same API.
+
+**The consequence for Stage 3.** `external-media.md:31` says the app "does not
+ship FFmpeg or implement Bink playback" and defers playback to Stage 3. It does
+not say a decoder is *unavailable* — the decoder is a DLL already sitting in the
+install, with a documented C entry point, callable in-process on Windows. That is
+a cheaper and more authoritative path to movie preview than writing or bundling a
+Bink decoder, and it costs one x86-only P/Invoke shim.
+
+Stated honestly, this is an **observation, not a plan**: it has not been called,
+the game and the Gizmod copy differ in size, calling into the game's own DLL
+raises the question of whether we may redistribute it at all (we may not ship
+game files, and `binkw32.dll` is a Microsoft component either way — the licence
+needs reading before anything is bundled), and Bink remains a proprietary format
+with its own decoder terms. **Licence review comes before any implementation**,
+exactly as the roadmap already requires for vgmstream. Recorded here so the option
+is not rediscovered from scratch.
+
+## What none of this changes
+
+- **No stage is unblocked and no gate moves.** Stage 3 is still awaiting approval;
+  V2 modding is still deferred.
+- **Nothing here makes any asset type replaceable.** Every item above is either a
+  third-party claim, a derived data view, or an unread binary. The
+  `AGENTS.md` threshold — encode/decode parity plus a repeatable in-game check on
+  a disposable copy — is untouched.
+- **No `.TNT` behaviour is validated**, and no archive-write claim is supported.
+- **The install stays read-only.** The only reason `Game\` was read at all is the
+  file inventory above.
+
+## Open questions this report creates
+
+1. Is there a Gizmod loader, and does it still work with this install? (No loader
+   found on disk; none in the collection; no source, no licence.)
+2. Does `quickdat.arc` → `Levels` account for all 90 `levels.arc` entries, or are
+   the 2–4 character codes mapped to display names somewhere else? 75 strings
+   against 90 entries is an unexplained gap.
+3. Do Helco's 13 texture formats decode the collection's GameCube/PS2/Wii copies,
+   and do the palette formats share the `BytePalette` tail-palette layout?
+4. Do `pit-model.bt`'s `vertexFlags` bits 2/4/8/0x20 hold against our
+   `models.arc` bytes — and can they be shown independent of the `q/` importers?
+5. Does `pit-character.bt`'s bone layout match the 268 entries of `characte.arc`
+   and the 1,518 of `animatio.arc`?
+6. Can `binkw32.dll` be called from .NET on Windows to decode a `.smo` to frames,
+   and what are the licence constraints on shipping any part of that path?
+
+None of these were attempted. Each is a research question for a future stage,
+recorded here so it is answered once rather than re-derived.
