@@ -417,6 +417,50 @@ display mode, needing mode enumeration plus a display change — and the one
 `DEVMODE` attempt in this repository already produced garbage. Fullscreen stays
 the game's own 1600x1200.
 
+## 10. `distance`, and input injection: two things tried and not established
+
+### `distance` has no established meaning
+
+`distance` is one of six values in the `Settings` key and the only one whose name
+suggests something the page could offer. It was probed the same way as the options
+bits — write the value, run the game, restore and hash-verify — at `0`, `50`, `100`
+and `200`.
+
+**Nothing was established.** The value is writable and the game reads it without
+objecting across that whole range; nothing visible changed. A first run at `0` appeared
+to kill the game at about 70 seconds, and that looked like a clean finding — "0 is
+rejected" — until it was re-run and **the game survived**. The death was not
+reproducible and is not attributable to `distance`. It is recorded here precisely
+because it is the kind of thing that gets written down as fact on the first
+observation.
+
+So `distance` stays "meaning not established" on the page. The name suggests view
+distance and that is a plausible reading of a 2004 engine, but a suggestive name is
+not a measurement, and the honest position is that nobody has yet observed anything
+it changes.
+
+### Reaching the main menu needs input, and injection has not been shown to work
+
+Both the skip-intro work and the outstanding UI-and-text check are blocked on the same
+thing: the game waits at a title screen reading **"Press [Esc] to Begin"**, and
+nothing has yet been shown to get past it automatically.
+
+| Method | Result |
+| --- | --- |
+| `SendKeys` via `SendInput` | 13 presses at the title screen changed nothing. Established as *this method failing*. |
+| `PostMessage` `WM_KEYDOWN`/`WM_KEYUP` | **Not established.** The harness's embedded C# failed to compile and `ErrorActionPreference` swallowed the error, so no result was produced. |
+
+That second row is the one to retry, and the retry must fail loudly: a harness that
+cannot compile is indistinguishable from one that measured "no effect", which is
+exactly how a false negative gets believed.
+
+A synthetic keypress is in any case the wrong shape for skip-intro. The intro is a
+scripted engine sequence, and the honest route to a fast boot is the `play intro`
+trigger in `scripts.arc` — which is the archive-edit path `AGENTS.md` gates behind
+archive writing, validation and rollback. The writer and `gizmo86 verify` now exist,
+so that gate is closer than it has ever been, but it is real work and it is not
+something to rush at the end of a session.
+
 ## Method
 
 Three traps, each of which produced a wrong intermediate conclusion:
