@@ -18,9 +18,36 @@ no trailing extension. What looks like an extension is usually part of the name:
 ```
 
 These are the fifth variant of a five-character thing, or an authoring prefix.
-Only 2 entries really are `.tga`, 1 is `.icn`, 2 are `.xbx`. So a browser that
-appends or displays a file extension would be inventing one. This is why
+Only 2 entries really are `.tga`, 1 is `.icn`, 2 are `.xbx`. A browser that
+read an extension off a name would therefore be inventing one, which is why
 [`AssetFormatDetector`](#classification) reports a kind.
+
+## Display extensions are not filenames
+
+The desktop browser *lists* an entry with a suffix, and that is not the thing the
+paragraph above warns about. The difference is which side of the arrow the
+suffix comes from: a suffix read **off a name** is invented, and nothing here
+does that. A suffix read **off the detected format** is a fact about the bytes,
+and it is only ever shown where that format genuinely has one.
+
+Measured over all 16,322 entries of the fifteen readable archives
+(`LiveAssetExtensionCensusTests`, 2026-10-02): the set of suffixes handed out is
+**exactly `{".txfl"}`**, applied to **1,702 of 1,703** textures. The one left
+alone is `a_aj_trench_edge.no_alpha`, whose stored name already ends
+dot-shaped — the suffix is appended only when the name has none, so nothing can
+read `a_aj_trench_edge.no_alpha.txfl`. The five entries that really do carry a
+suffix keep theirs.
+
+`.wav`, `.bmp`, `.png`, `.bik` and `.lfxt` are mapped in
+`AssetFormat.Extension` and none of them fires on this install, because the
+formats behind them are loose files that already have real names (`*.geb`,
+`*.dee`, `*.smo`) or the four bitmaps behind `*.arc` names. The census asserts
+the whole set rather than a total, so a recogniser appearing later fails the
+test instead of passing quietly.
+
+**Nothing writes the suffix to a file.** It is `CatalogEntryRow.DisplayName`,
+sitting beside the untouched `Name`: exports carry the game's own names
+verbatim and the thumbnail cache keys on the stored name.
 
 ## The categories are not file types
 

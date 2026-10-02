@@ -71,6 +71,27 @@ public sealed class CatalogEntryRow : INotifyPropertyChanged
     // file two entries under one key.
     public string Name => LoosePath is null ? Entry.EntryName : Path.GetFileName(LoosePath);
 
+    // What the browser lists: the stored name with the format's own extension appended, so a texture
+    // reads `quickclaw_body.txfl` rather than `quickclaw_body` and a list of 1,703 bare names can be
+    // scanned for the kind of thing it holds. Name stays untouched above it, because this is a
+    // display aid and not a rename - nothing writes this string to a file.
+    //
+    // Appended only when the stored name carries no extension of its own. That one rule keeps three
+    // awkward cases out: the game's own `brush.arc`, which is a bitmap wearing an archive name and
+    // would otherwise read `brush.arc.bmp`; a loose `aa2c667b.geb`, which would read
+    // `aa2c667b.geb.wav`; and `a_aj_trench_edge.no_alpha`, a texture whose name genuinely ends in
+    // something dot-shaped. And a format with no extension of its own appends nothing at all.
+    public string DisplayName
+    {
+        get
+        {
+            string extension = Format.Extension;
+            if (extension.Length == 0 || Path.GetExtension(Name).Length > 0)
+                return Name;
+            return Name + extension;
+        }
+    }
+
     public string SizeText => $"{Entry.PayloadSize:N0} B";
 
     public string OffsetText => $"0x{Entry.PayloadOffset:X}";

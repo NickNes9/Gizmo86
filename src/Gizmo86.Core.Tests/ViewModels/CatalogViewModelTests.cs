@@ -247,6 +247,43 @@ public sealed class CatalogViewModelTests : IDisposable
     }
 
     [Fact]
+    public void TheListedNameCarriesTheFormatsExtensionAndTheStoredNameDoesNot()
+    {
+        using var vm = new CatalogViewModel();
+        var texture = new CatalogEntryRow(
+            new AssetCatalogEntry("Textures", "textures.arc", "quickclaw_body", 0x6453, 43_726, 0x007EF2BA, 0),
+            new AssetFormat(AssetKind.Texture, "TXFL texture", "256x256"));
+        var script = new CatalogEntryRow(
+            new AssetCatalogEntry("Scripts", "scripts.arc", "m01a_ambi_sound", 0x40, 24, 0, 0),
+            new AssetFormat(AssetKind.Script, "Script or typed data", null));
+
+        // The whole point of the change: a list of 1,703 bare names can be scanned for what it holds.
+        Assert.Equal("quickclaw_body.txfl", texture.DisplayName);
+        // And the name every write path uses is untouched by it.
+        Assert.Equal("quickclaw_body", texture.Name);
+
+        // A family with no extension of its own gets nothing invented for it. Scripts, shaders,
+        // models and datasets are proprietary payloads loaded by table, not by suffix.
+        Assert.Equal(string.Empty, script.Format.Extension);
+        Assert.Equal("m01a_ambi_sound", script.DisplayName);
+    }
+
+    [Fact]
+    public void AnEntryWhoseNameAlreadyHasAnExtensionIsNotGivenASecond()
+    {
+        var format = new AssetFormat(AssetKind.Texture, "TXFL texture", null);
+        var brush = new CatalogEntryRow(
+            new AssetCatalogEntry("Images", "brush.arc", "brush.arc", 0, 12_342, 0, 0), format);
+        var dotShaped = new CatalogEntryRow(
+            new AssetCatalogEntry("Textures", "textures.arc", "a_aj_trench_edge.no_alpha", 0, 8, 0, 0), format);
+
+        // brush.arc is a bitmap wearing an archive name; `brush.arc.bmp` would be worse than useless.
+        Assert.Equal("brush.arc", brush.DisplayName);
+        // A texture whose name genuinely ends in something dot-shaped keeps it rather than doubling up.
+        Assert.Equal("a_aj_trench_edge.no_alpha", dotShaped.DisplayName);
+    }
+
+    [Fact]
     public async Task SearchHidingSelectedAssetClearsInspectionAndExportSelection()
     {
         using var vm = new CatalogViewModel();

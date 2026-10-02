@@ -111,7 +111,7 @@
                        came from. An Auto column takes a collapsed child's zero desired width, so the
                        column closes rather than leaving a gap. -->
                   <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="2">
-                    <TextBlock Grid.Column="0" Text="{Binding Name}" MinWidth="180" />
+                    <TextBlock Grid.Column="0" Text="{Binding DisplayName}" MinWidth="180" />
                     <TextBlock Grid.Column="1" Text="{Binding ArchiveText}" Margin="12,0,0,0" Foreground="#7FA8C9"
                                IsVisible="{Binding IsGlobalResult}" />
                     <TextBlock Grid.Column="2" Text="{Binding FormatText}" Margin="12,0,0,0" Foreground="Gray" />
@@ -181,8 +181,8 @@
                                            HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" />
                               </Panel>
                             </Border>
-                            <TextBlock Text="{Binding Name}" Margin="0,4,0,0" FontSize="11" TextTrimming="CharacterEllipsis"
-                                       ToolTip.Tip="{Binding Name}" />
+                            <TextBlock Text="{Binding DisplayName}" Margin="0,4,0,0" FontSize="11" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding DisplayName}" />
                           </StackPanel>
                         </Button>
                       </DataTemplate>

@@ -521,16 +521,30 @@ decoded. See [arc.md](arc.md) for the same asymmetry in the `fonts` tree.
 
 ## Entry names and the filesystem
 
-**These files carry no extension.** `TXFL` is a magic number, not a filename
-suffix: the loose tree holds `quickclaw_body`, `a_bt_pathdirt`,
+**These files carry no extension.** `TXFL` is a magic number, not a filename suffix:
+the loose tree holds `quickclaw_body`, `a_bt_pathdirt`,
 `c_dr_falling_star_reflection`, and not one of them ends in `.TXFL`. Do not add
 one, and do not infer the format from a name.
+
+**One exception, and it is display only.** The desktop browser *lists* an entry with the
+format's suffix appended — `quickclaw_body.txfl` — because 1,703 bare names cannot be scanned
+for what they hold, and the same stored name appears in several archives where it means
+different things: on this install `quickclaw_body` is a shader in `shaders.arc` and a texture
+in `textures.arc`, and the suffix is what tells them apart at a glance. It is a property of
+the row, `CatalogEntryRow.DisplayName`, and the stored `Name` it sits beside is untouched.
+**Nothing writes that string to a file**: exports carry the game's own names verbatim, the
+thumbnail cache keys on the stored name, and the rule above still holds for every byte this
+repository puts on disk. A live census pins what is actually handed out — see
+[assets.md](assets.md#display-extensions-are-not-filenames).
 
 Two names in that directory do contain a dot, and neither is an extension:
 `a_aj_trench_edge.no_alpha` is a texture whose *name* happens to end in
 `.no_alpha`, and `files.list` is the extractor's manifest. That is precisely why
 format detection is by the four magic bytes and never by the extension — a
-suffix-based reader would call both of them something they are not.
+suffix-based reader would call both of them something they are not. It is also why the
+display suffix is appended **only when the stored name has none**, so that texture keeps its
+bare name rather than reading `a_aj_trench_edge.no_alpha.txfl`; it is the one texture of
+1,703 that is left alone.
 
 **`.TNT` is a different thing entirely.** It is this application's own mod
 package extension (see `README.md` and the roadmap's package contract). It has
