@@ -7,7 +7,7 @@ carried over from a previous session without a measurement attached.
 The rule that made these findings safe: **the installed game was never written
 to.** Every run used a disposable copy, and both the registry and the install
 were proved unchanged afterwards. The verification is recorded in
-[§ Safety](#safety) because "we were careful" is not a check.
+[Â§ Safety](#safety) because "we were careful" is not a check.
 
 ---
 
@@ -18,7 +18,7 @@ were proved unchanged afterwards. The verification is recorded in
 | Evidence | Value | What it means |
 | --- | --- | --- |
 | PE sections | `.text` + `.rsrc` only | No separate import table section worth the name, no `.rdata`, no `.data` |
-| Import table | **`kernel32.dll` only** | No `d3d9`, no `user32`, no `gdi32` — a D3D9 game that imports none of them |
+| Import table | **`kernel32.dll` only** | No `d3d9`, no `user32`, no `gdi32` â€” a D3D9 game that imports none of them |
 | `.text` entropy | **7.943** of 8.0 | Indistinguishable from random data; compressed or encrypted |
 
 Three signals agree: the engine is a packed container that decompresses itself
@@ -31,11 +31,11 @@ into memory at load. **Consequences:**
   patching the dump, and re-injecting or re-packing. Every step is tied to one
   build.
 - **Do not read a low import count as "the game does not use Direct3D".** It
-  does — see § 2. The packer resolves its imports at run time.
+  does â€” see Â§ 2. The packer resolves its imports at run time.
 
 ## 2. What the process actually loads
 
-Enumerated from a **32-bit** host while the game ran (§ Method). 77 modules peak.
+Enumerated from a **32-bit** host while the game ran (Â§ Method). 77 modules peak.
 
 | Module | Loaded from |
 | --- | --- |
@@ -68,7 +68,7 @@ the EXE:            d3d9.dll | C:\...\tle-probe\Game\d3d9.dll
 ```
 
 The stub was a 3,072-byte assembly exporting nothing, and the game then failed
-with a standard `#32770` **"Entry Point Not Found"** dialog — which is the
+with a standard `#32770` **"Entry Point Not Found"** dialog â€” which is the
 positive result: our file was loaded, and the only reason it failed is that it
 does not export `Direct3DCreate9`.
 
@@ -82,13 +82,13 @@ Two wrong conclusions were reached in this session before the probe was run, and
 both came from reasoning instead of measuring:
 
 1. "The game imports only `kernel32.dll`, so a `d3d9.dll` proxy cannot work."
-   Wrong — dynamic resolution does not defeat the application-directory search
-   order. § 2 and § 3 above are the measurements.
+   Wrong â€” dynamic resolution does not defeat the application-directory search
+   order. Â§ 2 and Â§ 3 above are the measurements.
 2. "`Kbhook.dll` is loaded by its exact name, so no ASI loader can work either."
    Also wrong in its conclusion: an ASI loader does not need the game to import
    `dINPUT8`; it proxies the system copy, and the game reaching its own DLL by
    name says nothing either way. The loader's existence is still unlocated
-   ([EXTERNAL-REFERENCES.md](EXTERNAL-REFERENCES.md) §4).
+   ([EXTERNAL-REFERENCES.md](EXTERNAL-REFERENCES.md) Â§4).
 
 The lesson worth carrying: on this engine, **probe before concluding, and never
 conclude from a probe that failed to produce data.** A `Process.Modules` read
@@ -98,13 +98,13 @@ that returned 7 modules was a 64-bit/32-bit failure, not a fact about the game.
 
 `D3D9On12` is a **translation layer**: it converts the game's D3D9 calls into
 D3D12 calls. It does not change the five modes the engine believes exist. That
-list lives inside the packed engine (§ 1), so asking for 1920x1080 still gets
+list lives inside the packed engine (Â§ 1), so asking for 1920x1080 still gets
 1600x1200.
 
-- **`D3D9On12` as `d3d9.dll`** → windowed mode. Microsoft's own engineer states
+- **`D3D9On12` as `d3d9.dll`** â†’ windowed mode. Microsoft's own engineer states
   the app-local override means "they would likely need to play in windowed mode",
   and notes the open-source build does not support exclusive fullscreen.
-- **`dxwrapper`** → windowed mode **and** a resolution override, because it hooks
+- **`dxwrapper`** â†’ windowed mode **and** a resolution override, because it hooks
   `CreateDevice` and can rewrite the backbuffer. GPLv2, shipped as an optional
   external component, never linked into this repository's binaries.
 
@@ -114,9 +114,9 @@ Measured by screen-grabbing the game window on a disposable copy.
 
 | Elapsed | What is on screen |
 | --- | --- |
-| ~0–8s | Copyright / legal screen, bright, static |
-| ~10–90s | Intro video, playing (`binkw32.dll` loaded) |
-| ~90–120s+ | **Title screen: "Press [Esc] to Begin"** |
+| ~0â€“8s | Copyright / legal screen, bright, static |
+| ~10â€“90s | Intro video, playing (`binkw32.dll` loaded) |
+| ~90â€“120s+ | **Title screen: "Press [Esc] to Begin"** |
 
 Window facts: class **`PITFALL CLASS`**, title `PitFall - The Lost Expedition`,
 client 1600x1200 (outer 1624x1224) at (0,0) on this 3200x2000 panel.
@@ -124,10 +124,10 @@ client 1600x1200 (outer 1624x1224) at (0,0) on this 3200x2000 panel.
 **There is no intro flag to set.** A full dump of the game's registry key
 (`HKCU\Software\Aspyr Media\PITFALL The Lost Expedition`) contains exactly:
 
-- `Install\path` → `D:\Games\Pitfall - TLE\`
+- `Install\path` â†’ `D:\Games\Pitfall - TLE\`
 - `Settings\version` = 1, `pad0` = `""`
 - `Settings\resolution` = 4, `options` = 50, `distance` = 50
-- `Settings\k0_0` … `k0_19` (keyboard bindings), `gp0_0` … `gp0_19` (gamepad bindings)
+- `Settings\k0_0` â€¦ `k0_19` (keyboard bindings), `gp0_0` â€¦ `gp0_19` (gamepad bindings)
 
 No subkeys beyond `Install` and `Settings`, and no other Aspyr keys anywhere
 under `HKCU\Software`.
@@ -138,9 +138,9 @@ Worth recording as a closed question, because "just send Esc" is the obvious
 cheap answer and it does not work:
 
 - **13 `ESC` presses from 115s onward, at the title screen where the on-screen
-  prompt is literally "Press [Esc] to Begin"** → still on the title screen at
+  prompt is literally "Press [Esc] to Begin"** â†’ still on the title screen at
   165s.
-- **`ESC` every 2s from 4s onward** → the intro video kept playing; the screen
+- **`ESC` every 2s from 4s onward** â†’ the intro video kept playing; the screen
   never went static.
 
 The failure is not an automation artefact we can assume away, because the
@@ -149,10 +149,10 @@ input through DirectInput and its own `Kbhook.dll`, and a message-injected key
 does not arrive that way.
 
 **The remaining candidates were a command-line switch (never tested) and a
-`binkw32.dll` beside the EXE to end playback — `binkw32.dll` *is* loaded from the
-game folder by name, so the mechanism in § 3 would apply to it.**
+`binkw32.dll` beside the EXE to end playback â€” `binkw32.dll` *is* loaded from the
+game folder by name, so the mechanism in Â§ 3 would apply to it.**
 
-**The `binkw32` idea is wrong, and § 5 is why. There is no video to skip.**
+**The `binkw32` idea is wrong, and Â§ 5 is why. There is no video to skip.**
 Recorded so it is not proposed a third time.
 
 ## 5. There are no video files in this PC install
@@ -162,7 +162,7 @@ measurements agree:
 
 | Measurement | Result |
 | --- | --- |
-| Video-like files on disk | **none** — no `.bik`, `.avi`, `.mpg`, `.wmv`, `.mov` anywhere in the install |
+| Video-like files on disk | **none** â€” no `.bik`, `.avi`, `.mpg`, `.wmv`, `.mov` anywhere in the install |
 | `movies.arc` | **0 bytes** |
 | `BIKF` / `BIWF` Bink container signatures | **none**, in the EXE or any archive |
 
@@ -170,19 +170,19 @@ The single `BIKF` byte-sequence hit in `datasets.arc` is a **false positive**:
 its surrounding bytes are the ASCII run `IBBEFEEEEBFEEHFFBIKFLIH\JBFEE`, not a
 header. Do not re-derive it.
 
-Four cutscenes are defined for the platform — `start_screen`, `attract`,
-`eor_logo`, `atvi_logo` — and PS2/Wii ship them as 3-79 MB files. **PC disc 1
+Four cutscenes are defined for the platform â€” `start_screen`, `attract`,
+`eor_logo`, `atvi_logo` â€” and PS2/Wii ship them as 3-79 MB files. **PC disc 1
 ships none of them.** `index.ind` still lists all four with matching CRCs
 because that manifest describes the platform's *full* archive set rather than
 this disc, which is why the install boots despite the disagreement. Recorded in
-[formats/platforms.md](formats/platforms.md) § Movies, entry counts in
+[formats/platforms.md](formats/platforms.md) Â§ Movies, entry counts in
 [formats/index.md](formats/index.md).
 
 What the game plays instead is scripted engine content:
 
 - `scripts.arc` carries a trigger named literally **`play intro`**, alongside
   `Prefetching Level:` and `Marker Tree Sound Source`.
-- The legal screen is a Quickdata page —
+- The legal screen is a Quickdata page â€”
   `c:\eor\projects\pitfall\qdata\legal\legalscreen.qdp`.
 - In-level cinematics are the same kind of thing: `m05_cinematic_gizmo_start`,
   `b05_cinematic03_start_script`, `a53-cinematic_sounds_nicole`, and per-level
@@ -198,14 +198,14 @@ What the game plays instead is scripted engine content:
   any other frame.
 - **Skipping the intro is now the hardest of the three goals, not the easiest.**
   It is a scripted engine sequence, so the options are a launch switch, a hook,
-  or an edit to `scripts.arc` / `quickdat.arc` — and archive editing is gated by
+  or an edit to `scripts.arc` / `quickdat.arc` â€” and archive editing is gated by
   `AGENTS.md` behind "archive writing, validation, and rollback", which the
   read path does not satisfy.
 
 **Residual unknown:** the EXE is packed, so its unpacked in-memory image was not
 scanned. Bink data could in principle exist inside the decompressed engine and be
-invisible on disk. The behavioural evidence argues against it — the intro renders
-in the game's own 3D style with live geometry, not as a compressed video — but
+invisible on disk. The behavioural evidence argues against it â€” the intro renders
+in the game's own 3D style with live geometry, not as a compressed video â€” but
 settling it needs a memory dump of the running process.
 
 ## 6. Building the D3D9 proxy: four traps that each would have shipped a broken DLL
@@ -216,7 +216,7 @@ established by building and testing on 2026-10-02, not taken on trust.
 ### The vtable order had to be measured
 
 A COM proxy must call the right function for each slot. The method order in
-`d3d9.h` was **not** assumed. `native/d3d9proxy/slotscan.c` sweeps slots 3–20,
+`d3d9.h` was **not** assumed. `native/d3d9proxy/slotscan.c` sweeps slots 3â€“20,
 one process per slot (a mismatched stdcall leaves the stack unbalanced, so a
 crash must not take the sweep with it), calling each with a valid `CreateDevice`
 argument list.
@@ -245,7 +245,7 @@ arguments".
 > **Corrected 2026-10-02 by the real engine.** `D3DSWAPEFFECT_DISCARD` with
 > `BackBufferCount != 0` is **not** universally an error: the game's own call
 > used `SwapEffect = DISCARD` with `BackBufferCount = 2` and returned **`S_OK`**.
-> The `INVALIDCALL` seen in the control test is therefore conditional — it
+> The `INVALIDCALL` seen in the control test is therefore conditional â€” it
 > depends on the other fields, not a standalone rule. Do not encode "DISCARD
 > requires 0" into the proxy. The verified facts are the non-zero windowed size
 > and the rejection of `D3DFMT_UNKNOWN`.
@@ -255,7 +255,7 @@ arguments".
 | Flag | Without it |
 | --- | --- |
 | `-DCINTERFACE` | `IDirect3D9` is not the real COM layout and there is no `lpVtbl` |
-| `-Wl,--kill-at` | Exports come out **stdcall-decorated** — `Direct3DCreate9@4` — so `GetProcAddress(h, "Direct3DCreate9")` returns **NULL**. The DLL loads and then every call fails, which is the worst possible failure. |
+| `-Wl,--kill-at` | Exports come out **stdcall-decorated** â€” `Direct3DCreate9@4` â€” so `GetProcAddress(h, "Direct3DCreate9")` returns **NULL**. The DLL loads and then every call fails, which is the worst possible failure. |
 | `D3D_DISABLE_9EX` | MinGW declares `Direct3DCreate9Ex(UINT, IDirect3D9Ex**) -> HRESULT`, but the real export is `(UINT) -> IDirect3D9Ex*`. Implementing MinGW's version makes the stdcall stack cleanup disagree with the caller and corrupts the stack. |
 
 `IID_IUnknown` / `IID_IDirect3D9` are **defined locally** in `proxy.c` rather than
@@ -295,7 +295,7 @@ throughout (1829x48 across the full 1829-wide screen), so **"the taskbar window
 exists" is not evidence the taskbar works.**
 
 `%LOCALAPPDATA%\Temp\opencode\game-common.ps1` holds `Stop-GameGracefully`,
-which requests a close, waits, and escalates only on timeout — treating the
+which requests a close, waits, and escalates only on timeout â€” treating the
 timeout as a finding to report rather than something to paper over.
 
 ## 8. Phase A result: what the engine actually asks for
@@ -327,14 +327,14 @@ methods, and it is a wrapper rather than a fork.
 once, at creation. There is no need to wrap `IDirect3DDevice9` or to intercept
 `Reset`, which is where most of the complexity in a D3D9 wrapper normally lives.
 
-**3. `Windowed = 0` — the game requests exclusive fullscreen at 1600x1200.**
+**3. `Windowed = 0` â€” the game requests exclusive fullscreen at 1600x1200.**
 This **corrects** an earlier belief recorded in the design spec, that the game
 "presents in a 1600x1200 window at (0,0) rather than covering the screen" and
 that a wrapper "may only need to resize a window rather than break out of an
-exclusive fullscreen mode". It was not a windowed presentation at all — it was a
+exclusive fullscreen mode". It was not a windowed presentation at all â€” it was a
 real mode switch to 1600x1200, which is why the window sat at (0,0).
 
-That also **explains § 7**: force-killing the game breaks the taskbar because the
+That also **explains Â§ 7**: force-killing the game breaks the taskbar because the
 process genuinely owns a display-mode change. The two findings are the same fact
 seen from opposite ends.
 
@@ -357,9 +357,9 @@ and only the presentation mode and size are ours.
 
 ### Safety
 
-Closed with `CloseMainWindow`, not `-Force` — the game exited immediately and the
+Closed with `CloseMainWindow`, not `-Force` â€” the game exited immediately and the
 taskbar was unaffected. Afterwards: registry export SHA-256 identical to baseline
-(`D04038308AF91052…`), the installed game's 2,164 files unchanged and
+(`D04038308AF91052â€¦`), the installed game's 2,164 files unchanged and
 byte-identical to the disposable copy, no stray processes. The proxy DLL was
 removed from the disposable copy; the only file it left behind is the log, kept
 as the evidence for this section.
@@ -379,14 +379,14 @@ window size and the backbuffer size are the same thing in practice.
 That also explains the UI problem the user raised from memory. The interface
 *and its bitmap text scale with the backbuffer*, which is exactly why changing
 resolution degrades them. It is a scaling problem, not a layout problem, which
-makes it tractable — but it is separate work.
+makes it tractable â€” but it is separate work.
 
 ### `Reset` from outside the game fails, so dynamic resizing is out
 
 A window the user can drag would need `IDirect3DDevice9::Reset` on every resize.
 Reset returns `D3DERR_INVALIDCALL` whenever the application still holds
 references to resources in the current swap chain, and the game holds many. A
-shim cannot release the game's resources — only the game can, from its own reset
+shim cannot release the game's resources â€” only the game can, from its own reset
 path.
 
 Measured, rather than assumed, with a background thread calling Reset with a
@@ -405,15 +405,15 @@ removed from `proxy.c` afterwards rather than shipped.
 
 - **Windowed at a chosen resolution**, decided once in `CreateDevice`. Proven: eight
   modes return `S_OK` and render. Changing the resolution is therefore a
-  **launch-time** choice — the app writes the config and the next launch uses it.
+  **launch-time** choice â€” the app writes the config and the next launch uses it.
 - **A resizable window with a fixed image inside it**, letterboxed by D3D9, needs
   no Reset. Viable but poor: a bigger window with the same 1600x1200 picture.
 - **True dynamic resizing needs the plugin route**, hooking the game's own reset
   handling so the game releases its own resources first. That needs an ASI loader,
-  which is still unlocated ([EXTERNAL-REFERENCES.md](EXTERNAL-REFERENCES.md) §4).
+  which is still unlocated ([EXTERNAL-REFERENCES.md](EXTERNAL-REFERENCES.md) Â§4).
 
 Custom **fullscreen** is separately out: a fullscreen swapchain must be a real
-display mode, needing mode enumeration plus a display change — and the one
+display mode, needing mode enumeration plus a display change â€” and the one
 `DEVMODE` attempt in this repository already produced garbage. Fullscreen stays
 the game's own 1600x1200.
 
@@ -423,13 +423,13 @@ the game's own 1600x1200.
 
 `distance` is one of six values in the `Settings` key and the only one whose name
 suggests something the page could offer. It was probed the same way as the options
-bits — write the value, run the game, restore and hash-verify — at `0`, `50`, `100`
+bits â€” write the value, run the game, restore and hash-verify â€” at `0`, `50`, `100`
 and `200`.
 
 **Nothing was established.** The value is writable and the game reads it without
 objecting across that whole range; nothing visible changed. A first run at `0` appeared
-to kill the game at about 70 seconds, and that looked like a clean finding — "0 is
-rejected" — until it was re-run and **the game survived**. The death was not
+to kill the game at about 70 seconds, and that looked like a clean finding â€” "0 is
+rejected" â€” until it was re-run and **the game survived**. The death was not
 reproducible and is not attributable to `distance`. It is recorded here precisely
 because it is the kind of thing that gets written down as fact on the first
 observation.
@@ -456,12 +456,12 @@ exactly how a false negative gets believed.
 
 A synthetic keypress is in any case the wrong shape for skip-intro. The intro is a
 scripted engine sequence, and the honest route to a fast boot is the `play intro`
-trigger in `scripts.arc` — which is the archive-edit path `AGENTS.md` gates behind
+trigger in `scripts.arc` â€” which is the archive-edit path `AGENTS.md` gates behind
 archive writing, validation and rollback. The writer and `gizmo86 verify` now exist,
 so that gate is closer than it has ever been, but it is real work and it is not
 something to rush at the end of a session.
 
-## 11. The engine can be read out of memory — and that changes what is possible
+## 11. The engine can be read out of memory â€” and that changes what is possible
 
 **Static analysis of the installed executable is pointless, and the running image is not.**
 The two are different objects, and conflating them is what made this look impossible.
@@ -471,11 +471,11 @@ The two are different objects, and conflating them is what made this look imposs
 | `.text` `VSize` | 0x55A000 (5.6 MB) | 0x55A000 |
 | `.text` `rawSize` | **0x1B6400 (1.8 MB)** | same file, but the region is expanded |
 | Readable `PITFALL` strings | **0** | **27** |
-| Import table | `kernel32.dll` only | — |
+| Import table | `kernel32.dll` only | â€” |
 
 The three-fold gap between a 5.6 MB virtual size and a 1.8 MB raw size is the packer's
 signature, and the 27 strings are the proof: they exist only once the payload has been
-expanded. **An earlier note in this file said the executable "has no readable strings" —
+expanded. **An earlier note in this file said the executable "has no readable strings" â€”
 that is true of the file and false of the process, and the distinction is the whole finding.**
 
 Dumped with `scripts/research/dump_engine.cs` (`csc`, then run against a live pid):
@@ -487,24 +487,92 @@ image base 0x560000  Machine=0x014C  sections=2
 ```
 
 The image also has **five executable regions outside it** (`0x570000`, `0x580000`, `0x5E0000`,
-`0x75E000`, `0x8F1000`, `0x8F6000`) — the engine allocating its own code as it runs.
+`0x75E000`, `0x8F1000`, `0x8F6000`) â€” the engine allocating its own code as it runs.
 
 ### What this opens, and what it does not
 
 It opens the engine for analysis: it can be disassembled, and it can be **patched in memory
-while the game runs**, which touches no game file at all — the change dies with the process.
+while the game runs**, which touches no game file at all â€” the change dies with the process.
 That is a legitimate route to the skip-intro goal and it avoids both the archive-edit gate
 and any modification of the installed game.
 
-It does **not** immediately give a skip. `play intro` has **zero hits in the engine** — that
+It does **not** immediately give a skip. `play intro` has **zero hits in the engine** â€” that
 string lives in `scripts.arc`, i.e. it is level data the engine consumes, not a literal in
 the code. So the intro has to be skipped either by changing the data that schedules it or by
 finding the function that consumes it, and neither has been located yet. This dump is the
 tooling that makes looking possible; it is not the answer.
 
 Also still unknown: whether `distance` is the view distance it appears to be. Your point that
-it only shows inside the renderer is consistent with everything measured so far — nothing
+it only shows inside the renderer is consistent with everything measured so far â€” nothing
 outside the 3D view has ever changed when it moves.
+
+## 12. The engine's action table â€” and why the key bindings matter
+
+The engine keeps its input actions in a **28-byte record array in a private region**, not in
+the module image. Finding it took four corrections to the method, each recorded because each
+produced a false "not found" first:
+
+| Attempt | Result | Why it was wrong |
+| --- | --- | --- |
+| grep the disassembly for the RVA | 0 hits | code references **absolute** addresses, so the image base has to be added |
+| search the module dump for that absolute address | 0 hits | code lives in the **private** regions, not the module image |
+| validate on a known-referenced log string | **also 0 hits** | this is what exposed that the search space was wrong rather than the strings being unreferenced |
+| dump module + regions from **one** session | **1 pointer each** | correct, and every string then resolved |
+
+The strings live in the module image and the code that uses them lives in six executable
+private regions â€” the largest being **11,649,024 bytes** at `0x12EC0000`. Two dumps from the
+same process session are required, because every address shifts between runs.
+
+### The table
+
+Records are 28 bytes; index 0 of each record is a `const char*` name. A clean run of 60
+actions sits between two sentinels, `NULL_CMD` and `END_OF_LIST`:
+
+| # | Action | # | Action |
+| --- | --- | --- | --- |
+| 76 | `NULL_CMD` | 106 | `MONKEY_JUMP` |
+| 77 | `END_OF_LIST` | 107 | `DEBUG` |
+| 78â€“81 | `NAVIGATE_UP/DOWN/LEFT/RIGHT` | 108â€“109 | `MAP_NAVIGATE_NEXT/PREV` |
+| 82 | `SELECT` | 110 | `SKIP_CINEMATIC` |
+| 83 | `CANCEL` | 111 | `DISMISS_DIALOG` |
+| 84 | `QUIT` | 112â€“115 | `TOGGLE_QUICK_ITEM0-3` |
+| 85 | `PAUSE` | 116â€“119 | `DPAD_ONLY_NAVIGATE_UP/DOWN/LEFT/RIGHT` |
+| 86 | `START_GAME` | 120 | `ENABLE_CHEAT` |
+| 87â€“88 | `SPIN_CAMERA_RIGHT/LEFT` | 121 | `EXIT_EMULATOR` |
+| 89 | `CAMERA_SHIFT` | 122â€“128 | `EMULATOR_UP/DOWN/LEFT/RIGHT/FIRE1/FIRE2/RESET` |
+| 90 | `STRIKE` | 129 | `NO_CONTROLLER_SELECT` |
+| 91 | `JUMP` | 130â€“131 | `SLING_ROLL_LEFT/RIGHT` |
+| 92 | `SWIM` | 132 | `DISPLAY_LEGEND` |
+| 93 | `CROUCH` | 133 | `SKIP_THIS_INTRO_SCREEN` |
+| 94 | `SNEAK` | **134** | **`SKIP_ALL_INTRO_SCREENS`** |
+| 95 | `SUBMERGE` | 135 | `NEXT` |
+| 96 | `LOOK_AROUND` | | |
+| 97 | `HEROIC_SHIFT` | | |
+| 98 | `DEBUG_SCREEN_SHOT` | | |
+| 99 | `PAUSE_MODE_SHIFT` | | |
+| 100 | `DEBUG_MENU` | | |
+| 101 | `DEBUG_PHYSICS` | | |
+| 102â€“103 | `INVENTORY_PREV/NEXT` | | |
+| 104 | `PENGUIN_SLIDE` | | |
+| 105 | `SCORPION_ATTACK` | | |
+
+### What this means for skip-intro
+
+`SKIP_ALL_INTRO_SCREENS` is **index 134 of the engine's own action enum**, and these are
+ordinal IDs â€” which is what makes the registry's `k0_0..k0_19` interesting. If those twenty
+values are bindings into this table, then the request to read the key bindings "as the launcher
+has them" is not a cosmetic ask: binding a key to 134 would be the engine's own skip path,
+and reading them is the first step to knowing which key already is.
+
+**Not yet done, and not claimed:** the mapping from `k0_*` to action indices is unproven, and
+whether `config.cfg` (also present in the image, at rva `0x4B0C8C`) can set a binding is
+unknown. What is established is that the skip action exists, is reachable from data, and has a
+number.
+
+Tooling: `scripts/research/dump_engine.cs` (module image),
+`scripts/research/dump-all.cs` (every private region, with an address map),
+`scripts/research/fix-pe.cs` (rewrite section headers so a memory image disassembles),
+`scripts/research/xref.cs` (find copies of a string, then pointers to each copy).
 
 ## Method
 
@@ -517,7 +585,7 @@ Three traps, each of which produced a wrong intermediate conclusion:
   (`mean=255.0` on every frame, at every size). Screen-grab the window rect via
   `CopyFromScreen` instead. The same trap is already recorded for this
   repository's own Avalonia window in
-  [DESKTOP-ACCEPTANCE.md](DESKTOP-ACCEPTANCE.md) § Harness facts — it is a
+  [DESKTOP-ACCEPTANCE.md](DESKTOP-ACCEPTANCE.md) Â§ Harness facts â€” it is a
   property of accelerated surfaces, not of one application.
 - **Embedded C# in `Add-Type`**: needs `using System.Runtime.InteropServices;`
   for `DllImport`; a method named `Main` is taken as an entry point and fails to
@@ -534,7 +602,7 @@ After all probing:
 
 | Check | Result |
 | --- | --- |
-| Registry export SHA-256 vs pre-probe baseline | `D04038308AF91052…C94370` → identical |
+| Registry export SHA-256 vs pre-probe baseline | `D04038308AF91052â€¦C94370` â†’ identical |
 | Install vs disposable copy, full recursive SHA-256 on all files | 2,164 = 2,164, 0 only-in-install, 0 only-in-copy, 0 differing |
 | Installed game | byte-identical and unmodified |
 
