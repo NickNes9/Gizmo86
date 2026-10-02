@@ -1,0 +1,120 @@
+using System.Runtime.Versioning;
+using Microsoft.Win32;
+
+namespace Gizmo86.Core.GameSettings;
+
+/// <summary>
+/// Reads the game's settings from the registry key the game itself uses:
+/// <c>HKCU\Software\Aspyr Media\PITFALL The Lost Expedition</c>.
+/// </summary>
+/// <remarks>
+/// The game keeps its settings in the registry and nowhere else — the install contains
+/// no INI, no config file and no user directory. <c>Settings\resolution</c> and
+/// <c>Settings\options</c> were decoded by driving the game's own Configuration Utility
+/// (<c>Start.exe</c>) and diffing this key; see docs/GAME-RUNTIME.md.
+///
+/// Every read is read-only. Nothing here opens the key for writing, and the roadmap's
+/// write path is deliberately not implemented yet.
+/// </remarks>
+[SupportedOSPlatform("windows")]
+public sealed class AspyrGameSettingsStore : IGameSettingsStore
+{
+    public const string SettingsKeyPath =
+        @"Software\Aspyr Media\PITFALL The Lost Expedition\Settings";
+
+    public const string InstallKeyPath =
+        @"Software\Aspyr Media\PITFALL The Lost Expedition\Install";
+
+    private const int BindingCount = 20;
+
+    public GameSettingsRead Read()
+    {
+        if (!OperatingSystem.IsWindows())
+            return GameSettingsRead.Unsupported("Reading the game's settings needs Windows.");
+
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(SettingsKeyPath);
+            if (key is null)
+            {
+                return GameSettingsRead.Failed(
+                    "The game's settings were not found. Start the game once, then reopen this page.");
+            }
+
+            int resolution = ReadInt(key, "resolution");
+            int options = ReadInt(key, "options");
+            int distance = ReadInt(key, "distance");
+
+            var keyboard = new int[BindingCount];
+            var gamepad = new int[BindingCount];
+            for (int i = 0; i < BindingCount; i++)
+            {
+                keyboard[i] = ReadInt(key, $"k0_{i}");
+                gamepad[i] = ReadInt(key, $"gp0_{i}");
+            }
+
+            var snapshot = new GameSettingsSnapshot(
+                ResolutionIndex: resolution,
+                Resolution: GameSettingsVocabulary.DecodeResolution(resolution, out bool known),
+                ResolutionIsKnown: known,
+                Options: options,
+                Graphics: GameGraphicsOptions.FromBits(options),
+                UndecodedOptionBits: GameSettingsVocabulary.UndecodedBits(options),
+                Distance: distance,
+                KeyboardBindings: keyboard,
+                GamepadBindings: gamepad);
+
+            return GameSettingsRead.Success(snapshot);
+        }
+        catch (System.Security.SecurityException)
+        {
+            return GameSettingsRead.Failed(
+                "Windows refused access to the game's settings.");
+        }
+        catch (System.IO.IOException)
+        {
+            return GameSettingsRead.Failed("The game's settings could not be read.");
+        }
+    }
+
+    /// <summary>
+    /// The folder the game is installed in, from the game's own <c>Install\path</c>
+    /// value. This is how the app finds the game without asking the user to pick it.
+    /// </summary>
+    public static GameInstallLocation? ReadInstallLocation()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(InstallKeyPath);
+            if (key?.GetValue("path") is not string path || string.IsNullOrWhiteSpace(path))
+                return null;
+
+            var root = Environment.ExpandEnvironmentVariables(path.Trim());
+            return GameInstallLocation.FromRoot(root);
+        }
+        catch (System.Security.SecurityException)
+        {
+            return null;
+        }
+        catch (System.IO.IOException)
+        {
+            return null;
+        }
+    }
+
+    // A missing value reads as 0 rather than throwing: the key holds a fixed set of
+    // names, and showing a 0 for one that is absent is more useful than refusing to
+    // show the settings at all. Which values were present is recorded in docs.
+    private static int ReadInt(RegistryKey key, string name)
+    {
+        object? value = key.GetValue(name);
+        return value switch
+        {
+            int i => i,
+            long l => unchecked((int)l),
+            _ => 0,
+        };
+    }
+}

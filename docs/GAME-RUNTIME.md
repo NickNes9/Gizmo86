@@ -364,6 +364,59 @@ byte-identical to the disposable copy, no stray processes. The proxy DLL was
 removed from the disposable copy; the only file it left behind is the log, kept
 as the evidence for this section.
 
+## 9. A resizable window that re-fills is NOT possible from a `d3d9` proxy
+
+Two things were measured here, one of them the reason a design was abandoned.
+
+### The engine does scale to the backbuffer
+
+Asked whether the engine renders to fill the surface or draws at its own fixed
+1600x1200 inside it, a run at **1920x1080** settled it: the content reaches every
+edge of the window, with the character and the vine drawn at the new size. No
+bars. So changing the backbuffer genuinely changes what is rendered, and the
+window size and the backbuffer size are the same thing in practice.
+
+That also explains the UI problem the user raised from memory. The interface
+*and its bitmap text scale with the backbuffer*, which is exactly why changing
+resolution degrades them. It is a scaling problem, not a layout problem, which
+makes it tractable — but it is separate work.
+
+### `Reset` from outside the game fails, so dynamic resizing is out
+
+A window the user can drag would need `IDirect3DDevice9::Reset` on every resize.
+Reset returns `D3DERR_INVALIDCALL` whenever the application still holds
+references to resources in the current swap chain, and the game holds many. A
+shim cannot release the game's resources — only the game can, from its own reset
+path.
+
+Measured, rather than assumed, with a background thread calling Reset with a
+different backbuffer eight seconds after device creation:
+
+```
+resetprobe: calling Reset(1280x720 windowed) from outside the game...
+resetprobe: -> hr=0x8876086c  D3DERR_INVALIDCALL
+```
+
+So a proxy-based dynamic window is not available, and the 119-slot
+`IDirect3DDevice9` wrapper it would have required was not written. The probe was
+removed from `proxy.c` afterwards rather than shipped.
+
+### What remains viable
+
+- **Windowed at a chosen resolution**, decided once in `CreateDevice`. Proven: eight
+  modes return `S_OK` and render. Changing the resolution is therefore a
+  **launch-time** choice — the app writes the config and the next launch uses it.
+- **A resizable window with a fixed image inside it**, letterboxed by D3D9, needs
+  no Reset. Viable but poor: a bigger window with the same 1600x1200 picture.
+- **True dynamic resizing needs the plugin route**, hooking the game's own reset
+  handling so the game releases its own resources first. That needs an ASI loader,
+  which is still unlocated ([EXTERNAL-REFERENCES.md](EXTERNAL-REFERENCES.md) §4).
+
+Custom **fullscreen** is separately out: a fullscreen swapchain must be a real
+display mode, needing mode enumeration plus a display change — and the one
+`DEVMODE` attempt in this repository already produced garbage. Fullscreen stays
+the game's own 1600x1200.
+
 ## Method
 
 Three traps, each of which produced a wrong intermediate conclusion:

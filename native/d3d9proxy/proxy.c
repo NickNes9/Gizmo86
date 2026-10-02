@@ -62,6 +62,8 @@ typedef struct {
 
 static GzConfig g_cfg = { 0, 0, 0, 1, 0 };
 
+static void Log(const char *fmt, ...);   /* forward declaration; defined below */
+
 /* Defined locally rather than linked from d3d9guid/ole32: a proxy that
  * deliberately imports nothing but the kernel should not gain import-table
  * entries in order to compare two GUIDs. */
@@ -290,6 +292,7 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
                          SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
     }
+
 
     return hr;
 }

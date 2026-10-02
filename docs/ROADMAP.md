@@ -92,6 +92,27 @@ unset unlabelled bit and a control run showed it changes nothing — and the res
 not extend past five, so custom resolutions cannot come from a setting either. Both were measured,
 not assumed.
 
+Both are now delivered by `native/d3d9proxy`, a 32-bit `d3d9.dll` that loads beside the executable
+and rewrites the presentation parameters in `CreateDevice`. The mechanism was measured, not
+assumed: the engine calls `Direct3DCreate9` and never the `Ex` interface, and calls `CreateDevice`
+once without ever calling `Reset`, so no device wrapper is needed. Eight display modes are
+confirmed working; the rest are offered as untested and labelled as such in
+`Gizmo86.Core.GameSettings.DisplayModes`.
+
+### Known follow-up — the UI does not scale with the resolution
+
+**Raised by the user on 2026-10-02, and expected rather than surprising:** changing the resolution
+disturbs the game's own interface, "especially the text". This is the ordinary legacy-Direct3D9
+failure — a fixed-layout interface with bitmap fonts drawn into a backbuffer that is not the one
+it was laid out for — and the shim does not address it, because the shim only changes the size of
+the surface the engine renders into.
+
+So a mode can be *created* and *rendered* (which is what has been verified) while the interface is
+still laid out for 1600x1200. This is a separate piece of work with its own options: scale the UI
+in the shim, remap the font atlas, or supply a higher-resolution source layout. It is listed here so
+it is not discovered as a bug later, and it should be settled before a resolution list is presented
+to a user as a finished feature.
+
 ## Later separate milestone — Modern Windows game settings — deferred
 
 Resolution/aspect ratio/window mode first; antialiasing, filtering, effects and frame rates after measured compatibility tests. Version-specific EXE patches require fingerprints, expected bytes, backups and restoration. Wrappers/configuration remain separate from asset packages. Do not distribute patched game executables. **Superseded in part by the active milestone above**, which covers the settings that do exist; the wrapper and the DirectX question are not.
