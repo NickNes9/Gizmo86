@@ -461,6 +461,51 @@ archive writing, validation and rollback. The writer and `gizmo86 verify` now ex
 so that gate is closer than it has ever been, but it is real work and it is not
 something to rush at the end of a session.
 
+## 11. The engine can be read out of memory — and that changes what is possible
+
+**Static analysis of the installed executable is pointless, and the running image is not.**
+The two are different objects, and conflating them is what made this look impossible.
+
+| | on disk | in memory |
+| --- | --- | --- |
+| `.text` `VSize` | 0x55A000 (5.6 MB) | 0x55A000 |
+| `.text` `rawSize` | **0x1B6400 (1.8 MB)** | same file, but the region is expanded |
+| Readable `PITFALL` strings | **0** | **27** |
+| Import table | `kernel32.dll` only | — |
+
+The three-fold gap between a 5.6 MB virtual size and a 1.8 MB raw size is the packer's
+signature, and the 27 strings are the proof: they exist only once the payload has been
+expanded. **An earlier note in this file said the executable "has no readable strings" —
+that is true of the file and false of the process, and the distinction is the whole finding.**
+
+Dumped with `scripts/research/dump_engine.cs` (`csc`, then run against a live pid):
+
+```
+ReadProcessMemory ok, 5,672,960 bytes
+non-zero 4,546,892 (80.2%)
+image base 0x560000  Machine=0x014C  sections=2
+```
+
+The image also has **five executable regions outside it** (`0x570000`, `0x580000`, `0x5E0000`,
+`0x75E000`, `0x8F1000`, `0x8F6000`) — the engine allocating its own code as it runs.
+
+### What this opens, and what it does not
+
+It opens the engine for analysis: it can be disassembled, and it can be **patched in memory
+while the game runs**, which touches no game file at all — the change dies with the process.
+That is a legitimate route to the skip-intro goal and it avoids both the archive-edit gate
+and any modification of the installed game.
+
+It does **not** immediately give a skip. `play intro` has **zero hits in the engine** — that
+string lives in `scripts.arc`, i.e. it is level data the engine consumes, not a literal in
+the code. So the intro has to be skipped either by changing the data that schedules it or by
+finding the function that consumes it, and neither has been located yet. This dump is the
+tooling that makes looking possible; it is not the answer.
+
+Also still unknown: whether `distance` is the view distance it appears to be. Your point that
+it only shows inside the renderer is consistent with everything measured so far — nothing
+outside the 3D view has ever changed when it moves.
+
 ## Method
 
 Three traps, each of which produced a wrong intermediate conclusion:
