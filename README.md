@@ -143,7 +143,7 @@ dotnet test Gizmo86.sln
 
 ### A runnable .exe
 
-Use the Windows release path and publishing script above. Older `artifacts/Gizmo86` and `artifacts/Gizmo86-singlefile` folders are previous builds; they are not the current Stage 1 release.
+Use the Windows release path and publishing script above. Everything under `artifacts/` except `artifacts/research` is regenerated output and can be deleted at any time; the stale Stage 1 build folders that used to sit there are gone. `artifacts/research` is kept because `docs/RESEARCH.md` cites it as the complete collection inventory.
 
 The EXE accepts an optional game-folder argument, for example:
 `Gizmo86.Desktop.exe "D:\Games\Pitfall - TLE"`. Without one, use **Choose data folder…**.
