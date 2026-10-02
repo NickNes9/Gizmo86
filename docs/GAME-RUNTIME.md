@@ -238,9 +238,17 @@ Creating a device in this session works, and the accepted shape is narrow:
 | windowed, `A8R8G8B8`, `DISCARD`, count **1** | `D3DERR_INVALIDCALL` |
 
 So: windowed with an explicit backbuffer format needs **non-zero** width and
-height, `D3DFMT_UNKNOWN` is rejected, and `D3DSWAPEFFECT_DISCARD` requires
-`BackBufferCount = 0`. The first sweep returned `INVALIDCALL` from three slots
-and read that as "wrong slot" when it was really "wrong arguments".
+height, and `D3DFMT_UNKNOWN` is rejected. The first sweep returned `INVALIDCALL`
+from three slots and read that as "wrong slot" when it was really "wrong
+arguments".
+
+> **Corrected 2026-10-02 by the real engine.** `D3DSWAPEFFECT_DISCARD` with
+> `BackBufferCount != 0` is **not** universally an error: the game's own call
+> used `SwapEffect = DISCARD` with `BackBufferCount = 2` and returned **`S_OK`**.
+> The `INVALIDCALL` seen in the control test is therefore conditional — it
+> depends on the other fields, not a standalone rule. Do not encode "DISCARD
+> requires 0" into the proxy. The verified facts are the non-zero windowed size
+> and the rejection of `D3DFMT_UNKNOWN`.
 
 ### Three build flags that are load-bearing
 
@@ -289,6 +297,72 @@ exists" is not evidence the taskbar works.**
 `%LOCALAPPDATA%\Temp\opencode\game-common.ps1` holds `Stop-GameGracefully`,
 which requests a close, waits, and escalates only on timeout — treating the
 timeout as a finding to report rather than something to paper over.
+
+## 8. Phase A result: what the engine actually asks for
+
+The measurement proxy (`native/d3d9proxy`) was placed beside the executable on
+the **disposable copy** and the game was run once. Verbatim log:
+
+```
+LoadLibrary("C:\WINDOWS\system32\d3d9.dll") -> 6E170000  (winerr 0)
+Direct3DCreate9(sdkVersion=31)
+  real IDirect3D9=00BA09A0 adapters=1
+  wrapped -> proxy 09F9C5A0 over real 00BA09A0
+CreateDevice adapter=0 devType=1 hFocusWindow=0021014E behaviour=0x00000044
+   backbuffer 1600 x 1200 fmt=X8R8G8B8(22)
+   Windowed=0 SwapEffect=1 BackBufferCount=2 MultiSample=1/0
+   hDeviceWindow=0021014E AutoDepthStencil=1 AutoDepthStencilFormat=other
+   -> hr=0x00000000 device=0C2C8B40
+```
+
+### Three answers, one of them a scope reduction
+
+**1. The engine uses `Direct3DCreate9`, never the `Ex` interface.** No
+`QueryInterface` call was logged at all, so the engine never asked for
+`IDirect3D9Ex`. Phase A was run specifically to settle whether the ~120-method
+`IDirect3D9Ex` would have to be proxied as well; **it does not.** The proxy is 17
+methods, and it is a wrapper rather than a fork.
+
+**2. Exactly one `CreateDevice`, and no `Reset`.** The size is therefore decided
+once, at creation. There is no need to wrap `IDirect3DDevice9` or to intercept
+`Reset`, which is where most of the complexity in a D3D9 wrapper normally lives.
+
+**3. `Windowed = 0` — the game requests exclusive fullscreen at 1600x1200.**
+This **corrects** an earlier belief recorded in the design spec, that the game
+"presents in a 1600x1200 window at (0,0) rather than covering the screen" and
+that a wrapper "may only need to resize a window rather than break out of an
+exclusive fullscreen mode". It was not a windowed presentation at all — it was a
+real mode switch to 1600x1200, which is why the window sat at (0,0).
+
+That also **explains § 7**: force-killing the game breaks the taskbar because the
+process genuinely owns a display-mode change. The two findings are the same fact
+seen from opposite ends.
+
+The rest of the request, for Phase B:
+
+| Field | Value |
+| --- | --- |
+| Adapter / device type | 0 / `D3DDEVTYPE_HAL` |
+| `hFocusWindow` == `hDeviceWindow` | `0x0021014E` |
+| `BehaviourFlags` | `0x44` = `SOFTWARE_VERTEXPROCESSING | NOWINDOWCHANGES` |
+| Backbuffer | 1600 x 1200, `X8R8G8B8` |
+| `SwapEffect` / `BackBufferCount` | `DISCARD` / 2 |
+| Multisample | none, quality 0 |
+| Auto depth stencil | on |
+
+So Phase B rewrites a **local copy** of `D3DPRESENT_PARAMETERS`: set `Windowed =
+TRUE` and substitute the desired backbuffer size, then forward the call
+unchanged otherwise. The engine keeps its format, swap effect and depth stencil,
+and only the presentation mode and size are ours.
+
+### Safety
+
+Closed with `CloseMainWindow`, not `-Force` — the game exited immediately and the
+taskbar was unaffected. Afterwards: registry export SHA-256 identical to baseline
+(`D04038308AF91052…`), the installed game's 2,164 files unchanged and
+byte-identical to the disposable copy, no stray processes. The proxy DLL was
+removed from the disposable copy; the only file it left behind is the log, kept
+as the evidence for this section.
 
 ## Method
 
