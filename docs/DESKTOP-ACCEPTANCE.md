@@ -129,7 +129,38 @@ with the leading bytes correctly read (`424D3630` = `BM60` for `brush.arc`,
 user-hostile wording for something that previews perfectly well as an image, but
 it is a known trade, not a regression, and it is not presented as an error.
 
-## Harness facts that cost time and will cost it again
+## Game Settings page — accepted 2026-10-02
+
+Driven against the **published single-file executable**, not a debug build, and through
+UI Automation rather than by clicking a computed point.
+
+What the page showed on the real machine: the resolution read live from the registry as
+`Extreme (1600 x 1200)`, `distance = 50 (meaning not established)`, `20 keyboard and 20
+gamepad bindings, meanings not established`, and all three graphics toggles `On` **and
+disabled**. The shim toggle was enabled and reported
+`Windowed mode and extra resolutions are off. The game runs as the 2004 release did.`,
+which is the correct answer for an install with no shim in it.
+
+Four defects were found by running it and are fixed:
+
+| Defect | Cause |
+| --- | --- |
+| Every normal install reported "no game" | `IsPlausible` checked the install *root* for the executable instead of the resolved `Game` subfolder |
+| App died at startup, `0xE0434352` | An `ObservableCollection` was enumerated while its items were being replaced, which invalidates its own enumerator |
+| Resolution dropdown rendered empty | The same rebuild replaced the selected instance, and a `ComboBox` holds the instance, not the value |
+| `1600 x 1200` reported "larger than your display" on a 3200x2000 panel | A hardcoded `1920x1080` fallback for the display size |
+
+The first was caught by a test before the app was ever launched, which is the argument for
+testing the installer against a temporary folder rather than a real install.
+
+### Harness note added to the traps list
+
+An acceptance script that **silently swallowed a failed `Add-Type`** produced a run that
+looked successful: it printed the UIA text dump, saved no screenshots, and reported nothing
+wrong. The cause was one `Add-Type` compile referencing `System.Drawing` while the same
+assembly was already loaded. Keep `ErrorActionPreference = 'Stop'` on acceptance runs, and
+check that the expected files exist afterwards — a capture that writes nothing and says
+nothing is indistinguishable from one that worked. that cost time and will cost it again
 
 1. **`PrintWindow` returns a blank bitmap for this Avalonia/Skia window.** Only a
    real screen grab works, so the window must be on top — and it must be forced
