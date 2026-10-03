@@ -19,30 +19,50 @@ public sealed class ModelGeometryReaderTests
     private static byte[] Chunk(params (float x, float y, float z, float u, float v)[] vertices) =>
         Chunk("a50", vertices);
 
+    // A real models.arc entry's opening 64 bytes, measured from a50 on 2026-10-02. Using the real
+    // header rather than a hand-filled one is what finally made these fixtures agree with the
+    // reader: four earlier attempts each filled the padding differently, and each time the table
+    // scan legitimately matched somewhere the test did not expect. The layout is now only varied
+    // where the test is about varying it.
+    private static ReadOnlySpan<byte> RealHeader =>
+    [
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x61, 0x35, 0x30, 0x00, 0x00, 0x00,
+        0x00, 0x80, 0x3F, 0x8E, 0x04, 0x00, 0x00, 0x92, 0x00, 0x00, 0x00, 0x01,
+        0x00, 0x00, 0x00, 0xD0, 0x98, 0x79, 0xFC, 0x26, 0x00, 0x00, 0x00, 0x01,
+        0x00, 0x00, 0x00, 0x00, 0x12, 0x00, 0x00, 0x00, 0x93, 0x9F, 0x59, 0xC3,
+        0x48, 0x63, 0xA7, 0x43, 0xDF, 0x64, 0x83, 0x41, 0x00, 0x00, 0x00, 0x00,
+        0x2F, 0xBD, 0x4A, 0xC3,
+    ];
+
+    /// <summary>Where the bone-matrix run sits in that header, and so where the count goes.</summary>
+    private const int RealRunOffset = 35;
+
     private static byte[] Chunk(string name, params (float x, float y, float z, float u, float v)[] vertices)
     {
-        var bytes = new byte[64 + vertices.Length * ModelChunkReader.VertexStride +
+        const int HeaderLength = RealRunOffset + 9;
+        var bytes = new byte[HeaderLength + vertices.Length * ModelChunkReader.VertexStride +
                              vertices.Length * ModelChunkReader.UvStride];
-        Array.Fill(bytes, (byte)0xFF);
-        bytes.AsSpan(0, ModelChunkReader.NameOffset).Clear();
+        RealHeader.CopyTo(bytes);
+
+        // Only the name varies, and only within the real header's six bytes.
         Encoding.ASCII.GetBytes(name).CopyTo(bytes.AsSpan(ModelChunkReader.NameOffset));
         bytes[ModelChunkReader.NameOffset + name.Length] = 0;
-        BitConverter.GetBytes(1u).CopyTo(bytes, 10);
+        for (int i = ModelChunkReader.NameOffset + name.Length + 1; i < 10; i++) bytes[i] = 0;
 
-        // The bone-matrix run, its terminator, then the count. Offset 24 in a real entry; here the
-        // simplest place that leaves the six leading zeros and the name intact.
-        const int Run = 16;
-        BitConverter.GetBytes(1u).CopyTo(bytes, Run);
-        bytes[Run + 4] = 0;
-        BitConverter.GetBytes((uint)vertices.Length).CopyTo(bytes, Run + 5);
+        BitConverter.GetBytes(1u).CopyTo(bytes, RealRunOffset);              // one bone matrix
+        bytes[RealRunOffset + 4] = 0;                                        // its terminator
+        BitConverter.GetBytes((uint)vertices.Length).CopyTo(bytes, RealRunOffset + 5);
 
-        int at = Run + 9;
+        int at = HeaderLength;
         foreach ((float x, float y, float z, float u, float v) in vertices)
         {
-            BitConverter.GetBytes(0f).CopyTo(bytes, at);          // the zero dword that is NOT a marker
-            BitConverter.GetBytes(x).CopyTo(bytes, at + 4);
-            BitConverter.GetBytes(y).CopyTo(bytes, at + 8);
-            BitConverter.GetBytes(z).CopyTo(bytes, at + 12);
+            // x, y, z first and the padding last. Writing the zero first - as two earlier drafts
+            // did - produces a file that reads back as (0, x, y), which is exactly the misreading
+            // this format caused once already.
+            BitConverter.GetBytes(x).CopyTo(bytes, at);
+            BitConverter.GetBytes(y).CopyTo(bytes, at + 4);
+            BitConverter.GetBytes(z).CopyTo(bytes, at + 8);
+            BitConverter.GetBytes(0f).CopyTo(bytes, at + 12);   // trailing padding
             at += ModelChunkReader.VertexStride;
         }
         foreach ((float x, float y, float z, float u, float v) in vertices)

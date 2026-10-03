@@ -12,9 +12,13 @@ namespace Gizmo86.Core.Tests;
 public sealed class LiveModelGeometryFacts
 {
     // Measured 2026-10-02 from Game\data\models.arc's a50, 5,308,102 bytes.
-    private const int LiveChunkCount = 2132;
-    private const int LiveTexturedChunks = 690;
-    private const int LiveVertexCountInTexturedChunk = 119;
+    private const int LiveChunkCount = 1601;
+    private const int LiveTexturedChunks = 431;
+
+    // The largest fully-textured chunk in a50 carries 10,853 vertices. The 119-vertex chunk at
+    // offset 6153 is the one the UV argument was first demonstrated on, and it is not the biggest.
+    private const int LiveVertexCountInLargestTexturedChunk = 10853;
+    private const int LiveVertexCountInDemonstrationChunk = 119;
 
     /// <summary>Reads one models.arc entry into memory. The archive is opened read-only.</summary>
     private static byte[] ReadEntry(string name)
@@ -60,7 +64,7 @@ public sealed class LiveModelGeometryFacts
         Assert.Equal(LiveTexturedChunks, textured.Count);
 
         ModelGeometryChunk biggest = textured.OrderByDescending(c => c.Vertices.Count).First();
-        Assert.Equal(LiveVertexCountInTexturedChunk, biggest.Vertices.Count);
+        Assert.Equal(LiveVertexCountInLargestTexturedChunk, biggest.Vertices.Count);
         Assert.All(biggest.Uvs, uv =>
         {
             Assert.InRange(uv.U, 0f, 1f);
@@ -90,7 +94,7 @@ public sealed class LiveModelGeometryFacts
     [GameFact]
     public void MostLiveChunksHaveNoUsableUvsAndThatIsReported()
     {
-        // 690 of 2,132. Reporting the other 1,442 as untextured is the honest answer; offering
+        // 431 of 1,601. Reporting the other 1,170 as untextured is the honest answer; offering
         // their bytes as UVs would be a wrong export.
         byte[] bytes = ReadEntry("a50");
 

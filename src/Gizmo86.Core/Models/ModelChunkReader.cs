@@ -128,6 +128,10 @@ public static class ModelChunkReader
             for (uint i = 0; i < vertexCount; i++)
             {
                 long at2 = payload + i * VertexStride;
+                // x at +0, y at +4, z at +8, and the four bytes after that are padding. The
+                // padding is at the END of the record, not the front: a first draft read the
+                // leading dword as a zero marker and published the padding as an angle, which
+                // shifted every field by four bytes and made the first vertex read (0, x, y).
                 vertices.Add(new ModelVertex(
                     BinaryPrimitives.ReadSingleLittleEndian(bytes[(int)at2..]),
                     BinaryPrimitives.ReadSingleLittleEndian(bytes[(int)(at2 + 4)..]),

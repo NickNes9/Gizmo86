@@ -1123,6 +1123,55 @@ is the `pos[3], rot[4]` then two 4x4 matrices then `boneCount` layout EXTERNAL-R
 already flagged as a hypothesis - and here it is with real bone names to check it against, which
 is the first material for Stage 5's skeleton work. No texture names appear in it either.
 
+## 21. The datasets.arc bundle header, as far as it is pinned
+
+Two bounds fix the layout. The smallest entry in the archive, `ui_page_journal_17`, is **32
+bytes** and is exactly:
+
+```
+00 00 00 00 00 00 00 00  00 00 00 00  00 "ui_page_journal_17" 00
+```
+
+Twelve zero bytes, then a NUL-terminated name. No section table, because there are no sections.
+That is the floor the format has to satisfy.
+
+`datasets.arc`'s `frontend` entry (138,355 bytes) opens:
+
+```
+00 00 00 00 00 00 00 00   04 00 00 00   00  "frontend" 00  "Samples" 00
+08 00 00 00   C7 9C 80 02   FD 22 00 00   12 00 00 00 ...
+```
+
+So: eight zero bytes, a u32, another zero byte, the entry name, then a **sub-record** of
+`name, u32 count, u32, u32`. The `Samples` sub-record reads **count = 8**, then `0x02809CC7`
+(41,983,175), then **8,957**, then **18**.
+
+Two of those four numbers mean something and two do not, and it is worth being precise:
+
+- `8,957` is a plausible byte length for a section, but 46 + 8,957 = 9,003 and the entry is
+  138,355 bytes, so it accounts for 6% of the entry. **Unverified.**
+- `18` is the same value as the vertex count in a50's first chunk. That may be coincidence, and
+  `frontend` is a frontend bundle that need not contain geometry at all. **Not established.**
+- `0x02809CC7` is 41,983,175, far larger than the whole 138,355-byte entry, so it is **not** a
+  length and is most likely a hash or an identifier. **Unknown.**
+
+The sub-name list is short and that is itself a finding: `frontend` contains exactly **two**
+printable names in 138 KB - `frontend` and `Samples` - where a naive "read four sections"
+interpretation produces 1,024 garbage sections with multi-gigabyte sizes. So the `04` at offset 8
+is **not** a section count, and the earlier reading of this entry as a four-section table is
+wrong.
+
+### What this means
+
+The bundle holds named, sized sub-assets, and a texture inside one is `size` + `TXFL` + `name`
+(§20). The *enclosing* record's field order is not yet settled, so a bundle reader cannot yet
+enumerate its parts, and none is written.
+
+The preview rule from §20 therefore stands unchanged and is now load-bearing rather than
+premature: **a texture may only be attached to a model when a bundle record has been parsed and
+the texture's name read out of it.** The naming convention (`quickclaw_body`) is real and is
+exactly why it must not be used.
+
 ## Method
 
 Three traps, each of which produced a wrong intermediate conclusion:
