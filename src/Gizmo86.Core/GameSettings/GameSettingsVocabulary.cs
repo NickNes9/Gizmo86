@@ -13,8 +13,66 @@ public sealed record GameResolution(string Name, int Width, int Height)
 }
 
 /// <summary>
-/// The three graphics toggles the game exposes, under the names the Configuration
-/// Utility gives them. Each is an independent bit of the <c>options</c> value; they
+/// One control-binding slot. The game keeps twenty of them per device family:
+/// <c>k0_0..k0_19</c> for the keyboard and <c>gp0_0..gp0_19</c> for the gamepad.
+/// </summary>
+/// <param name="Slot">The index in the registry name.</param>
+/// <param name="Label">
+/// The action's name in the game's own Configuration Utility, when it is known. The
+/// launcher is the only writer of these values and owns this mapping; where the label is
+/// unknown the entry still appears, with <c>null</c>.
+/// </param>
+public sealed record GameControlBinding(int Slot, string? Label, string RegistryName)
+{
+    public override string ToString() => Label is null ? RegistryName : $"{Label} ({RegistryName})";
+}
+
+/// <summary>
+/// How much confidence the design has in an option, which decides whether the page offers
+/// a working toggle or only reports the value. A setting is never shown as editable unless
+/// its bit is known and a write has been proven end to end.
+/// </summary>
+public enum GameSettingSupport
+{
+    /// <summary>Bit or index identified, and writing it is proven.</summary>
+    Writable,
+
+    /// <summary>The game's own name is known but its bit is not identified yet.</summary>
+    NamedOnly,
+
+    /// <summary>Nothing beyond the registry value itself is known.</summary>
+    Undecoded,
+}
+
+/// <summary>One graphics option from the Configuration Utility, with what is known of it.</summary>
+/// <param name="Name">The game's own label, verbatim from <c>Start.exe</c>.</param>
+/// <param name="Bit">Its bit in <c>options</c>, when identified.</param>
+/// <param name="Support">Whether the page may offer a working toggle.</param>
+public sealed record GameGraphicsOption(string Name, int? Bit, GameSettingSupport Support)
+{
+    public bool CanToggle => Support == GameSettingSupport.Writable;
+}
+
+/// <summary>One engine action as the page shows it.</summary>
+/// <param name="Name">The engine's own name.</param>
+/// <param name="Meaning">What it does, where that is known.</param>
+/// <param name="OrdinalText">
+/// The action's number, where proven. Empty rather than a guess: section 12's "action 134"
+/// was withdrawn, and a wrong number here would read as a fact.
+/// </param>
+public sealed record GameEngineActionRow(string Name, string? Meaning, string OrdinalText);
+
+/// <summary>
+/// One action the engine exposes, from its own strings in the unpacked image.
+/// </summary>
+/// <param name="Name">The engine's name for it, e.g. <c>SKIP_ALL_INTRO_SCREENS</c>.</param>
+/// <param name="Ordinal">Its numeric id, where one has been proven. Null otherwise.</param>
+/// <param name="Meaning">What it does, where that has been established.</param>
+public sealed record GameEngineAction(string Name, int? Ordinal, string? Meaning);
+
+/// <summary>
+/// The graphics toggles the game exposes, under the names the Configuration Utility
+/// gives them. Each is an independent bit of the <c>options</c> value; they
 /// are not a mode list and they do not imply one another.
 /// </summary>
 public sealed record GameGraphicsOptions(
@@ -44,6 +102,84 @@ public static class GameSettingsVocabulary
     public const int OptionDetailedShadows = 1 << 1;           // 0x02
     public const int OptionHiResWater = 1 << 4;                // 0x10
     public const int OptionFullScreenAntiAliasing = 1 << 5;    // 0x20
+
+    /// <summary>
+    /// Every checkbox the Configuration Utility's <c>Miscellaneous options</c> group
+    /// offers, in the utility's own words. Six, not three - the three names below
+    /// <c>High quality models</c> had never been identified from the outside.
+    ///
+    /// The labels come from <c>Start.exe</c>'s UTF-16 dialog strings, which are readable
+    /// because the launcher is unpacked. Only the first three have identified bits, and
+    /// <c>options=50</c> is <c>0b110010</c>, so all three unnamed options are off in the
+    /// live install. Their bits are found by toggling one checkbox at a time in the
+    /// launcher's own UI and diffing the registry; nothing here guesses.
+    /// </summary>
+    public static readonly IReadOnlyList<GameGraphicsOption> GraphicsOptions =
+    [
+        new("Detailed Shadows", OptionDetailedShadows, GameSettingSupport.Writable),
+        new("Enable hi-res water", OptionHiResWater, GameSettingSupport.Writable),
+        new("full screen anti-aliasing", OptionFullScreenAntiAliasing, GameSettingSupport.Writable),
+        new("High quality models", null, GameSettingSupport.NamedOnly),
+        new("Enable distance clipping", null, GameSettingSupport.NamedOnly),
+        new("Enable fog", null, GameSettingSupport.NamedOnly),
+    ];
+
+    /// <summary>
+    /// The registry names of the control-binding slots: twenty keyboard values
+    /// <c>k0_0..k0_19</c> and twenty gamepad values <c>gp0_0..gp0_19</c>.
+    ///
+    /// The Configuration Utility is the only writer of these - the engine imports no
+    /// write API at all (docs/GAME-RUNTIME.md) - and its <c>Player Controls</c> page
+    /// labels them <c>KB10</c>, <c>KB12</c>, <c>GP12</c> and so on, with the instruction
+    /// "Click one of the edit fields and press any key on your keyboard to assign it to
+    /// this action."
+    /// </summary>
+    public static IReadOnlyList<GameControlBinding> ControlBindings(bool gamepad) =>
+        Enumerable.Range(0, BindingSlotCount).Select(i => new GameControlBinding(
+            i,
+            Label: null,
+            RegistryName: $"{(gamepad ? "gp" : "k")}0_{i}")).ToList();
+
+    /// <summary>Slots per device family, as shipped.</summary>
+    public const int BindingSlotCount = 20;
+
+    /// <summary>
+    /// The actions the engine names in its own strings. These come from the unpacked
+    /// module image, not from the launcher.
+    ///
+    /// <b>No ordinals are claimed.</b> Section 12 of docs/GAME-RUNTIME.md originally
+    /// claimed records 76-135 between <c>NULL_CMD</c> and <c>END_OF_LIST</c>, and that was
+    /// withdrawn: those two strings sit 28 bytes apart, which is one record, not sixty.
+    /// What is established is that the names exist and are referenced; what is not is any
+    /// numbering, so the mapping from a binding slot to an action is still open.
+    /// </summary>
+    public static readonly IReadOnlyList<GameEngineAction> EngineActions =
+    [
+        new("SKIP_ALL_INTRO_SCREENS", null, "Skips every intro screen - the one the user asked for"),
+        new("SKIP_THIS_INTRO_SCREEN", null, "Skips the current intro screen"),
+        new("SKIP_CINEMATIC", null, "Skips a cutscene"),
+        new("ENABLE_CHEAT", null, "Enables cheat codes; deliberately not exposed as a toggle"),
+        new("DISPLAY_LEGEND", null, null),
+        new("DEBUG_MENU", null, null),
+        new("DEBUG_PHYSICS", null, null),
+        new("DEBUG_SCREEN_SHOT", null, null),
+        new("TOGGLE_QUICK_ITEM0", null, "Cycle quick items"),
+        new("TOGGLE_QUICK_ITEM1", null, "Cycle quick items"),
+        new("TOGGLE_QUICK_ITEM2", null, "Cycle quick items"),
+        new("TOGGLE_QUICK_ITEM3", null, "Cycle quick items"),
+        new("STRIKE", null, "Matches the launcher's Strike label"),
+        new("CROUCH", null, "Matches the launcher's Crouch label"),
+        new("SNEAK", null, "Matches the launcher's Sneak label"),
+        new("LOOK_AROUND", null, "Matches the launcher's Look label"),
+        new("SUBMERGE", null, null),
+        new("PAUSE", null, "Matches the launcher's Pause label"),
+        new("SELECT", null, null),
+        new("START_GAME", null, null),
+        new("NAVIGATE_UP", null, "Matches Item Up"),
+        new("NAVIGATE_DOWN", null, "Matches Item Down"),
+        new("NAVIGATE_LEFT", null, "Matches Item Left"),
+        new("NAVIGATE_RIGHT", null, "Matches Item Right"),
+    ];
 
     /// <summary>
     /// The resolution table, indexed by the <c>resolution</c> value. Five entries, and

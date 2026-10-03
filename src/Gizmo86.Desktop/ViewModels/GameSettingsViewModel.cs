@@ -216,6 +216,31 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         private set { if (_applyNotice != value) { _applyNotice = value; OnPropertyChanged(); } }
     }
 
+    // ---- discovered vocabulary ---------------------------------------------------------
+
+    /// <summary>
+    /// The checkboxes the Configuration Utility offers that this design has a name for but
+    /// not a bit for. They are listed, not toggled: writing an unidentified bit would be a
+    /// coin flip with the user's graphics settings.
+    /// </summary>
+    public IReadOnlyList<string> NamedOnlyOptions =>
+        GameSettingsVocabulary.GraphicsOptions
+            .Where(o => o.Support == GameSettingSupport.NamedOnly)
+            .Select(o => $"{o.Name} - the game has this option; which bit of its settings word it uses is not known yet, so it cannot be changed here.")
+            .ToList();
+
+    /// <summary>
+    /// The action names the engine carries, for the record. No ordinals are shown because
+    /// none are proven.
+    /// </summary>
+    public IReadOnlyList<GameEngineActionRow> EngineActions =>
+        GameSettingsVocabulary.EngineActions
+            .Select(a => new GameEngineActionRow(
+                a.Name,
+                a.Meaning,
+                a.Ordinal is int n ? n.ToString() : string.Empty))
+            .ToList();
+
     // ---- memory ------------------------------------------------------------------------
 
     public string MemoryStatus
