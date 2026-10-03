@@ -41,9 +41,24 @@ Coverage: 16 ARC containers, 16,322 entries, four standalone image files. The 2,
 
 Gate passed: 2,164 physical files and 16,322 ARC entries accounted for; 18,486 raw payloads verified. Nested ARC fixtures pass; opaque proprietary bundles remain intact and unresolved. See [STAGE2-REPORT.md](STAGE2-REPORT.md). The unified browser's raw/text/hex inspection and the **All install files** window were visually accepted on 2026-10-02 — the inventory window settles at `18,486/18,486 items • 2,164 physical files`, matching this stage's figures: [DESKTOP-ACCEPTANCE.md](DESKTOP-ACCEPTANCE.md). Decoded media previews remain in Stage 3. Stopped here.
 
-## V1 Stage 3 — Images, audio and video — awaiting approval
+## V1 Stage 3 — Images, audio and video — in progress 2026-10-02
 
 Extend decoded image support; identify and decode actual PC sound/stream/movie families. Reuse converted PNG/WAV/movie references and evaluate bundled vgmstream on disposable sample copies. Add playback and standard exports for proven formats, bounded loading and cancellation. Preserve raw fallback for unknown formats. Inspect licenses before distributing external tools.
+
+**Audio started, and found the easy case first.** The `.geb` extension is not a format: all 2,061
+installed `.geb` files were opened and every one begins `RIFF....WAVE`, so no codec was needed —
+only a chunk walker. `Gizmo86.Core/Audio/GebReader.cs` reports the `fmt ` facts and the sample-data
+size, and `GebAudioPreviewProvider` tells the preview pane a clip's duration, channels, rate and
+layout without decoding samples. `PreviewProviderRouter` picks a provider per request, because the
+browser otherwise holds one provider for its lifetime and audio would be readable only when
+nothing else was selected. [formats/external-media.md](formats/external-media.md) had already
+established the RIFF/WAVE finding by a different route in September; this is the Core-side reader
+for it, not a new claim.
+
+**Video is not the easy case, and is the open work here.** The 68 `.dee` and six `.smo` files are
+Bink 1 (`BIKi`), carrying both video and audio, and this project has no Bink decoder. Note that
+`movies.arc` is zero bytes on this disc-1 install, so the only Bink content present is in these
+loose files.
 
 Gate: every claimed decoder has representative pixel/audio/video parity checks and a working Windows preview/export path. Stop and report.
 
