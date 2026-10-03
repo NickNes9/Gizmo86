@@ -30,6 +30,31 @@ The Bink frame-rate display calculates numerator ÷ denominator and formats it w
 
 The app now recognizes plausible Bink 1 headers, including frame count, dimensions, rational frame rate and audio-track count. It does not ship FFmpeg or implement Bink playback. Preserve the original extensions in raw exports; usable movie/audio conversion and playback belong to Stage 3.
 
+### What the Core header reader claims, and what it deliberately does not
+
+`Gizmo86.Core/Media/BinkReader.cs` reads the header directly, so a browser row can say what a
+file is without any external tool. Two claims in an earlier draft of that reader were wrong, and
+both produced numbers that looked entirely reasonable, which is why they are recorded here:
+
+| Field | Draft's claim | What the files hold |
+| --- | --- | --- |
+| offset 20 / 24 | width and height repeat in the upper 16 bits, mask them off | plain dwords. `smo/001.smo` is 640x480, `smo/002.smo` is 512x448, all 68 `.dee` are 4x4. Masking turned 4 into 262,148. |
+| offset 32 | frame rate | 100 for `smo/001.smo` and 1 for the `.dee` files. FFprobe measured 29.97 and 15. |
+
+The dimension claim failed because it was reasoned from the specification rather than read off
+the files, and it survived the first live test only because that test asserted against the
+reader's own output. The frame-rate claim failed the same way: 323 frames at 100 fps is 3.2
+seconds, a plausible-looking answer for a clip FFprobe says is 10.78 seconds.
+
+So the reader publishes **width, height, pixel format, frame count, file size and component
+count**, and publishes **no duration at all**. `Duration` is permanently null. A missing length
+costs a list row some information; a wrong length costs the user their trust in every other
+number nearby.
+
+Confirmed on 2026-10-02 by `LiveBinkFacts` against the installed game: all 68 `.dee` and six
+`.smo` files begin `BIKi`, every dimension lands between 1 and 4095, and no description contains
+"fps".
+
 ## Sources and repeatable evidence
 
 - Installed bytes and full per-file probes: `artifacts/research/stage2-external-media.json` (ignored by git).
