@@ -731,6 +731,116 @@ near each other" — and only the byte distance separated a real table from an a
 allocator. A 28-byte gap is one record; anything that implies sixty of them needs sixty
 pointers in a row, and there are not sixty.
 
+## 15. The write path is `Start.exe`, and the game ships its own settings vocabulary
+
+### The engine cannot write settings
+
+The unpacked module image imports exactly four registry functions, and their
+import-by-name entries are unambiguous (each preceded by its ordinal hint):
+
+| RVA | Hint | Function |
+| --- | --- | --- |
+| `0x4E33AC` | 457 | `RegCloseKey` |
+| `0x4E33BA` | 492 | `RegQueryValueExA` |
+| `0x4E33CE` | 482 | `RegOpenKeyExA` |
+| `0x4E33DE` | 481 | `RegOpenKeyA` |
+
+There is **no `RegSetValueExA`, no `RegSetValueA`, no `RegCreateKeyExA`, no
+`RegDeleteValueA`** anywhere in the module or in the six private regions.
+
+**So the engine only ever reads its settings.** That is why the two code sites found in §14
+both funnel the settings path through a *read* helper. There is no write path in the engine to
+find, and looking for one was the wrong question.
+
+### `Start.exe` is the writer — and it is completely readable
+
+`Game\Start.exe`, 487,424 bytes, 32-bit GUI, subsystem 2, four sections, **81.7% non-zero and
+no packer signature**. It imports the full write set — `RegSetValueExA`, `RegCreateKeyExA`,
+`RegDeleteValueA`, `RegQueryValueExA`, `RegOpenKeyExA`, `RegCloseKey` — and it references
+`Software\Aspyr Media\PITFALL The Lost Expedition\Install`.
+
+This is the game's own **Configuration Utility**, and it holds the authoritative vocabulary
+for every setting, as UTF-16 dialog strings:
+
+```
+PITFALL: The Lost Expedition - Configuration      Configuration Utility
+Copyright (C) 2003                              Launcher.EXE
+Save Settings and Quit          Revert to Defaults          Play!
+```
+
+### The complete graphics vocabulary
+
+`Screen resolution` offers exactly five, and they are the five already in
+`AspyrGraphicsSettings` — independently confirmed by the game's own UI:
+
+| Label | Registry |
+| --- | --- |
+| `Low (640 x 480)` | `resolution=0` |
+| `Medium (800 x 600)` | `resolution=1` |
+| `High (1024 x 768)` | `resolution=2` |
+| `Very High (1280 x 1024)` | `resolution=3` |
+| `Extreme (1600 x 1200)` | `resolution=4` |
+
+Under `Miscellaneous options` are the checkboxes. Two of them were never identified from the
+outside, and now have names:
+
+| Checkbox | Status |
+| --- | --- |
+| `Detailed Shadows` | `options` bit 1 — already implemented |
+| `Enable hi-res water` | `options` bit 4 — already implemented |
+| `full screen anti-aliasing` | `options` bit 5 — already implemented |
+| `High quality models` | **bit unidentified** |
+| `Enable distance clipping` | **bit unidentified** |
+| `Enable fog` | **bit unidentified** |
+
+So there are **six** graphics checkboxes, not the three we exposed. Three are still unnamed
+bits — and `options=50` is `0b110010`, bits 1, 4 and 5 only, so the live install has all three
+unknown options **off**. Which bit is which remains unproven; the names are now known, so the
+bits can be found by toggling one checkbox at a time in the launcher's own UI.
+
+**`distance` is a separate registry value, not one of these bits**, and the launcher calls the
+related setting `Enable distance clipping`. `distance=50` is therefore not a checkbox but
+something in the 0–100 range, and its exact meaning stays open — the label is the clue, not
+the answer.
+
+### The control bindings are `k0_*` and `gp0_*`
+
+`Player Controls` holds `Select player to customize:`, `Select a gamepad device:`,
+`Gamepad Axis`, and these binding labels:
+
+```
+KB10:    KB12:    GP12:
+Run:   Jump:   Strike:   Crouch:   Sneak:   Look:
+Look Left:   Look Right:   Turn Left:   Turn Right:   Pause:
+Down:   Item Up:   Item Down:   Item Left:   Item Right:   Toggle Item:
+```
+
+with the instruction *"Click one of the edit fields and press any key on your keyboard to
+assign it to this action."*
+
+This confirms what the registry names only suggested: **`k0_0..k0_19` and `gp0_0..gp0_19` are
+the twenty control-binding slots**, keyboard and gamepad respectively, and `pad%i` is the
+gamepad label format string. The action labels line up with the engine's own action names —
+`Strike`, `Crouch`, `Sneak`, `Look` against `STRIKE`, `CROUCH`, `SNEAK`, `LOOK_AROUND`; `Item
+Up`/`Down`/`Left`/`Right` against the navigation and `TOGGLE_QUICK_ITEM` actions.
+
+**This is the mechanism the roadmap needs.** The bindings are not an opaque number per slot: the
+launcher owns the label-to-slot mapping, and it is the only writer. Reading those twenty values
+"as the launcher has them" is therefore well defined — and so is writing them.
+
+The ordinal numbering behind the labels is still unproven, but it is now reachable a better
+way: the launcher's dialog resource pairs each label with a control id, which is a static,
+readable mapping, rather than having to be inferred from engine pointers.
+
+### What this changes
+
+- The write path is **known and already implemented in `Gizmo86.Core`** — `AspyrGameSettingsWriter`
+  writes the same key the launcher writes. The engine only reads.
+- The settings vocabulary is **authoritative and complete**, from the game's own UI, so the
+  settings page can be built to match it rather than guessed at.
+- `Start.exe` is unpacked and fully readable, which makes it the right place to resolve the
+  three unnamed option bits and the label-to-slot control mapping.
+
 ## Method
 
 Three traps, each of which produced a wrong intermediate conclusion:
