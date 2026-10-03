@@ -495,7 +495,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(thumbnailCacheCapacity);
         _cacheCapacity = thumbnailCacheCapacity;
-        _providerFactory = providerFactory ?? (maxEdge => new TexturePreviewProvider(maxEdge));
+        _providerFactory = providerFactory ?? (maxEdge => PreviewProviderRouter.Select(new AssetFormat(AssetKind.Texture, "TXFL texture", null), maxEdge));
         _discover = discover ?? GameDataCatalog.Discover;
         // The initial bound is set through the field rather than through the Mode setter, because the
         // rule in Mode's comment couples the two and Details opens at the pass-through bound. The
@@ -996,8 +996,10 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         int generation = ++_selectionGeneration;
         Renew(ref _previewCts);
         CancellationToken token = _previewCts.Token;
-        IPreviewProvider provider = _provider;
         AssetFormat format = row.Format;
+        // Routed per request rather than reused from a field: the view model holds one provider
+        // for its lifetime, and audio has to be readable whatever was selected last.
+        IPreviewProvider provider = ProviderFor(format);
         Preview.Clear();
         _selectedEntry = row;
         RefreshExportAvailability();
@@ -1058,8 +1060,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     private async Task PreviewStandaloneAsync(CatalogTreeNode node, int generation)
     {
         CancellationToken token = _previewCts.Token;
-        IPreviewProvider provider = _provider;
         AssetFormat format = node.Format ?? new AssetFormat(AssetKind.Unknown, "data", node.Note);
+        IPreviewProvider provider = ProviderFor(format);
         MetadataText = $"Name: {node.Name}\nCategory: {(node.Kind == CatalogNodeKind.StandaloneImage ? "Images" : "Loose file")}\nFormat: {format.Name}";
         try
         {
@@ -1145,7 +1147,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     {
         ArgumentNullException.ThrowIfNull(row);
 
-        IPreviewProvider provider = _provider;
+        IPreviewProvider provider = ProviderFor(row.Format);
         if (!provider.CanPreview(row.Format))
         {
             // Told to the row rather than left to the caption's default, so a cell whose decode has
@@ -1479,6 +1481,16 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         return buffer;
     }
 
+    // The provider to use for one request. The injected factory still decides the image
+    // codecs, so a test that supplies its own provider keeps supplying it; audio is routed
+    // because no injected factory could be expected to know about a codec added later.
+    private IPreviewProvider ProviderFor(AssetFormat format)
+    {
+        IPreviewProvider candidate = _providerFactory(_maxEdge);
+        return candidate.CanPreview(format)
+            ? candidate
+            : PreviewProviderRouter.Select(format, _maxEdge);
+    }
     // ---- wording ------------------------------------------------------------------------------
 
     // One line per outcome, and the rule is that a state this tool is in is never reported as

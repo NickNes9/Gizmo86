@@ -40,7 +40,14 @@ public sealed class GameFixture
 
     public string? ResearchTreeSkipReason { get; }
 
-    public string ArchivePath(string name) => Path.Combine(Require(Root, RootSkipReason), "Game", "data", name);
+    public string ArchivePath(string name) => Path.Combine(RequireRoot(), "Game", "data", name);
+
+    /// <summary>
+    /// The installed game's root, for tests that read loose files rather than archives. Goes
+    /// through the same skip logic as <see cref="ArchivePath"/> so a test using it is skipped for
+    /// the same reason when the installation is not where it is expected.
+    /// </summary>
+    public string RequireRoot() => Require(Root, RootSkipReason);
 
     public Stream OpenArchiveReadOnly(string name) =>
         new FileStream(ArchivePath(name), FileMode.Open, FileAccess.Read, FileShare.Read);
