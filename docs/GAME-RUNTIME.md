@@ -986,6 +986,143 @@ but the visibility is not driven by that handler, and the control lives on the s
 tab as `Particles`. So "show the slider when the option is on" is not available from this dialog's
 behaviour alone, and a settings page should not offer it.
 
+## 19. The models.arc format, from an external Blender importer
+
+`C:\Users\Nick\Downloads\Sort\PITFALL\q` holds a set of Blender importers for this game's models -
+`working_v1.py` through `working_v6.py`, plus `ObjectScriptV1.3.1.txt` and
+`ObjectScriptV2_UV.py`. They are someone else's reverse-engineering of the same formats, and they
+answer questions that cost this project a lot of time to reach badly.
+
+**These are external research, not a source of truth.** Every structural claim below was
+re-measured against the installed game before being recorded, and two of them contradicted the
+importer. See EXTERNAL-REFERENCES.md for how this source is treated.
+
+### The format, as measured
+
+```
+offset 0   six zero bytes
+offset 6   ASCII name, NUL-terminated
+           ... bone-matrix run, flags, counts ...
+           01 00 00 00        x N, the bone matrices
+           00                 terminator
+           <u32 vertex_count>
+           vertex_count x 16 bytes:  x,y,z float32 + 4 bytes padding
+           vertex_count x  8 bytes:  u,v   float32
+```
+
+The decisive measurement is the **UV block**. If the 16-byte stride is a vertex record, then the
+eight bytes per vertex that follow the positions must be texture coordinates, and every one must
+lie in 0..1. Scanning `models.arc`'s `a50` for the above pattern finds **2,132 chunks**, of which
+**690 have every UV in 0..1** - and one chunk is unambiguous:
+
+| | |
+|---|---|
+| Chunk at | 6153 |
+| Vertex count | 119 |
+| First vertex | `(17.547, 279.999, 23.161)` |
+| First UV | `(0.9995, 0.5000)` |
+| UVs in range | **110 of 119** (92%) |
+
+That is not a coincidence of floats: a wrong stride cannot produce 92% of its values inside the
+unit square. The other 1,442 chunks have UVs out of range, which is the expected result for a
+table with several vertex layouts and for the untextured geometry in a level file.
+
+### A correction this forced on the previous section
+
+§18 reported a "table of 16-byte records whose first dword is exactly zero" and called the
+fourth float an angle. **Both were wrong.** The zero dword is *padding at the end* of each
+vertex, not a marker at the front, so the fields shift: what §18 called `Second`/`Third`/`Angle`
+were `y`, `z` and `pad+1`. And the "outlier" record 17 of `a50` - `(-1.7661, 0.5062, -3.5196)` -
+is not an outlier at all: those two values are a **UV pair**, which is what sits immediately after
+the positions.
+
+The 16-byte stride was right. Everything built on top of it was not, and only the external
+importer plus the UV range test exposed that. Three findings in §18 that read as careful
+measurement - the zero dword, the narrow band, the terminator - were all artefacts of reading a
+vertex stride as a struct.
+
+### What is still open
+
+`INDEX_MAGIC` is the four bytes `8F 62 6B F7`, and the importer treats it as the start of a face
+block: a size at `+20`, commands from `size + 6`, `0x18` for a triangle and `0x20` for a quad.
+Commands were found and parsed - 231 triangles and 92 quads after `a50`'s one `INDEX_MAGIC` - **but
+the indices they carry range 0..255 while the nearest chunk declares 119 vertices.** So that magic
+is not per-chunk; it is one block covering the file, or a block whose chunk it belongs to has not
+been located. The topology is therefore **not** established, and no export or preview may use it
+yet.
+
+The importer also contains a heuristic fallback that builds faces from consecutive vertices when
+no index block is found. That is precisely the "invent fallback faces" failure ROADMAP Stage 4
+names, and it is not to be copied.
+
+### What this changes
+
+`ModelChunkReader` is replaced rather than extended. It reported a 16-byte table of transforms
+that was a vertex list misread, and a reader that publishes `Angle` where the bytes are `pad` is
+worse than no reader. The corrected reader extracts vertices and UVs per chunk and says plainly
+that topology is unresolved.
+
+## 20. How a model finds its texture: it does not, by name
+
+The question ROADMAP Stage 4 needs answered before a preview can be textured: do the models say
+which texture they use?
+
+**No. Measured, not inferred.**
+
+- `models.arc`'s `a50` is 5,308,102 bytes and contains **zero** texture-name strings. Its 5,181
+  distinct runs of five or more printable ASCII characters are all geometry noise; a search for
+  anything matching `body`, `head`, `skin`, `_tex` or `.png` returns **nothing**. The same holds
+  across the first 40 entries sampled.
+- The Blender importers in `q/` do not resolve textures either. All of `working_v6.py` and
+  `Pitfall Import Model.py` do is `bpy.data.materials.new(f"{name}_Material")` and wire up a
+  default shader node tree. The author textured the result by hand, which is why
+  `quickclaw_body.png` and `quickclaw_head.png` sit beside the scripts - those are the author's
+  exported files, renamed to whatever Blender called them.
+
+**The link exists, but by a convention rather than a reference inside the model.**
+
+- `textures.arc` holds real entries called `quickclaw_body` and `quickclaw_head`, both 32,807
+  bytes. The names match the model `quickclaw`, with `_body` and `_head` suffixes. The same
+  convention runs through the archive: `themole_body`, `pierre_head`, `leech_head`,
+  `harryhead`, `nicholebody`, `mccallister_deadbody`, `stclaire_deadhead`.
+- The place the game actually stores that pairing is **`datasets.arc`**, which holds 20
+  occurrences of the string `quickclaw_body` where every other archive holds zero. Its entries
+  are bundles, which is what `AssetFormatDetector` already reports as `Asset bundle`.
+- The bundle layout around a reference is legible: a dword holding the sub-asset's size -
+  **32,807, matching `quickclaw_body`'s exact size in `textures.arc`** - then the four bytes
+  `TXFL`, then `quickclaw_body\0`, then the texture's own header. So a `datasets.arc` entry
+  carries named, sized sub-assets, and a texture reference is a `TXFL` header preceded by its
+  length.
+
+### What that means for preview
+
+Texturing a model preview is **possible but not yet established**, and the distinction matters:
+
+1. A bundle in `datasets.arc` pairs a model with its textures by name. If the name inside the
+   bundle is the texture's own `textures.arc` entry name, then a preview can resolve a texture by
+   that name rather than by inventing a `<model>_<part>` convention.
+2. That has not been shown to hold for models in general. It is one bundle, and the `frontend`
+   entry's section table has not been parsed - its header is eight zero bytes then a byte `0x04`,
+   and the following name/size pairs do not align to four bytes cleanly, so the section record
+   format is still open.
+
+So the rule for the preview pane is: **resolve a texture only through a name a `datasets.arc`
+bundle actually declares.** Matching on `<model>_<part>` is exactly the "resolve
+material/texture identities through parsed archive tables" that ROADMAP Stage 4 asks for, and
+exactly what must not be replaced by a naming convention.
+
+### A second discovery: characte.arc holds 3ds Max skeletons
+
+`characte.arc`'s `quickclaw` entry is 9,888 bytes and is almost entirely ASCII bone names:
+`?Bip01 Pelvis`, `?Bip01 Spine` through `Spine4`, `?Bip01 L Thigh`, `?Bip01 R Foot`, `?Bip01
+Tail_01` through `Tail_07`, plus facial bones `?BONE_Lip_Center`, `?BONE_Mouth_Corner_L`,
+`?BONE_Claws_R`.
+
+`?Bip01` is 3ds Max's **Biped** skeleton prefix, so these are bind poses authored in 3ds Max. This
+is the `pos[3], rot[4]` then two 4x4 matrices then `boneCount` layout EXTERNAL-REFERENCES.md
+already flagged as a hypothesis - and here it is with real bone names to check it against, which
+is the first material for Stage 5's skeleton work. No texture names appear in it either.
+
 ## Method
 
 Three traps, each of which produced a wrong intermediate conclusion:

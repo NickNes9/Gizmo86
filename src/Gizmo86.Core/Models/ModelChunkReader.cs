@@ -3,71 +3,78 @@ using System.Text;
 
 namespace Gizmo86.Core.Models;
 
-// One record from a models.arc entry's opening table.
+// One vertex, as the file stores it.
 //
-// <b>What is established and what is not.</b> The shape below is measured - every models.arc entry
-// examined opens with six zero bytes, an ASCII name, then a table of 16-byte records whose first
-// dword is zero and whose remaining three are floats. That much holds across entries of wildly
-// different sizes and record counts (a50: 17 real records, b63: 34, s06: at least 70).
-//
-// <b>What is a hypothesis, and is not published as fact:</b> that record 0's float at +0 is an
-// unused X, that +4 and +8 are a bone's Y and Z position, and that +12 is a rotation angle in
-// degrees. The evidence is suggestive - +4 and +8 stay within a narrow band, +12 stays in roughly
-// -4..26, and the last record of a table is a distinct outlier - but no bone has been matched to a
-// record, and no renderer has been found reading these. So the field names below say what the bytes
-// are, not what the game means by them.
-public sealed record ModelTransformRecord(
+// The 4 bytes after z are padding, not a coordinate. That is not a detail: an earlier version of
+// this reader treated the zero dword at the *front* of each 16-byte record as a marker and
+// published the fourth float as an "angle", which was the padding of one record and the start of
+// the next. See docs/GAME-RUNTIME.md §18 and §19.
+public sealed record ModelVertex(float X, float Y, float Z);
+
+/// <summary>One chunk's geometry: positions and texture coordinates, in file order.</summary>
+/// <param name="Index">The chunk's position in the file, counting from zero.</param>
+/// <param name="BoneMatrixCount">How many 01 00 00 00 dwords preceded the terminator.</param>
+/// <param name="Vertices">Positions, in file order. Never empty for a real chunk.</param>
+/// <param name="Uvs">
+/// Texture coordinates, one per vertex, or empty when the file's UV block is not in the unit
+/// square. Empty is an honest answer and not a failure - see <see cref="HasPlausibleUvs"/>.
+/// </param>
+/// <param name="HasPlausibleUvs">
+/// True when every UV lies in 0..1. This is the test that established the layout in the first
+/// place, and it is what distinguishes a chunk the file really textures from one whose bytes
+/// after the positions are something else.
+/// </param>
+public sealed record ModelGeometryChunk(
     int Index,
-    float Zero,        // +0: every measured record has this dword exactly zero
-    float Second,      // +4
-    float Third,       // +8
-    float Angle)       // +12: small and signed; plausibly degrees, unproven
+    int BoneMatrixCount,
+    IReadOnlyList<ModelVertex> Vertices,
+    IReadOnlyList<(float U, float V)> Uvs,
+    bool HasPlausibleUvs,
+    long PayloadOffset);
 
-{
-    public override string ToString() =>
-        $"#{Index,3}  ({Second,10:N3}, {Third,10:N3})  {Angle,9:N3}";
-}
-
-// What can be read from a models.arc entry without decoding the geometry.
+/// <summary>What can be read from a models.arc entry without resolving topology.</summary>
 public sealed record ModelChunkHeader(
     string InternalName,
     long Length,
-    IReadOnlyList<ModelTransformRecord> TransformTable,
-    int TransformTableOffset)
+    IReadOnlyList<ModelGeometryChunk> Chunks)
 {
-    /// <summary>
-    /// True when the table ended in a record that does not fit the pattern. That outlier is real
-    /// and consistent - a50's record 17 is (-1.7661, 0.5062, -3.5196) where every record before it
-    /// has an angle in 14..18 - so the count is stated as "records matching the pattern" rather than
-    /// as a bone count the game would recognise.
-    /// </summary>
-    public int MatchingTransformCount => TransformTable.Count;
+    /// <summary>Total vertices across every chunk. Unlike a face count, this is measured.</summary>
+    public int TotalVertexCount => Chunks.Sum(c => c.Vertices.Count);
+
+    /// <summary>Chunks whose UVs are all in the unit square, i.e. the ones the file textures.</summary>
+    public int TexturedChunkCount => Chunks.Count(c => c.HasPlausibleUvs);
 }
 
-/// <summary>
-/// Reads the opening table of a models.arc entry.
-///
-/// This is deliberately narrow. Stage 4 needs positions, normals, UVs and topology, and none of
-/// those is decoded here - only the header and this one table, because the table's *shape* is
-/// measurable today and its meaning is not. Publishing vertex offsets as if they were vertices is
-/// exactly the "invent fallback faces" failure ROADMAP Stage 4 warns about, so this reports the
-/// record count and nothing derived from it.
-///
-/// Every entry point returns null rather than throwing on bytes that do not fit.
+// Reads models.arc entries: the name, and per chunk the vertex positions and texture coordinates.
+//
+// <b>Topology is not read.</b> The four bytes 8F 62 6B F7 introduce a face block, and commands
+// 0x18 and 0x20 inside it are triangles and quads. That part parsed - 231 triangles and 92 quads
+// in models.arc's a50 - but the indices carry values up to 255 beside a chunk declaring 119
+// vertices, so the block is not per-chunk and faces remain unresolved. Any export or preview that
+// needs triangles has to wait for that, and inventing them from consecutive vertices is exactly
+// the "fallback faces" failure ROADMAP Stage 4 forbids.
+//
+// Every entry point returns null or an empty answer rather than throwing.
 public static class ModelChunkReader
 {
-    // The name begins at offset 6, preceded by six zero bytes. Bounded because the name is
-    // NUL-terminated and short in practice; 96 matches what AssetFormatDetector already assumes.
     public const int NameOffset = 6;
     public const int MaximumNameLength = 96;
-    public const int RecordLength = 16;
+
+    /// <summary>Bytes per vertex record: three float32 plus four of padding.</summary>
+    public const int VertexStride = 16;
+
+    /// <summary>Bytes per UV pair.</summary>
+    public const int UvStride = 8;
+
+    /// <summary>The face-block magic, recognised but deliberately not used.</summary>
+    public static ReadOnlySpan<byte> IndexMagic => [0x8F, 0x62, 0x6B, 0xF7];
 
     /// <summary>True when the bytes open the way a models.arc entry does.</summary>
     public static bool HasChunkHeader(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < NameOffset + 1) return false;
         for (int i = 0; i < NameOffset; i++) if (bytes[i] != 0) return false;
-        return bytes[NameOffset] != 0;   // an empty name is not a chunk
+        return bytes[NameOffset] != 0;
     }
 
     /// <summary>Reads the internal name, or null when the bytes do not open like a chunk.</summary>
@@ -82,69 +89,67 @@ public static class ModelChunkReader
     }
 
     /// <summary>
-    /// Reads the transform table. Returns null when there is no header or no table at all; an
-    /// empty list means the header is there and the table is not, which are different answers.
+    /// Reads every chunk in the entry. A models.arc entry holds many - a50 has 2,132 of them - so
+    /// this walks the whole payload rather than stopping at the first.
     /// </summary>
     public static ModelChunkHeader? Read(ReadOnlySpan<byte> bytes)
     {
         string? name = ReadName(bytes);
         if (name is null) return null;
 
-        int tableOffset = FindTableOffset(bytes);
-        if (tableOffset < 0) return new ModelChunkHeader(name, bytes.Length, [], -1);
-
-        var records = new List<ModelTransformRecord>();
-        int at = tableOffset;
+        var chunks = new List<ModelGeometryChunk>();
+        int at = 0;
         int index = 0;
-        while (at + RecordLength <= bytes.Length)
+
+        while (at + 16 <= bytes.Length)
         {
-            if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[at..]) != 0) break;   // the zero dword
-            records.Add(new ModelTransformRecord(
-                index++,
-                // The first dword is the exact-zero marker, not a coordinate. Reading it again as
-                // a float is harmless for its own value - 0.0f and the zero dword are the same
-                // sixteen bytes - but it makes every other field shift by four if the record is
-                // assembled by position rather than by name.
-                Zero: 0f,
-                Second: BinaryPrimitives.ReadSingleLittleEndian(bytes[(at + 4)..]),
-                Third: BinaryPrimitives.ReadSingleLittleEndian(bytes[(at + 8)..]),
-                Angle: BinaryPrimitives.ReadSingleLittleEndian(bytes[(at + 12)..])));
-            at += RecordLength;
-        }
+            if (bytes[at] != 0x01 || bytes[at + 3] != 0x00) { at++; continue; }
 
-        return new ModelChunkHeader(name, bytes.Length, records, tableOffset);
-    }
-
-    /// <summary>
-    /// Locates the table by finding the first place where a zero first-dword repeats at 16-byte
-    /// spacing at least four times running.
-    ///
-    /// <b>The spacing is the whole trick, and getting it wrong is silent.</b> An earlier version
-    /// asked for four *consecutive* zero dwords, which never occurs in a real entry: the records
-    /// are 16 bytes apart, so the zeros are 16 bytes apart too. Against the real models.arc that
-    /// version reported no table at all, and against a fixture whose header it did find one - the
-    /// opposite of the truth in both directions.
-    /// </summary>
-    private static int FindTableOffset(ReadOnlySpan<byte> bytes)
-    {
-        const int MinimumRecords = 4;
-        int searchLimit = Math.Min(bytes.Length, 4096);
-
-        for (int at = 0; at + RecordLength * MinimumRecords <= searchLimit; at += 4)
-        {
-            if (BinaryPrimitives.ReadUInt32LittleEndian(bytes[at..]) != 0) continue;
-
-            int count = 1;
-            while (at + (count + 1) * RecordLength <= searchLimit &&
-                   BinaryPrimitives.ReadUInt32LittleEndian(bytes[(at + count * RecordLength)..]) == 0)
+            // The bone-matrix run: repeated 01 00 00 00 with the index in the fourth byte.
+            int p = at;
+            int matrices = 0;
+            while (p + 4 <= bytes.Length && bytes[p] == 0x01 && bytes[p + 3] == matrices)
             {
-                count++;
+                matrices++;
+                p += 4;
             }
 
-            if (count >= MinimumRecords) return at;
+            if (p + 5 > bytes.Length || bytes[p] != 0x00) { at++; continue; }
+
+            uint vertexCount = BinaryPrimitives.ReadUInt32LittleEndian(bytes[(p + 1)..]);
+            // A vertex count this large means the offset is wrong, not that the model is that big.
+            if (vertexCount is 0 or > 100_000) { at++; continue; }
+
+            long payload = p + 5;
+            long uvStart = payload + vertexCount * VertexStride;
+            if (uvStart + vertexCount * UvStride > bytes.Length) { at++; continue; }
+
+            var vertices = new List<ModelVertex>((int)vertexCount);
+            for (uint i = 0; i < vertexCount; i++)
+            {
+                long at2 = payload + i * VertexStride;
+                vertices.Add(new ModelVertex(
+                    BinaryPrimitives.ReadSingleLittleEndian(bytes[(int)at2..]),
+                    BinaryPrimitives.ReadSingleLittleEndian(bytes[(int)(at2 + 4)..]),
+                    BinaryPrimitives.ReadSingleLittleEndian(bytes[(int)(at2 + 8)..])));
+            }
+
+            var uvs = new List<(float, float)>((int)vertexCount);
+            bool plausible = true;
+            for (uint i = 0; i < vertexCount; i++)
+            {
+                long at2 = uvStart + i * UvStride;
+                float u = BinaryPrimitives.ReadSingleLittleEndian(bytes[(int)at2..]);
+                float v = BinaryPrimitives.ReadSingleLittleEndian(bytes[(int)(at2 + 4)..]);
+                uvs.Add((u, v));
+                if (u is < 0 or > 1 || v is < 0 or > 1) plausible = false;
+            }
+
+            chunks.Add(new ModelGeometryChunk(index++, matrices, vertices, plausible ? uvs : [], plausible, payload));
+            at = (int)(uvStart + vertexCount * UvStride);
         }
 
-        return -1;
+        return new ModelChunkHeader(name, bytes.Length, chunks);
     }
 
     /// <summary>One line for a list row, or null when the bytes are not a chunk.</summary>
@@ -153,10 +158,8 @@ public static class ModelChunkReader
         ModelChunkHeader? header = Read(bytes);
         if (header is null) return null;
 
-        string table = header.TransformTableOffset < 0
-            ? "no opening table found"
-            : $"{header.MatchingTransformCount} 16-byte records at offset {header.TransformTableOffset}";
-        return $"Model chunk \"{header.InternalName}\", {header.Length:N0} bytes, {table} — " +
-               "geometry not decoded";
+        return $"Model chunk \"{header.InternalName}\", {header.Length:N0} bytes, " +
+               $"{header.Chunks.Count} geometry chunks, {header.TotalVertexCount:N0} vertices, " +
+               $"{header.TexturedChunkCount} with texture coordinates — faces not decoded";
     }
 }

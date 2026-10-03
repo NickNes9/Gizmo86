@@ -334,3 +334,37 @@ is not rediscovered from scratch.
 
 None of these were attempted. Each is a research question for a future stage,
 recorded here so it is answered once rather than re-derived.
+
+## Resolved 2026-10-02: the `q/` importers were consulted, and one warning was justified
+
+Question 4 above asked whether `pit-model.bt`'s `vertexFlags` could be shown
+against our own `models.arc` bytes rather than against the `q/` importers. It
+was answered the other way round: the `q/` importers were read first, because
+Stage 4 needed the vertex stride and this directory is where that stride is
+known from.
+
+`C:\Users\Nick\Downloads\Sort\PITFALL\q` - `working_v1.py` ... `working_v6.py`,
+`Pitfall Import Model.py`, `ObjectScriptV1.3.1.txt`, `ObjectScriptV2_UV.py`,
+plus `quickclaw.txt` and its two PNG textures as a worked example.
+
+**The caution recorded above turned out to be correct.** `working_v6.py`'s
+vertex and UV extraction was verified against our own bytes and holds: 16-byte
+vertex records with a 4-byte pad, then 8-byte UV pairs, confirmed by the UV
+range test in GAME-RUNTIME.md §19. But its topology section does **not** hold
+as written - the `INDEX_MAGIC` block it treats as per-chunk carries indices up
+to 255 next to a chunk declaring 119 vertices, so faces remain unresolved.
+
+And consulting it exposed an error in our own work that four earlier measurement
+sessions had missed. GAME-RUNTIME.md §18 published a "16-byte transform table"
+from `models.arc` that was in fact the vertex list misread: the zero dword we
+treated as a leading marker is *padding at the end* of each record. The
+external reference is what made the UV-block test worth running, and the UV
+block is what proved §18 wrong. That is the case for checking a prior claim
+against someone else's, even an unverified one.
+
+Still not treated as evidence, for the reasons already recorded: the six
+`working_v*.py` files are near-duplicates of one author's progression, so their
+agreement is not independence, and their inline fields are annotated as guesses.
+
+`pit-model.bt`'s `vertexFlags` bits remain unverified - the format now has a
+measured vertex layout, but nothing here tests the flags against it.
