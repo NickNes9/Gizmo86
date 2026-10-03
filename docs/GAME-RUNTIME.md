@@ -651,6 +651,86 @@ That last one is the first explanation for the absent cutscenes that does not de
 index manifest at all: the engine asks for disc 2 by drive letter and logs `CD #2 not found`
 when it is absent.
 
+## 14. Locating the settings write path, and a correction to §12
+
+### The disassembly toolchain
+
+`llvm-objdump` in the MinGW-w64 build has **no `-b binary`** — that is GNU objdump — and it
+rejects a bare slice. The working recipe is to wrap raw code in a minimal PE, and the field
+that matters is the **optional-header magic `0x10B`**. Omitting it fails with `incorrect PE
+magic`, which reads like a bad `MZ`/`PE` signature and is not: the signature was already
+correct. Section fields needed: `VirtualAddress`, `VirtualSize`, `PointerToRawData`,
+`SizeOfRawData`, and characteristics `0x60000020`.
+
+Result: 798 KB of private-region code disassembles to **244,020 instructions**.
+
+### Where the engine touches its settings key
+
+Searching the private regions for pointers to the two settings-path strings returns exactly
+one pointer each:
+
+| String | RVA | Code site | Instruction |
+| --- | --- | --- | --- |
+| `Settings` (first) | `0x4A4E48` | `0x60D4B4` | `push 0x8a4e48` |
+| `Settings` (second) | `0x4A4EC4` | `0x60DFDA` | `push 0x8a4ec4` |
+
+Site 1, abridged:
+
+```
+a0d4b4:  push 0x8a4e48
+a0d4b9:  call 0xae99e0            ; helper, one argument, caller cleans (add esp,4)
+a0d4c1:  call 0xae9280
+a0d4c6:  call 0xa65800
+a0d4cb:  push 0x0
+a0d4cd:  call dword ptr [0x869234]  ; imported function via IAT
+a0d4d3:  push 0x66
+a0d4d5:  mov  ecx, [ebp+8]
+a0d4d9:  push 0x60cf30
+...
+a0d4ef:  push 0x8a4e84
+a0d4f4:  push 0x8a4fe8
+a0d4f9:  call 0xae8530
+```
+
+Site 2, abridged:
+
+```
+a0dfda:  push 0x8a4ec4
+a0dfdf:  mov  eax, [0x93ed60]    ; global - plausibly a cached key handle
+a0dfe4:  push eax
+a0dfe5:  mov  ecx, [ebp+8]
+a0dfe8:  push ecx
+a0dfe9:  call 0xae9f10            ; helper, three arguments
+a0dfee:  add  esp, 0xc
+a0dff1:  call 0xa0d290
+```
+
+Both sites hand the settings path to a **distinct helper** (`0xae99e0` and `0xae9f10`), each
+cdecl. So the path is opened through a wrapper rather than passed straight to
+`RegOpenKeyEx`. Site 2 reads a global at `0x93ed60` first, which is consistent with a cached
+handle reused on the second call. **Which of the two is the write path is not yet established** —
+that needs the helpers themselves traced, and the `RegSetValue` import xrefed.
+
+### Correction: the action records are not contiguous
+
+§12 stated that action records run 76–135 between the sentinels `NULL_CMD` and `END_OF_LIST`.
+**That was an over-claim and is withdrawn.**
+
+Re-deriving it from the dump: `NULL_CMD` sits at absolute `0x8489D4` and `END_OF_LIST` at
+`0x8489F0` — a gap of **28 bytes, exactly one record**. They are adjacent *strings in a pool*,
+each pointed at from elsewhere. They are not the ends of a contiguous array.
+
+What survives from §12 is the reliable part: the engine has **759 all-caps string pointers in
+its private regions**, and the action names — including `SKIP_ALL_INTRO_SCREENS` — are among
+them. What does **not** survive is any claim about ordinal IDs, index ranges, or a 60-entry
+contiguous table. The action *names* are real; the numbering is still unknown, so the mapping
+from `k0_0..k0_19` to actions remains open.
+
+Worth keeping: the two claims looked identical in shape — "two pointers, both all-caps, both
+near each other" — and only the byte distance separated a real table from an accident of the
+allocator. A 28-byte gap is one record; anything that implies sixty of them needs sixty
+pointers in a row, and there are not sixty.
+
 ## Method
 
 Three traps, each of which produced a wrong intermediate conclusion:
