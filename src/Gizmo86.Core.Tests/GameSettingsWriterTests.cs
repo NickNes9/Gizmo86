@@ -56,20 +56,37 @@ public sealed class GameSettingsWriterTests : IDisposable
         Assert.Equal(0, GetValue("options"));
     }
 
-    // The reason the writer reads-modifies-writes instead of rebuilding the word. 0x80 has
-    // no decoded meaning; a rebuild from three booleans would clear it, and the loss would
-    // be invisible until the game behaved differently for reasons nobody could explain.
+// The reason the writer reads-modifies-writes instead of rebuilding the word. Bits 6 and 7
+    // are the ones the game's own Configuration Utility never sets - measured 2026-10-02 by
+    // turning all seven checkboxes on and reading 319 back, which is bits 0-5 and 8 and nothing
+    // else. They have no decoded meaning, so a rebuild from booleans would clear them, and the
+    // loss would be invisible until the game behaved differently for reasons nobody could
+    // explain. This is also the one test that would catch the vocabulary table and the writer's
+    // mask drifting apart, since the mask is built from the table.
     [Fact]
     public void AWritePreservesBitsNobodyHasDecoded()
     {
-        const int undecodedBit7 = 0x80;
-        SetValue("options", 50 | undecodedBit7);
+        const int undecodedBits = 0x40 | 0x80;   // bits 6 and 7
+        SetValue("options", 50 | undecodedBits);
 
         _writer.SetGraphicsOptions(new GameGraphicsOptions(false, false, false));
 
         int after = GetValue("options");
-        Assert.Equal(undecodedBit7, after);
-        Assert.Equal(0x80, GameSettingsVocabulary.UndecodedBits(after));
+        Assert.Equal(undecodedBits, after);
+        Assert.Equal(undecodedBits, GameSettingsVocabulary.UndecodedBits(after));
+    }
+
+    [Fact]
+    public void AWriteAlsoPreservesBitsAboveTheIdentifiedRange()
+    {
+        // The high bits are even less constrained. Nothing writes them on this install, but a
+        // future game build might, and clearing them would be the same silent loss as above.
+        const int highBits = 0x0000_0600;
+        SetValue("options", 50 | highBits);
+
+        _writer.SetGraphicsOptions(GameGraphicsOptions.FromBits(50));
+
+        Assert.Equal(50 | highBits, GetValue("options"));
     }
 
     [Fact]

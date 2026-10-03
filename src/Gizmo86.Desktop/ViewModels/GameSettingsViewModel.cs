@@ -21,6 +21,18 @@ public sealed record GameResolutionOption(int Index, string Text);
 public sealed record GraphicsOptionRow(string Name, bool IsOn, bool CanToggle);
 
 /// <summary>
+/// The far clip distance, which the game stores as a separate 1-100 scale rather than as a bit.
+/// </summary>
+/// <param name="Value">The stored value. Clamped to the range the game's own slider uses.</param>
+/// <param name="Minimum">Always 1 - the slider's own minimum.</param>
+/// <param name="Maximum">Always 100.</param>
+/// <param name="RequiresClipping">
+/// True when the launcher's `Enable distance clipping` bit is off, which is when the game ignores
+/// this value.
+/// </param>
+public sealed record DistanceClipRow(int Value, int Minimum, int Maximum, bool RequiresClipping);
+
+/// <summary>
 /// The Game Settings page: the game's own graphics settings shown as the game names them,
 /// plus the modern-graphics switch that installs the display shim.
 /// </summary>
@@ -84,6 +96,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
 
         ApplyGraphicsCommand = new Relay(ApplyGraphicsToggles);
         ApplyGameResolutionCommand = new Relay(ApplyGameResolution);
+        ApplyDistanceCommand = new Relay(ApplyDistance);
         RestoreSettingsCommand = new Relay(RestoreSettings);
         ToggleMemoryCommand = new Relay(ToggleLargeAddressAware);
 
@@ -317,6 +330,30 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             : LargeAddressAwarePatch.Inspect(location.GameDirectory).Message;
     }
 
+    /// <summary>
+    /// The far clip distance as the page shows it: the game's own Near/Far slider, on the scale
+    /// that slider uses. Not a checkbox, because the game stores it as its own value.
+    /// </summary>
+    public int DistanceValue { get; set; } = 50;
+
+    /// <summary>Whether the game is currently honouring the distance.</summary>
+    public bool DistanceActive { get; private set; }
+
+    public string DistanceNote =>
+        DistanceActive
+            ? $"Far clip distance, {DistanceValue} of {GameSettingsVocabulary.DistanceMaximum}. The game stops drawing scenery past this distance."
+            : $"Far clip distance, {DistanceValue} of {GameSettingsVocabulary.DistanceMaximum}. Turn on \"Enable distance clipping\" for the game to use it.";
+
+    public void ApplyDistance()
+    {
+        if (_writer is null) { ApplyNotice = "This build cannot change the game's settings."; return; }
+
+        int wanted = Math.Clamp(DistanceValue, GameSettingsVocabulary.DistanceMinimum, GameSettingsVocabulary.DistanceMaximum);
+        GameSettingsWriteResult result = _writer.SetDistance(wanted);
+        ApplyNotice = result.Message;
+        if (result.Changed) LoadSettings();
+    }
+
     public string UndecodedText
     {
         get => _undecodedText;
@@ -425,10 +462,16 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         foreach ((GameGraphicsOption option, bool isOn) in snapshot.Graphics.AsVocabulary())
             GraphicsOptionRows.Add(new GraphicsOptionRow(option.Name, isOn, option.CanToggle));
 
-        var undecoded = new List<string>
-        {
-            $"distance = {snapshot.Distance} (meaning not established)",
-        };
+        DistanceValue = Math.Clamp(
+            snapshot.Distance,
+            GameSettingsVocabulary.DistanceMinimum,
+            GameSettingsVocabulary.DistanceMaximum);
+        DistanceActive = GameSettingsVocabulary.DistanceIsActive(snapshot.Distance, snapshot.Options);
+        OnPropertyChanged(nameof(DistanceValue));
+        OnPropertyChanged(nameof(DistanceActive));
+        OnPropertyChanged(nameof(DistanceNote));
+
+        var undecoded = new List<string>();
         if (snapshot.HasUndecodedOptionBits)
             undecoded.Add($"options has bits 0x{snapshot.UndecodedOptionBits:X2} with no decoded meaning");
         UndecodedText = string.Join(" · ", undecoded);
@@ -596,6 +639,9 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     // immediate and verified, and grouping them into one Save would hide which write failed.
     // Commands rather than click handlers so the markup stays declarative.
     public System.Windows.Input.ICommand ApplyGraphicsCommand { get; }
+
+    /// <summary>Applies the far clip distance slider.</summary>
+    public System.Windows.Input.ICommand ApplyDistanceCommand { get; }
     public System.Windows.Input.ICommand ApplyGameResolutionCommand { get; }
     public System.Windows.Input.ICommand RestoreSettingsCommand { get; }
     public System.Windows.Input.ICommand ToggleMemoryCommand { get; }

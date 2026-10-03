@@ -927,6 +927,65 @@ which registry name each id writes. Reading the launcher's `WM_COMMAND` handler 
 that gap; the ids are the map's key half, and having them recorded means the handler trace starts
 from a known set of ids rather than a hunt.
 
+## 18. Bits 6 and 7: nothing in the launcher writes them, and `distance` is the Near/Far slider
+
+### All seven checkboxes on, and the answer to the gap
+
+Setting all seven at once and saving gives `options = 319`, which is exactly `0b1001111111` -
+bits 0, 1, 2, 3, 4, 5 and 8 and **nothing else**. Bits 6 and 7 do not appear.
+
+`Revert to Defaults` returns `options = 50`, the same value the shipped install holds, so the
+launcher's own defaults are bits 1, 4 and 5 and do not include 6 or 7 either.
+
+Together with the §16 enumeration - the dialog has exactly seven checkboxes, and every one of them
+maps to a bit outside 6 and 7 - the conclusion is narrow and worth stating plainly:
+
+> **No control in the game's own Configuration Utility reads or writes bits 6 or 7.**
+
+That is not the same as "bits 6 and 7 mean nothing". It says the only writer of this value on this
+install never sets them, so their state is whatever the registry already held - here, off, since
+`50 = 0b110010` leaves both clear. A value that arrives with bits 6 or 7 set from some other tool
+would be preserved untouched by `AspyrGameSettingsWriter`, which masks only the seven identified
+bits.
+
+The engine is the obvious next place to look, and §14 already forecloses the cheap version of that:
+the unpacked module imports `RegOpenKeyExA`, `RegQueryValueExA` and `RegCloseKey` and **no write
+API at all**, so the engine cannot set them either. What the engine *reads* is unproven, and
+`config.cfg`'s key list from §13 (`res`, `quality`, `shadows`, `fsaa`, `fog`, `dist`, `rt`) is the
+better lead: `fog` is bit 0 and `dist` is the `distance` value, so the seven bits may well not
+correspond one-to-one with that vocabulary at all.
+
+### `distance` is the Near/Far slider - decoded
+
+The slider the launcher calls `Slider1` (id 1086), flanked by the statics `Near` (1087) and `Far`
+(1088), has range **1..100** and reads **50** in the shipped install. `distance` is **50**. It is
+the same control, and the mapping is one to one:
+
+| Slider | `distance` |
+| --- | --- |
+| 1 | 1 |
+| 25 | 25 |
+| 75 | 75 |
+| 100 | 100 |
+
+So the long-standing open question from §10 is closed: **`distance` is the far clip distance, on a
+1-100 scale**, and it is not a graphics option at all - it is a renderer setting with its own
+slider, gated behind bit 8 `Enable distance clipping`. Nothing outside the 3D scene changing with
+it (§10) is consistent with that, and it explains the launcher's `Near`/`Far` labels.
+
+`TBM_SETPOS` wants the position in `lParam` and a redraw flag in `wParam`. Passing them the other
+way round writes the flag as a position and pins the control to the minimum - which is what the
+first attempt did, producing `distance = 1` for every requested position. The symptom looked like
+"the slider does nothing"; it was the call being wrong.
+
+### One thing that did not work, recorded so it is not retried
+
+Toggling bit 8 does **not** make the slider visible: `IsWindowVisible` reports false with the
+checkbox on and off. The checkbox still gates the *setting* - `distance` is written regardless -
+but the visibility is not driven by that handler, and the control lives on the same hidden second
+tab as `Particles`. So "show the slider when the option is on" is not available from this dialog's
+behaviour alone, and a settings page should not offer it.
+
 ## Method
 
 Three traps, each of which produced a wrong intermediate conclusion:

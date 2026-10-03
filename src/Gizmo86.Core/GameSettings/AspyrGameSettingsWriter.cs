@@ -33,6 +33,13 @@ public interface IGameSettingsWriter
 {
     GameSettingsWriteResult SetGraphicsOptions(GameGraphicsOptions wanted);
     GameSettingsWriteResult SetResolution(int index);
+
+    /// <summary>
+    /// Sets the far clip distance. This is a separate registry value on a 1-100 scale, not a bit
+    /// in <c>options</c> - it is the game's own Near/Far slider, measured 2026-10-02.
+    /// </summary>
+    GameSettingsWriteResult SetDistance(int value);
+
     GameSettingsWriteResult Restore();
 }
 
@@ -60,6 +67,9 @@ public sealed class AspyrGameSettingsWriter : IGameSettingsWriter
 
     /// <summary>The value <c>resolution</c> had before this session wrote to it.</summary>
     public int? ResolutionBackup { get; private set; }
+
+    /// <summary>The value <c>distance</c> had before this session wrote to it.</summary>
+    public int? DistanceBackup { get; private set; }
 
     /// <summary>
     /// Sets the three decoded toggles, leaving every other bit of <c>options</c> exactly
@@ -126,10 +136,40 @@ if (next == current)
         }
     }
 
-    /// <summary>Puts both values back exactly as they were before this session wrote.</summary>
+    /// <summary>
+    /// Sets the far clip distance, the game's own Near/Far slider. The scale is 1..100 because that
+    /// is the slider's own range, measured on 2026-10-02 by driving <c>Start.exe</c> and watching
+    /// the registry - the shipped install holds 50.
+    ///
+    /// A value outside that range is refused rather than clamped. Clamping would silently turn a
+    /// typo into a setting the user did not choose, and this value is a distance where 0 and 500
+    /// mean very different things.
+    /// </summary>
+    public GameSettingsWriteResult SetDistance(int value)
+    {
+        if (value < GameSettingsVocabulary.DistanceMinimum || value > GameSettingsVocabulary.DistanceMaximum)
+        {
+            return GameSettingsWriteResult.Failed(
+                $"{value} is outside the game's {GameSettingsVocabulary.DistanceMinimum}-" +
+                $"{GameSettingsVocabulary.DistanceMaximum} distance range.");
+        }
+
+        using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
+        if (key is null) return failure!;
+        {
+            int current = ReadInt(key, "distance");
+            DistanceBackup ??= current;
+            if (current == value) return GameSettingsWriteResult.Unchanged("Already set.");
+
+            key.SetValue("distance", value, RegistryValueKind.DWord);
+            return Verify("distance", value);
+        }
+    }
+
+    /// <summary>Puts every value back exactly as they were before this session wrote.</summary>
     public GameSettingsWriteResult Restore()
     {
-        if (OptionsBackup is null && ResolutionBackup is null)
+        if (OptionsBackup is null && ResolutionBackup is null && DistanceBackup is null)
             return GameSettingsWriteResult.Unchanged("Nothing has been changed by this session.");
 
         using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
@@ -137,18 +177,31 @@ if (next == current)
         {
             if (OptionsBackup is int options) key.SetValue("options", options, RegistryValueKind.DWord);
             if (ResolutionBackup is int resolution) key.SetValue("resolution", resolution, RegistryValueKind.DWord);
+            if (DistanceBackup is int distance) key.SetValue("distance", distance, RegistryValueKind.DWord);
 
-            GameSettingsWriteResult outcome =
-                (OptionsBackup, ResolutionBackup) switch
-                {
-                    (null, not null) => Verify("resolution", ResolutionBackup!.Value),
-                    (not null, null) => Verify("options", OptionsBackup!.Value),
-                    _ => GameSettingsWriteResult.Ok("Restored."),
-                };
+            // Each restored value is read back and checked, and the first that fails is returned.
+            // Reporting "Restored." from the write alone would be the unverified-success bug this
+            // class exists to avoid.
+            if (OptionsBackup is int o2 && Verify("options", o2) is { Changed: false } oFail)
+            {
+                OptionsBackup = ResolutionBackup = DistanceBackup = null;
+                return oFail;
+            }
+            if (ResolutionBackup is int r2 && Verify("resolution", r2) is { Changed: false } rFail)
+            {
+                OptionsBackup = ResolutionBackup = DistanceBackup = null;
+                return rFail;
+            }
+            if (DistanceBackup is int d2 && Verify("distance", d2) is { Changed: false } dFail)
+            {
+                OptionsBackup = ResolutionBackup = DistanceBackup = null;
+                return dFail;
+            }
 
             OptionsBackup = null;
             ResolutionBackup = null;
-            return outcome;
+            DistanceBackup = null;
+            return GameSettingsWriteResult.Ok("Restored.");
         }
     }
 

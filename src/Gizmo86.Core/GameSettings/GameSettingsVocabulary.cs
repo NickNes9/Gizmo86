@@ -241,6 +241,28 @@ public static class GameSettingsVocabulary
     public static int KnownResolutionCount => Resolutions.Count;
 
     /// <summary>
+    /// The far clip distance's own scale. This is not a graphics option - it is a separate
+    /// registry value that the game's Configuration Utility shows as a Near/Far slider, and the
+    /// slider's range is the authority. Measured 2026-10-02 by driving the slider and reading the
+    /// registry: positions 1, 25, 75 and 100 each landed exactly, and the shipped install holds 50.
+    /// </summary>
+    public const int DistanceMinimum = 1;
+    public const int DistanceMaximum = 100;
+
+    /// <summary>Whether the value is currently doing anything.</summary>
+    /// <param name="distance">The stored <c>distance</c> value.</param>
+    /// <param name="options">The stored <c>options</c> word.</param>
+    /// <returns>
+    /// False when bit 8 is off. The launcher's slider still writes the value in that state, so
+    /// this reports the game's behaviour rather than refusing the setting.
+    /// </returns>
+    public static bool DistanceIsActive(int distance, int options)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(distance);
+        return (options & OptionEnableDistanceClipping) != 0;
+    }
+
+    /// <summary>
     /// Decodes a <c>resolution</c> value. An index the table does not cover is reported
     /// honestly as unknown rather than clamped or thrown, because the page's job is to
     /// show what the game actually holds.
