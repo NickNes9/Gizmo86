@@ -10,32 +10,16 @@ namespace Gizmo86.Core.Tests;
 public sealed class GameSettingsLauncherVocabularyTests
 {
     [Fact]
-    public void SixGraphicsOptionsNotThree()
+    public void EveryLauncherCheckboxIsNowWritable()
     {
         IReadOnlyList<GameGraphicsOption> options = GameSettingsVocabulary.GraphicsOptions;
 
-        // The launcher has six checkboxes under Miscellaneous options. Only three bits were
-        // ever identified from the outside, and shipping three would silently hide
-        // High quality models, Enable distance clipping and Enable fog.
-        Assert.Equal(6, options.Count);
-    }
-
-    [Fact]
-    public void TheThreeDecodedOptionsAreWritableAndTheOtherThreeAreNot()
-    {
-        IReadOnlyList<GameGraphicsOption> options = GameSettingsVocabulary.GraphicsOptions;
-
-        Assert.Equal(3, options.Count(o => o.Support == GameSettingSupport.Writable));
-        Assert.All(
-            options.Where(o => o.Support == GameSettingSupport.Writable),
-            o => Assert.NotNull(o.Bit));
-
-        // NamedOnly means the game's own label is known but its bit is not. Offering a
-        // working toggle for these would write a bit we have not identified.
-        Assert.Equal(3, options.Count(o => o.Support == GameSettingSupport.NamedOnly));
-        Assert.All(
-            options.Where(o => o.Support == GameSettingSupport.NamedOnly),
-            o => Assert.Null(o.Bit));
+        // This file originally asserted six checkboxes with three of them undecoded, which was
+        // correct on 2026-10-02 against a resource-only scan of the launcher. Driving the real
+        // dialog found a seventh - Particles, on a second tab - and gave every one a bit, so the
+        // NamedOnly case has no members left. The count is pinned by GraphicsOptionBitTests.
+        Assert.All(options, o => Assert.Equal(GameSettingSupport.Writable, o.Support));
+        Assert.Equal(0, options.Count(o => o.Support == GameSettingSupport.NamedOnly));
     }
 
     [Fact]
@@ -49,9 +33,10 @@ public sealed class GameSettingsLauncherVocabularyTests
                 "Detailed Shadows",
                 "Enable hi-res water",
                 "full screen anti-aliasing",
+                "Particles",
                 "High quality models",
-                "Enable distance clipping",
                 "Enable fog",
+                "Enable distance clipping",
             },
             GameSettingsVocabulary.GraphicsOptions.Select(o => o.Name));
     }

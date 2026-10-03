@@ -73,17 +73,26 @@ public sealed class AspyrGameSettingsWriter : IGameSettingsWriter
             int current = ReadInt(key, "options");
             OptionsBackup ??= current;
 
-            // Flip only the three bits we own; everything else, decoded or not, survives.
-            int mask = GameSettingsVocabulary.OptionDetailedShadows
-                       | GameSettingsVocabulary.OptionHiResWater
-                       | GameSettingsVocabulary.OptionFullScreenAntiAliasing;
-            int next = current & ~mask;
-            if (wanted.DetailedShadows) next |= GameSettingsVocabulary.OptionDetailedShadows;
-            if (wanted.HiResWater) next |= GameSettingsVocabulary.OptionHiResWater;
-            if (wanted.FullScreenAntiAliasing) next |= GameSettingsVocabulary.OptionFullScreenAntiAliasing;
+// Flip only the seven bits we have measured; anything outside them survives untouched.
+            //
+            // This started as three hand-written ORs and is deliberately generalised rather than
+            // kept as seven: every identified bit is in GraphicsOptions, so a future eighth
+            // measurement becomes a vocabulary entry and nothing else. Building the mask from the
+            // table also means a bit cannot be listed there and forgotten here.
+            int mask = 0;
+            foreach (GameGraphicsOption option in GameSettingsVocabulary.GraphicsOptions)
+                mask |= option.Bit ?? 0;
 
-            if (next == current)
-                return GameSettingsWriteResult.Unchanged($"Already {(wanted.FullScreenAntiAliasing ? "on" : "off")} — nothing written.");
+            int next = current & ~mask;
+            foreach ((GameGraphicsOption option, bool isOn) in wanted.AsVocabulary())
+                if (isOn && option.Bit is int bit) next |= bit;
+
+if (next == current)
+            {
+                int on = wanted.AsVocabulary().Count(v => v.IsOn);
+                return GameSettingsWriteResult.Unchanged(
+                    $"Already {on} of {GameSettingsVocabulary.GraphicsOptions.Count} options on — nothing written.");
+            }
 
             key.SetValue("options", next, RegistryValueKind.DWord);
             return Verify("options", next);

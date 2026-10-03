@@ -78,12 +78,38 @@ public sealed record GameEngineAction(string Name, int? Ordinal, string? Meaning
 public sealed record GameGraphicsOptions(
     bool FullScreenAntiAliasing,
     bool DetailedShadows,
-    bool HiResWater)
+    bool HiResWater,
+    bool EnableFog = false,
+    bool Particles = false,
+    bool HighQualityModels = false,
+    bool EnableDistanceClipping = false)
 {
     public static GameGraphicsOptions FromBits(int options) => new(
         FullScreenAntiAliasing: (options & GameSettingsVocabulary.OptionFullScreenAntiAliasing) != 0,
         DetailedShadows: (options & GameSettingsVocabulary.OptionDetailedShadows) != 0,
-        HiResWater: (options & GameSettingsVocabulary.OptionHiResWater) != 0);
+        HiResWater: (options & GameSettingsVocabulary.OptionHiResWater) != 0,
+        EnableFog: (options & GameSettingsVocabulary.OptionEnableFog) != 0,
+        Particles: (options & GameSettingsVocabulary.OptionParticles) != 0,
+        HighQualityModels: (options & GameSettingsVocabulary.OptionHighQualityModels) != 0,
+        EnableDistanceClipping: (options & GameSettingsVocabulary.OptionEnableDistanceClipping) != 0);
+
+    /// <summary>This record as the game's seven-checkbox vocabulary, for the settings page.</summary>
+    public IReadOnlyList<(GameGraphicsOption Option, bool IsOn)> AsVocabulary() =>
+        GameSettingsVocabulary.GraphicsOptions
+            .Select(o => (o, IsOn(o.Name)))
+            .ToList();
+
+    private bool IsOn(string name) => name switch
+    {
+        "Detailed Shadows" => DetailedShadows,
+        "Enable hi-res water" => HiResWater,
+        "full screen anti-aliasing" => FullScreenAntiAliasing,
+        "Particles" => Particles,
+        "High quality models" => HighQualityModels,
+        "Enable fog" => EnableFog,
+        "Enable distance clipping" => EnableDistanceClipping,
+        _ => false,
+    };
 }
 
 /// <summary>
@@ -103,6 +129,14 @@ public static class GameSettingsVocabulary
     public const int OptionHiResWater = 1 << 4;                // 0x10
     public const int OptionFullScreenAntiAliasing = 1 << 5;    // 0x20
 
+    // The three the launcher calls something this project had never heard of, each identified
+    // by toggling the launcher's own checkbox, saving through the launcher, and diffing the
+    // registry - the same method that gave the three above. See docs/GAME-RUNTIME.md.
+    public const int OptionEnableDistanceClipping = 1 << 8;    // 0x100
+    public const int OptionParticles = 1 << 2;                 // 0x04
+    public const int OptionHighQualityModels = 1 << 3;         // 0x08
+    public const int OptionEnableFog = 1 << 0;                 // 0x01
+
     /// <summary>
     /// Every checkbox the Configuration Utility's <c>Miscellaneous options</c> group
     /// offers, in the utility's own words. Six, not three - the three names below
@@ -119,10 +153,19 @@ public static class GameSettingsVocabulary
         new("Detailed Shadows", OptionDetailedShadows, GameSettingSupport.Writable),
         new("Enable hi-res water", OptionHiResWater, GameSettingSupport.Writable),
         new("full screen anti-aliasing", OptionFullScreenAntiAliasing, GameSettingSupport.Writable),
-        new("High quality models", null, GameSettingSupport.NamedOnly),
-        new("Enable distance clipping", null, GameSettingSupport.NamedOnly),
-        new("Enable fog", null, GameSettingSupport.NamedOnly),
+        new("Particles", OptionParticles, GameSettingSupport.Writable),
+        new("High quality models", OptionHighQualityModels, GameSettingSupport.Writable),
+        new("Enable fog", OptionEnableFog, GameSettingSupport.Writable),
+        new("Enable distance clipping", OptionEnableDistanceClipping, GameSettingSupport.Writable),
     ];
+
+    /// <summary>
+    /// Every checkbox on the launcher's Miscellaneous options page, all seven of them. This is
+    /// not the six of 2026-10-02's earlier reading: a fourth of those - <c>Particles</c> - is on
+    /// a second, non-default tab of the same dialog and was invisible to a resource-only scan
+    /// because UIA reported it as not visible.
+    /// </summary>
+    public const int GraphicsOptionCount = 7;
 
     /// <summary>
     /// The registry names of the control-binding slots: twenty keyboard values
@@ -219,6 +262,10 @@ public static class GameSettingsVocabulary
     /// these rather than pretending the whole word is understood, and a future write
     /// would have to preserve them.
     /// </summary>
-    public static int UndecodedBits(int options) =>
-        options & ~(OptionDetailedShadows | OptionHiResWater | OptionFullScreenAntiAliasing);
+    public static int UndecodedBits(int options)
+    {
+        int mask = OptionEnableFog | OptionDetailedShadows | OptionParticles | OptionHighQualityModels |
+                   OptionHiResWater | OptionFullScreenAntiAliasing | OptionEnableDistanceClipping;
+        return options & ~mask;
+    }
 }

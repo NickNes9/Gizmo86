@@ -14,6 +14,12 @@ public sealed record DisplayModeOption(DisplayModeChoice Mode, string Text, stri
 /// <summary>One of the game's own five resolutions, kept separate from the shim's list.</summary>
 public sealed record GameResolutionOption(int Index, string Text);
 
+/// <summary>One of the launcher's graphics checkboxes, as the page shows it.</summary>
+/// <param name="Name">The game's own label, verbatim from <c>Start.exe</c>.</param>
+/// <param name="IsOn">Its live state, read from the registry.</param>
+/// <param name="CanToggle">Whether its bit is identified and writing it is proven.</param>
+public sealed record GraphicsOptionRow(string Name, bool IsOn, bool CanToggle);
+
 /// <summary>
 /// The Game Settings page: the game's own graphics settings shown as the game names them,
 /// plus the modern-graphics switch that installs the display shim.
@@ -172,7 +178,12 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     {
         if (_writer is null) { ApplyNotice = "This build cannot change the game's settings."; return; }
 
-        GameSettingsWriteResult result = _writer.SetGraphicsOptions(GraphicsToggles);
+        // The seven-row list is what the page shows, so it is what gets applied. GraphicsToggles
+        // above carries only the three properties the older bindings set, and using it would
+        // silently switch the four newer options off on every save.
+        GameGraphicsOptions next = ReadRows();
+
+        GameSettingsWriteResult result = _writer.SetGraphicsOptions(next);
         ApplyNotice = result.Message;
         if (result.Changed) LoadSettings();
     }
@@ -228,6 +239,34 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             .Where(o => o.Support == GameSettingSupport.NamedOnly)
             .Select(o => $"{o.Name} - the game has this option; which bit of its settings word it uses is not known yet, so it cannot be changed here.")
             .ToList();
+
+    /// <summary>
+    /// All seven of the launcher's graphics checkboxes with their live state. Every one is now
+    /// writable: driving the real dialog identified all seven bits, so there is nothing left in
+    /// the NamedOnly case.
+    /// </summary>
+    public ObservableCollection<GraphicsOptionRow> GraphicsOptionRows { get; } = [];
+
+    /// <summary>
+    /// Reads the page's seven checkbox rows back into the record the writer takes. A row whose
+    /// name is not in the vocabulary is skipped rather than guessed at, so an unexpected row can
+    /// never set a bit the game did not document.
+    /// </summary>
+    private GameGraphicsOptions ReadRows()
+    {
+        var on = GraphicsOptionRows.ToDictionary(r => r.Name, r => r.IsOn);
+
+        bool Flag(string name, bool fallback) => on.TryGetValue(name, out bool value) ? value : fallback;
+
+        return new GameGraphicsOptions(
+            Flag("full screen anti-aliasing", AntiAliasing),
+            Flag("Detailed Shadows", DetailedShadows),
+            Flag("Enable hi-res water", HiResWater),
+            Flag("Enable fog", false),
+            Flag("Particles", false),
+            Flag("High quality models", false),
+            Flag("Enable distance clipping", false));
+    }
 
     /// <summary>
     /// The action names the engine carries, for the record. No ordinals are shown because
@@ -379,6 +418,12 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         AntiAliasing = snapshot.Graphics.FullScreenAntiAliasing;
         DetailedShadows = snapshot.Graphics.DetailedShadows;
         HiResWater = snapshot.Graphics.HiResWater;
+
+        // The full seven-checkbox list, which is the launcher's own set. The three properties above
+        // remain for the older bindings and for ApplyGraphicsToggles; this is what the page shows.
+        GraphicsOptionRows.Clear();
+        foreach ((GameGraphicsOption option, bool isOn) in snapshot.Graphics.AsVocabulary())
+            GraphicsOptionRows.Add(new GraphicsOptionRow(option.Name, isOn, option.CanToggle));
 
         var undecoded = new List<string>
         {

@@ -841,6 +841,92 @@ readable mapping, rather than having to be inferred from engine pointers.
 - `Start.exe` is unpacked and fully readable, which makes it the right place to resolve the
   three unnamed option bits and the label-to-slot control mapping.
 
+## 16. Every graphics option, measured through the launcher's own dialog
+
+The three bits identified in September were read out of `Start.exe`'s resource strings. Driving the
+real dialog on 2026-10-02 found **seven** checkboxes, not six, and gave every one a bit.
+
+### There were seven, not six
+
+UIAutomation reports the dialog's controls as `Pane`s with no toggle pattern, so state had to be
+read with `BM_GETCHECK` and set with `BM_SETCHECK` sent to the child window handles.
+`EnumChildWindows` on the live dialog gives 120 controls, of which seven are the graphics
+checkboxes:
+
+| Control id | Label | Visible |
+| --- | --- | --- |
+| 1140 | `Detailed Shadows` | yes |
+| 1012 | `Enable hi-res water` | yes |
+| 1006 | `full screen anti-aliasing` | yes |
+| 1142 | `Enable distance clipping` | yes |
+| 1013 | `Enable fog` | yes |
+| 1008 | `High quality models` | yes |
+| 1007 | **`Particles`** | **no** |
+
+`Particles` sits at x=578 in a 561-wide dialog, on a second tab of the same window. A resource-only
+scan cannot see that distinction, which is why the September reading found six and this one found
+seven. `Enable distance clipping` is the only other new name, and its own dialog neighbours — a
+`msctls_trackbar32` labelled `Near` and `Far` — are what make bit 8 that option rather than a fog
+flag.
+
+### The bits, each toggled and diffed
+
+Method, unchanged from September: set one checkbox, click `Save Settings and Quit`, read the
+registry, restore the key, and hash-verify the whole `Aspyr Media` branch against the session
+baseline `D0403830…94370` before touching the next one.
+
+| Option | Bit | options 50 → |
+| --- | --- | --- |
+| `Enable fog` | 0 | 51 |
+| `Detailed Shadows` | 1 | (already on) |
+| `Particles` | 2 | 54 |
+| `High quality models` | 3 | 58 |
+| `Enable hi-res water` | 4 | (already on) |
+| `full screen anti-aliasing` | 5 | (already on) |
+| `Enable distance clipping` | 8 | 306 |
+
+`50 → 306` is `+256`, one bit, and it is the only one of the four new bits that took a second
+attempt. The first attempt toggled `1142` while the three September bits were still on, so the diff
+carried more than one change; that measurement was discarded rather than read, and the four cases
+were then re-run with a fresh launcher each — which is required regardless, because
+`Save Settings and Quit` closes the process.
+
+**Every one of the seven bits is now identified**, so `UndecodedBits(50)` is 0 and the settings
+page offers all seven as real toggles. The writer builds its mask from
+`GameSettingsVocabulary.GraphicsOptions` rather than from seven hand-written ORs, so an eighth
+measurement is a vocabulary entry and nothing else — and a bit cannot be listed in the table and
+forgotten in the writer.
+
+The `NamedOnly` support level still exists and still has no members. It is kept because the page's
+rule is "a toggle appears only when the bit is known and the write is proven", and that rule should
+not be re-invented if a future game version ships a checkbox this build cannot identify.
+
+## 17. The launcher's control ids, measured
+
+The same `EnumChildWindows` walk settles the label-to-control mapping that §15 said was reachable
+but unparsed, and it settles it against the running dialog rather than against a dialog template.
+
+`Player Controls` (ids 1023 and 1060, one per player) pairs each label with an edit control:
+
+```
+Up: 1019 → 1015        Down: 1020 → 1016        Turn Left: 1021 → 1017
+Turn Right: 1022 → 1018                       Item Up: 1026 → 1025
+Item Down: 1028 → 1027   Item Left: 1032 → 1031  Item Right: 1036 → 1035
+Toggle Item: 1117 → 1109    Jump: 1094 → 1110     Crouch: 1113 → 1121
+Strike: 1115 → 1112        Run: 1126 → 1114       Look: 1127 → 1116
+Sneak: 1128 → 1120         Look Left: 1129 → 1123
+Look Right: 1130 → 1124    Pause: 1132 → 1131
+KB10: 1098 → 1099          KB12: 1118 → 1119      GP12: 1138 → 1137
+```
+
+plus `Select a gamepad device:` (1030) with a combo (1033), `Select player to customize:` (1054)
+with a combo (1053), and `Assign` (1047).
+
+**The binding-slot mapping is still not in this.** These are control ids, and what is missing is
+which registry name each id writes. Reading the launcher's `WM_COMMAND` handler is what would close
+that gap; the ids are the map's key half, and having them recorded means the handler trace starts
+from a known set of ids rather than a hunt.
+
 ## Method
 
 Three traps, each of which produced a wrong intermediate conclusion:
