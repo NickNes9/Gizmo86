@@ -1266,6 +1266,56 @@ otherwise encoded, and identical bytes at the same offsets across two unrelated 
 shared encoded header rather than sample data.
 
 So: `Samples` remains **unread**. No reader, no preview, and nothing inferred from the name.
+### Scripts sections: named records, a shared magic, and one stride still missing
+
+`Scripts` items begin where `Textures` items do - immediately after the two-u32 section header -
+and open the same way, with `u32 size`, `u32 zero`. `a01`'s first is **733**, `b01`'s is **375**.
+
+Past that the two bundles agree byte for byte where it matters:
+
+```
+offset 33   733 / 375            item size, differs per bundle
+offset 37   0
+offset 41   30 / 15              differs
+offset 45   553374527            identical in both - a magic, not data
+offset 49   1                    identical
+offset 53   466550784            identical
+offset 57   21193                identical
+offset 61   0                    identical
+```
+
+So a `Scripts` item carries a per-item size, a per-item field, and then a **shared sub-header**
+that is byte-identical across two unrelated level bundles. That sub-header is what makes these
+records rather than opaque blobs, and its constancy across bundles means it describes the section,
+not the item.
+
+The records hold **plain ASCII names**. `b01` at offset 113 contains `megamonkeychild_setup`,
+split across two 16-byte dumps as `megamonkeychil` / `d_setup` - so names are NUL-terminated and
+routinely longer than 16 bytes, which is why a fixed-width read would miss them.
+
+What is still missing is the **stride**: with a magic to anchor on, the item-to-item distance
+should be measurable, and until it is, names can be found but not reliably *enumerated*. `count`
+for `a01` is 86 and `b01` is 112, so there are enough samples for the stride to be confirmed by
+prediction the way the `Textures` stride was. That is the next measurement, and it is the same
+method that already worked once.
+
+### What a 3D preview still needs, stated as blockers
+
+A textured model preview needs two things this project does not have, and neither is a coding
+problem:
+
+1. **Faces.** `INDEX_MAGIC` (`8F 62 6B F7`) parses commands `0x18` and `0x20`, but the block beside
+   a 119-vertex chunk carries indices through 255, so it is not proven to be that chunk's index
+   buffer. Without a proven per-chunk index buffer there are no triangles, and no fallback faces
+   will be invented.
+2. **A model-to-texture association.** The bundle field that would carry it is unidentified - it
+   equals the entry's stored CRC in 2 of 260 bundles and repeats across unrelated pairs, so it is
+   not a checksum of anything measured. The `_body` / `_head` naming convention is real and is
+   exactly why it must not be used as the link.
+
+Point rendering from the vertex positions already read is reachable today. A textured mesh is not,
+and claiming otherwise would be the exact failure this file keeps recording.
+
 ### The count field is the item count, and I read offsets as counts once
 
 An earlier draft of this section claimed the count field was unidentified because `HarryPlayer`
