@@ -1257,6 +1257,15 @@ are the `Gizmo86.Core` JSON sites reported once through `Gizmo86.Core.csproj` an
 `Gizmo86.Desktop.csproj`, which references it. Avalonia's reflection bindings produce no trim
 warnings here, so compiled bindings are not a prerequisite.
 
+Tested and rejected: **float audio.** A run of `0x3E800000` - exactly `0.25f` - appears at the
+same offsets in both bundles, which reads as a sample table, and "Samples" invites the guess. It
+does not survive. Interpreting the region as float32 gives magnitudes up to `9.5e34`, denormals
+like `9.6e-39`, and a `NaN` in `b05_scene_42`; only 107 of 134 values in `frontend` land in
+`[-1, 1]`. Real PCM would not do that. The payload is high-entropy and most likely compressed or
+otherwise encoded, and identical bytes at the same offsets across two unrelated bundles suggest a
+shared encoded header rather than sample data.
+
+So: `Samples` remains **unread**. No reader, no preview, and nothing inferred from the name.
 ### The count field is the item count, and I read offsets as counts once
 
 An earlier draft of this section claimed the count field was unidentified because `HarryPlayer`
