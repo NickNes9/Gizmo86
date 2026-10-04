@@ -25,8 +25,18 @@ public static class PreviewProviderRouter
     {
         ArgumentNullException.ThrowIfNull(format);
 
-        return string.Equals(format.Name, GebAudioPreviewProvider.FormatName, StringComparison.Ordinal)
-            ? new GebAudioPreviewProvider()
-            : new TexturePreviewProvider(maxEdge);
+        if (string.Equals(format.Name, GebAudioPreviewProvider.FormatName, StringComparison.Ordinal))
+        {
+            return new GebAudioPreviewProvider();
+        }
+
+        // Models before the texture fallback, because TexturePreviewProvider claims every
+        // non-audio kind and would otherwise answer "unsupported" for a model entry.
+        if (format.Kind is AssetKind.Model)
+        {
+            return new ModelPointPreviewProvider(maxEdge);
+        }
+
+        return new TexturePreviewProvider(maxEdge);
     }
 }
