@@ -7,6 +7,8 @@ using Avalonia.VisualTree;
 using Gizmo86.Desktop.ViewModels;
 using Gizmo86.Core.Export;
 
+using Gizmo86.Core.Catalog;
+
 namespace Gizmo86.Desktop;
 
 internal static class NativeMethods
@@ -94,8 +96,12 @@ public partial class MainWindow : Window
             _gameSettings.SetDisplaySize(
                 NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSCREEN),
                 NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSCREEN));
-            if (_startupPath is not null)
-                await LoadCatalogPathAsync(_startupPath);
+            // A command-line path wins; otherwise reopen whatever was last browsed. A remembered
+            // folder that has since been deleted falls back to the empty pane instead of an error,
+            // which is the same thing LastFolderStore.Save refuses to write in the first place.
+            string? open = _startupPath ?? LastFolderStore.Load();
+            if (open is not null && Directory.Exists(open))
+                await LoadCatalogPathAsync(open);
 
             ScrollViewer? gridScroller = ScrollViewerOf(CatalogGrid);
             if (gridScroller is null)

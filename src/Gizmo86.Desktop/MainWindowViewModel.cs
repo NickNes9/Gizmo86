@@ -4,6 +4,8 @@ using System.Runtime.CompilerServices;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Assets;
 
+using Gizmo86.Core.Catalog;
+
 namespace Gizmo86.Desktop;
 
 // Deliberately free of Avalonia types so the browser logic stays testable alongside Core.
@@ -53,6 +55,9 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
         _selectionGeneration++;
         RightPane = null;
         SelectedFolderLabel = full;
+        // Remembered so the next launch opens here rather than on an empty pane. Best effort by
+        // design: a preference that cannot be written must not stop the browse the user asked for.
+        LastFolderStore.Save(full);
         Status = "Loading…";
 
         try
