@@ -1195,12 +1195,32 @@ predicts the next offset is worth having; a rule fitted to the offsets already k
 This is the same `size, "TXFL", name` shape recorded in §20, now with the stride that links one
 item to the next.
 
-### The count field does not mean what it looks like
+### The count field is the item count, and I read offsets as counts once
 
-`HarryPlayer`'s section reports **3**, and its `Textures` section contains **50** `TXFL` items.
-`ui_page_bomberman` reports **1** and has 56. `a01`'s `Scripts` reports **86**. The field is a
-small integer everywhere, but it is **not** the item count, and it is not a section count either:
-`frontend` reports 8 while only `Samples` is visible. It stays unidentified.
+An earlier draft of this section claimed the count field was unidentified because `HarryPlayer`
+reported 3 while holding 50 items and `ui_page_bomberman` reported 1 while holding 56. **Both
+figures were wrong.** They were byte *offsets* from a debug dump - 50, 65,639 and 98,458 for
+`HarryPlayer` - read as item counts. Counting the `TXFL` tags directly gives **3** and **1**, which
+agree with the count fields.
+
+So the section header is: NUL-terminated section name, `u32 itemCount`, one unidentified u32, then
+`itemCount` items of:
+
+```
+u32 size     covers the name and its NUL plus the payload
+u32 zero     zero on every item measured
+"TXFL"       tag
+name NUL     ASCII, then the payload, together exactly `size` bytes
+```
+
+An item therefore advances the next size field by `size + 12`. `HarryPlayer`'s three items land at
+offsets 42, 65,631 and 98,450 with sizes 65,577, 32,807 and 8,233; the second size predicts the
+third offset exactly, so the stride is read rather than fitted.
+
+`a01` opens with a `Scripts` section whose items are not `TXFL` records, so the texture lister
+correctly returns nothing for it - but it returns nothing *silently*, and cannot yet distinguish
+"this bundle has no textures" from "this is not a texture section". That gap is real and is why no
+preview claims a bundle is textureless.
 
 ### What this means
 
