@@ -1213,6 +1213,50 @@ So the field remains **unidentified**. What can be said is that it is stable per
 across some unrelated pairs, and is not a checksum of anything measured so far. It stays out of
 the reader, and the model-to-texture association stays unresolved.
 
+### Samples sections have a different header, and are not solved yet
+
+`Textures` is understood. `Samples` is not, and the reason is visible in the first four u32s after
+the section name:
+
+| Bundle | field 1 | field 2 | field 3 | field 4 | field 5 |
+| --- | --- | --- | --- | --- | --- |
+| `frontend` / `Samples` | 8 | `0x02809CC7` | 8,957 | 18 | 0 |
+| `b05_scene_42` / `Samples` | 14 | `0x1FDE2E73` | 6,041 | 14 | 0 |
+| `HarryPlayer` / `Textures` | 3 | `0x2BE40E66` | *item size* 65,577 | - | - |
+
+`HarryPlayer` goes straight from field 2 into item records. The two `Samples` bundles instead carry
+two more numbers before any item data, so `Samples` has a longer header than `Textures` and its
+items have not been located yet.
+
+Field 1 is also not consistently an item count: `b05_scene_42` reports 14 in both field 1 and
+field 4, while `frontend` reports 8 in field 1 and 18 in field 4. **Unresolved.**
+
+Neither is the mysterious field 2 from the section above - `0x02809CC7` here is that same
+unidentified value, not a size or checksum.
+
+### Trimming was measured, and is not worth it
+
+`PublishTrimmed=true` with `TrimMode=partial` builds, launches a working window and closes
+cleanly, and it clears the reflection-based JSON warnings only after all five call sites gain
+source-generated contexts (`ExportManifestJson`, `InstallRawExporter`, `ModManifestJson`,
+`ModBuildRecipe`, and the exporter path in `InstallInventory`).
+
+The payoff does not justify it:
+
+| | files | size |
+| --- | --- | --- |
+| Untrimmed | 222 | **104 MB** |
+| Trimmed, partial | 81 | **145 MB** |
+
+Trimming cuts the file count by nearly two thirds and makes the payload about 40% **larger**. It
+also does not improve update granularity, which already only rewrites files whose content changed.
+Measured 2026-10, `win-x64`, `net10.0`.
+
+One correction worth keeping: the 111 `IL2026` warnings are not 104 Avalonia binding problems. They
+are the `Gizmo86.Core` JSON sites reported once through `Gizmo86.Core.csproj` and again through
+`Gizmo86.Desktop.csproj`, which references it. Avalonia's reflection bindings produce no trim
+warnings here, so compiled bindings are not a prerequisite.
+
 ### The count field is the item count, and I read offsets as counts once
 
 An earlier draft of this section claimed the count field was unidentified because `HarryPlayer`
