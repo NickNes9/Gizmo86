@@ -1173,6 +1173,35 @@ Byte 9 is the only header byte that varies across the samples taken - `0x00` for
 count, since `frontend` and `HarryPlayer` share `0x04` while holding `Samples` and `Textures`
 respectively.
 
+### The item walk inside a section
+
+Once a section header is passed, texture items are walkable, and the rule was confirmed by
+prediction rather than fitted afterwards. In `HarryPlayer` (count 3 at offset 34) the first item's
+size field sits at offset 42 with value **65,577**, and the next item's size field is at 65,631.
+
+```
+offset 42       size = 65,577
+offset 46       0
+offset 50       "TXFL"  "harry_boots&pack" 0   <-- payload follows
+offset 65,631   size = 32,807
+offset 65,639   "TXFL"  "harrybodyparts" 0
+```
+
+So an item is `u32 size`, `u32 zero`, `TXFL`, a NUL-terminated name, then the payload - and the
+**next** item's size field is `12 + size` bytes further on. Applying that to the second item gives
+`65,631 + 32,807 + 12 = 98,450`, and the third size field is at exactly **98,450**. A rule that
+predicts the next offset is worth having; a rule fitted to the offsets already known is not.
+
+This is the same `size, "TXFL", name` shape recorded in §20, now with the stride that links one
+item to the next.
+
+### The count field does not mean what it looks like
+
+`HarryPlayer`'s section reports **3**, and its `Textures` section contains **50** `TXFL` items.
+`ui_page_bomberman` reports **1** and has 56. `a01`'s `Scripts` reports **86**. The field is a
+small integer everywhere, but it is **not** the item count, and it is not a section count either:
+`frontend` reports 8 while only `Samples` is visible. It stays unidentified.
+
 ### What this means
 
 The bundle holds named, sized sub-assets, and a texture inside one is `size` + `TXFL` + `name`
