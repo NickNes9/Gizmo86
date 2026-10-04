@@ -1195,6 +1195,24 @@ predicts the next offset is worth having; a rule fitted to the offsets already k
 This is the same `size, "TXFL", name` shape recorded in §20, now with the stride that links one
 item to the next.
 
+### The field after the count is not a checksum, and one match was coincidence
+
+For `a01` the u32 after the count is `0x0081082C`, and `a01`'s arc-table CRC is 8,456,236 - which
+is `0x0081082C`. That is too exact to be luck, and it is what this section previously called a
+confirmed identification.
+
+It is not. Sweeping all 260 parseable bundles, the field equals the entry's stored CRC in **2**
+cases, not 260. Worse for the checksum reading, the field is **not unique per entry**: `b01` and
+`0beasties` both hold `0x0189BF44`, and `c01` and `b05` both hold `0x0215E901`. A per-entry checksum
+cannot repeat across unrelated bundles. The `a01` match was coincidence after all.
+
+Also ruled out by measurement: standard CRC-32 of the section name, of the entry name, of
+`entryName + sectionName`, of the item span, and of the whole entry. None produce it.
+
+So the field remains **unidentified**. What can be said is that it is stable per bundle, repeats
+across some unrelated pairs, and is not a checksum of anything measured so far. It stays out of
+the reader, and the model-to-texture association stays unresolved.
+
 ### The count field is the item count, and I read offsets as counts once
 
 An earlier draft of this section claimed the count field was unidentified because `HarryPlayer`

@@ -16,11 +16,11 @@ Catalog export covers 16,322 ARC entries plus four standalone images (16,326 sou
 
 ### Run the Windows release
 
-Open `artifacts/publish/Desktop/win-x64/<version>/Gizmo86.Desktop.exe`. It is a self-contained build; a separate .NET runtime is not required. It is generated output and is not committed to Git. The CLI is `artifacts/publish/Cli/win-x64/<version>/Gizmo86.Cli.exe`.
+Open `artifacts/publish/Desktop/win-x64/Gizmo86.Desktop.exe`. It is a self-contained build; a separate .NET runtime is not required. It is generated output and is not committed to Git. The CLI is `artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe`.
 
 Rebuild both from source with `./scripts/publish.ps1 -Target All -RuntimeIdentifier win-x64` using the SDK pinned in `global.json`. Only Windows x64 is currently verified. ARM64 publishing is available explicitly but untested; Linux/macOS release work is deferred.
 
-The payload is a folder rather than one executable, and it is versioned: each build lands in `<name>/<rid>/<version>/` with `latest.txt` naming the current one, so builds sit side by side and an update is a new folder instead of an overwrite. Republishing over an existing version rewrites only the files whose content actually changed, which is why the script does not clear the output folder unless you pass `-Clean`.
+The payload is a folder rather than one executable, and there is exactly one of it: `<name>/<rid>/`, republished in place, so the local build is always the current one. Republishing rewrites only the files whose content actually changed, which is why the script does not clear the output folder unless you pass `-Clean`.
 
 The framework assemblies stay flat inside the payload on purpose. A self-contained .NET host resolves assemblies through the paths listed in `<app>.deps.json`, so moving those files into subfolders after publish breaks startup. Publishing a trimmed build instead would cut the file count substantially, but four call sites serialize JSON by reflection (`ExportManifestJson`, `InstallInventory`, `ModManifestJson`, `ModBuildRecipe`) and trimming reports `IL2026` on all of them; that needs source-generated `JsonSerializerContext` types first, so trimming is not enabled.
 

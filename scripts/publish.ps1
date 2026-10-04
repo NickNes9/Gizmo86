@@ -20,9 +20,6 @@ param(
     [string] $Target = 'All',
     [ValidateSet('win-x64', 'win-arm64')]
     [string] $RuntimeIdentifier = 'win-x64',
-    # Payload version, used as the output subfolder so builds sit side by side instead of
-    # overwriting each other. Defaults to the contents of the VERSION file at the repo root.
-    [string] $Version = '',
     # Clears the output folder before publishing. Off by default: leaving the folder in place
     # is what lets an update replace only the files it actually changes. Pass this when a
     # dependency has been removed and its old copy would otherwise linger.
@@ -51,28 +48,17 @@ $targets = switch ($Target) {
     'All' { @('Cli', 'Desktop') }
 }
 
-# The payload lives in its own versioned subfolder: artifacts/publish/<name>/<rid>/<version>/.
+# One payload folder, always current. An earlier version of this script put each build in its own
+# <version>/ subfolder with a latest.txt pointer. That was answering a question nobody asked: it
+# accumulates stale copies of the runtime, and "which folder is current" becomes a thing to get
+# wrong. There is exactly one output folder and it is republished in place, so the local build is
+# always the current one and an update rewrites only the files whose content changed.
 #
-# This is the subfoldering that is actually available to us, and it is worth being precise about
-# why the obvious alternative is not. The .NET host resolves assemblies through the paths listed
-# in <app>.deps.json, which for a self-contained build names every one of the ~174 framework
-# files. Shuffling those into tidy subfolders after publish would break the host, so the files
-# stay flat in the payload root. What we can control is the layer above: a build lands in its own
-# folder, builds sit side by side, and an update is a new folder rather than an overwrite.
-#
-# Nothing here is packaging yet. It just means packaging, when it arrives, has a layout to build
-# on and an update has somewhere to go.
-if (-not $Version) {
-    $versionFile = Join-Path $repoRoot 'VERSION'
-    if (-not (Test-Path -LiteralPath $versionFile)) {
-        throw "No -Version was given and there is no VERSION file at $versionFile."
-    }
-    $Version = ([IO.File]::ReadAllText($versionFile)).Trim()
-}
-# The version becomes a directory name, so it must not be able to escape the output root.
-if ($Version -notmatch '^[0-9A-Za-z][0-9A-Za-z._+-]*$') {
-    throw "Refusing to use '$Version' as a folder name; expected something like 0.4.0."
-}
+# What we cannot do is put the framework assemblies in tidy subfolders: a self-contained .NET host
+# resolves them through the paths in <app>.deps.json, so moving them after publish breaks startup.
+# The payload stays flat inside its folder. Trimming would shrink it a lot, but four call sites
+# still serialize JSON by reflection - ExportManifestJson, InstallInventory, ModManifestJson and
+# ModBuildRecipe - and trimming reports IL2026 on all four.
 
 $published = foreach ($name in $targets) {
     $projectDirectory = Join-Path (Join-Path $repoRoot 'src') "Gizmo86.$name"
@@ -81,11 +67,7 @@ $published = foreach ($name in $targets) {
         throw "Project not found for target '$name': $project"
     }
 
-    # Not named $target: PowerShell variable names are case-insensitive, so that would overwrite
-    # the -Target parameter this loop switches on.
-    $publishTarget = Join-Path (Join-Path (Join-Path $repoRoot 'artifacts') 'publish') $name
-    $ridRoot = Join-Path $publishTarget $runtimeIdentifier
-    $output = Join-Path $ridRoot $Version
+    $output = Join-Path (Join-Path (Join-Path (Join-Path $repoRoot 'artifacts') 'publish') $name) $runtimeIdentifier
     # Not cleaned by default. Publishing over the top of the previous build is the whole point:
     # only files whose content actually changed get rewritten, so an update is small and it is
     # obvious what changed. Use -Clean when a stale file would be left behind.
@@ -193,19 +175,11 @@ $published = foreach ($name in $targets) {
     }
 }
 
-# A plain-text pointer, so whatever eventually launches the app has one unambiguous place to read
-# to find the current payload. A junction would also work but needs elevation to replace.
-foreach ($row in $published) {
-    $ridRoot = Split-Path -Parent $row.Payload
-    [IO.File]::WriteAllText((Join-Path $ridRoot 'latest.txt'), "$Version`n")
-}
 
 $published | Format-Table -AutoSize
 
 Write-Output ''
-Write-Output "Version            : $Version"
 Write-Output "Runtime identifier : $runtimeIdentifier"
-Write-Output 'Layout             : <name>/<rid>/<version>/ - each build gets its own folder, payload flat inside.'
+Write-Output 'Layout             : <name>/<rid>/ - one folder, republished in place, payload flat inside.'
 Write-Output 'Requires           : none - the .NET 10 runtime ships alongside the exe (self-contained).'
 Write-Output "Rebuilt in place  : $((-not $Clean)) - pass -Clean to clear the folder first."
-Write-Output 'Current payload    : latest.txt in the runtime folder.'
