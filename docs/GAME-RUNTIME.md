@@ -1138,28 +1138,40 @@ That is the floor the format has to satisfy.
 `datasets.arc`'s `frontend` entry (138,355 bytes) opens:
 
 ```
-00 00 00 00 00 00 00 00   04 00 00 00   00  "frontend" 00  "Samples" 00
+00 00 00 00 00 00 00 00 00 04 00 00 00  "frontend" 00  "Samples" 00
 08 00 00 00   C7 9C 80 02   FD 22 00 00   12 00 00 00 ...
 ```
 
-So: eight zero bytes, a u32, another zero byte, the entry name, then a **sub-record** of
-`name, u32 count, u32, u32`. The `Samples` sub-record reads **count = 8**, then `0x02809CC7`
-(41,983,175), then **8,957**, then **18**.
+Thirteen zero bytes, then the entry name. That is the same floor `ui_page_journal_17` shows,
+with its name starting at 13 because nothing follows it. `frontend`'s only non-zero header byte is
+**byte 9**, which is `0x04`.
 
-Two of those four numbers mean something and two do not, and it is worth being precise:
+> Correction: an earlier draft of this section recorded the header as `04 00 00 00` at offset 8
+> and read a "four sections" table out of it. The `0x04` is at offset **9**, and `frontend`
+> contains two printable names, not four sections. Both claims are withdrawn.
 
-- `8,957` is a plausible byte length for a section, but 46 + 8,957 = 9,003 and the entry is
-  138,355 bytes, so it accounts for 6% of the entry. **Unverified.**
-- `18` is the same value as the vertex count in a50's first chunk. That may be coincidence, and
-  `frontend` is a frontend bundle that need not contain geometry at all. **Not established.**
-- `0x02809CC7` is 41,983,175, far larger than the whole 138,355-byte entry, so it is **not** a
-  length and is most likely a hash or an identifier. **Unknown.**
+After the entry name comes a sub-record: a NUL-terminated name followed by u32 fields. Across all
+266 bundles the first of those fields is a **small count, 0 to 11**, and the sub-names are:
 
-The sub-name list is short and that is itself a finding: `frontend` contains exactly **two**
-printable names in 138 KB - `frontend` and `Samples` - where a naive "read four sections"
-interpretation produces 1,024 garbage sections with multi-gigabyte sizes. So the `04` at offset 8
-is **not** a section count, and the earlier reading of this entry as a four-section table is
-wrong.
+| Sub-record | Bundles |
+| --- | --- |
+| `Textures` | 125 |
+| `Scripts` | 72 |
+| `Samples` | 62 |
+| `QuickDatas` | 1 |
+| unparsed | 6 |
+
+So bundles are named containers of `Textures` / `Scripts` / `Samples` sections. The remaining
+u32 fields after the count are **not** identified. One of them looked like a checksum because for
+`a01` it equals that entry's arc-table CRC exactly (8,456,236), but the same offset matches the
+stored CRC in only **2 of 266** entries and two unrelated bundles (`b05`, `c01`) hold the
+identical value there, which a per-entry checksum cannot do. **The checksum reading is withdrawn.**
+
+Byte 9 is the only header byte that varies across the samples taken - `0x00` for
+`ui_page_journal_17`, `0x02` for `ui_page_bomberman`, `0x04` for both `frontend` and
+`HarryPlayer`, `0x0B` for the level bundles - and it is **unidentified**. It is not a section
+count, since `frontend` and `HarryPlayer` share `0x04` while holding `Samples` and `Textures`
+respectively.
 
 ### What this means
 
