@@ -1360,6 +1360,43 @@ decoded the honest behaviour is what it currently does, but that behaviour is in
 from "unsupported" to a user, which is the actual defect: a selected script should say *why* it
 cannot be shown rather than showing nothing.
 
+### INDEX_MAGIC is not model-specific, which weakens the face reading above
+
+While dumping `scripts.arc` to answer "why is there no code preview", this turned up: the entry
+`a14` contains the bytes `8F 62 6B F7` - `INDEX_MAGIC` - **at offset 24**. The same magic the model
+importers use to find face data, appearing inside a script.
+
+A script has no faces. So the magic is almost certainly a **generic engine object header** rather
+than a model-specific index block, and the face interpretation above is weaker than it looked when
+written. What survives is the *command* structure the importers read after the magic - `0x18` as a
+triangle of single-byte indices, `0x20` as a quad - and the ordering bound that associates a block
+with a chunk. What no longer survives is the assumption that this magic means "faces".
+
+This does not prove the face reading wrong. It proves the magic is not self-describing, so the
+association has to be established from the model's own structure rather than from the tag's name.
+That is the check to run before any face parser is written.
+
+### What a scripts.arc entry actually contains
+
+`a14`, the largest entry at 8,548 bytes:
+
+```
+offset 0    CE 01 00 00                 u32 type tag = 462
+offset 24   8F 62 6B F7                 the shared engine magic
+offset 84   61 31 34 00                 "a14" NUL-terminated - a name, not just the entry name
+offset 96+  a table of tagged words     values ending 06, 07 and 00 recurring
+```
+
+There are **no printable runs of five characters or more in the first 4 KB** apart from that one
+name. So the body is genuinely a packed opcode stream, not text with binary noise in it, and no
+amount of hex or text view will produce something a person can read. That settles the user's
+question: reading scripts means decoding the opcodes, and the tag, the name and the record table are
+the only readable things at present.
+
+The recurring `06` / `07` / `00` terminator pattern in the table is the most promising lead - it
+looks like a sequence of fixed-width records with a kind byte - but its width is not established
+here, and guessing it from one entry is exactly the mistake recorded three times above.
+
 ### The count field is the item count, and I read offsets as counts once
 
 An earlier draft of this section claimed the count field was unidentified because `HarryPlayer`
