@@ -1397,6 +1397,38 @@ The recurring `06` / `07` / `00` terminator pattern in the table is the most pro
 looks like a sequence of fixed-width records with a kind byte - but its width is not established
 here, and guessing it from one entry is exactly the mistake recorded three times above.
 
+### The ordering bound does not hold: face topology is unsolved, and the fallback is fabricating
+
+The previous section proposed associating an index block with a chunk by ordering - the block lies
+between that chunk's payload and the next chunk's header. Measured against the installed game, **it
+does not hold**:
+
+| Entry | chunks | chunks with a block inside their own span |
+| --- | --- | --- |
+| `a50` | 1,601 | **1** |
+| `quickclaw` | 79 | **0** |
+
+So the index block is not stored beside its chunk. In `a50` exactly one chunk in 1,601 has one, and
+even that block decodes to 1,606 indices in range against **1,246 out of range** - so it is not
+cleanly that chunk's buffer either.
+
+This also indicts the external importers. Their rule is "first `INDEX_MAGIC` after the payload, but
+only if it precedes the next chunk" - and when it does not, they emit **implicit
+consecutive-vertex triangles**. By the measurement above that fallback fires for roughly 1,600 of
+`a50`'s 1,601 chunks and for all 79 of `quickclaw`'s. The meshes those scripts produce are
+therefore mostly **fabricated geometry** that happens to look plausible in Blender.
+
+That settles the question this file has been circling. Concretely:
+
+- Face topology is **not** solved, and the `INDEX_MAGIC` tag is not the key to it. That magic
+  appears in a script, it is in 1 chunk in 1,601, and the ordering bound fails - three independent
+  reasons not to build a parser on it.
+- Gizmo 86's refusal to copy the fallback is now **evidence-based**, not caution. The fallback
+  invents faces, and measurement shows it would invent almost all of them.
+- The honest rendering of a model today is **points**, from the 1,601 chunks and their vertices that
+  are already read correctly, plus UVs for the 431 that are fully in range. That is a real preview
+  and it is truthful. Faces wait until the format yields them.
+
 ### The count field is the item count, and I read offsets as counts once
 
 An earlier draft of this section claimed the count field was unidentified because `HarryPlayer`
