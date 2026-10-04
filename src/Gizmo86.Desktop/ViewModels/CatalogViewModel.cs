@@ -1013,6 +1013,15 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             MetadataText += $"\nSHA-256: {inspection.Sha256}";
             HexText = inspection.Hex;
             TextPreview = inspection.Text;
+
+            // Bundle textures, when the entry is one. Deliberately only when the list comes back
+            // non-empty: BundleTextureReader returning nothing means "not a texture section" at
+            // least as often as "no textures", so printing "no textures" would be a claim this
+            // format cannot support.
+            IReadOnlyList<BundleTexture> bundle = await Task.Run(() => BundleTexturesFor(row.Entry), token);
+            if (generation != _selectionGeneration) return;
+            if (bundle.Count > 0)
+                MetadataText += "\n\nTextures in this bundle:\n" + DescribeBundleTextures(bundle);
         }
         catch (OperationCanceledException) { return; }
         catch (Exception error) when (IsPayloadFailure(error))
@@ -1367,6 +1376,35 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         return AssetInspection.Read(file, token);
+    }
+
+    // A long list is truncated rather than dumped: some bundles hold 50-odd textures and a metadata
+    // pane is not a table. The count is reported in full so nothing looks complete when it is not.
+    private const int MaxBundleTexturesShown = 24;
+
+    private static string DescribeBundleTextures(IReadOnlyList<BundleTexture> textures)
+    {
+        var text = new System.Text.StringBuilder();
+        for (int i = 0; i < Math.Min(textures.Count, MaxBundleTexturesShown); i++)
+            text.Append(textures[i].Name).Append('\n');
+        if (textures.Count > MaxBundleTexturesShown)
+            text.Append($"... and {textures.Count - MaxBundleTexturesShown} more");
+        return text.ToString();
+    }
+
+    // Returns the textures packed inside a bundle entry, or nothing for anything that is not one.
+    // Every non-bundle entry pays for a read that finds no bundle header and returns an empty list;
+    // that is the cost of not being able to claim an archive entry is textureless.
+    private IReadOnlyList<BundleTexture> BundleTexturesFor(AssetCatalogEntry entry)
+    {
+        if (entry.Archive is null)
+        {
+            return [];
+        }
+        OpenArchive archive = OpenArchiveFile(entry.Archive);
+        using FileStream stream = archive.Stream;
+        ArcEntry arc = MatchEntry(archive.Cached, entry);
+        return BundleTextureReader.Read(stream, arc);
     }
 
     private AssetInspection InspectEither(CatalogEntryRow row, CancellationToken token) =>
