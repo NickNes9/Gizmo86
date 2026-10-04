@@ -28,7 +28,7 @@ public class ModelPointPreviewTests
         0x2F, 0xBD, 0x4A, 0xC3,
     ];
 
-    private static byte[] Model(params (float x, float y, float z, float u, float v)[] vertices)
+    internal static byte[] Model(params (float x, float y, float z, float u, float v)[] vertices)
     {
         var bytes = new byte[HeaderLength + vertices.Length * ModelChunkReader.VertexStride +
                              vertices.Length * ModelChunkReader.UvStride];
