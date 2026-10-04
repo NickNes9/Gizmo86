@@ -1316,6 +1316,50 @@ problem:
 Point rendering from the vertex positions already read is reachable today. A textured mesh is not,
 and claiming otherwise would be the exact failure this file keeps recording.
 
+### Face parsing: the per-chunk association exists, and the indices are single bytes
+
+An earlier draft of this file recorded the face topology as unresolved because "a block beside a
+119-vertex chunk carries indices through 255, so it is not proven per-chunk". That reasoning was
+incomplete. The external importers settle the association question, and they do it **by ordering**
+rather than by adjacency:
+
+- An index block belongs to a chunk when `INDEX_MAGIC` occurs **after that chunk's vertex payload
+  and before the next chunk's header**. That is a real, checkable bound - not "the block that
+  happens to be nearby".
+- The block carries `u32 size` at `magic + 20`, and its commands start at `magic + 26`. So the
+  block's own length bounds how far the commands run.
+- Command `0x18` is a triangle: **three single-byte** vertex indices, stride 6.
+  Command `0x20` is a quad: **four single-byte** indices, stride 7, emitted as two triangles.
+
+The single-byte indices are the real constraint, and they explain the anomaly that started this.
+Indices are `u8`, so they address at most 256 vertices. A chunk with 119 vertices is fine; a chunk
+with 10,853 - the largest fully-textured one - cannot be indexed this way at all. The importers
+handle this by *silently dropping* any face whose indices are not below the chunk's vertex count.
+
+Two things follow, and the second is a policy this project will not copy:
+
+1. A real face parser is achievable, and the per-chunk association is provable by the ordering
+   bound above.
+2. The importers fall back to **implicit consecutive-vertex triangles** when a chunk has no index
+   block. That fabricates geometry. Gizmo 86 will not do it: a chunk without a proven index buffer
+   renders as points, or not at all, and says which.
+
+So the 3D preview's remaining blocker is now narrow and specific: chunks above 256 vertices have
+**no** index representation in this scheme, and what the game uses for them is unknown.
+
+### Why selecting a script shows no code
+
+`AssetKind.Script` exists and the detector reads the leading type tag correctly, so classification
+is not the problem and the entry does get labelled. The pane is empty because **the script body is
+undecoded binary**. `GameScriptReader` reads the leading `u32` type tag and then stops; everything
+after it is an opcode stream this project has not decoded.
+
+Showing "text/code" for a script therefore means decoding the opcode stream, which is a research
+task of the same order as the ones above - not a preview that can be switched on. Until it is
+decoded the honest behaviour is what it currently does, but that behaviour is indistinguishable
+from "unsupported" to a user, which is the actual defect: a selected script should say *why* it
+cannot be shown rather than showing nothing.
+
 ### The count field is the item count, and I read offsets as counts once
 
 An earlier draft of this section claimed the count field was unidentified because `HarryPlayer`
