@@ -219,14 +219,34 @@
                 </Style>
               </TabControl.Styles>
               <TabItem Header="Preview">
-                <Grid RowDefinitions="Auto,*,Auto">
+                <!-- Rows 2 and 3 are the caveat and the instruction, outside the picture's own
+                     rectangle rather than drawn over it. Both matter for the same reason. The caveat
+                     is the provider's own words about what it drew - "Faces are not decoded, so this
+                     is not the model's surface." for a model - and a turning point cloud is read as a
+                     solid far more readily than a still one, so the sentence that stops it being read
+                     as one has to be up for the whole of the turn and not only when the pointer is
+                     released. And a caption drawn by the picture could be covered by the picture.
+                     A TextBlock with no text measures to no height, so a pane with neither of them
+                     shows neither without a converter. -->
+                <Grid RowDefinitions="Auto,*,Auto,Auto,Auto">
                   <TextBlock Grid.Row="0" Text="{Binding Preview.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <Border Grid.Row="1" Background="#2E2E2E" Margin="0,6" MinHeight="220">
                     <ctl:SquarePreviewSurface>
-                      <ctl:PreviewImage Png="{Binding Preview.Png}" IsVisible="{Binding Preview.HasImage}" />
+                      <Panel>
+                        <!-- Two ways to draw one entry's picture. A model is turned by the mouse, so
+                             it is drawn here from its own vertices; every other kind arrives as a
+                             finished PNG from its provider and goes through PreviewImage. -->
+                        <ctl:PreviewImage Png="{Binding Preview.Png}"
+                                          IsVisible="{Binding Preview.ShowsRenderedImage}" />
+                        <ctl:ModelSpinPreview Rotation="{Binding Preview.Rotation}"
+                                              IsVisible="{Binding Preview.CanRotate}" />
+                      </Panel>
                     </ctl:SquarePreviewSurface>
                   </Border>
-                  <TextBlock Grid.Row="2" Text="{Binding Preview.Message}" Foreground="Gray" TextWrapping="Wrap" />
+                  <TextBlock Grid.Row="2" Text="{Binding Preview.Caption}" Foreground="Gray" TextWrapping="Wrap" />
+                  <TextBlock Grid.Row="3" Text="{Binding Preview.Hint}" Foreground="DimGray"
+                             TextWrapping="Wrap" FontSize="11" />
+                  <TextBlock Grid.Row="4" Text="{Binding Preview.Message}" Foreground="Gray" TextWrapping="Wrap" />
                 </Grid>
               </TabItem>
               <TabItem Header="Metadata"><TextBox Text="{Binding MetadataText}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" /></TabItem>

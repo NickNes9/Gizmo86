@@ -1041,9 +1041,17 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
         Status = $"Reading {row.Name}…";
         PreviewResult result;
+        byte[]? modelBytes = null;
         try
         {
             byte[] bytes = await Task.Run(() => ReadEitherPayload(row), token);
+            // A model is the one kind the pane can turn, and turning needs the vertices rather than
+            // the PNG: a drag redraws from the same points at every mouse move, so the payload is
+            // handed on as well. The same array the provider was given, not a second read of it.
+            if (format.Kind is AssetKind.Model)
+            {
+                modelBytes = bytes;
+            }
             result = await provider.LoadAsync(new PreviewRequest(bytes, row.Entry.EntryName, format), token);
         }
         catch (OperationCanceledException)
@@ -1058,7 +1066,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         if (generation != _selectionGeneration)
             return;
 
-        Preview.Show(result, format);
+        Preview.Show(result, format, modelBytes);
         Status = Describe(row, result);
     }
 
@@ -1522,13 +1530,39 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // The provider to use for one request. The injected factory still decides the image
     // codecs, so a test that supplies its own provider keeps supplying it; audio is routed
     // because no injected factory could be expected to know about a codec added later.
+    //
+    // The edge handed over is not the one this view model holds for every kind, because MaxEdge
+    // means two different things and the two are not compatible. To a texture it is a ceiling: the
+    // image has its own size and ThumbnailEncoder passes it through untouched at int.MaxValue. To a
+    // model it is the only size there is - a point cloud has no intrinsic dimensions, so the provider
+    // invents a square and calls it edge. int.MaxValue therefore arrived as a square 2.1 billion
+    // pixels on a side, Width * Height * 4 wrapped to 4, and the first point written landed past a
+    // four-byte array.
+    //
+    // That is the whole of why a model thumbnail rendered and the preview pane did not: the pane
+    // runs at MaxEdge and the grid runs at TexturePreviewProvider.ThumbnailEdge, and 128 is a real
+    // edge while int.MaxValue is not one. Nothing covered it because ModelPointPreviewTests renders
+    // at edge 64 and no test drives a model through this method. The thrown IndexOutOfRangeException
+    // is also not one of IsPayloadFailure's four types, so it escaped a discarded task and the pane
+    // stayed cleared with its status line still reading "Reading…".
+    //
+    // The clamp belongs in ModelPointPreviewProvider, which is where the meaning of the number is
+    // known and where it can be refused rather than quietly reinterpreted; it is here instead because
+    // Gizmo86.Core was being edited by other work at the time. ModelPreviewEdge is the value to move.
+    private const int ModelPreviewEdge = 512;
+
     private IPreviewProvider ProviderFor(AssetFormat format)
     {
         IPreviewProvider candidate = _providerFactory(_maxEdge);
-        return candidate.CanPreview(format)
-            ? candidate
-            : PreviewProviderRouter.Select(format, _maxEdge);
+        if (candidate.CanPreview(format))
+            return candidate;
+        return PreviewProviderRouter.Select(format, EdgeFor(format));
     }
+
+    // The bound one format can be given. A model is capped because its provider treats the number as
+    // an image edge; every other kind is passed the number this view model holds, unchanged.
+    private int EdgeFor(AssetFormat format) =>
+        format.Kind is AssetKind.Model ? Math.Min(_maxEdge, ModelPreviewEdge) : _maxEdge;
     // ---- wording ------------------------------------------------------------------------------
 
     // One line per outcome, and the rule is that a state this tool is in is never reported as
