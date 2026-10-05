@@ -1429,6 +1429,36 @@ That settles the question this file has been circling. Concretely:
   are already read correctly, plus UVs for the 431 that are fully in range. That is a real preview
   and it is truthful. Faces wait until the format yields them.
 
+### The region after a chunk's UVs is skin weights, not indices
+
+The one part of a chunk never previously examined is the gap between the end of its UV block and
+the next chunk's payload. It is not empty and it is not topology. For `a50`'s first chunks it is:
+
+```
+... UV pairs ...
+xx xx xx 80   xx xx xx 80   ...   more float32s
+1E 00 00 00   u32 count = 30
+10 00  08 00  0F 00  07 00  0E 00 ...   u16 values
+```
+
+The count is followed by `u16` values, and two independent facts say those are **bone indices, not
+vertex indices**:
+
+- They exceed the chunk's own vertex count. A chunk with 13 vertices carries u16s up to **37**. An
+  index list cannot address vertices that do not exist.
+- Two *different* chunks with the same vertex count (17 and 17) carry a **byte-identical** u16 run.
+  Distinct geometry sharing an identical influence list is what two limbs of one skeleton look like;
+  distinct geometry sharing an identical index list would be a coincidence.
+
+So a chunk is: bone-matrix run, vertex count, positions, UVs, then **skin weights** - a count, bone
+indices, and the floats beside them. That also explains the engine magic appearing once per chunk in
+some files and never in others: it is a weights structure, not a face block.
+
+This is the first confirmed identification of the gap, and it is a negative result for the thing
+being hunted. The primitive stream is still nowhere: not per chunk, not non-indexed, not in the
+weights. The next place to look is the bytes **before** each chunk's vertex count, and the chunk
+header fields still carried as unidentified.
+
 ### The count field is the item count, and I read offsets as counts once
 
 An earlier draft of this section claimed the count field was unidentified because `HarryPlayer`
