@@ -1459,6 +1459,30 @@ being hunted. The primitive stream is still nowhere: not per chunk, not non-inde
 weights. The next place to look is the bytes **before** each chunk's vertex count, and the chunk
 header fields still carried as unidentified.
 
+### Before the vertex count: a per-chunk counter, and no topology
+
+The last unexamined region is the 48 bytes before each chunk's payload. There is no face data there.
+What is there, between the previous chunk's weights and this chunk's bone-matrix run:
+
+```
+... u16 (weights tail) ...
+06                  a constant byte, 0x06 on every chunk measured
+93 00 00 00         a u32 that INCREMENTS BY ONE PER CHUNK
+01 00 00 00         the bone-matrix run begins
+```
+
+For `a50`'s chunks 1-5 the counter reads `0x93, 0x94, 0x95, 0x96, 0x97`. It is **not** a 0-based
+chunk index - chunk 1 already carries 147 - so it is some object, mesh or material identifier.
+Beside it sits a 4-byte value ending in `0x26` (`D0 98 79 FC 26`, then `B8 D8 A3 26` repeated across
+several chunks).
+
+A per-chunk identifier is exactly what a texture association would need, which makes this the most
+promising lead in the file: it is the only thing found so far that could resolve the model-to-texture
+blocker and possibly say something about grouping. It is unexamined.
+
+So topology is now excluded from four places - per chunk, non-indexed triples, the post-UV weights,
+and the pre-count header. See `docs/HANDOFF.md` for the consolidated elimination table.
+
 ### The count field is the item count, and I read offsets as counts once
 
 An earlier draft of this section claimed the count field was unidentified because `HarryPlayer`
