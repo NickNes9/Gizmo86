@@ -7,8 +7,11 @@ namespace Gizmo86.Core.Export;
 // alpha onto an explicit background. Keep the raw TXFL available: conversions are lossy
 // or lossy-adjacent and are not the archival copy.
 //
-// WriteManifest stays last and defaulted so a caller wanting only previews can pass two
-// positional flags.
+// The Fbx* settings are the importer-facing presentation choices: how big the model arrives,
+// whether its axes are turned into Blender's, and whether texture V is mirrored to FBX's
+// bottom-left origin. All three are visible in the export dialog.
+//
+// WriteManifest stays defaulted so a caller wanting only previews can pass two positional flags.
 public sealed record ExportOptions(
     bool WritePng,
     bool WriteDds,
@@ -19,9 +22,9 @@ public sealed record ExportOptions(
     bool JpegFlattenOntoBlack = true,
     bool WriteFbx = false,
     double FbxScale = 10.0,
-    bool FbxYupToZup = true)
+    bool FbxYupToZup = true,
+    bool FbxFlipTextureV = true)
 {
-    /// <summary>The presentation choices handed to the FBX writer.</summary>
     public Models.FbxExportOptions FbxOptions => new(FbxScale,
-        FbxYupToZup ? Models.FbxAxisMode.YupToZup : Models.FbxAxisMode.AsStored);
+        FbxYupToZup ? Models.FbxAxisMode.YupToZup : Models.FbxAxisMode.AsStored, FbxFlipTextureV);
 }

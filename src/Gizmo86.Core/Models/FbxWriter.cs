@@ -11,10 +11,10 @@ public enum FbxAxisMode
     /// <summary>Positions and normals as the file stores them.</summary>
     AsStored,
 
-    /// <summary>
-    /// The game's Y-up axes turned into Blender's Z-up ones: game +Y becomes Blender +Z and
-    /// game +Z becomes Blender -Y (the mapping the user described as "Y- = Z+"). This is a
-    /// proper rotation, so triangle winding does not need flipping.
+    /// The game's Y-up axes turned into Blender's Z-up ones, in the direction the user
+    /// asked for: game -Y becomes Blender +Z, so game +Y becomes Blender -Z and game +Z
+    /// becomes Blender +Y. This is a proper rotation, so triangle winding does not need
+    /// flipping.
     /// </summary>
     YupToZup
 }
@@ -25,17 +25,25 @@ public enum FbxAxisMode
 /// treats a unit as one centimetre, so an unexported model arrives tiny. Ten is the default
 /// because that is what the importer needs to sit at a usable size.
 /// </param>
-public sealed record FbxExportOptions(double Scale = 10.0, FbxAxisMode Axis = FbxAxisMode.YupToZup)
+public sealed record FbxExportOptions(double Scale = 10.0, FbxAxisMode Axis = FbxAxisMode.YupToZup, bool FlipTextureV = true)
 {
+    /// <summary>A texture coordinate as the importer expects it.</summary>
+    /// <remarks>
+    /// The game's UVs put V=0 at the top of the texture, which is what the in-app preview
+    /// renders, while FBX has the origin at the bottom. Passing them through unchanged
+    /// arrives upside down, so V is mirrored here. Flipping is the default because that
+    /// is what an imported model needs; the switch exists for a pipeline that does its own.
+    /// </remarks>
+    public Vector2 Uv(Vector2 uv) => FlipTextureV ? new Vector2(uv.X, 1 - uv.Y) : uv;
+
     public Vector3 Position(Vector3 p) => Axis == FbxAxisMode.AsStored
         ? p * (float)Scale
-        : new(p.X * (float)Scale, -p.Z * (float)Scale, p.Y * (float)Scale);
+        : new(p.X * (float)Scale, p.Z * (float)Scale, -p.Y * (float)Scale);
 
     public Vector3 Direction(Vector3 d) => Axis == FbxAxisMode.AsStored
         ? d
-        : new(d.X, -d.Z, d.Y);
+        : new(d.X, d.Z, -d.Y);
 }
-
 // A static, non-rigged FBX 7.4 project in ASCII form. ASCII side-steps the binary FBX
 // node/footer encoding (which Autodesk's SDK documents rather than publishes verbatim), and
 // the plan only claims embed support once binary FBX is available - so this writer emits
@@ -134,7 +142,9 @@ public static class FbxWriter
             var normals = new float[part.Triangles.Length * 3];
             var positions = new Vector3[part.Positions.Length];
             for (int i = 0; i < positions.Length; i++) positions[i] = options.Position(part.Positions[i]);
-            for (int t = 0; t < part.Triangles.Length; t += 3)
+            // A trailing partial triangle cannot come from the reader, but a caller's own
+            // surface could carry one, and reading past it is not a useful error.
+            for (int t = 0; t + 2 < part.Triangles.Length; t += 3)
             {
                 var a = positions[part.Triangles[t]];
                 var b = positions[part.Triangles[t + 1]];
@@ -152,8 +162,9 @@ public static class FbxWriter
             var uvs = new float[part.Uvs.Length * 2];
             for (int v = 0; v < part.Uvs.Length; v++)
             {
-                uvs[v * 2] = part.Uvs[v].X;
-                uvs[v * 2 + 1] = part.Uvs[v].Y;
+                Vector2 uv = options.Uv(part.Uvs[v]);
+                uvs[v * 2] = uv.X;
+                uvs[v * 2 + 1] = uv.Y;
             }
 
             sb.AppendLine($"    Geometry: {geomId}, \"Geometry::{geometryName}\", \"Mesh\" {{");
@@ -343,7 +354,7 @@ public static class FbxWriter
             foreach (int t in triangles) yield return t.ToString(CultureInfo.InvariantCulture);
             yield break;
         }
-        for (int t = 0; t < triangles.Length; t += 3)
+        for (int t = 0; t + 2 < triangles.Length; t += 3)
         {
             yield return triangles[t].ToString(CultureInfo.InvariantCulture);
             yield return triangles[t + 1].ToString(CultureInfo.InvariantCulture);

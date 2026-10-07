@@ -83,6 +83,11 @@ precisely because it crosses the 64-value threading threshold.
 ## Still open
 
 - Blender itself was not run from this session; the evidence is ufbx's importer plus Assimp.
-- UV orientation and axis conventions pass through from `ModelSurfaceReader`, the same reader
-  the in-app preview uses. Whether Blender flips V on load is a visual check for the user.
+- **UV orientation, resolved 2026-10-07:** the user imported the model and reported the texture
+  upside down. The game's UVs put V=0 at the top of a texture while FBX has the origin at the
+  bottom, so the writer now mirrors V (`FbxExportOptions.FlipTextureV`, default on, `--fbx-v keep`
+  or the dialog checkbox turns it off).
+- **Axes, resolved 2026-10-07:** the user asked for game -Y to become Blender +Z, which is the
+  opposite rotation to the first implementation. The mapping is now (x, z, -y), still a proper
+  rotation, so no index or winding flip is needed. Exposed as `--fbx-axis stored|zup`.
 - Binary FBX and embedded textures remain unimplemented and unadvertised.

@@ -134,12 +134,12 @@ public sealed class FbxWriterTests
     }
 
     [Fact]
-    public void TheZupOptionMapsGameYOntoBlenderZ()
+    public void TheZupOptionMapsGameMinusYOntoBlenderPlusZ()
     {
-        // Grid vertex (3, 4, 0) becomes (3, 0, 4) at unit scale: x stays, then -z, then y.
-        string text = Compact(Write(new FbxExportOptions(1, FbxAxisMode.YupToZup))).Replace("-0,", "0,");
+        // Grid vertex (3, 4, 0) becomes (3, 0, -4) at unit scale: game -Y becomes Blender +Z.
+        string text = Compact(Write(new FbxExportOptions(1, FbxAxisMode.YupToZup, false)));
 
-        Assert.Contains("3,0,4", text);
+        Assert.Contains("3,0,-4", text);
     }
 
     [Fact]
@@ -152,13 +152,26 @@ public sealed class FbxWriterTests
         var z = zup.Direction(new Vector3(0, 0, 1));
 
         Assert.Equal(new Vector3(1, 0, 0), x);
-        Assert.Equal(new Vector3(0, 0, 1), y);
-        Assert.Equal(new Vector3(0, -1, 0), z);
+        Assert.Equal(new Vector3(0, 0, -1), y);
+        Assert.Equal(new Vector3(0, 1, 0), z);
         // A rotation, not a mirror: the basis still has determinant +1, so triangle winding
         // and normals stay correct without flipping any index.
         Assert.Equal(1, Vector3.Dot(Vector3.Cross(x, y), z), 4);
     }
 
+    [Fact]
+    public void TextureVIsMirroredUnlessTheCallerKeepsIt()
+    {
+        var flipped = new FbxExportOptions(1, FbxAxisMode.AsStored);
+        Assert.Equal(0.25, flipped.Uv(new Vector2(0.25f, 0.75f)).Y, 4);
+
+        var kept = new FbxExportOptions(1, FbxAxisMode.AsStored, false);
+        Assert.Equal(0.75, kept.Uv(new Vector2(0.25f, 0.75f)).Y, 4);
+
+        // The grid's first three UVs are (0,0), (0.1,0), (0.2,0); mirrored they start at V=1.
+        Assert.Contains("a:0,1,0.1,1,0.2,1,", Compact(Write()));
+        Assert.Contains("a:0,0,0.1,0,0.2,0,", Compact(Write(new FbxExportOptions(1, FbxAxisMode.AsStored, false))));
+    }
     private static IEnumerable<(string Label, string Values)> Arrays(string text)
     {
         string[] lines = text.Replace("\r\n", "\n").Split('\n');

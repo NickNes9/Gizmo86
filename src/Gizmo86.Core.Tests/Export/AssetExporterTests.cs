@@ -176,7 +176,7 @@ public sealed class AssetExporterTests : IDisposable
             .Select(p => p.Name)
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { "FbxOptions", "FbxScale", "FbxYupToZup", "JpegFlattenOntoBlack", "JpegQuality", "WriteDds", "WriteFbx", "WriteJpeg", "WriteManifest", "WritePng", "WriteRaw" }, options);
+        Assert.Equal(new[] { "FbxFlipTextureV", "FbxOptions", "FbxScale", "FbxYupToZup", "JpegFlattenOntoBlack", "JpegQuality", "WriteDds", "WriteFbx", "WriteJpeg", "WriteManifest", "WritePng", "WriteRaw" }, options);
 
         var ids = typeof(ExportConversions)
             .GetFields(BindingFlags.Public | BindingFlags.Static)

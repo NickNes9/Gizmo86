@@ -1133,6 +1133,7 @@ int ExportCommand(string[] args)
     bool noManifest = false, dryRun = false;
     double fbxScale = 10.0;
     string fbxAxis = "zup";
+    string fbxV = "flip";
 
     // One place decides what counts as a value for the five value-taking flags, and every case
     // below reads its value only through it, so the two ways of getting that wrong - nothing
@@ -1283,8 +1284,8 @@ int ExportCommand(string[] args)
             WriteJpeg: requested.Contains("jpeg"),
             WriteFbx: requested.Contains("fbx"),
             FbxScale: fbxScale,
-            FbxYupToZup: fbxAxis == "zup");
-
+            FbxYupToZup: fbxAxis == "zup",
+            FbxFlipTextureV: fbxV != "keep");
         // The exporter's note stream is unbounded by contract: one note per entry it could not
         // decode, so `--category Scripts --formats raw,png` produces 3,584 of them. Capped like
         // every other listing in this file, with the omitted count stated, because a run that

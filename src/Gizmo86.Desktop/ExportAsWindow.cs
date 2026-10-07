@@ -22,7 +22,8 @@ public sealed class ExportAsWindow : Window
     {
         Minimum = 0.1M, Maximum = 1000M, Increment = 1M, Value = 10M, Width = 110, FormatString = "0.##"
     };
-    private readonly CheckBox _fbxZup = new() { Content = "Blender axes (game Y becomes Z+, game Z becomes Y-)", IsChecked = true };
+    private readonly CheckBox _fbxZup = new() { Content = "Blender axes (game -Y becomes +Z, game +Z becomes +Y)", IsChecked = true };
+    private readonly CheckBox _fbxFlipV = new() { Content = "Flip texture V (FBX puts the texture origin at the bottom)", IsChecked = true };
     private readonly TextBlock _outputs = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly TextBlock _jpegQualityLabel = new() { Text = "JPEG quality", VerticalAlignment = VerticalAlignment.Center };
     private readonly Slider _jpegQuality = new() { Minimum = 50, Maximum = 100, Value = 90, Width = 160, TickFrequency = 10 };
@@ -62,6 +63,8 @@ public sealed class ExportAsWindow : Window
         options.Children.Add(fbxRow);
         options.Children.Add(new Border { Margin = new Thickness(22, 0, 0, 0), Child = _fbxZup });
         _fbxZup.IsCheckedChanged += (_, _) => Update();
+        options.Children.Add(new Border { Margin = new Thickness(22, 0, 0, 0), Child = _fbxFlipV });
+        _fbxFlipV.IsCheckedChanged += (_, _) => Update();
 
         var notes = new StackPanel { Spacing = 4, Margin = new Thickness(0, 8, 0, 0) };
         notes.Children.Add(_outputs);
@@ -110,7 +113,8 @@ public sealed class ExportAsWindow : Window
         JpegFlattenOntoBlack: _jpegBlack.IsChecked == true,
         WriteFbx: _fbx.IsChecked == true,
         FbxScale: (double)(_fbxScale.Value ?? 10),
-        FbxYupToZup: _fbxZup.IsChecked == true);
+        FbxYupToZup: _fbxZup.IsChecked == true,
+        FbxFlipTextureV: _fbxFlipV.IsChecked == true);
 
     private void Update()
     {
@@ -131,5 +135,6 @@ public sealed class ExportAsWindow : Window
         // The size and axis controls are FBX's alone.
         _fbxScale.IsEnabled = _fbx.IsChecked == true;
         _fbxZup.IsEnabled = _fbx.IsChecked == true;
+        _fbxFlipV.IsEnabled = _fbx.IsChecked == true;
     }
 }
