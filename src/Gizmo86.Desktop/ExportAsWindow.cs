@@ -18,6 +18,11 @@ public sealed class ExportAsWindow : Window
     private readonly CheckBox _dds = new() { Content = "DDS (single-mip DXT1/DXT3 textures)" };
     private readonly CheckBox _jpeg = new() { Content = "JPEG (textures; alpha flattened, lossy)" };
     private readonly CheckBox _fbx = new() { Content = "FBX (models, ASCII, sidecar PNG textures)" };
+    private readonly NumericUpDown _fbxScale = new()
+    {
+        Minimum = 0.1M, Maximum = 1000M, Increment = 1M, Value = 10M, Width = 110, FormatString = "0.##"
+    };
+    private readonly CheckBox _fbxZup = new() { Content = "Blender axes (game Y becomes Z+, game Z becomes Y-)", IsChecked = true };
     private readonly TextBlock _outputs = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly TextBlock _jpegQualityLabel = new() { Text = "JPEG quality", VerticalAlignment = VerticalAlignment.Center };
     private readonly Slider _jpegQuality = new() { Minimum = 50, Maximum = 100, Value = 90, Width = 160, TickFrequency = 10 };
@@ -48,6 +53,15 @@ public sealed class ExportAsWindow : Window
         options.Children.Add(jpegRow);
         options.Children.Add(new Border { Margin = new Thickness(22, 0, 0, 0), Child = _jpegBlack });
         _jpegBlack.IsCheckedChanged += (_, _) => Update();
+
+        var fbxRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(22, 0, 0, 0) };
+        fbxRow.Children.Add(new TextBlock { Text = "FBX size", VerticalAlignment = VerticalAlignment.Center });
+        fbxRow.Children.Add(_fbxScale);
+        fbxRow.Children.Add(new TextBlock { Text = "times", VerticalAlignment = VerticalAlignment.Center, Foreground = Avalonia.Media.Brushes.Gray });
+        _fbxScale.ValueChanged += (_, _) => Update();
+        options.Children.Add(fbxRow);
+        options.Children.Add(new Border { Margin = new Thickness(22, 0, 0, 0), Child = _fbxZup });
+        _fbxZup.IsCheckedChanged += (_, _) => Update();
 
         var notes = new StackPanel { Spacing = 4, Margin = new Thickness(0, 8, 0, 0) };
         notes.Children.Add(_outputs);
@@ -94,7 +108,9 @@ public sealed class ExportAsWindow : Window
         WriteJpeg: _jpeg.IsChecked == true,
         JpegQuality: (int)_jpegQuality.Value,
         JpegFlattenOntoBlack: _jpegBlack.IsChecked == true,
-        WriteFbx: _fbx.IsChecked == true);
+        WriteFbx: _fbx.IsChecked == true,
+        FbxScale: (double)(_fbxScale.Value ?? 10),
+        FbxYupToZup: _fbxZup.IsChecked == true);
 
     private void Update()
     {
@@ -103,7 +119,7 @@ public sealed class ExportAsWindow : Window
         if (_png.IsChecked == true) parts.Add("PNG for decodable textures");
         if (_dds.IsChecked == true) parts.Add("DDS for compatible textures");
         if (_jpeg.IsChecked == true) parts.Add($"JPEG quality {_jpegQuality.Value:0} flattened onto {(_jpegBlack.IsChecked == true ? "black" : "white")}");
-        if (_fbx.IsChecked == true) parts.Add("FBX (model entries only, sidecar PNG textures)");
+        if (_fbx.IsChecked == true) parts.Add($"FBX (model entries only, {(_fbxScale.Value ?? 10):0.##}x size, sidecar PNG textures)");
         _outputs.Text = parts.Count == 0
             ? "Nothing selected: an export with no outputs is refused."
             : "Writes: " + string.Join(", ", parts) + ". Anything that cannot be converted is reported rather than skipped silently.";
@@ -112,5 +128,8 @@ public sealed class ExportAsWindow : Window
         _jpegQuality.IsEnabled = _jpeg.IsChecked == true;
         _jpegBlack.IsEnabled = _jpeg.IsChecked == true;
         _jpegQualityLabel.Foreground = _jpeg.IsChecked == true ? null : Avalonia.Media.Brushes.Gray;
+        // The size and axis controls are FBX's alone.
+        _fbxScale.IsEnabled = _fbx.IsChecked == true;
+        _fbxZup.IsEnabled = _fbx.IsChecked == true;
     }
 }

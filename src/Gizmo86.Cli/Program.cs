@@ -1131,6 +1131,8 @@ int ExportCommand(string[] args)
     var requested = new List<string> { "raw" };
     bool formatsSeen = false;
     bool noManifest = false, dryRun = false;
+    double fbxScale = 10.0;
+    string fbxAxis = "zup";
 
     // One place decides what counts as a value for the five value-taking flags, and every case
     // below reads its value only through it, so the two ways of getting that wrong - nothing
@@ -1192,6 +1194,23 @@ int ExportCommand(string[] args)
                 }
                 break;
             case "--no-manifest": noManifest = true; break;
+            case "--fbx-scale":
+                if (!TryTakeValue(ref i, out string scaleText)) return 2;
+                if (!double.TryParse(scaleText, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out fbxScale) || fbxScale is <= 0 or > 1000)
+                {
+                    Console.Error.WriteLine("--fbx-scale takes a number between 0 and 1000.");
+                    return 2;
+                }
+                break;
+            case "--fbx-axis":
+                if (!TryTakeValue(ref i, out fbxAxis)) return 2;
+                if (fbxAxis is not ("stored" or "zup"))
+                {
+                    Console.Error.WriteLine("--fbx-axis takes stored (game axes) or zup (Blender Y- = Z+).");
+                    return 2;
+                }
+                break;
             case "--dry-run": dryRun = true; break;
             default:
                 Console.Error.WriteLine($"Unknown argument '{args[i]}'.");
@@ -1262,7 +1281,9 @@ int ExportCommand(string[] args)
             WriteManifest: !noManifest,
             WriteRaw: requested.Contains("raw"),
             WriteJpeg: requested.Contains("jpeg"),
-            WriteFbx: requested.Contains("fbx"));
+            WriteFbx: requested.Contains("fbx"),
+            FbxScale: fbxScale,
+            FbxYupToZup: fbxAxis == "zup");
 
         // The exporter's note stream is unbounded by contract: one note per entry it could not
         // decode, so `--category Scripts --formats raw,png` produces 3,584 of them. Capped like

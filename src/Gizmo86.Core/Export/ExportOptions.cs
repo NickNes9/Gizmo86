@@ -17,4 +17,11 @@ public sealed record ExportOptions(
     bool WriteJpeg = false,
     int JpegQuality = 90,
     bool JpegFlattenOntoBlack = true,
-    bool WriteFbx = false);
+    bool WriteFbx = false,
+    double FbxScale = 10.0,
+    bool FbxYupToZup = true)
+{
+    /// <summary>The presentation choices handed to the FBX writer.</summary>
+    public Models.FbxExportOptions FbxOptions => new(FbxScale,
+        FbxYupToZup ? Models.FbxAxisMode.YupToZup : Models.FbxAxisMode.AsStored);
+}

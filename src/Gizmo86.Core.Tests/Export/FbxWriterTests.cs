@@ -13,10 +13,9 @@ namespace Gizmo86.Core.Tests.Export;
 // path rejects, so a four-vertex fixture would have passed while every real export failed.
 public sealed class FbxWriterTests
 {
-    // A 10 x 8 quad grid: 81 vertices, 80 quads, 160 triangles, 81 UV pairs.
     private const int Columns = 10, Rows = 8;
 
-    public static (ModelSurface Surface, int VertexCount, int PairCount) Grid()
+    public static ModelSurface Grid()
     {
         var positions = new List<Vector3>();
         var uvs = new List<Vector2>();
@@ -38,18 +37,17 @@ public sealed class FbxWriterTests
         {
             [7] = new SurfaceTexture("wall", 1, 1, [255, 0, 0, 255])
         };
-        return (new ModelSurface("grid", [part], textures), positions.Count, uvs.Count);
+        return new ModelSurface("grid", [part], textures);
     }
 
-    private static string Write()
+    private static string Write(FbxExportOptions options = null)
     {
-        (ModelSurface surface, _, _) = Grid();
         string directory = Path.Combine(Path.GetTempPath(), "gizmo86-fbx-" + Guid.NewGuid().ToString("N"));
         try
         {
             string fbx = Path.Combine(directory, "grid.fbx");
             string media = Path.Combine(directory, "grid.fbm");
-            FbxWriter.Write(surface, fbx, media);
+            FbxWriter.Write(Grid(), fbx, media, options ?? new FbxExportOptions());
             Assert.True(File.Exists(Path.Combine(media, "tex_00000000_wall.png")));
             return File.ReadAllText(fbx);
         }
@@ -59,9 +57,11 @@ public sealed class FbxWriterTests
         }
     }
 
+    private static string Compact(string text) =>
+        text.Replace("\n", "").Replace("\r", "").Replace(" ", "");
+
     // Blender's FBX ASCII tokenizer reads into a fixed buffer, so one long line fails with
     // "Threaded ASCII parse error" while Assimp, which streams tokens, accepts the same file.
-    // Every line therefore has to stay short no matter how large the mesh is.
     [Fact]
     public void EveryLineStaysShortEnoughForBlendersTokenizer()
     {
@@ -77,14 +77,13 @@ public sealed class FbxWriterTests
     [Fact]
     public void EveryArrayCountIsAScalarCountIncludingUv()
     {
-        (ModelSurface surface, int vertices, int pairs) = Grid();
+        SurfacePart part = Grid().Parts[0];
         string text = Write();
-        int indexCount = surface.Parts[0].Triangles.Length;
 
-        Assert.Contains($"Vertices: *{vertices * 3} {{", text);
-        Assert.Contains($"UV: *{pairs * 2} {{", text);
-        Assert.Contains($"PolygonVertexIndex: *{indexCount} {{", text);
-        Assert.Contains($"UVIndex: *{indexCount} {{", text);
+        Assert.Contains($"Vertices: *{part.Positions.Length * 3} {{", text);
+        Assert.Contains($"UV: *{part.Uvs.Length * 2} {{", text);
+        Assert.Contains($"PolygonVertexIndex: *{part.Triangles.Length} {{", text);
+        Assert.Contains($"UVIndex: *{part.Triangles.Length} {{", text);
     }
 
     [Fact]
@@ -104,13 +103,61 @@ public sealed class FbxWriterTests
     [Fact]
     public void TheLastIndexOfEachPolygonIsBitwiseComplemented()
     {
-        string text = Write();
+        string text = Compact(Write());
 
         // The grid's first quad has vertices 0, 1, 11, 12 and splits into 0,1,12 and 0,12,11.
-        Assert.Contains("0,1,-13,0,12,-12", Compact(text));
+        Assert.Contains("0,1,-13,0,12,-12", text);
     }
 
-    private static string Compact(string text) => text.Replace("\n", "").Replace("\r", "").Replace(" ", "");
+    // The imported object must carry the game's own asset name, because that is what the user
+    // recognises in the importer's outliner.
+    [Fact]
+    public void TheSceneIsNamedAfterTheGameAsset()
+    {
+        string text = Write();
+
+        Assert.Contains("Model: 100000, \"Model::grid\", \"Null\" {", text);
+        Assert.Contains("Material: 200002, \"Material::wall\"", text);
+        Assert.Contains("Texture: 200003, \"Texture::wall\"", text);
+    }
+
+    [Fact]
+    public void PositionsAreScaledByTheImportSize()
+    {
+        // The grid starts at (0,0,0), (1,0,0), (2,0,0), so a 10x import starts at 0, 10, 20.
+        string scaled = Compact(Write(new FbxExportOptions(10, FbxAxisMode.AsStored)));
+        Assert.Contains("0,0,0,10,0,0,20,0,0", scaled);
+
+        string unit = Compact(Write(new FbxExportOptions(1, FbxAxisMode.AsStored)));
+        Assert.Contains("0,0,0,1,0,0,2,0,0", unit);
+        Assert.DoesNotContain("0,0,0,10,0,0,20,0,0", unit);
+    }
+
+    [Fact]
+    public void TheZupOptionMapsGameYOntoBlenderZ()
+    {
+        // Grid vertex (3, 4, 0) becomes (3, 0, 4) at unit scale: x stays, then -z, then y.
+        string text = Compact(Write(new FbxExportOptions(1, FbxAxisMode.YupToZup))).Replace("-0,", "0,");
+
+        Assert.Contains("3,0,4", text);
+    }
+
+    [Fact]
+    public void TheAxisMappingIsARotationSoWindingIsUnchanged()
+    {
+        var zup = new FbxExportOptions(1, FbxAxisMode.YupToZup);
+
+        var x = zup.Direction(new Vector3(1, 0, 0));
+        var y = zup.Direction(new Vector3(0, 1, 0));
+        var z = zup.Direction(new Vector3(0, 0, 1));
+
+        Assert.Equal(new Vector3(1, 0, 0), x);
+        Assert.Equal(new Vector3(0, 0, 1), y);
+        Assert.Equal(new Vector3(0, -1, 0), z);
+        // A rotation, not a mirror: the basis still has determinant +1, so triangle winding
+        // and normals stay correct without flipping any index.
+        Assert.Equal(1, Vector3.Dot(Vector3.Cross(x, y), z), 4);
+    }
 
     private static IEnumerable<(string Label, string Values)> Arrays(string text)
     {

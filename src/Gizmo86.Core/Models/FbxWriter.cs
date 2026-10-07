@@ -5,17 +5,52 @@ using Gizmo86.Core.Textures.Encoding;
 
 namespace Gizmo86.Core.Models;
 
+/// <summary>How the game's own axes are presented to the importer.</summary>
+public enum FbxAxisMode
+{
+    /// <summary>Positions and normals as the file stores them.</summary>
+    AsStored,
+
+    /// <summary>
+    /// The game's Y-up axes turned into Blender's Z-up ones: game +Y becomes Blender +Z and
+    /// game +Z becomes Blender -Y (the mapping the user described as "Y- = Z+"). This is a
+    /// proper rotation, so triangle winding does not need flipping.
+    /// </summary>
+    YupToZup
+}
+
+/// <summary>The presentation choices an FBX export offers, both of them user-visible.</summary>
+/// <param name="Scale">
+/// Multiplier applied to positions. The game's models are authored around one unit; FBX
+/// treats a unit as one centimetre, so an unexported model arrives tiny. Ten is the default
+/// because that is what the importer needs to sit at a usable size.
+/// </param>
+public sealed record FbxExportOptions(double Scale = 10.0, FbxAxisMode Axis = FbxAxisMode.YupToZup)
+{
+    public Vector3 Position(Vector3 p) => Axis == FbxAxisMode.AsStored
+        ? p * (float)Scale
+        : new(p.X * (float)Scale, -p.Z * (float)Scale, p.Y * (float)Scale);
+
+    public Vector3 Direction(Vector3 d) => Axis == FbxAxisMode.AsStored
+        ? d
+        : new(d.X, -d.Z, d.Y);
+}
+
 // A static, non-rigged FBX 7.4 project in ASCII form. ASCII side-steps the binary FBX
 // node/footer encoding (which Autodesk's SDK documents rather than publishes verbatim), and
 // the plan only claims embed support once binary FBX is available - so this writer emits
 // companion PNG textures instead. It exists so the model geometry, triangle structure,
 // UVs and material-to-texture links survive the trip, and it is proven by importing the
-// result with Assimp (scripts/research/test-fbx-import.py).
+// result with ufbx, the parser behind Blender's importer
+// (scripts/research/ufbx-fbx-probe.c).
 public static class FbxWriter
 {
-    public static void Write(ModelSurface surface, string fbxPath, string texturesDirectory)
+    public static void Write(ModelSurface surface, string fbxPath, string texturesDirectory,
+        FbxExportOptions options = null!)
     {
         ArgumentNullException.ThrowIfNull(surface);
+        options ??= new FbxExportOptions();
+        if (options.Scale is <= 0 or > 1000) throw new ArgumentOutOfRangeException(nameof(options), "Scale must be between 0 and 1000.");
         if (surface.Parts.Length == 0) throw new InvalidDataException("A model export needs at least one part.");
         Directory.CreateDirectory(texturesDirectory);
 
@@ -67,7 +102,7 @@ public static class FbxWriter
         sb.AppendLine();
         sb.AppendLine("Definitions:  {");
         sb.AppendLine("    Version: 100");
-        sb.AppendLine("    Count: 5");
+        sb.AppendLine("    Count: 6");
         foreach (var t in new[] { "Geometry", "Model", "Material", "Texture", "Video" })
             sb.AppendLine($"    ObjectType: \"{t}\" {{\n        Count: {CountObjects(surface, t)}\n    }}");
         sb.AppendLine("}");
@@ -76,10 +111,17 @@ public static class FbxWriter
 
         var connections = new StringBuilder();
         var textureFiles = new Dictionary<string, string>(StringComparer.Ordinal);
+        // The parent carries the game's asset name and holds every part, so the imported
+        // object is named after the asset rather than after an internal part id.
+        string asset = Sanitize(string.IsNullOrWhiteSpace(surface.Name) ? "model" : surface.Name);
+        long rootId = 100000;
         int id = 0;
         foreach (SurfacePart part in surface.Parts)
         {
-            string name = $"part_{part.MaterialId:x8}_{id}";
+            bool hasTexture = surface.Textures.TryGetValue(part.MaterialId, out SurfaceTexture? tex);
+            string materialName = hasTexture ? Sanitize(tex!.Name) : $"material_{part.MaterialId:x8}";
+            string name = surface.Parts.Length == 1 ? asset : $"{asset}_{id}";
+            string geometryName = $"{asset}_geometry_{id}";
             long geomId = 200000 + id * 100;
             long modelId = geomId + 1;
             long materialId = geomId + 2;
@@ -87,15 +129,18 @@ public static class FbxWriter
             long videoId = geomId + 4;
             id++;
 
-            // normals: flat face normals repeated per triangle vertex, per-polygon-vertex.
+            // normals: flat face normals repeated per triangle vertex, per-polygon-vertex,
+            // rotated with the positions so they still point out of the surface.
             var normals = new float[part.Triangles.Length * 3];
+            var positions = new Vector3[part.Positions.Length];
+            for (int i = 0; i < positions.Length; i++) positions[i] = options.Position(part.Positions[i]);
             for (int t = 0; t < part.Triangles.Length; t += 3)
             {
-                var a = part.Positions[part.Triangles[t]];
-                var b = part.Positions[part.Triangles[t + 1]];
-                var c = part.Positions[part.Triangles[t + 2]];
-                var n = System.Numerics.Vector3.Cross(b - a, c - a);
-                if (n.LengthSquared() > 0) n = System.Numerics.Vector3.Normalize(n);
+                var a = positions[part.Triangles[t]];
+                var b = positions[part.Triangles[t + 1]];
+                var c = positions[part.Triangles[t + 2]];
+                var n = Vector3.Cross(b - a, c - a);
+                if (n.LengthSquared() > 0) n = Vector3.Normalize(options.Direction(n));
                 for (int k = 0; k < 3; k++)
                 {
                     normals[(t + k) * 3 + 0] = n.X;
@@ -111,10 +156,10 @@ public static class FbxWriter
                 uvs[v * 2 + 1] = part.Uvs[v].Y;
             }
 
-            sb.AppendLine($"    Geometry: {geomId}, \"Geometry::{name}\", \"Mesh\" {{");
+            sb.AppendLine($"    Geometry: {geomId}, \"Geometry::{geometryName}\", \"Mesh\" {{");
             sb.AppendLine("        GeometryVersion: 124");
             sb.Append("        Vertices: *").Append(part.Positions.Length * 3).AppendLine(" {");
-            AppendArray(sb, "            ", Positions(part.Positions));
+            AppendArray(sb, "            ", Positions(positions));
             sb.AppendLine("        }");
             sb.Append("        PolygonVertexIndex: *").Append(part.Triangles.Length).AppendLine(" {");
             AppendArray(sb, "            ", PolygonIndices(part.Triangles));
@@ -185,8 +230,7 @@ public static class FbxWriter
             sb.AppendLine("        }");
             sb.AppendLine("    }");
 
-            bool hasTexture = surface.Textures.TryGetValue(part.MaterialId, out SurfaceTexture? tex);
-            sb.AppendLine($"    Material: {materialId}, \"Material::{name}\", \"\" {{");
+            sb.AppendLine($"    Material: {materialId}, \"Material::{materialName}\", \"\" {{");
             sb.AppendLine("        Version: 102");
             sb.AppendLine("        ShadingModel: \"lambert\"");
             sb.AppendLine("        MultiLayer: 0");
@@ -209,7 +253,7 @@ public static class FbxWriter
                     string texturePath = Path.Combine(texturesDirectory, fileName);
                     File.WriteAllBytes(texturePath, PngWriter.Encode(tex.Width, tex.Height, tex.Rgba));
                 }
-                sb.AppendLine($"    Texture: {textureId}, \"Texture::{name}\", \"\" {{");
+                sb.AppendLine($"    Texture: {textureId}, \"Texture::{materialName}\", \"\" {{");
                 sb.AppendLine("        Type: \"TextureVideoClip\"");
                 sb.AppendLine("        Version: 202");
                 sb.AppendLine($"        TextureName: \"{tex.Name}\"");
@@ -221,7 +265,7 @@ public static class FbxWriter
                 sb.AppendLine("            P: \"UseMipMap\", \"bool\", \"\", \"\",0");
                 sb.AppendLine("        }");
                 sb.AppendLine("    }");
-                sb.AppendLine($"    Video: {videoId}, \"Video::{name}\", \"Clip\" {{");
+                sb.AppendLine($"    Video: {videoId}, \"Video::{materialName}\", \"Clip\" {{");
                 sb.AppendLine("        Type: \"Clip\"");
                 sb.AppendLine("        Properties70:  {");
                 sb.AppendLine($"            P: \"Path\", \"KString\", \"XRefUrl\", \"\",\"{Path.GetFileName(texturesDirectory)}/{fileName}\"");
@@ -231,13 +275,24 @@ public static class FbxWriter
                 connections.AppendLine($"    C: \"OO\", {videoId}, {textureId}");
             }
             connections.AppendLine($"    C: \"OO\", {geomId}, {modelId}");
-            connections.AppendLine($"    C: \"OO\", {modelId}, 0");
+            connections.AppendLine($"    C: \"OO\", {modelId}, {rootId}");
             connections.AppendLine($"    C: \"OO\", {materialId}, {modelId}");
         }
+
+        sb.AppendLine($"    Model: {rootId}, \"Model::{asset}\", \"Null\" {{");
+        sb.AppendLine("        Version: 232");
+        sb.AppendLine("        Properties70:  {");
+        sb.AppendLine("            P: \"InheritType\", \"enum\", \"\", \"\",1");
+        sb.AppendLine("            P: \"Lcl Translation\", \"Vector3D\", \"Vector\", \"\",0,0,0");
+        sb.AppendLine("            P: \"Lcl Rotation\", \"Vector3D\", \"Vector\", \"\",0,0,0");
+        sb.AppendLine("            P: \"Lcl Scaling\", \"Vector3D\", \"Vector\", \"\",1,1,1");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
 
         sb.AppendLine("}");
         sb.AppendLine();
         sb.AppendLine("Connections:  {");
+        sb.AppendLine($"    C: \"OO\", {rootId}, 0");
         sb.Append(connections);
         sb.AppendLine("}");
         sb.Append('\n');
@@ -250,7 +305,9 @@ public static class FbxWriter
     {
         return t switch
         {
-            "Geometry" or "Model" or "Material" => surface.Parts.Length,
+            // One extra Model node: the parent that carries the asset's name.
+            "Model" => surface.Parts.Length + 1,
+            "Geometry" or "Material" => surface.Parts.Length,
             "Texture" or "Video" => surface.Parts.Count(p => surface.Textures.ContainsKey(p.MaterialId)),
             _ => 0,
         };

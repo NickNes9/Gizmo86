@@ -176,6 +176,16 @@ public static class AssetExporter
         || string.Equals(discovery.Archive, category, StringComparison.OrdinalIgnoreCase)
         || string.Equals(Path.GetFileNameWithoutExtension(discovery.Archive), category, StringComparison.OrdinalIgnoreCase);
 
+    // A model entry asked to become a PNG is not a failure to decode, it is the wrong kind of
+    // payload, and saying so is the difference between a user understanding the export and
+    // wondering what went wrong.
+    private static string DescribeSkip(TxflException error, string expected)
+    {
+        string reason = error.Message.Contains("TXFL", StringComparison.OrdinalIgnoreCase)
+            ? $"this entry is not {expected}"
+            : error.Message;
+        return $"{reason}. FBX exports a model's own textures beside the model instead.";
+    }
     private static void ExportEntry(
         ArcArchiveReader reader, ArcEntry entry, string category, string archiveName, string categoryDirectory,
         ExportOptions options, List<ExportArtifact> artifacts, HashSet<string> writtenKeys, Action<string>? note, CancellationToken cancellationToken, string dataDirectory)
@@ -216,7 +226,7 @@ public static class AssetExporter
                     PngWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32),
                     ExportConversions.Raster, alphaDropped: false, artifacts, writtenKeys);
             }
-            catch (TxflException error) { note?.Invoke($"SKIP decode {category}/{entry.Name}: {error.Message}"); }
+            catch (TxflException error) { note?.Invoke($"SKIP png {category}/{entry.Name}: {DescribeSkip(error, "a texture")}"); }
         }
 
         if (options.WriteJpeg)
@@ -231,7 +241,7 @@ public static class AssetExporter
                         options.JpegQuality, options.JpegFlattenOntoBlack),
                     ExportConversions.Jpeg, alphaDropped: true, artifacts, writtenKeys);
             }
-            catch (TxflException error) { note?.Invoke($"SKIP jpeg {category}/{entry.Name}: {error.Message}"); }
+            catch (TxflException error) { note?.Invoke($"SKIP jpeg {category}/{entry.Name}: {DescribeSkip(error, "a texture")}"); }
         }
 
         if (options.WriteFbx && ModelCategory(category))
@@ -239,9 +249,9 @@ public static class AssetExporter
             try
             {
                 byte[] modelBytes = ReadEntryBytes(reader, entry);
-                var surface = Models.ModelSurfaceReader.Load(modelBytes, dataDirectory);
+                Models.ModelSurface surface = Models.ModelSurfaceReader.Load(modelBytes, dataDirectory);
                 ExportModelFbx(surface, categoryDirectory, entry.Name, crc, archiveName, category,
-                    artifacts, writtenKeys, note);
+                    artifacts, writtenKeys, note, options.FbxOptions);
             }
             catch (Exception error) when (error is InvalidDataException or TxflException)
             {
@@ -287,7 +297,7 @@ public static class AssetExporter
     private static void ExportModelFbx(
         Models.ModelSurface surface, string categoryDirectory, string entryName, string crc,
         string archiveName, string category, List<ExportArtifact> artifacts,
-        HashSet<string> writtenKeys, Action<string>? note)
+        HashSet<string> writtenKeys, Action<string>? note, Models.FbxExportOptions fbxOptions)
     {
         foreach (uint unresolved in surface.Parts.Select(p => p.MaterialId).Distinct()
             .Where(id => !surface.Textures.ContainsKey(id)))
@@ -295,7 +305,9 @@ public static class AssetExporter
         string target = ResolveName(entryName + ".fbx", writtenKeys);
         string fbxPath = Path.Combine(categoryDirectory, target);
         string textures = Path.Combine(categoryDirectory, Path.GetFileNameWithoutExtension(target) + ".fbm");
-        Models.FbxWriter.Write(surface, fbxPath, textures);
+        // surface.Name carries the archive entry name, so the imported object is named after
+        // the game asset rather than after an internal part id.
+        Models.FbxWriter.Write(surface with { Name = entryName }, fbxPath, textures, fbxOptions);
         artifacts.Add(new ExportArtifact(category, archiveName, entryName, ExportConversions.FormatFbx,
             Relative(category, target), new FileInfo(fbxPath).Length,
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fbxPath))).ToLowerInvariant(),

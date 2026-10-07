@@ -176,7 +176,7 @@ public sealed class AssetExporterTests : IDisposable
             .Select(p => p.Name)
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { "JpegFlattenOntoBlack", "JpegQuality", "WriteDds", "WriteFbx", "WriteJpeg", "WriteManifest", "WritePng", "WriteRaw" }, options);
+        Assert.Equal(new[] { "FbxOptions", "FbxScale", "FbxYupToZup", "JpegFlattenOntoBlack", "JpegQuality", "WriteDds", "WriteFbx", "WriteJpeg", "WriteManifest", "WritePng", "WriteRaw" }, options);
 
         var ids = typeof(ExportConversions)
             .GetFields(BindingFlags.Public | BindingFlags.Static)
@@ -194,7 +194,7 @@ public sealed class AssetExporterTests : IDisposable
         var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, false), category: "fonts", note: notes.Add, cancellationToken: TestContext.Current.CancellationToken);
         var raw = Assert.Single(artifacts);
         Assert.Equal(ExportConversions.FormatRaw, raw.Format);
-        Assert.Contains(notes, n => n.Contains("SKIP decode"));
+        Assert.Contains(notes, n => n.Contains("SKIP png") && n.Contains("not a texture"));
     }
 
     [Fact]
