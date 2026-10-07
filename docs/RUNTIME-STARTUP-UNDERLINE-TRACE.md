@@ -97,12 +97,34 @@ Verified:
 Both are i386 (`0x14C`) and export `Direct3DCreate9`/`Direct3DCreate9Ex` undecorated, checked
 by the existing post-build verification in `build.ps1`.
 
-## How to run it, and what it costs
+## How to run it
 
-Install `d3d9-startup-trace.dll` into the **disposable** copy only, set the helper config the
-way the shipped one is set (`image_fit=1`, `ui_scale=1`, `windowed=1`, the accepted camera
-helpers), and launch through `Start.exe`. The log lands beside the DLL as
-`gizmo86-d3d9.log`.
+```powershell
+.\scripts\research\run-startup-trace.ps1          # build, install, write the config
+# ... launch the game, reach the main menu, move the selection ...
+.\scripts\research\run-startup-trace.ps1 -Restore # remove it, save the log
+```
+
+The install step builds the traced helper, copies it into the **disposable** copy as
+`d3d9.dll`, and writes `gizmo86-d3d9.ini` beside it. The log is written beside the DLL as
+`gizmo86-d3d9.log` while the game runs; `-Restore` removes the helper and its config and
+copies the log to `artifacts/research/startup-underline/`.
+
+Two guards, both verified this session:
+
+- It refuses any folder that is not named `disposable`, **and** refuses the folder the game's
+  own `Install\path` registry value points at. The name check is a typo guard; the registry
+  comparison is the real one. Confirmed: pointing `-GameDirectory` at the installed game is
+  rejected, and the installed copy's own Gizmo-written helper is left alone.
+- It refuses to run while the game or its launcher is running, because the helper cannot be
+  replaced while loaded.
+
+The config written is the **research** configuration the user accepted for whole-frame video
+Fit — `image_fit=1`, `video_fit=1`, `windowed=1`, the accepted camera helpers, 1280x720. That
+is deliberately *not* `DisplayShim.RenderConfig`, which the app uses: the shipped app config
+writes `video_scaling=fit` and leaves the image modes alone. Reusing the app's renderer would
+have changed the configuration the accepted run was measured against and made the comparison
+worthless, so this file is written by hand.
 
 One run through the startup sequence answers both items:
 
