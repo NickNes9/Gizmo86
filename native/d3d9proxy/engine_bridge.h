@@ -179,6 +179,7 @@ done:
 #include "camera_aspect.h"
 #ifdef GIZMO_RENDER_TRACE
 #include "render_trace.h"
+#include "command_trace.h"
 #endif
 #ifdef GIZMO_UI_TRACE
 #include "ui_trace.h"
@@ -337,6 +338,7 @@ static BOOL ApplyEngineDisplay(HWND window, IDirect3DDevice9 *device,
     BridgeInstallCameraAspect(actual);
 #ifdef GIZMO_RENDER_TRACE
     BridgeInstallRenderTrace();
+    BridgeInstallCommandTrace();
 #endif
 #ifdef GIZMO_UI_TRACE
     BridgeInstallUiTrace();

@@ -119,7 +119,10 @@ if ($Restore) {
 }
 
 # Build first, so a compile error stops the run before anything is installed.
-& $buildScript -StartupTrace -UiTrace -OutputName 'd3d9-startup-trace.dll' | Out-Null
+# -RenderTrace as well: command_trace.h lives behind that flag, and it is the only scope
+# that can see a draw issued by a class whose own render method logs nothing. Without it the
+# menu selection squiggle, the Press Esc page and the intro image are all invisible.
+& $buildScript -StartupTrace -UiTrace -RenderTrace -OutputName 'd3d9-startup-trace.dll' | Out-Null
 if (-not (Test-Path -LiteralPath $helperSrc)) { throw "The build did not produce $helperSrc" }
 
 if (-not (Test-Path -LiteralPath $evidence)) {

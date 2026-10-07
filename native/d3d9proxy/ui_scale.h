@@ -158,7 +158,11 @@ static HRESULT WINAPI BridgeUiPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETY
                         memcpy(adjusted + n * stride, xy, sizeof(xy));
                     }
                     output = adjusted;
-                    if (InterlockedIncrement(&bridge_ui_scaled) <= 8)
+                    /* Capped at 400, not the 8 this used to be. A run reported "8 scaled, 8 skipped"
+                     * against 78 distinct quads, and the 8 was this limit rather than the
+                     * behaviour: every conclusion drawn from it was about the cap. A cap is
+                     * only safe if it is larger than the number of things worth seeing. */
+                    if (InterlockedIncrement(&bridge_ui_scaled) <= 400)
                         Log("UI uniform scale: factors %.6f %.6f offsets %.3f %.3f; quad %.3f %.3f..%.3f %.3f",
                             fx, fy, ox, oy, minX, minY, maxX, maxY);
                 }
@@ -175,7 +179,9 @@ static HRESULT WINAPI BridgeUiPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETY
                  * book-anchored and centred. So membership of the band is combined with the
                  * artwork's own texture size, which is measured per quad rather than inferred from
                  * position: the sheet is 512x512 and the squiggle anchor is 8x8. */
-                if (InterlockedIncrement(&bridge_ui_outside) <= 8)
+                /* Same raised cap as above, for the same reason: a truncated decision log cannot be read
+                 * as a decision count. */
+                if (InterlockedIncrement(&bridge_ui_outside) <= 400)
                     Log("UI uniform scale: skipped 512x512 startup artwork at %.3f %.3f..%.3f %.3f",
                         minX, minY, maxX, maxY);
             }
