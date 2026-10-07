@@ -10,6 +10,8 @@ public static class ExportConversions
     public const string FormatRaw = "raw";
     public const string FormatPng = "png";
     public const string FormatDds = "dds";
+    public const string FormatJpeg = "jpeg";
+    public const string FormatFbx = "fbx";
 
     // The converter ids, as they appear in ExportArtifact.Conversion (null means no conversion,
     // so the raw copy is the absence of a converter rather than an id of its own). Each is
@@ -17,4 +19,6 @@ public static class ExportConversions
     // the converter that produced its files.
     public const string Raster = "gizmo86-image-1";  // PNG, written by PngWriter
     public const string Dds = "gizmo86-dds-1";       // DXT1/DXT3 passthrough
+    public const string Jpeg = "gizmo86-jpeg-1";     // SkiaSharp JPEG, alpha flattened
+    public const string Fbx = "gizmo86-fbx-1";       // ASCII FBX, sidecar PNG textures
 }

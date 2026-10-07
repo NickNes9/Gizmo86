@@ -83,7 +83,7 @@ timestamp — `21 + name.Length` bytes total.
 | 8 | 4 | `size`, in bytes | confirmed |
 | 12 | n | `name`, ASCII, NUL-terminated, no length prefix | confirmed |
 | 12+n | 1 | NUL terminator | confirmed |
-| 13+n | 8 | `storedTimestamp` | **unresolved** |
+| 13+n | 8 | `storedTimestamp` | **resolved — a Windows FILETIME; see [below](#storedtimestamp-is-a-filetime-and-it-dates-the-2003-12-18-build)** |
 
 All integers are little-endian. There is no separate directory and no separate
 trailing region: the table at `tableOffset` is the only index.
@@ -133,7 +133,10 @@ below the running end of the payload region, so it refuses both descending and
 overlapping entries outright. A writer must therefore **emit** records in
 ascending offset order; the reader will not reorder or repair them for you.
 
-## Unresolved fields
+## Unresolved: `storedCrc`'s derivation
+
+`storedTimestamp` used to sit under this heading. It is **resolved** — it is a
+Windows FILETIME dating the 2003-12-18 build — and now has its own section below.
 
 **`storedCrc` is not a reproducible checksum.** It is not CRC-32 of the name, of
 the name plus its NUL, or of the payload, under standard reflected CRC-32. Over
@@ -171,12 +174,113 @@ else* that shares structure with short names. So the name-CRC hypothesis is
 refuted, but the reason is the anomalous count and the clustering, **not** that
 the hits are coincidences to be dismissed.
 
-**`storedTimestamp` has no established meaning.** Its high 32 bits are nearly
-constant within an archive — one distinct value across `fonts.arc`, four across
-`textures.arc`, one to three across the others — so that half behaves like a
-build stamp. The low 32 bits are nearly unique per entry. The reference tool
-uses `DateTime.Now.ToFileTime()` on the path that adds an entry and a different
-value on the path that replaces one. Carry it through unchanged.
+## `storedTimestamp` is a FILETIME, and it dates the 2003-12-18 build
+
+**Measured 2026-10-05** across all 16,322 entries of the fifteen containers, read-only.
+
+The field was previously `unresolved`. It is a **Windows FILETIME**: 100-nanosecond
+intervals since 1601-01-01 UTC, stored little-endian. Every value in the game falls
+inside a **single 2 h 15 min window on 2003-12-18, 17:08:03 → 19:23:06 UTC** — the
+whole asset set of a game announced in 2004 and released that October.
+
+| Container | Entries | Earliest | Latest | Span |
+| --- | ---: | --- | --- | ---: |
+| `quickdat.arc` | 72 | 17:08:03 | 18:28:39 | 4,836.8 s |
+| `characte.arc` | 268 | 17:08:13 | 18:28:50 | 4,836.9 s |
+| `models.arc` | 1,797 | 17:08:38 | 18:36:48 | 5,289.9 s |
+| `textures.arc` | 1,703 | 18:24:38 | 18:54:01 | 1,763.3 s |
+| `shaders.arc` | 2,404 | 18:24:38 | 18:51:46 | 1,628.0 s |
+| `levels.arc` | 90 | 18:25:10 | 18:28:37 | 206.9 s |
+| `animatio.arc` | 1,518 | 18:36:49 | 18:49:10 | 741.3 s |
+| `fonts.arc` | 2 | 18:49:20 | 18:49:45 | 24.7 s |
+| `particle.arc` | 650 | 18:49:51 | 18:50:08 | 16.7 s |
+| `sounds.arc` | 1,813 | 18:54:01 | 18:55:00 | 58.6 s |
+| `samples.arc` | 2,084 | 18:55:00 | 18:56:02 | 62.0 s |
+| `binaries.arc` | 3 | 18:55:00 | 18:55:00 | 0.1 s |
+| `audiostr.arc` | 68 | 18:59:34 | 18:59:35 | 1.6 s |
+| `scripts.arc` | 3,584 | 19:06:11 | 19:20:44 | 873.2 s |
+| `datasets.arc` | 266 | 19:21:03 | 19:23:06 | 122.8 s |
+
+Three things follow that were not previously known.
+
+**1. The boundaries chain, so this is a build pipeline in order.** `textures.arc`
+ends at 18:54:01.5468752 and `sounds.arc` begins at 18:54:01.6718756 — 0.125 s later.
+`sounds` ends 18:55:00.3124992; `samples` begins 18:55:00.5468752. `scripts` ends
+19:20:44.73; `datasets` begins 19:21:03.29. Assets, then scripts, then datasets. A
+writer does not need this, but it is the strongest available evidence that the field
+records a real authoring event rather than a synthetic constant.
+
+**2. The timestamp is quantised to 1/128 s, with 318 first-write exceptions.**
+16,004 of 16,322 values are exact multiples of **78,125** ticks = 7.8125 ms. The
+remaining **318** — 242 in `characte.arc`, 62 in `quickdat.arc`, 14 in `models.arc`
+— all fall in the first 23 seconds of the build and carry full 100 ns precision.
+That is a clock that had not yet settled onto its grid, i.e. the earliest writes.
+A writer must not assume the field's low bits are ever zero.
+
+**3. Timestamps are not a key and not an ordering.** Only 16,191 of 16,322 are
+distinct — `audiostr` 65/68, `datasets` 263/266, `particle` 595/650, `samples`
+2046/2084, `shaders` 2376/2404, `sounds` 1812/1813 — and the sequence is **not
+ascending within any container except `fonts.arc`**. Table order coincides with
+payload order, not with write order.
+
+This supersedes the earlier note that the field "has no established meaning", which
+observed the right shape — high 32 bits nearly constant per archive, low bits nearly
+unique — but stopped at the shape. The reference tool writes
+`DateTime.Now.ToFileTime()`, and the retail bytes agree with that reading.
+
+**For a writer: carry the field through unchanged.** Copying it verbatim reproduces
+every container, which is what the byte-exact rebuild parity already proves. Nothing
+here says to recompute it, and the original authoring time is not recoverable once an
+asset is replaced.
+
+## `storedCrc` is not a reproducible checksum
+
+Re-tested 2026-10-05 on both `fonts.arc` entries, after a CRC-32 bug in an earlier
+probe of mine was fixed. No match on any axis:
+
+| Entry | `storedCrc` | CRC-32(name) | CRC-32(name+NUL) | CRC-32(payload) |
+| --- | --- | --- | --- | --- |
+| `systemfont` | `0x5BD8A6CC` | `0x5047BBF3` | `0xF6E60B90` | `0x0CEAF4D1` |
+| `pitfall_harry` | `0x87764092` | `0xA6964741` | `0xD37F08CC` | `0x3683A9CD` |
+
+The original note, retained because it still holds: the field's high 32 bits are
+nearly constant within an archive, the low 32 bits are nearly unique per entry, and
+the reference tool stamps it from more than one code path. Carry it; do not validate
+it.
+
+## Payload preambles are category-specific
+
+**Measured 2026-10-05.** Checked, per container, whether a payload begins with a copy
+of its own ARC entry name. It does for five containers and not for the other ten, and
+the exceptions are as informative as the hits.
+
+| Container | Payload starts with its own entry name | Shape at the payload head |
+| --- | --- | --- |
+| `animatio.arc` | **yes**, 250/250 | name, then data |
+| `characte.arc` | **yes**, 250/250 | name, then data |
+| `particle.arc` | **yes**, 250/250 | name, then data |
+| `shaders.arc` | **yes**, 250/250 | name, then data |
+| `fonts.arc` | **yes**, 2/2 | name, NUL-padded to 4, then a small descriptor |
+| `textures.arc` | **with a `TXFL` header first** | `TXFL` + name, e.g. `a_ls_figleaf2` → `TXFLa_ls_figl` |
+| `models.arc` | 8 bytes then the name, **recapitalised** | `a03-animplat-smallwingidle` → 8 bytes + `A03-AnimPlat-S` |
+| `sounds.arc` | 6 zero bytes then the lowercase name twice | Fully verified across1813 cues; see pc-audio-links.md |
+| `audiostr`, `samples`, `scripts`, `levels`, `quickdat`, `datasets`, `binaries` | **no** | unrelated bytes |
+
+Three consequences worth having:
+
+- **`TXFL`'s name field duplicates the ARC entry name**, at the payload head rather
+  than in a side table. That is a cheap independent check on
+  [`txfl.md`](txfl.md)'s name field, and a mismatch between the two names would be a
+  corruption signal neither file currently looks for.
+- **Sound cue preamble correction:** sounds.arc starts with6zero bytes, then two lowercase name echoes; its linked sample schema is documented in pc-audio-links.md. Model layout is independently described in MODEL-SURFACES.md; the older shared8-byte inference is not authoritative.
+  Any name-keyed model lookup must not assume the two spellings match.
+- **`binaries.arc`'s three entries are console memory-card icons**, which is the
+  whole content of that container: `memory card icon_ps2.ICN` (43,624 B) and
+  `xbox_memcard_icon_small.xbx` (4,096 B) / `xbox_memcard_icon.xbx` (10,240 B), the
+  latter two carrying the magic `XPR0`. A PC install ships PlayStation 2 and Xbox
+  save icons, which is further evidence for the cross-platform archive set recorded
+  in [`index.md`](index.md) § "What differs between the two indexes".
+
 
 ## Archive inventory
 

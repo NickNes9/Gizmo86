@@ -20,6 +20,8 @@ public sealed class DirectoryNode : INotifyPropertyChanged
     }
 
     public string Name { get; }
+    public string DisplayName => IsFolder || IsPlaceholder ? Name :
+        Gizmo86.Core.Audio.PcAudioResources.DisplayAlias(FullPath) is { } alias ? $"{alias} · {Name}" : Name;
     public string FullPath { get; }
     public bool IsFolder { get; }
     public long Size { get; }

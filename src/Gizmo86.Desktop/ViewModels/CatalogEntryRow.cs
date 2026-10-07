@@ -65,6 +65,7 @@ public sealed class CatalogEntryRow : INotifyPropertyChanged
     // the archive's own table instead - which is why this is a separate field rather than an entry
     // with an empty Archive field: an entry with no archive is not something the reader can open.
     public string? LoosePath { get; init; }
+    public string? AudioAlias { get; init; }
 
     // The stored name, verbatim. Sixteen entry names in this install carry trailing spaces and are
     // not trimmed here either, because the name is part of the cache key above and trimming it would
@@ -85,6 +86,7 @@ public sealed class CatalogEntryRow : INotifyPropertyChanged
     {
         get
         {
+            if (!string.IsNullOrWhiteSpace(AudioAlias)) return $"{AudioAlias} · {Name}";
             string extension = Format.Extension;
             if (extension.Length == 0 || Path.GetExtension(Name).Length > 0)
                 return Name;

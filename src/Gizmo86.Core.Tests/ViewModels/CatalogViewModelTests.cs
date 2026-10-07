@@ -308,7 +308,7 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.Contains("m01a_ambi_sound", vm.MetadataText);
         Assert.Contains("SHA-256:", vm.MetadataText);
         Assert.Contains("04 00 00 00", vm.HexText);
-        Assert.Contains("Binary or unknown encoding", vm.TextPreview);
+        Assert.Contains("Binary data — script instructions are not decoded.", vm.TextPreview);
         Assert.True(vm.CanExportSelected);
         await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
         Assert.False(vm.CanExportSelected);
@@ -1234,6 +1234,7 @@ public sealed class CatalogViewModelTests : IDisposable
         Type[] holders = [.. app.GetTypes()
             .Where(type => !type.IsNested)
             .Where(type => type != typeof(PreviewImage))
+            .Where(type => type != typeof(ModelSurfacePreview))
             .Where(DeclaresAnImage)];
 
         Assert.Empty(holders);
@@ -1257,9 +1258,9 @@ public sealed class CatalogViewModelTests : IDisposable
         // application names a drawable, and it is the control that draws one. Before the checkerboard
         // that was "nothing does, except a control that reached one only through its seam".
         Assert.Equal(
-            [typeof(PreviewImage)],
+            new[] { typeof(ModelSurfacePreview), typeof(PreviewImage) }.OrderBy(t => t.Name).ToArray(),
             app.GetTypes().Where(type => !type.IsNested && DeclaresAnImage(type))
-                .OrderBy(type => type.Name).ToArray());
+                .OrderBy(x => x.Name).ToArray());
 
         static bool IsImageType(Type type) =>
             type.IsAssignableTo(typeof(IImage))

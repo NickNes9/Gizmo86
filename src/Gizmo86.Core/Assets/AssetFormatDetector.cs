@@ -164,7 +164,7 @@ public static class AssetFormatDetector
         if (frames is 0 or > 1_000_000 || width is 0 or > 7680 || height is 0 or > 4800 ||
             numerator == 0 || denominator == 0 || tracks > 256) return null;
         string frameRate = ((double)numerator / denominator).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-        return new AssetFormat(AssetKind.Video, "Bink media", $"{width}x{height} · {frames} frames · {frameRate} fps · {tracks} audio track(s). Header identified; playback not implemented.");
+        return new AssetFormat(AssetKind.Video, "Bink media", $"{width}x{height} · {frames} frames · {frameRate} fps · {tracks} audio track(s). Container header identified.");
     }
 
     // brush.arc and Splash.arc are 24-bit BI_RGB bitmaps the game keeps behind .arc names, read

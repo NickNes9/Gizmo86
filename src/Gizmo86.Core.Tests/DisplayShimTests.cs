@@ -75,7 +75,7 @@ public sealed class DisplayShimTests : IDisposable
         File.WriteAllText(Path.Combine(GameDirectory, DisplayShim.LogFileName), "log");
 
         DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
-        DisplayShimOutcome outcome = DisplayShim.Remove(GameDirectory);
+        DisplayShimOutcome outcome = DisplayShim.Remove(GameDirectory, ShimSource);
 
         Assert.True(outcome.Success, outcome.Message);
         Assert.False(File.Exists(DisplayShim.ShimPath(GameDirectory)));
@@ -88,9 +88,22 @@ public sealed class DisplayShimTests : IDisposable
     [Fact]
     public void RemoveOnACleanFolderIsNotAnError()
     {
-        DisplayShimOutcome outcome = DisplayShim.Remove(GameDirectory);
+        DisplayShimOutcome outcome = DisplayShim.Remove(GameDirectory, ShimSource);
 
         Assert.True(outcome.Success);
+    }
+
+    [Fact]
+    public void RemoveRefusesAHelperItCannotProveIsOurs()
+    {
+        File.WriteAllText(DisplayShim.ShimPath(GameDirectory), "someone else's d3d9.dll");
+        File.WriteAllText(DisplayShim.ConfigPath(GameDirectory), "# Written by Gizmo 86.\nwindowed=1\n");
+
+        DisplayShimOutcome outcome = DisplayShim.Remove(GameDirectory, ShimSource);
+
+        Assert.False(outcome.Success);
+        Assert.True(File.Exists(DisplayShim.ShimPath(GameDirectory)));
+        Assert.True(File.Exists(DisplayShim.ConfigPath(GameDirectory)));
     }
 
     // The config is the whole contract between the app and the shim, so a change to either

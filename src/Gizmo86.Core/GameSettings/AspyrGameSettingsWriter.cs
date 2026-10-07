@@ -31,6 +31,10 @@ namespace Gizmo86.Core.GameSettings;
 /// </summary>
 public interface IGameSettingsWriter
 {
+    bool SupportsCapturedRestore => false;
+    GameRegistryCapture Capture() => throw new NotSupportedException("This settings writer cannot capture rollback state.");
+    GameSettingsWriteResult RestoreCaptured(GameRegistryCapture capture) =>
+        GameSettingsWriteResult.Failed("This settings writer cannot restore captured values.");
     GameSettingsWriteResult SetGraphicsOptions(GameGraphicsOptions wanted);
     GameSettingsWriteResult SetResolution(int index);
 
@@ -50,6 +54,55 @@ public interface IGameSettingsWriter
 public sealed class AspyrGameSettingsWriter : IGameSettingsWriter
 {
     private readonly AspyrGameSettingsStore _store;
+
+    public bool SupportsCapturedRestore => true;
+
+    public GameRegistryCapture Capture()
+    {
+        using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
+        if (key is null) throw new IOException(failure!.Message);
+        var values = new Dictionary<string, GameRegistryValue>();
+        foreach (string name in new[] { "options", "resolution", "distance" })
+        {
+            object? value = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+            values.Add(name, new GameRegistryValue(value, value is null ? null : key.GetValueKind(name)));
+        }
+        return new GameRegistryCapture(values);
+    }
+
+    public GameSettingsWriteResult RestoreCaptured(GameRegistryCapture capture)
+    {
+        try
+        {
+            using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
+            if (key is null) return failure!;
+            foreach ((string name, GameRegistryValue saved) in capture.Values)
+            {
+                if (name is not ("options" or "resolution" or "distance"))
+                    return GameSettingsWriteResult.Failed("Rollback contains an unsupported registry value.");
+                if (saved.Value is null) key.DeleteValue(name, throwOnMissingValue: false);
+                else key.SetValue(name, saved.Value, saved.Kind!.Value);
+            }
+            foreach ((string name, GameRegistryValue saved) in capture.Values)
+            {
+                object? actual = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                bool sameValue = (actual, saved.Value) switch
+                {
+                    (byte[] a, byte[] b) => a.AsSpan().SequenceEqual(b),
+                    (string[] a, string[] b) => a.SequenceEqual(b),
+                    _ => Equals(actual, saved.Value)
+                };
+                if (!sameValue ||
+                    (actual is not null && key.GetValueKind(name) != saved.Kind))
+                    return GameSettingsWriteResult.Failed($"Could not confirm rollback of {name}.");
+            }
+            return GameSettingsWriteResult.Ok("Previous registry values restored.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return GameSettingsWriteResult.Failed($"Registry rollback failed: {ex.Message}");
+        }
+    }
 
     /// <summary>Writes the game's own key by default; the path is a parameter for tests.</summary>
     public AspyrGameSettingsWriter(string? settingsKeyPath = null, string? installKeyPath = null)
@@ -213,9 +266,13 @@ if (next == current)
         if (read.Snapshot is null)
             return GameSettingsWriteResult.Failed("The settings could not be read back to confirm the change.");
 
-        int actual = name == "options"
-            ? read.Snapshot.Options
-            : read.Snapshot.ResolutionIndex;
+        int actual = name switch
+        {
+            "options" => read.Snapshot.Options,
+            "distance" => read.Snapshot.Distance,
+            "resolution" => read.Snapshot.ResolutionIndex,
+            _ => throw new ArgumentException("Unsupported settings field.", nameof(name))
+        };
 
         return actual == expected
             ? GameSettingsWriteResult.Ok($"{name} is now {actual}.")
@@ -252,6 +309,9 @@ if (next == current)
     private static int ReadInt(RegistryKey key, string name) =>
         key.GetValue(name) switch { int i => i, long l => unchecked((int)l), _ => 0 };
 }
+
+public sealed record GameRegistryValue(object? Value, RegistryValueKind? Kind);
+public sealed record GameRegistryCapture(IReadOnlyDictionary<string, GameRegistryValue> Values);
 
 public sealed record GameSettingsWriteResult(bool Success, string Message, bool Changed = true)
 {

@@ -24,6 +24,10 @@ public static class AssetExporter
         Action<ExportProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (!options.WriteRaw && !options.WritePng && !options.WriteDds && !options.WriteJpeg && !options.WriteFbx)
+            throw new ArgumentException("Choose at least one output: original bytes, PNG, DDS, JPEG or FBX.", nameof(options));
+        if (options.JpegQuality is < 1 or > 100)
+            throw new ArgumentException("JPEG quality must be between 1 and 100.", nameof(options));
         cancellationToken.ThrowIfCancellationRequested();
         string destination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outputDirectory));
         string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataDirectory));
@@ -133,7 +137,7 @@ public static class AssetExporter
                         continue;
                     cancellationToken.ThrowIfCancellationRequested();
                     matchedEntry = true;
-                    ExportEntry(reader, entry, categoryName, discovery.Archive, categoryDirectory, options, artifacts, writtenKeys, note, cancellationToken);
+                    ExportEntry(reader, entry, categoryName, discovery.Archive, categoryDirectory, options, artifacts, writtenKeys, note, cancellationToken, dataDirectory);
                     progress?.Invoke(new ExportProgress(++completed, total, entry.Name));
                 }
             }
@@ -174,10 +178,11 @@ public static class AssetExporter
 
     private static void ExportEntry(
         ArcArchiveReader reader, ArcEntry entry, string category, string archiveName, string categoryDirectory,
-        ExportOptions options, List<ExportArtifact> artifacts, HashSet<string> writtenKeys, Action<string>? note, CancellationToken cancellationToken)
+        ExportOptions options, List<ExportArtifact> artifacts, HashSet<string> writtenKeys, Action<string>? note, CancellationToken cancellationToken, string dataDirectory)
     {
         string crc = entry.StoredCrc.ToString("X8");
 
+        if (options.WriteRaw)
         {
             string target = ResolveName(entry.Name, writtenKeys);
             string path = Path.Combine(categoryDirectory, target);
@@ -189,35 +194,67 @@ public static class AssetExporter
                 Relative(category, target), size, hash, crc, null, false));
         }
 
-        bool decodeWanted = options.WritePng || options.WriteDds;
-        if (!decodeWanted)
-            return;
-
-        byte[] bytes;
-        using (Stream source = reader.OpenEntry(entry))
+        bool decodeWanted = options.WritePng || options.WriteDds || options.WriteJpeg;
+        byte[]? bytes = null;
+        if (decodeWanted)
         {
-            using var buffer = new MemoryStream();
-            source.CopyTo(buffer);
-            bytes = buffer.ToArray();
+            using (Stream source = reader.OpenEntry(entry))
+            using (var buffer = new MemoryStream())
+            {
+                source.CopyTo(buffer);
+                bytes = buffer.ToArray();
+            }
         }
 
         if (options.WritePng)
         {
-            TxflTexture texture;
-            try { texture = TxflCodec.Decode(bytes); }
-            catch (TxflException error) { note?.Invoke($"SKIP decode {category}/{entry.Name}: {error.Message}"); return; }
+            try
+            {
+                TxflTexture texture = TxflCodec.Decode(bytes!);
+                WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".png",
+                    ExportConversions.FormatPng,
+                    PngWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32),
+                    ExportConversions.Raster, alphaDropped: false, artifacts, writtenKeys);
+            }
+            catch (TxflException error) { note?.Invoke($"SKIP decode {category}/{entry.Name}: {error.Message}"); }
+        }
 
-            WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".png",
-                ExportConversions.FormatPng,
-                PngWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32),
-                ExportConversions.Raster, alphaDropped: false, artifacts, writtenKeys);
+        if (options.WriteJpeg)
+        {
+            try
+            {
+                byte[] buffer = bytes ?? ReadEntryBytes(reader, entry);
+                TxflTexture texture = TxflCodec.Decode(buffer);
+                WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".jpg",
+                    ExportConversions.FormatJpeg,
+                    JpegWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32,
+                        options.JpegQuality, options.JpegFlattenOntoBlack),
+                    ExportConversions.Jpeg, alphaDropped: true, artifacts, writtenKeys);
+            }
+            catch (TxflException error) { note?.Invoke($"SKIP jpeg {category}/{entry.Name}: {error.Message}"); }
+        }
+
+        if (options.WriteFbx && ModelCategory(category))
+        {
+            try
+            {
+                byte[] modelBytes = ReadEntryBytes(reader, entry);
+                var surface = Models.ModelSurfaceReader.Load(modelBytes, dataDirectory);
+                ExportModelFbx(surface, categoryDirectory, entry.Name, crc, archiveName, category,
+                    artifacts, writtenKeys, note);
+            }
+            catch (Exception error) when (error is InvalidDataException or TxflException)
+            {
+                note?.Invoke($"SKIP fbx {category}/{entry.Name}: {error.Message}");
+            }
         }
 
         if (options.WriteDds)
         {
             try
             {
-                var (header, payloadOffset) = TxflHeader.Parse(bytes);
+                byte[] buffer = bytes ?? ReadEntryBytes(reader, entry);
+                var (header, payloadOffset) = TxflHeader.Parse(buffer);
                 if (header.Format is not (TxflPixelFormat.Dxt1 or TxflPixelFormat.Dxt3))
                     note?.Invoke($"SKIP dds {category}/{entry.Name}: {header.Format} textures export as PNG only");
                 else if (header.HasMipmaps)
@@ -225,17 +262,51 @@ public static class AssetExporter
                 else
                     WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".dds",
                         ExportConversions.FormatDds,
-                        DdsWriter.BuildDds(header, bytes.AsSpan(payloadOffset)),
+                        DdsWriter.BuildDds(header, buffer.AsSpan(payloadOffset)),
                         ExportConversions.Dds, alphaDropped: false, artifacts, writtenKeys);
             }
-            // Exactly the two types this block can throw: TxflException from TxflHeader.Parse, and
-            // ArgumentException from DdsWriter.BuildDds's dimension and body-length guards, which
-            // the header checks above do not cover. Widening no further - an IOException or a
-            // decode failure here is not a texture problem, and the note must stay legible.
             catch (Exception error) when (error is TxflException or ArgumentException)
             {
                 note?.Invoke($"SKIP dds {category}/{entry.Name}: {error.Message}");
             }
+        }
+        return;
+    }
+
+    private static byte[] ReadEntryBytes(ArcArchiveReader reader, ArcEntry entry)
+    {
+        using Stream source = reader.OpenEntry(entry);
+        using var buffer = new MemoryStream();
+        source.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    private static bool ModelCategory(string category)
+        => category is "Models" or "Characters" or "Levels";
+
+    private static void ExportModelFbx(
+        Models.ModelSurface surface, string categoryDirectory, string entryName, string crc,
+        string archiveName, string category, List<ExportArtifact> artifacts,
+        HashSet<string> writtenKeys, Action<string>? note)
+    {
+        foreach (uint unresolved in surface.Parts.Select(p => p.MaterialId).Distinct()
+            .Where(id => !surface.Textures.ContainsKey(id)))
+            note?.Invoke($"NOTE unresolved texture id 0x{unresolved:X8} on {category}/{entryName}");
+        string target = ResolveName(entryName + ".fbx", writtenKeys);
+        string fbxPath = Path.Combine(categoryDirectory, target);
+        string textures = Path.Combine(categoryDirectory, Path.GetFileNameWithoutExtension(target) + ".fbm");
+        Models.FbxWriter.Write(surface, fbxPath, textures);
+        artifacts.Add(new ExportArtifact(category, archiveName, entryName, ExportConversions.FormatFbx,
+            Relative(category, target), new FileInfo(fbxPath).Length,
+            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fbxPath))).ToLowerInvariant(),
+            crc, ExportConversions.Fbx, false));
+        foreach (string media in Directory.EnumerateFiles(textures))
+        {
+            artifacts.Add(new ExportArtifact(category, archiveName, entryName, ExportConversions.FormatPng,
+                Relative(category, Path.GetFileNameWithoutExtension(target) + ".fbm" + "/" + Path.GetFileName(media)),
+                new FileInfo(media).Length,
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(media))).ToLowerInvariant(),
+                crc, ExportConversions.Raster, false));
         }
     }
 

@@ -165,7 +165,7 @@ public sealed class AssetExporterTests : IDisposable
     }
 
     [Fact]
-    public void TheExporterExposesExactlyPngAndDds()
+    public void TheExporterExposesExactlyItsDeclaredFormatsAndOptions()
     {
         // The output-level guard above only sees formats that are written, so a re-added
         // output flag would pass it as long as nothing requested that format. This pins the
@@ -176,7 +176,7 @@ public sealed class AssetExporterTests : IDisposable
             .Select(p => p.Name)
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { "WriteDds", "WriteManifest", "WritePng" }, options);
+        Assert.Equal(new[] { "JpegFlattenOntoBlack", "JpegQuality", "WriteDds", "WriteFbx", "WriteJpeg", "WriteManifest", "WritePng", "WriteRaw" }, options);
 
         var ids = typeof(ExportConversions)
             .GetFields(BindingFlags.Public | BindingFlags.Static)
@@ -184,7 +184,7 @@ public sealed class AssetExporterTests : IDisposable
             .Select(f => (string)f.GetRawConstantValue()!)
             .OrderBy(v => v, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { "dds", "gizmo86-dds-1", "gizmo86-image-1", "png", "raw" }, ids);
+        Assert.Equal(new[] { "dds", "fbx", "gizmo86-dds-1", "gizmo86-fbx-1", "gizmo86-image-1", "gizmo86-jpeg-1", "jpeg", "png", "raw" }, ids);
     }
 
     [Fact]

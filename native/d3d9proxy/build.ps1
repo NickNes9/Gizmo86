@@ -50,7 +50,7 @@ if (-not (Test-Path -LiteralPath $OutputDir)) { New-Item -ItemType Directory -Pa
 # -shared             : build a DLL.
 $common = @('--target=i686-w64-windows-gnu', '-DCINTERFACE', '-static', '-Wl,--kill-at')
 
-& $clang @common -shared -O2 -o (Join-Path $OutputDir 'd3d9.dll') (Join-Path $PSScriptRoot 'proxy.c')
+& $clang @common -shared -O2 -o (Join-Path $OutputDir 'd3d9.dll') (Join-Path $PSScriptRoot 'proxy.c') '-ladvapi32'
 if ($LASTEXITCODE -ne 0) { throw "proxy build failed ($LASTEXITCODE)" }
 
 & $clang @common -O1 -o (Join-Path $OutputDir 'slotscan.exe') (Join-Path $PSScriptRoot 'slotscan.c')

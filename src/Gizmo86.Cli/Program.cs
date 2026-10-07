@@ -147,7 +147,7 @@ Console.Error.WriteLine("  gizmo86 index list <index.ind>");
 Console.Error.WriteLine("  gizmo86 index verify <index.ind> --against <data-dir>");
 Console.Error.WriteLine("  gizmo86 package build <out.TNT> --game <dir> --recipe <path>");
 Console.Error.WriteLine("  gizmo86 package inspect <file.TNT>");
-Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds] [--no-manifest] [--dry-run] [--search <text>]");
+Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds,jpeg,fbx] [--no-manifest] [--dry-run] [--search <text>]");
 Console.Error.WriteLine("  gizmo86 verify <game-dir> --out <dir>");
 Console.Error.WriteLine("  gizmo86 inventory <install> [--search text | --inspect exact-id | --out new-directory | --verify existing-export | --json output.json]");
 return 2;
@@ -1129,6 +1129,7 @@ int ExportCommand(string[] args)
     string source = args[1];
     string? outDirectory = null, category = null, entry = null, search = null;
     var requested = new List<string> { "raw" };
+    bool formatsSeen = false;
     bool noManifest = false, dryRun = false;
 
     // One place decides what counts as a value for the five value-taking flags, and every case
@@ -1179,21 +1180,22 @@ int ExportCommand(string[] args)
                 break;
             case "--formats":
                 if (!TryTakeValue(ref i, out string formats)) return 2;
-                foreach (string part in formats.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-                {
-                    if (part is not ("raw" or "png" or "dds"))
+                    if (!formatsSeen) { requested.Clear(); formatsSeen = true; }
+                    foreach (string part in formats.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
                     {
-                        Console.Error.WriteLine($"--formats takes raw,png,dds but got '{part}'.");
-                        return 2;
-                    }
-                    if (part != "raw") requested.Add(part);
+                        if (part is not ("raw" or "png" or "dds" or "jpeg" or "fbx"))
+                        {
+                            Console.Error.WriteLine($"--formats takes raw,png,dds,jpeg,fbx but got '{part}'.");
+                            return 2;
+                        }
+                        requested.Add(part);
                 }
                 break;
             case "--no-manifest": noManifest = true; break;
             case "--dry-run": dryRun = true; break;
             default:
                 Console.Error.WriteLine($"Unknown argument '{args[i]}'.");
-                Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds] [--no-manifest] [--dry-run] [--search <text>]");
+                Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds,jpeg,fbx] [--no-manifest] [--dry-run] [--search <text>]");
                 return 2;
         }
     }
@@ -1257,7 +1259,10 @@ int ExportCommand(string[] args)
         var options = new ExportOptions(
             WritePng: requested.Contains("png"),
             WriteDds: requested.Contains("dds"),
-            WriteManifest: !noManifest);
+            WriteManifest: !noManifest,
+            WriteRaw: requested.Contains("raw"),
+            WriteJpeg: requested.Contains("jpeg"),
+            WriteFbx: requested.Contains("fbx"));
 
         // The exporter's note stream is unbounded by contract: one note per entry it could not
         // decode, so `--category Scripts --formats raw,png` produces 3,584 of them. Capped like

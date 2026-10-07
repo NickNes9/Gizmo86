@@ -11,6 +11,7 @@
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.1.3" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.3" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
     <ProjectReference Include="../Gizmo86.Core/Gizmo86.Core.csproj" />
   </ItemGroup>
 </Project>

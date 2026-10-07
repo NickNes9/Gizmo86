@@ -22,6 +22,8 @@ internal static class NativeMethods
 
 public partial class MainWindow : Window
 {
+    private void FitModel_Click(object? sender, RoutedEventArgs e) => ModelPreviewControl.FitCamera();
+
     private readonly MainWindowViewModel _model = new();
 
     // The catalog model is a field rather than a property on MainWindowViewModel, so the Files tab's
@@ -53,6 +55,7 @@ public partial class MainWindow : Window
         DataContext = _model;
         _catalog.Browser = _model;
         GameSettingsRoot.DataContext = _gameSettings;
+        GlobalLaunchButton.DataContext = _gameSettings;
 
         // TreeViewItem.ExpandedEvent bubbles up to the TreeView; the container's
         // DataContext is the DirectoryNode we want to lazy-load.
@@ -175,12 +178,19 @@ public partial class MainWindow : Window
     private async Task OnTreeSelectionChangedAsync()
     {
         if (ArchiveTree.SelectedItem is not DirectoryNode node)
+        {
+            _model.SetSelectedNode(null);
+            _catalog.RefreshSearchForCurrentScope();
             return;
+        }
+
+        _model.SetSelectedNode(node);
 
         if (node.IsFolder)
         {
             await _model.OnNodeSelectedAsync(node);
             _catalog.Status = $"{node.FullPath} — select an archive or file to inspect it.";
+            _catalog.RefreshSearchForCurrentScope();
             return;
         }
 
@@ -190,6 +200,7 @@ public partial class MainWindow : Window
             await _catalog.SelectLooseFileAsync(node.FullPath);
         _lastThumbnailRequest = null;
         await RequestVisibleThumbnailsAsync(ScrollViewerOf(CatalogGrid));
+        _catalog.RefreshSearchForCurrentScope();
     }
 
     private async Task ChooseDataFolderAsync()
@@ -244,13 +255,20 @@ public partial class MainWindow : Window
         if (StorageProvider is not { } storage || _catalog.IsExporting) return;
         try
         {
+            var dialog = new ExportAsWindow(scope switch
+            {
+                "selected" => "Exporting the selected entry or entries.",
+                "archive" => "Exporting the selected archive.",
+                _ => "Exporting the whole catalog."
+            });
+            var options = await dialog.ShowDialog<ExportOptions?>(this);
+            if (options is null) return;
             var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
             { AllowMultiple = false, Title = "Choose where to create a new export folder" });
             if (folders.Count == 0) return;
             string output = Path.Combine(folders[0].Path.LocalPath,
                 $"Gizmo86-export-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}");
-            await _catalog.ExportAsync(output, new ExportOptions(ExportPngOption.IsChecked == true,
-                ExportDdsOption.IsChecked == true), scope);
+            await _catalog.ExportAsync(output, options, scope);
         }
         catch (Exception error) { _catalog.Status = $"Export failed: {error.Message}"; }
     }

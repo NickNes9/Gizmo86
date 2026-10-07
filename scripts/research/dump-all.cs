@@ -1,4 +1,6 @@
-// Dumps every committed region of a running process, not just the module image.
+// Captures bounded readable target regions below 2 GiB, not a complete process snapshot.
+// 2026-10-05: old captures used VirtualQuery on the collector, not the target;
+// their protection/type metadata and completeness claims are invalid.
 //
 // The module dump was not enough. Strings that are certainly referenced by code - the
 // FRONTEND_DATASET log message among them - had zero references inside it, and the process
@@ -42,7 +44,7 @@ internal static class Program
     private static extern bool CloseHandle(IntPtr handle);
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr VirtualQuery(IntPtr address, out MemoryBasicInformation info, IntPtr length);
+    private static extern IntPtr VirtualQueryEx(IntPtr process, IntPtr address, out MemoryBasicInformation info, IntPtr length);
 
     private static int Main(string[] args)
     {
@@ -70,6 +72,7 @@ internal static class Program
             var blob = new MemoryStream();
             var map = new StringBuilder();
             map.AppendLine("# start        end          size    prot  type      note");
+            map.AppendLine("# Scope: target readable regions below 2 GiB; per-region 32 MiB, total 128 MiB. Not atomic or complete.");
 
             System.UIntPtr scan = new System.UIntPtr(0x10000);
             long cursor = 0x10000;
@@ -80,21 +83,36 @@ internal static class Program
             while (cursor < limit)
             {
                 MemoryBasicInformation info;
-                if (VirtualQuery(new IntPtr(cursor), out info, (IntPtr)Marshal.SizeOf(typeof(MemoryBasicInformation))) == IntPtr.Zero) break;
+                if (VirtualQueryEx(handle, new IntPtr(cursor), out info, (IntPtr)Marshal.SizeOf(typeof(MemoryBasicInformation))) == IntPtr.Zero)
+                {
+                    map.AppendLine("# Query stopped at 0x" + cursor.ToString("X") + "; error " + Marshal.GetLastWin32Error());
+                    break;
+                }
                 long size = info.RegionSize.ToInt64();
                 if (size <= 0) break;
                 long start = info.BaseAddress.ToInt64();
 
-                bool executable = (info.Protect & 0x04) != 0 || (info.Protect & 0x20) != 0 || (info.Protect & 0x40) != 0;
+                uint access = info.Protect & 0xFF;
+                bool executable = access == 0x10 || access == 0x20 || access == 0x40 || access == 0x80;
                 bool image = info.Type == 0x1000000;
-                bool readable = (info.Protect & 0x01) != 0 || (info.Protect & 0x02) != 0 || executable;
+                bool readable = (info.Protect & 0x100) == 0 &&
+                    (access == 0x02 || access == 0x04 || access == 0x08 || access == 0x20 || access == 0x40 || access == 0x80);
 
                 if (info.State == MemCommit && readable && size <= 32 * 1024 * 1024)
                 {
+                    if (total + size > 128 * 1024 * 1024)
+                    {
+                        map.AppendLine("# STOP: total capture budget reached; remaining regions omitted.");
+                        break;
+                    }
                     var buffer = new byte[size];
                     IntPtr read;
-                    ReadProcessMemory(handle, new IntPtr(start), buffer, (IntPtr)size, out read);
+                    bool success = ReadProcessMemory(handle, new IntPtr(start), buffer, (IntPtr)size, out read);
+                    int error = success ? 0 : Marshal.GetLastWin32Error();
                     int got = (int)read;
+                    if (!success || got != size)
+                        map.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                            "# Partial/failed read at 0x{0:X}: requested {1}, read {2}, error {3}", start, size, got, error));
                     if (got > 0)
                     {
                         blob.Write(buffer, 0, got);
@@ -103,10 +121,12 @@ internal static class Program
                         map.AppendLine(string.Format(CultureInfo.InvariantCulture,
                             "0x{0:X10} 0x{1:X10} {2,9}  0x{3:X4} {4}     blob 0x{5:X8}{6}",
                             start, start + got, got, info.Protect,
-                            image ? "image" : "priv", blob.Length - got,
+                            image ? "image" : info.Type == 0x40000 ? "mapped" : info.Type == 0x20000 ? "priv" : "other", blob.Length - got,
                             executable ? "  EXEC" : string.Empty));
                     }
                 }
+                else if (info.State == MemCommit)
+                    map.AppendLine("# Skipped committed range at 0x" + start.ToString("X") + " (protection or region-size limit).");
 
                 cursor = start + size;
                 scan = new System.UIntPtr(0);
@@ -115,7 +135,7 @@ internal static class Program
             File.WriteAllBytes(args[1], blob.ToArray());
             File.WriteAllText(args[2], map.ToString());
 
-            Console.WriteLine("dumped " + regions + " readable committed regions, " +
+            Console.WriteLine("captured " + regions + " bounded readable target regions, " +
                               total.ToString("N0", CultureInfo.InvariantCulture) + " bytes total");
             Console.WriteLine("blob  " + args[1] + "  " + new FileInfo(args[1]).Length.ToString("N0", CultureInfo.InvariantCulture) + " bytes");
             Console.WriteLine("map   " + args[2]);

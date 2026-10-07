@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Gizmo86.Core.GameSettings;
 
 /// <summary>
@@ -103,32 +105,22 @@ public static class DisplayShim
     /// <summary>
     /// Installs the shim and writes its settings. Adds two files; touches nothing else.
     /// </summary>
-    public static DisplayShimOutcome Install(string gameDirectory, string shimSourcePath, DisplayModeChoice mode)
+    public static DisplayShimOutcome Install(string gameDirectory, string shimSourcePath, DisplayModeChoice mode,
+        VideoScalingMode videoScalingMode = VideoScalingMode.Fit)
     {
-        if (!File.Exists(shimSourcePath))
-            return DisplayShimOutcome.Failed("The display helper is missing from this application.");
-
-        var status = Inspect(gameDirectory);
-        if (status.State == DisplayShimState.NoGame)
-            return DisplayShimOutcome.Failed("The game folder was not found.");
-
+        OwnedDisplayPreparation? prepared = null;
         try
         {
-            File.Copy(shimSourcePath, ShimPath(gameDirectory), overwrite: true);
-            File.WriteAllText(ConfigPath(gameDirectory), RenderConfig(mode));
-            return DisplayShimOutcome.Ok(
-                $"Modern graphics are on. {Describe(mode)} Start the game to see it.");
+            string recoveryRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86", "backup");
+            prepared = OwnedDisplayPreparation.Prepare(gameDirectory, shimSourcePath, mode, videoScalingMode, recoveryRoot);
+            prepared.Commit();
+            prepared.Complete();
+            return DisplayShimOutcome.Ok($"Modern graphics are on. {Describe(mode)} Start the game to see it.");
         }
-        catch (UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or System.Text.Json.JsonException)
         {
-            return DisplayShimOutcome.Failed(
-                "Windows would not let this application write to the game folder. " +
-                "Run Gizmo 86 as administrator once, then try again.");
-        }
-        catch (IOException)
-        {
-            return DisplayShimOutcome.Failed(
-                "The game folder could not be written to. Close the game and try again.");
+            DisplayShimOutcome? restored = prepared?.Rollback();
+            return DisplayShimOutcome.Failed(ex.Message + (restored?.Success == false ? " " + restored.Message : ""));
         }
     }
 
@@ -136,35 +128,28 @@ public static class DisplayShim
     /// Removes the shim and its settings, plus the log if one was written. Deletes only
     /// the three files this class creates.
     /// </summary>
-    public static DisplayShimOutcome Remove(string gameDirectory)
+    /// <summary>
+    /// Removes the shim, its settings and its log, and deletes only files that are provably
+    /// this application's own: the DLL must be byte-identical to the packaged helper and the
+    /// settings file must carry Gizmo's own header. A foreign or externally changed file is
+    /// left alone and reported, because deleting by filename is how someone else's DLL goes
+    /// missing.
+    /// </summary>
+    public static DisplayShimOutcome Remove(string gameDirectory, string shimSourcePath = "")
     {
-        if (!Directory.Exists(gameDirectory))
-            return DisplayShimOutcome.Failed("The game folder is not there.");
-
-        int removed = 0;
-        try
-        {
-            foreach (string path in new[] { ShimPath(gameDirectory), ConfigPath(gameDirectory), LogPath(gameDirectory) })
-            {
-                if (!File.Exists(path)) continue;
-                File.Delete(path);
-                removed++;
-            }
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return DisplayShimOutcome.Failed(
-                "Windows would not let this application delete from the game folder. " +
-                "Run Gizmo 86 as administrator once, then try again.");
-        }
-        catch (IOException)
-        {
-            return DisplayShimOutcome.Failed("The game folder could not be written to.");
-        }
-
-        return DisplayShimOutcome.Ok(removed == 0
-            ? "Nothing to remove."
-            : "Modern graphics are off. The game folder is back to how it was.");
+        string shimPath = ShimPath(gameDirectory), configPath = ConfigPath(gameDirectory);
+        if (!File.Exists(shimPath) && !File.Exists(configPath))
+            return DisplayShimOutcome.Ok("Nothing to remove.");
+        if (File.Exists(shimPath) &&
+            (!File.Exists(shimSourcePath) || !File.ReadAllBytes(shimPath).AsSpan().SequenceEqual(File.ReadAllBytes(shimSourcePath))))
+            return DisplayShimOutcome.Failed("A different display helper is present. It was preserved; remove it yourself if you want it gone.");
+        if (File.Exists(configPath) &&
+            !Encoding.UTF8.GetString(File.ReadAllBytes(configPath)).StartsWith("# Written by Gizmo 86.", StringComparison.Ordinal))
+            return DisplayShimOutcome.Failed("These display settings were not written by Gizmo 86. They were preserved.");
+        File.Delete(shimPath);
+        File.Delete(configPath);
+        if (File.Exists(LogPath(gameDirectory))) File.Delete(LogPath(gameDirectory));
+        return DisplayShimOutcome.Ok("The display helper was removed. The game runs as it did before.");
     }
 
     /// <summary>
@@ -173,15 +158,75 @@ public static class DisplayShim
     /// a way a richer format would allow.
     /// </summary>
     public static string RenderConfig(DisplayModeChoice mode) =>
+        RenderConfig(mode, VideoScalingMode.Fit);
+
+    public static string RenderConfig(DisplayModeChoice mode, VideoScalingMode videoScalingMode) =>
+        RenderConfig(mode, videoScalingMode, PresentationMode.Windowed);
+
+    // Windowed mode keeps the accepted bordered window at the chosen size. Borderless
+    // fullscreen reuses the same accepted windowed renderer (D3D9 windowed device), but
+    // the window covers the monitor with no chrome and the backbuffer follows the
+    // monitor, so 0/0 asks the shim to resolve them to its current mode.
+    public static string RenderConfig(DisplayModeChoice mode, VideoScalingMode videoScalingMode,
+        PresentationMode presentationMode) =>
         $"""
         # Written by Gizmo 86. Read by gizmo86-d3d9-shim.dll when the game starts.
         # Delete this file, or use the app, to go back to the game's own behaviour.
         windowed=1
-        width={mode.Width}
-        height={mode.Height}
+        fullscreen={(presentationMode == PresentationMode.BorderlessFullscreen ? "borderless" : "off")}
+        width={(presentationMode == PresentationMode.BorderlessFullscreen ? 0 : mode.Width)}
+        height={(presentationMode == PresentationMode.BorderlessFullscreen ? 0 : mode.Height)}
         log=1
+        engine_display=1
+        camera_aspect=1
+        ui_scale=1
+        video_scaling={videoScalingMode.ToString().ToLowerInvariant()}
 
         """;
+
+    public static PresentationMode ReadPresentationMode(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return PresentationMode.Windowed;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length != 2) continue;
+            if (pair[0].Equals("fullscreen", StringComparison.OrdinalIgnoreCase) &&
+                pair[1].Equals("borderless", StringComparison.OrdinalIgnoreCase))
+                return PresentationMode.BorderlessFullscreen;
+        }
+        return PresentationMode.Windowed;
+    }
+
+    public static VideoScalingMode ReadVideoScalingMode(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return VideoScalingMode.Fit;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length != 2) continue;
+            if (pair[0].Equals("video_scaling", StringComparison.OrdinalIgnoreCase) &&
+                Enum.TryParse(pair[1], ignoreCase: true, out VideoScalingMode mode)) return mode;
+            if (pair[0].Equals("video_crop", StringComparison.OrdinalIgnoreCase) && pair[1] == "1") return VideoScalingMode.Crop;
+            if (pair[0].Equals("video_fit", StringComparison.OrdinalIgnoreCase) && pair[1] == "1") return VideoScalingMode.Fit;
+        }
+        return VideoScalingMode.Fit;
+    }
+
+    public static bool HasWindowedConfiguration(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return false;
+        string? configured = null;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("windowed", StringComparison.OrdinalIgnoreCase)) configured = pair[1];
+        }
+        return configured == "1";
+    }
 
     /// <summary>
     /// Reads the mode back out of the installed settings, so the page can show what is
@@ -221,6 +266,19 @@ public static class DisplayShim
         mode.IsNative
             ? "The game runs in a window at your display's own resolution."
             : $"The game runs in a {mode.Label} window.";
+}
+
+public enum PresentationMode
+{
+    Windowed,
+    BorderlessFullscreen
+}
+
+public enum VideoScalingMode
+{
+    Fit,
+    Crop,
+    Stretch
 }
 
 /// <summary>The states the shim can be in, as a user would understand them.</summary>

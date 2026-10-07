@@ -6,7 +6,10 @@ using Gizmo86.Core.Archives;
 using Gizmo86.Core.Assets;
 using Gizmo86.Core.Catalog;
 using Gizmo86.Core.Previews;
+using Gizmo86.Core.Models;
+using Gizmo86.Core.Audio;
 using Gizmo86.Core.Export;
+using Gizmo86.Core.Textures.Encoding;
 
 namespace Gizmo86.Desktop.ViewModels;
 
@@ -182,7 +185,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                 EndSearch();
                 return;
             }
-            _searchTask = RunGlobalSearchAsync(query);
+            _searchTask = RunGlobalSearchAsync(query, Browser.SelectedNode);
         }
     }
 
@@ -236,8 +239,17 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     // ---- the whole-install search ---------------------------------------------------------------
 
-    private async Task RunGlobalSearchAsync(string query)
+    public void RefreshSearchForCurrentScope()
     {
+        string query = SearchText.Trim();
+        if (query.Length > 0)
+            _searchTask = RunGlobalSearchAsync(query, Browser.SelectedNode);
+    }
+
+    private async Task RunGlobalSearchAsync(string query, DirectoryNode? scopeNode)
+    {
+        string? scopePath = scopeNode?.FullPath;
+        bool scopeIsFolder = scopeNode?.IsFolder == true;
         int generation = ++_searchGeneration;
         _searchCts.Cancel();
         _searchCts = new CancellationTokenSource();
@@ -246,7 +258,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         {
             await Task.Delay(SearchDebounceMilliseconds, token);
             if (generation != _searchGeneration) return;
-            await ExecuteGlobalSearchAsync(query, generation, token);
+            await ExecuteGlobalSearchAsync(query, generation, token, scopePath, scopeIsFolder);
         }
         catch (OperationCanceledException)
         {
@@ -258,14 +270,19 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private async Task ExecuteGlobalSearchAsync(string query, int generation, CancellationToken token)
+    private async Task ExecuteGlobalSearchAsync(string query, int generation, CancellationToken token, string? scopePath, bool scopeIsFolder)
     {
         // The match itself is over data already in memory, so it is cheap enough to do here; the
         // probes that follow are the expensive part and go to the thread pool.
-        AssetCatalogEntry[] entryMatches = _allArchiveEntries.Where(entry => Matches(entry, query)).ToArray();
+        AssetCatalogEntry[] entryMatches = _allArchiveEntries
+            .Where(entry => IsInSearchScope(Path.GetFullPath(Path.Combine(_dataDirectory, entry.Archive)), scopePath, scopeIsFolder))
+            .Where(entry => Matches(entry, query))
+            .ToArray();
         LooseFile[] looseMatches = _looseFiles
+            .Where(file => IsInSearchScope(file.FullPath, scopePath, scopeIsFolder))
             .Where(file => file.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                           file.RelativePath.Contains(query, StringComparison.OrdinalIgnoreCase))
+                           file.RelativePath.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                           PcAudioResources.DisplayAlias(file.FullPath)?.Contains(query, StringComparison.OrdinalIgnoreCase) == true)
             .OrderBy(file => file.RelativePath, StringComparer.Ordinal)
             .ToArray();
         token.ThrowIfCancellationRequested();
@@ -289,6 +306,23 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         RebandThumbnails();
         OnPropertyChanged(nameof(Entries));
         OnPropertyChanged(nameof(FilterSummary));
+    }
+
+    // A folder scopes search to its descendants. A selected file scopes it to that exact path,
+    // including archive entries only when that path is the archive itself. With no selected item,
+    // every archive entry and loose file under the loaded root remains in scope.
+    private static bool IsInSearchScope(string candidatePath, string? scopePath, bool scopeIsFolder)
+    {
+        if (scopePath is null) return true;
+        string candidate = Path.GetFullPath(candidatePath);
+        string scope = Path.GetFullPath(scopePath);
+        if (!scopeIsFolder)
+            return string.Equals(candidate, scope, StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(candidate, scope, StringComparison.OrdinalIgnoreCase)) return true;
+        string relative = Path.GetRelativePath(scope, candidate);
+        return !Path.IsPathRooted(relative) && relative != ".." &&
+               !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
+               !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
     }
 
     // What a global search matches, and what it deliberately does not. It matches the entry's stored
@@ -373,6 +407,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                 ArchiveText = file.RelativePath,
                 IsGlobalResult = true,
                 LoosePath = file.FullPath,
+                AudioAlias = PcAudioResources.DisplayAlias(file.FullPath),
             };
         }
         catch (Exception error) when (IsPayloadFailure(error))
@@ -440,6 +475,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     private void ClearInspection()
     {
+        ClearAudioPreview();
         _selectedEntry = null;
         MetadataText = "Choose an asset to inspect it.";
         HexText = "";
@@ -555,6 +591,55 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     }
 
     public PreviewPane Preview { get; } = new();
+    public AudioPreviewViewModel Audio { get; } = new();
+    public ObservableCollection<PcAudioResource> AudioClips { get; } = [];
+    public bool HasAudioClips => AudioClips.Count > 0;
+    private PcAudioResource? _selectedAudioClip;
+    public PcAudioResource? SelectedAudioClip
+    {
+        get => _selectedAudioClip;
+        set
+        {
+            if (ReferenceEquals(_selectedAudioClip, value)) return;
+            _selectedAudioClip = value;
+            OnPropertyChanged();
+            if (value is not null) _ = SelectAudioClipAsync(value, _selectionGeneration);
+        }
+    }
+
+    private void ClearAudioPreview()
+    {
+        Audio.Clear();
+        AudioClips.Clear();
+        _selectedAudioClip = null;
+        OnPropertyChanged(nameof(SelectedAudioClip));
+        OnPropertyChanged(nameof(HasAudioClips));
+    }
+
+    private async Task SelectAudioClipAsync(PcAudioResource clip, int generation)
+    {
+        Audio.Clear();
+        CancellationToken token = _previewCts.Token;
+        try
+        {
+            string directory = _dataDirectory;
+            bool archiveFallback = !File.Exists(clip.Path) && clip.Archive == "samples.arc";
+            byte[] bytes = await Task.Run(() =>
+            {
+                var index = PcAudioResources.Find(directory) ?? throw new InvalidDataException("No PC audio resource tables found.");
+                return index.ReadAudio(clip, token);
+            }, token);
+            if (generation != _selectionGeneration || !ReferenceEquals(clip, SelectedAudioClip)) return;
+            await Audio.LoadAsync(bytes, archiveFallback ? $"{clip.Name} · archive ADPCM" : clip.Name, token);
+            if (generation != _selectionGeneration || !ReferenceEquals(clip, SelectedAudioClip)) return;
+            Status = Audio.Status;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (IsPayloadFailure(error))
+        {
+            if (generation == _selectionGeneration && ReferenceEquals(clip, SelectedAudioClip)) Status = error.Message;
+        }
+    }
 
     // The selected node's note, verbatim from the catalog, shown in place of an entry list. Null for
     // an archive that parsed - including one that parsed to nothing, which is not a note and not an
@@ -1001,6 +1086,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         // for its lifetime, and audio has to be readable whatever was selected last.
         IPreviewProvider provider = ProviderFor(format);
         Preview.Clear();
+        ClearAudioPreview();
         _selectedEntry = row;
         RefreshExportAvailability();
         MetadataText = $"Name: {row.Name}\nCategory: {row.Entry.Category}\nArchive: {row.Entry.Archive}\nFormat: {row.FormatText}\nSize: {row.SizeText}\nOffset: {row.OffsetText}\nStored CRC: {row.CrcText}";
@@ -1030,8 +1116,91 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             HexText = TextPreview = $"Inspection unavailable: {error.Message}";
         }
 
+        string audioArchive = row.LoosePath is null ? Path.GetFileName(row.Entry.Archive).ToLowerInvariant() : "";
+        if (audioArchive is "sounds.arc" or "audiostr.arc" or "samples.arc")
+        {
+            try
+            {
+                var index = await Task.Run(() => PcAudioResources.Find(_dataDirectory), token)
+                    ?? throw new InvalidDataException("No PC audio resource tables found beside this archive.");
+                IReadOnlyList<PcAudioResource> clips;
+                if (audioArchive == "sounds.arc")
+                {
+                    byte[] cueBytes = await Task.Run(() => ReadEitherPayload(row), token);
+                    clips = index.CueClips(cueBytes);
+                }
+                else
+                {
+                    var resource = audioArchive == "audiostr.arc" ? index.Stream(row.Entry.StoredCrc) : index.Sample(row.Entry.StoredCrc);
+                    clips = resource is null ? [] : [resource];
+                }
+                if (generation != _selectionGeneration) return;
+                if (clips.Count == 0) throw new InvalidDataException("No unambiguous linked PC audio resource found.");
+                Preview.ShowAudio(row.Name, audioArchive == "audiostr.arc"
+                    ? "Stream reference → Bink audio in Dee"
+                    : $"{clips.Count} linked sample clip(s) → PCM in Geb, or archive ADPCM fallback");
+                foreach (var clip in clips) AudioClips.Add(clip);
+                OnPropertyChanged(nameof(HasAudioClips));
+                MetadataText += "\n\nLinked audio (asset identities):\n" + string.Join("\n", clips.Select(clip => $"{clip.Name} · {clip.Identity:x8} · {clip.Path}"));
+                _selectedAudioClip = clips[0];
+                OnPropertyChanged(nameof(SelectedAudioClip));
+                await SelectAudioClipAsync(clips[0], generation);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) when (IsPayloadFailure(error))
+            {
+                if (generation == _selectionGeneration) Status = $"Audio reference unavailable: {error.Message}";
+            }
+            return;
+        }
+
+        if (format.Kind == AssetKind.Audio || format.Name == "Bink media")
+        {
+            try
+            {
+                byte[] bytes = await Task.Run(() => ReadEitherPayload(row), token);
+                if (generation != _selectionGeneration) return;
+                await Audio.LoadAsync(bytes, row.AudioAlias ?? row.Name, token);
+                if (generation != _selectionGeneration) return;
+                PreviewResult audioResult = provider.CanPreview(format)
+                    ? await provider.LoadAsync(new PreviewRequest(bytes, row.Name, format), token)
+                    : new PreviewResult(PreviewResultKind.Ready, null, null, null, "Audio preview uses the transport controls. Bink video preview is not implemented.");
+                if (generation != _selectionGeneration) return;
+                Preview.Show(audioResult, format);
+                Preview.ShowAudio(row.AudioAlias ?? row.Name, "Audio transport preview");
+                Status = Audio.Status;
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) when (IsPayloadFailure(error))
+            {
+                if (generation == _selectionGeneration) Status = $"Audio unavailable: {error.Message}";
+            }
+            return;
+        }
+
         // Inspection streams every selected payload. Only a claimed preview format needs
         // a full byte buffer and a decoder invocation.
+        if (IsLevelEntry(row))
+        {
+            string directory = _dataDirectory;
+            try
+            {
+                ModelSurface surface = await Task.Run(() => LoadLevelMesh(row.Name, directory, token), token);
+                if (generation != _selectionGeneration) return;
+                Preview.ShowSurface(surface);
+                MetadataText += "\nPreview source: matching models.arc mesh; level instances are not yet assembled.";
+                Status = $"{row.Name}: textured level mesh • placed objects not yet included.";
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) when (IsPayloadFailure(error))
+            {
+                if (generation != _selectionGeneration) return;
+                Preview.Show(new PreviewResult(PreviewResultKind.Failed, null, null, null, error.Message), format);
+                Status = $"{row.Name}: {error.Message}";
+            }
+            return;
+        }
+
         if (!provider.CanPreview(format))
         {
             Preview.Show(new PreviewResult(PreviewResultKind.Unsupported, null, null, null, null), format);
@@ -1045,12 +1214,31 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             byte[] bytes = await Task.Run(() => ReadEitherPayload(row), token);
+            if (generation != _selectionGeneration) return;
             // A model is the one kind the pane can turn, and turning needs the vertices rather than
             // the PNG: a drag redraws from the same points at every mouse move, so the payload is
             // handed on as well. The same array the provider was given, not a second read of it.
             if (format.Kind is AssetKind.Model)
             {
                 modelBytes = bytes;
+                string sourceDirectory = _dataDirectory;
+                try
+                {
+                    ModelSurface surface = await Task.Run(() => ModelSurfaceReader.Load(bytes, sourceDirectory, token), token);
+                    if (generation != _selectionGeneration) return;
+                    if (surface.TriangleCount > 0)
+                    {
+                        Preview.ShowSurface(surface);
+                        Status = $"{row.Name}: {surface.TriangleCount:N0} triangles, {surface.Textures.Count:N0} linked base textures.";
+                        return;
+                    }
+                }
+                catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException)
+                {
+                    // Preserve the vertex fallback when a model format is not supported yet.
+                    if (generation != _selectionGeneration) return;
+                    MetadataText += $"\nSurface reader: {error.Message}";
+                }
             }
             result = await provider.LoadAsync(new PreviewRequest(bytes, row.Entry.EntryName, format), token);
         }
@@ -1097,7 +1285,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         { if (generation != _selectionGeneration) return; HexText = TextPreview = error.Message; }
 
         PreviewResult result;
-        if (!provider.CanPreview(format))
+        if (!provider.CanPreview(format) && format.Kind != AssetKind.Audio && format.Name != "Bink media")
         {
             result = new PreviewResult(PreviewResultKind.Unsupported, null, null, null, null);
         }
@@ -1108,7 +1296,22 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             {
                 string path = Path.Combine(_dataDirectory, node.Name);
                 byte[] bytes = await Task.Run(() => File.ReadAllBytes(path), token);
-                result = await provider.LoadAsync(new PreviewRequest(bytes, node.Name, format), token);
+                if (generation != _selectionGeneration) return;
+                if (format.Kind == AssetKind.Audio || format.Name == "Bink media")
+                {
+                    await Audio.LoadAsync(bytes, PcAudioResources.DisplayAlias(path) ?? node.Name, token);
+                    if (generation != _selectionGeneration) return;
+                }
+                if (format.Kind == AssetKind.Model)
+                {
+                    string sourceDirectory = _dataDirectory;
+                    ModelSurface surface = await Task.Run(() => ModelSurfaceReader.Load(bytes, sourceDirectory, token), token);
+                    if (generation != _selectionGeneration) return;
+                    if (surface.TriangleCount > 0) { Preview.ShowSurface(surface); Status = $"{node.Name}: {surface.TriangleCount:N0} triangles."; return; }
+                }
+                result = provider.CanPreview(format)
+                    ? await provider.LoadAsync(new PreviewRequest(bytes, node.Name, format), token)
+                    : new PreviewResult(PreviewResultKind.Ready, null, null, null, "Audio preview uses the transport controls. Bink video preview is not implemented.");
             }
             catch (OperationCanceledException)
             {
@@ -1124,6 +1327,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             return;
 
         Preview.Show(result, format);
+        if (Audio.HasAudio) Preview.ShowAudio(PcAudioResources.DisplayAlias(Path.Combine(_dataDirectory, node.Name)) ?? node.Name, "Audio transport preview");
         Status = $"{node.Name}: {Describe(format, result)}";
     }
 
@@ -1165,7 +1369,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         ArgumentNullException.ThrowIfNull(row);
 
         IPreviewProvider provider = ProviderFor(row.Format);
-        if (!provider.CanPreview(row.Format))
+        if (!provider.CanPreview(row.Format) && !IsLevelEntry(row))
         {
             // Told to the row rather than left to the caption's default, so a cell whose decode has
             // not arrived and a cell nothing will ever render stop saying the same thing. The
@@ -1275,6 +1479,31 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         await _thumbnailWork.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            string directory = _dataDirectory;
+            if (row.Format.Kind == AssetKind.Model || IsLevelEntry(row))
+            {
+                try
+                {
+                    PreviewResult meshResult = await Task.Run(() =>
+                    {
+                        ModelSurface surface = IsLevelEntry(row)
+                            ? LoadLevelMesh(row.Name, directory, token)
+                            : ModelSurfaceReader.Load(ReadEitherPayload(row), directory, token);
+                        if (surface.TriangleCount == 0) throw new InvalidDataException("No mesh triangles available.");
+                        int edge = TexturePreviewProvider.ThumbnailEdge;
+                        byte[] rgba = ModelSurfaceRasterizer.Render(surface, edge, -.25f, .12f, token);
+                        using var png = new MemoryStream();
+                        PngWriter.WritePng(png, edge, edge, rgba);
+                        return new PreviewResult(PreviewResultKind.Ready, png.ToArray(), edge, edge, null);
+                    }, token).ConfigureAwait(false);
+                    Store(row.Key, meshResult.Png!, epoch);
+                    return meshResult;
+                }
+                catch (Exception error) when (IsPayloadFailure(error) && !IsLevelEntry(row))
+                {
+                    // Unsupported mesh formats retain the existing point thumbnail fallback.
+                }
+            }
             byte[] bytes = await Task.Run(() => ReadEitherPayload(row), token).ConfigureAwait(false);
             PreviewResult result = await provider.LoadAsync(
                 new PreviewRequest(bytes, row.Entry.EntryName, row.Format), token).ConfigureAwait(false);
@@ -1420,6 +1649,25 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     private byte[] ReadEitherPayload(CatalogEntryRow row) =>
         row.LoosePath is null ? ReadEntryPayload(row.Entry) : ReadLoosePayload(row.LoosePath);
+
+    private static bool IsLevelEntry(CatalogEntryRow row) => row.LoosePath is null &&
+        string.Equals(Path.GetFileName(row.Entry.Archive), "levels.arc", StringComparison.OrdinalIgnoreCase);
+
+    // A level's same-named model is its static mesh, not a reconstruction of the level instance graph.
+    private static ModelSurface LoadLevelMesh(string name, string directory, CancellationToken token)
+    {
+        string path = Path.Combine(directory, "models.arc");
+        using var file = File.OpenRead(path);
+        var reader = new ArcArchiveReader(file);
+        ArcEntry[] matches = reader.Read().Entries.Where(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (matches.Length != 1) throw new InvalidDataException("No unique matching level mesh in models.arc.");
+        ArcEntry entry = matches[0];
+        token.ThrowIfCancellationRequested();
+        using Stream payload = reader.OpenEntry(entry);
+        byte[] bytes = new byte[checked((int)entry.Size)];
+        payload.ReadExactly(bytes);
+        return ModelSurfaceReader.Load(bytes, directory, token);
+    }
 
     private static byte[] ReadLoosePayload(string path)
     {
@@ -1591,6 +1839,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
+        Audio.Dispose();
         CancelExport();
         _previewCts.Cancel();
         _listingCts.Cancel();

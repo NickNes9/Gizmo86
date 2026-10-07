@@ -1,0 +1,303 @@
+/* Opt-in research correction for one fingerprinted PC build. Process-local only. */
+#include <wincrypt.h>
+#include <stdint.h>
+
+static HWND bridge_window;
+static BOOL (WINAPI *bridge_foreground_original)(HWND);
+static HWND (WINAPI *bridge_focus_original)(HWND);
+static BOOL (WINAPI *bridge_position_original)(HWND, HWND, int, int, int, int, UINT);
+static volatile LONG bridge_refusals;
+static LONG bridge_input_active = -1;
+static void BridgeRefreshCamera(void);
+static void BridgeRefreshVideoCrop(void);
+
+static void BridgeReleaseWindowPriority(void) {
+    /* A windowed research game must participate in normal desktop stacking. */
+    if (bridge_window && (GetWindowLongPtrW(bridge_window, GWL_EXSTYLE) & WS_EX_TOPMOST)) {
+        if (SetWindowPos(bridge_window, HWND_NOTOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE))
+            Log("engine bridge: removed window topmost state");
+        else Log("engine bridge: could not remove topmost state error=%lu", (unsigned long)GetLastError());
+    }
+}
+
+static BOOL BridgeBackground(HWND target) {
+    DWORD targetPid = 0, foregroundPid = 0;
+    if (!target || !bridge_window) return FALSE;
+    GetWindowThreadProcessId(target, &targetPid);
+    if (targetPid != GetCurrentProcessId()) return FALSE;
+    HWND foreground = GetForegroundWindow();
+    if (foreground) GetWindowThreadProcessId(foreground, &foregroundPid);
+    return foregroundPid != GetCurrentProcessId();
+}
+static BOOL WINAPI BridgeForeground(HWND target) {
+    if (BridgeBackground(target)) {
+        BridgeReleaseWindowPriority();
+        if (InterlockedIncrement(&bridge_refusals) <= 12) Log("engine bridge: refused background foreground acquisition");
+        return FALSE;
+    }
+    return bridge_foreground_original(target);
+}
+static HWND WINAPI BridgeFocus(HWND target) {
+    if (BridgeBackground(target)) {
+        BridgeReleaseWindowPriority();
+        if (InterlockedIncrement(&bridge_refusals) <= 12) Log("engine bridge: refused background keyboard focus acquisition");
+        return NULL;
+    }
+    return bridge_focus_original(target);
+}
+
+static BOOL WINAPI BridgePosition(HWND target, HWND after, int x, int y, int cx, int cy, UINT flags) {
+    if (target == bridge_window && after == HWND_TOPMOST && !(flags & SWP_NOZORDER)) {
+        after = HWND_NOTOPMOST;
+        /* Preserve normal intentional activation, but refuse background activation. */
+        if (BridgeBackground(target)) flags |= SWP_NOACTIVATE;
+        Log("engine bridge: converted game topmost request to normal window stacking");
+    }
+    return bridge_position_original(target, after, x, y, cx, cy, flags);
+}
+
+static void BridgeClearKeyboard(void) {
+    /* The same current/previous 256-key buffers cleared by the engine's failure path. */
+    ZeroMemory((void *)(uintptr_t)0x940ec0, 256);
+    ZeroMemory((void *)(uintptr_t)0x940c90, 256);
+}
+
+static void __cdecl BridgeKeyboardPoll(void) {
+    BridgeRefreshCamera();
+    BridgeRefreshVideoCrop();
+    BOOL active = !BridgeBackground(bridge_window);
+    if (InterlockedExchange(&bridge_input_active, active) != active)
+        Log("engine bridge: keyboard input %s", active ? "enabled (foreground)" : "blocked (background); cleared current/previous state");
+    if (!active) {
+        BridgeClearKeyboard();
+        return;
+    }
+    ((void (__cdecl *)(void))(uintptr_t)0x6e8a80)();
+    /* Focus can change while DirectInput is reading the device. */
+    if (BridgeBackground(bridge_window)) BridgeClearKeyboard();
+}
+
+static void *__cdecl BridgeControllerPoll(int index) {
+    if (BridgeBackground(bridge_window)) return NULL;
+    void *state = ((void *(__cdecl *)(int))(uintptr_t)0x6e8660)(index);
+    return BridgeBackground(bridge_window) ? NULL : state;
+}
+
+static BOOL BridgeRange(const void *pointer, SIZE_T length, BOOL writable) {
+    MEMORY_BASIC_INFORMATION info;
+    if (!VirtualQuery(pointer, &info, sizeof(info)) || info.State != MEM_COMMIT ||
+        (info.Protect & (PAGE_GUARD | PAGE_NOACCESS))) return FALSE;
+    uintptr_t at = (uintptr_t)pointer, start = (uintptr_t)info.BaseAddress;
+    if (at < start || length > info.RegionSize || at - start > info.RegionSize - length) return FALSE;
+    DWORD access = info.Protect & 0xff;
+    if (writable) return access == PAGE_READWRITE || access == PAGE_EXECUTE_READWRITE;
+    return access == PAGE_READONLY || access == PAGE_READWRITE || access == PAGE_WRITECOPY ||
+           access == PAGE_EXECUTE_READ || access == PAGE_EXECUTE_READWRITE || access == PAGE_EXECUTE_WRITECOPY;
+}
+
+static BOOL BridgeFingerprint(void) {
+    static const BYTE expected[32] = {
+        0x0c,0xd0,0x31,0x52,0xb1,0x9d,0x72,0xa9,0xd6,0x84,0x30,0xe7,0xbe,0x40,0xd5,0x01,
+        0xdc,0x51,0x1a,0x29,0xb1,0x42,0x32,0x88,0xa5,0xc7,0x72,0x9b,0xcf,0xa0,0xea,0xf7 };
+    WCHAR path[MAX_PATH];
+    HCRYPTPROV provider = 0; HCRYPTHASH hash = 0;
+    HANDLE file = INVALID_HANDLE_VALUE;
+    BOOL valid = FALSE;
+    DWORD pathLength = GetModuleFileNameW(NULL, path, MAX_PATH);
+    if (!pathLength || pathLength >= MAX_PATH) return FALSE;
+    file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                       NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(file, &size) || size.QuadPart != 1850880) goto done;
+    if (!CryptAcquireContextW(&provider, NULL, NULL, PROV_RSA_AES, CRYPT_VERIFYCONTEXT) ||
+        !CryptCreateHash(provider, CALG_SHA_256, 0, 0, &hash)) goto done;
+    BYTE buffer[65536], digest[32]; DWORD count = 0;
+    LONGLONG total = 0;
+    for (;;) {
+        if (!ReadFile(file, buffer, sizeof(buffer), &count, NULL)) goto done;
+        if (!count) break;
+        total += count;
+        if (!CryptHashData(hash, buffer, count, 0)) goto done;
+    }
+    DWORD digestSize = sizeof(digest);
+    if (total == size.QuadPart && CryptGetHashParam(hash, HP_HASHVAL, digest, &digestSize, 0) &&
+        digestSize == sizeof(expected) && !memcmp(digest, expected, sizeof(expected))) valid = TRUE;
+done:
+    if (hash) CryptDestroyHash(hash);
+    if (provider) CryptReleaseContext(provider, 0);
+    CloseHandle(file);
+    return valid;
+}
+
+#include "camera_aspect.h"
+#ifdef GIZMO_RENDER_TRACE
+#include "render_trace.h"
+#endif
+#ifdef GIZMO_UI_TRACE
+#include "ui_trace.h"
+#include "ui_graphics_trace.h"
+#endif
+#include "viewport_aspect.h"
+#include "aspect_crop.h"
+#include "video_crop.h"
+#include "ui_scale.h"
+#include "ui_book_scale.h"
+#include "ui_hud_scale.h"
+
+static BOOL ApplyEngineDisplay(HWND window, IDirect3DDevice9 *device,
+                               const D3DPRESENT_PARAMETERS *original,
+                               const D3DPRESENT_PARAMETERS *actual) {
+    if (!actual->Windowed || !window || !device || bridge_window) return FALSE;
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    if ((uintptr_t)base != 0x400000 || !BridgeFingerprint()) {
+        Log("engine bridge: executable fingerprint mismatch; no engine changes"); return FALSE;
+    }
+    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0 || dos->e_lfanew > 4096) return FALSE;
+    IMAGE_NT_HEADERS32 *pe = (IMAGE_NT_HEADERS32 *)(base + dos->e_lfanew);
+    if (pe->Signature != IMAGE_NT_SIGNATURE || pe->FileHeader.Machine != IMAGE_FILE_MACHINE_I386 ||
+        pe->FileHeader.TimeDateStamp != 0x413f1015 || pe->OptionalHeader.SizeOfImage != 5672960) return FALSE;
+    static const BYTE focusCode[] = {0xa1,0x60,0xed,0x93,0x00,0x50,0xff,0x15,0x6c,0x92,0x86,0x00,
+        0x8b,0x0d,0x60,0xed,0x93,0x00,0x51,0xff,0x15,0x30,0x92,0x86,0x00};
+    static const BYTE modeCode[] = {0x83,0xc0,0x28,0x8b,0x4d,0x08,0x8b,0x11,0x89,0x10};
+    static const BYTE positionCode[] = {0x6a,0xff,0x8b,0x0d,0x60,0xed,0x93,0x00,
+        0x51,0xff,0x15,0x3c,0x92,0x86,0x00};
+    static const BYTE keyboardCallCode[] = {0xe8,0xbd,0x4e,0x08,0x00};
+    static const BYTE controllerCallCode[] = {0xe8,0xae,0x4a,0x08,0x00};
+    static const BYTE controllerPollCode[] = {0x53,0x8b,0x5c,0x24,0x08,0x8b,0x04,0x9d,
+        0x88,0x0c,0x94,0x00,0x85,0xc0,0x74,0x6f};
+    static const BYTE keyboardPollCode[] = {0xa1,0x74,0x10,0x94,0x00,0x56,0x57,
+        0x68,0xc0,0x0e,0x94,0x00,0xb9,0x40,0x00,0x00,0x00,0xbe,0xc0,0x0e,0x94,0x00,
+        0xbf,0x90,0x0c,0x94,0x00};
+    BYTE *keyboardCall = base + 0x263bbe;
+    BYTE *controllerCall = base + 0x263bad;
+    SIZE_T inputCodeSize = (SIZE_T)(keyboardCall + 5 - controllerCall);
+    if (!BridgeRange(base + 0x28f245, sizeof(focusCode), FALSE) ||
+        memcmp(base + 0x28f245, focusCode, sizeof(focusCode)) ||
+        !BridgeRange(base + 0x2983fa, sizeof(modeCode), FALSE) ||
+        memcmp(base + 0x2983fa, modeCode, sizeof(modeCode)) ||
+        !BridgeRange(base + 0x20d686, sizeof(positionCode), FALSE) ||
+        memcmp(base + 0x20d686, positionCode, sizeof(positionCode)) ||
+        !BridgeRange(keyboardCall, sizeof(keyboardCallCode), FALSE) ||
+        memcmp(keyboardCall, keyboardCallCode, sizeof(keyboardCallCode)) ||
+        !BridgeRange(base + 0x2e8a80, sizeof(keyboardPollCode), FALSE) ||
+        memcmp(base + 0x2e8a80, keyboardPollCode, sizeof(keyboardPollCode)) ||
+        !BridgeRange(controllerCall, sizeof(controllerCallCode), FALSE) ||
+        memcmp(controllerCall, controllerCallCode, sizeof(controllerCallCode)) ||
+        !BridgeRange(base + 0x2e8660, sizeof(controllerPollCode), FALSE) ||
+        memcmp(base + 0x2e8660, controllerPollCode, sizeof(controllerPollCode))) {
+        Log("engine bridge: code signatures mismatch; no engine changes"); return FALSE;
+    }
+    DWORD *width = (DWORD *)(base + 0x540d98), *height = (DWORD *)(base + 0x540d9c);
+    DWORD *mode = (DWORD *)(base + 0x526790 + 0x28);
+    /* Viewport and screen-space code read the selected display descriptor,
+     * not the renderer's copied mode. Keep the logical 640x480 UI space intact. */
+    DWORD *display = (DWORD *)(base + 0x520e00);
+    void **foregroundSlot = (void **)(base + 0x469230), **focusSlot = (void **)(base + 0x46926c);
+    void **positionSlot = (void **)(base + 0x46923c);
+    if (!BridgeRange(base + 0x540ec0, 256, TRUE) || !BridgeRange(base + 0x540c90, 256, TRUE) ||
+        !BridgeRange(display, 0xe0, FALSE) || display[0] != 0x8a9710 ||
+        !BridgeRange(width, 8, TRUE) ||
+        !BridgeRange(mode, 8, TRUE) || !BridgeRange(base + 0x53ed60, sizeof(HWND), FALSE) ||
+        !BridgeRange(base + 0x526790 + 0x74, sizeof(void *), FALSE) ||
+        !BridgeRange(foregroundSlot, sizeof(void *), FALSE) || !BridgeRange(focusSlot, sizeof(void *), FALSE) ||
+        !BridgeRange(positionSlot, sizeof(void *), FALSE)) return FALSE;
+    DWORD descriptorCount = display[0xd8 / 4], descriptorIndex = display[0xdc / 4];
+    uintptr_t descriptorBase = display[0xd4 / 4];
+    if (!descriptorBase || !descriptorCount || descriptorCount > 4096 || descriptorIndex >= descriptorCount ||
+        descriptorBase > UINTPTR_MAX - (SIZE_T)descriptorCount * 16) return FALSE;
+    DWORD *descriptor = (DWORD *)(descriptorBase + (SIZE_T)descriptorIndex * 16);
+    if (!BridgeRange(descriptor, 16, TRUE) || descriptor[0] != original->BackBufferWidth ||
+        descriptor[1] != original->BackBufferHeight) {
+        Log("engine bridge: display descriptor mismatch; no engine changes"); return FALSE;
+    }
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    void *foreground = (void *)GetProcAddress(user32, "SetForegroundWindow");
+    void *focus = (void *)GetProcAddress(user32, "SetFocus");
+    void *position = (void *)GetProcAddress(user32, "SetWindowPos");
+    if (*(HWND *)(base + 0x53ed60) != window || *(IDirect3DDevice9 **)(base + 0x526790 + 0x74) != device ||
+        *width != original->BackBufferWidth || *height != original->BackBufferHeight ||
+        mode[0] != original->BackBufferWidth || mode[1] != original->BackBufferHeight ||
+        !foreground || !focus || !position || *foregroundSlot != foreground || *focusSlot != focus ||
+        *positionSlot != position) {
+        Log("engine bridge: live ownership/dimensions/API check failed; no engine changes"); return FALSE;
+    }
+    DWORD firstProtection, secondProtection, thirdProtection, codeProtection;
+    /* API slots outlive device release; keep their callbacks resident until process exit. */
+    HMODULE resident;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                           (LPCWSTR)(uintptr_t)BridgeFocus, &resident)) return FALSE;
+    if (!VirtualProtect(foregroundSlot, sizeof(void *), PAGE_READWRITE, &firstProtection)) return FALSE;
+    if (!VirtualProtect(focusSlot, sizeof(void *), PAGE_READWRITE, &secondProtection)) {
+        DWORD unused; VirtualProtect(foregroundSlot, sizeof(void *), firstProtection, &unused); return FALSE;
+    }
+    if (!VirtualProtect(positionSlot, sizeof(void *), PAGE_READWRITE, &thirdProtection)) {
+        DWORD unused;
+        VirtualProtect(focusSlot, sizeof(void *), secondProtection, &unused);
+        VirtualProtect(foregroundSlot, sizeof(void *), firstProtection, &unused);
+        return FALSE;
+    }
+    if (!VirtualProtect(controllerCall, inputCodeSize, PAGE_EXECUTE_READWRITE, &codeProtection)) {
+        DWORD unused;
+        VirtualProtect(positionSlot, sizeof(void *), thirdProtection, &unused);
+        VirtualProtect(focusSlot, sizeof(void *), secondProtection, &unused);
+        VirtualProtect(foregroundSlot, sizeof(void *), firstProtection, &unused);
+        return FALSE;
+    }
+    bridge_window = window;
+    BridgeReleaseWindowPriority();
+    bridge_foreground_original = (BOOL (WINAPI *)(HWND))foreground;
+    bridge_focus_original = (HWND (WINAPI *)(HWND))focus;
+    bridge_position_original = (BOOL (WINAPI *)(HWND, HWND, int, int, int, int, UINT))position;
+    InterlockedExchangePointer(foregroundSlot, (void *)BridgeForeground);
+    InterlockedExchangePointer(focusSlot, (void *)BridgeFocus);
+    InterlockedExchangePointer(positionSlot, (void *)BridgePosition);
+    DWORD keyboardRelative = (DWORD)((uintptr_t)BridgeKeyboardPoll - ((uintptr_t)keyboardCall + 5));
+    DWORD controllerRelative = (DWORD)((uintptr_t)BridgeControllerPoll - ((uintptr_t)controllerCall + 5));
+    memcpy(keyboardCall + 1, &keyboardRelative, sizeof(keyboardRelative));
+    memcpy(controllerCall + 1, &controllerRelative, sizeof(controllerRelative));
+    FlushInstructionCache(GetCurrentProcess(), controllerCall, inputCodeSize);
+    DWORD unused;
+    VirtualProtect(controllerCall, inputCodeSize, codeProtection, &unused);
+    VirtualProtect(positionSlot, sizeof(void *), thirdProtection, &unused);
+    VirtualProtect(focusSlot, sizeof(void *), secondProtection, &unused);
+    VirtualProtect(foregroundSlot, sizeof(void *), firstProtection, &unused);
+    *width = mode[0] = descriptor[0] = actual->BackBufferWidth;
+    *height = mode[1] = descriptor[1] = actual->BackBufferHeight;
+    Log("engine bridge: synchronized selected display descriptor %lu from %lux%lu to %lux%lu",
+        (unsigned long)descriptorIndex, (unsigned long)original->BackBufferWidth,
+        (unsigned long)original->BackBufferHeight, (unsigned long)descriptor[0], (unsigned long)descriptor[1]);
+    Log("engine bridge: applied %lux%lu engine dimensions and background focus guards",
+        (unsigned long)*width, (unsigned long)*height);
+
+    /* Only the game's proven low-level keyboard hook; no other process is touched. */
+    HHOOK *hook = (HHOOK *)(base + 0x517668);
+    HMODULE keyboard = GetModuleHandleW(L"KBhook.dll");
+    if (keyboard && BridgeRange(hook, sizeof(*hook), TRUE) &&
+        BridgeRange(base + 0x517670, sizeof(void *), FALSE) &&
+        *(void **)(base + 0x517670) == (void *)GetProcAddress(keyboard, "MyKeyboardProc") && *hook) {
+        if (UnhookWindowsHookEx(*hook)) {
+            *hook = NULL;
+            typedef void (__cdecl *SetHookFn)(HHOOK);
+            SetHookFn setHook = (SetHookFn)GetProcAddress(keyboard, "SetCurrentHook");
+            if (setHook) setHook(NULL);
+            Log("engine bridge: released game global shortcut-blocking keyboard hook");
+        } else Log("engine bridge: keyboard hook release failed error=%lu", (unsigned long)GetLastError());
+    }
+    BridgeInstallCameraAspect(actual);
+#ifdef GIZMO_RENDER_TRACE
+    BridgeInstallRenderTrace();
+#endif
+#ifdef GIZMO_UI_TRACE
+    BridgeInstallUiTrace();
+    BridgeInstallUiGraphicsTrace();
+#endif
+    BridgeInstallViewportAspect(actual);
+    BridgeInstallUiScale(actual);
+    BridgeInstallBookScale(actual);
+    BridgeInstallHudScale(actual);
+    BridgeInstallVideoCrop();
+    return TRUE;
+}

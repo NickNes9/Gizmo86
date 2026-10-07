@@ -17,6 +17,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
     private string _selectedFolderLabel = "No folder selected";
     private string _status = "Choose a folder to browse. Nothing will be changed.";
     private int _selectionGeneration;
+    private DirectoryNode? _selectedNode;
 
     // Derived from Core so the extension stays a single source of truth; the browser never
     // installs packages, so the honest claim is that the format is reserved but not installable.
@@ -36,6 +37,15 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public ObservableCollection<DirectoryNode> TreeRoots { get; } = [];
 
+    // The filesystem tree selection supplies the search scope. Null means search the loaded root.
+    public DirectoryNode? SelectedNode
+    {
+        get => _selectedNode;
+        private set { if (_selectedNode != value) { _selectedNode = value; OnPropertyChanged(); } }
+    }
+
+    public void SetSelectedNode(DirectoryNode? node) => SelectedNode = node;
+
     private object? _rightPane;
     public object? RightPane
     {
@@ -50,6 +60,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
             throw new DirectoryNotFoundException($"The folder does not exist: {full}");
 
         TreeRoots.Clear();
+        SelectedNode = null;
         // A fresh browse replaces the pane too, so it must invalidate any in-flight archive
         // open that could otherwise land in this folder's pane.
         _selectionGeneration++;
@@ -105,6 +116,7 @@ public sealed class MainWindowViewModel : INotifyPropertyChanged
 
     public async Task OnNodeSelectedAsync(DirectoryNode node)
     {
+        SelectedNode = node;
         // Invalidate any in-flight archive open up front: a folder or non-arc selection
         // (and the LoadFolderAsync path) also replaces the pane/status, so the generation
         // must advance before any of those writes or a stale open would overwrite them.

@@ -1,0 +1,178 @@
+using System.Numerics;
+using Gizmo86.Core.Models;
+
+namespace Gizmo86.Core.Previews;
+
+public enum PreviewRenderMode
+{
+    Textured,
+    Shaded,
+    Wireframe
+}
+
+// Orthographic orbit camera: the bounding sphere remains in front of the camera at every angle.
+// No perspective divide or near-plane singularity. Rasterization clips to the viewport and uses
+// a depth buffer. Draw both sides until the engine's material culling flags are understood.
+public static class ModelSurfaceRasterizer
+{
+    public static byte[] Render(ModelSurface model, int edge, float yaw, float pitch, CancellationToken token = default)
+        => Render(model, edge, yaw, pitch, 0, 0, 1.0f, PreviewRenderMode.Textured, false, false, token);
+
+    public static byte[] Render(ModelSurface model, int edge, float yaw, float pitch, float offsetX, float offsetY, float zoom, CancellationToken token = default)
+        => Render(model, edge, yaw, pitch, offsetX, offsetY, zoom, PreviewRenderMode.Textured, false, false, token);
+
+    public static byte[] Render(ModelSurface model, int edge, float yaw, float pitch, float offsetX, float offsetY, float zoom, PreviewRenderMode mode, CancellationToken token = default)
+        => Render(model, edge, yaw, pitch, offsetX, offsetY, zoom, mode, false, false, token);
+
+    public static byte[] Render(ModelSurface model, int edge, float yaw, float pitch, float offsetX, float offsetY, float zoom, PreviewRenderMode mode, bool showHelpers = false, bool helpersOnly = false, CancellationToken token = default)
+    {
+        if (edge is < 16 or > 1024) throw new ArgumentOutOfRangeException(nameof(edge));
+        var rgba = new byte[edge * edge * 4];
+        for (int i = 0; i < rgba.Length; i += 4) { rgba[i] = 35; rgba[i + 1] = 38; rgba[i + 2] = 44; rgba[i + 3] = 255; }
+        var depth = new float[edge * edge]; Array.Fill(depth, float.NegativeInfinity);
+        Vector3 min = new(float.MaxValue), max = new(float.MinValue);
+        foreach (var part in model.Parts) foreach (var p in part.Positions) { min = Vector3.Min(min, p); max = Vector3.Max(max, p); }
+        Vector3 center = (min + max) * .5f;
+        float radius = 0;
+        foreach (var part in model.Parts) foreach (var p in part.Positions) radius = Math.Max(radius, Vector3.Distance(p, center));
+        if (radius <= 0 || !float.IsFinite(radius)) return rgba;
+        float baseScale = (edge - 8) / (2 * radius);
+        float scale = baseScale * Math.Clamp(zoom, 0.1f, 10.0f);
+        Matrix4x4 rotation = Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateRotationX(pitch);
+        Vector3 light = Vector3.Normalize(new Vector3(-.4f, .6f, 1));
+        if (mode != PreviewRenderMode.Wireframe)
+        foreach (SurfacePart part in model.Parts)
+        {
+            bool isHidden = model.HiddenMaterialIds.Contains(part.MaterialId);
+            if (helpersOnly && !isHidden) continue;
+            if (!helpersOnly && isHidden && !showHelpers) continue;
+            token.ThrowIfCancellationRequested();
+            var projected = new Vector3[part.Positions.Length];
+            for (int i = 0; i < projected.Length; i++)
+            {
+                Vector3 p = part.Positions[i] - center;
+                p = Vector3.Transform(new Vector3(p.X, p.Z, -p.Y), rotation);
+                projected[i] = new(edge / 2f + p.X * scale + offsetX * scale, edge / 2f - p.Y * scale - offsetY * scale, p.Z);
+            }
+            model.Textures.TryGetValue(part.MaterialId, out SurfaceTexture? texture);
+            for (int t = 0; t < part.Triangles.Length; t += 3)
+            {
+                if ((t & 1023) == 0) token.ThrowIfCancellationRequested();
+                int ia = part.Triangles[t], ib = part.Triangles[t + 1], ic = part.Triangles[t + 2];
+                Vector3 a = projected[ia], b = projected[ib], c = projected[ic];
+                float area = Cross(b.X - a.X, b.Y - a.Y, c.X - a.X, c.Y - a.Y);
+                if (Math.Abs(area) < 1e-5f) continue;
+                int x0 = Math.Clamp((int)MathF.Floor(Math.Min(a.X, Math.Min(b.X, c.X))), 0, edge - 1);
+                int x1 = Math.Clamp((int)MathF.Ceiling(Math.Max(a.X, Math.Max(b.X, c.X))), 0, edge - 1);
+                int y0 = Math.Clamp((int)MathF.Floor(Math.Min(a.Y, Math.Min(b.Y, c.Y))), 0, edge - 1);
+                int y1 = Math.Clamp((int)MathF.Ceiling(Math.Max(a.Y, Math.Max(b.Y, c.Y))), 0, edge - 1);
+                Vector3 normal = Vector3.Normalize(Vector3.Cross(b - a, c - a));
+                float shade = .55f + .45f * Math.Abs(Vector3.Dot(normal, light));
+                bool textured = texture is not null && part.Uvs.Length == projected.Length;
+                for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
+                {
+                    float wa = Cross(b.X - x - .5f, b.Y - y - .5f, c.X - x - .5f, c.Y - y - .5f) / area;
+                    float wb = Cross(c.X - x - .5f, c.Y - y - .5f, a.X - x - .5f, a.Y - y - .5f) / area;
+                    float wc = 1 - wa - wb;
+                    if (wa < 0 || wb < 0 || wc < 0) continue;
+                    float z = wa * a.Z + wb * b.Z + wc * c.Z;
+                    int pixel = y * edge + x;
+                    if (z <= depth[pixel]) continue;
+                    int r = 170, g = 178, bl = 190;
+                    if (mode == PreviewRenderMode.Textured && textured)
+                    {
+                        Vector2 uv = wa * part.Uvs[ia] + wb * part.Uvs[ib] + wc * part.Uvs[ic];
+                        if (!float.IsFinite(uv.X) || !float.IsFinite(uv.Y)) continue;
+                        int tx = Math.Clamp((int)((uv.X - MathF.Floor(uv.X)) * texture!.Width), 0, texture.Width - 1);
+                        int ty = Math.Clamp((int)((uv.Y - MathF.Floor(uv.Y)) * texture.Height), 0, texture.Height - 1);
+                        int source = (ty * texture.Width + tx) * 4;
+                        if (texture.Rgba[source + 3] < 128) continue;
+                        r = texture.Rgba[source]; g = texture.Rgba[source + 1]; bl = texture.Rgba[source + 2];
+                    }
+                    else if (mode == PreviewRenderMode.Shaded)
+                    {
+                        r = g = bl = 180;
+                    }
+                    depth[pixel] = z;
+                    int dest = pixel * 4;
+                    rgba[dest] = (byte)(r * shade); rgba[dest + 1] = (byte)(g * shade); rgba[dest + 2] = (byte)(bl * shade);
+                }
+            }
+        }
+        if (mode == PreviewRenderMode.Wireframe)
+        {
+            foreach (SurfacePart part in model.Parts)
+            {
+                bool isHidden = model.HiddenMaterialIds.Contains(part.MaterialId);
+                if (helpersOnly && !isHidden) continue;
+                if (!helpersOnly && isHidden && !showHelpers) continue;
+                token.ThrowIfCancellationRequested();
+                var projected2 = new Vector3[part.Positions.Length];
+                for (int i = 0; i < projected2.Length; i++)
+                {
+                    Vector3 p = part.Positions[i] - center;
+                    p = Vector3.Transform(new Vector3(p.X, p.Z, -p.Y), rotation);
+                    projected2[i] = new(edge / 2f + p.X * scale + offsetX * scale, edge / 2f - p.Y * scale - offsetY * scale, p.Z);
+                }
+                DrawWireframe(rgba, edge, projected2, part.Triangles, token);
+            }
+        }
+        return rgba;
+    }
+
+    private static void DrawWireframe(byte[] rgba, int edge, Vector3[] projected, int[] triangles, CancellationToken token)
+    {
+        for (int t = 0; t < triangles.Length; t += 3)
+        {
+            if ((t & 511) == 0) token.ThrowIfCancellationRequested();
+            int ia = triangles[t], ib = triangles[t + 1], ic = triangles[t + 2];
+            DrawLine(rgba, edge, projected[ia], projected[ib]);
+            DrawLine(rgba, edge, projected[ib], projected[ic]);
+            DrawLine(rgba, edge, projected[ic], projected[ia]);
+        }
+    }
+
+    private static void DrawLine(byte[] rgba, int edge, Vector3 a, Vector3 b)
+    {
+        // Clip before stepping: zoomed or panned vertices can be far outside the pane.
+        Vector3 delta = b - a;
+        float enter = 0, leave = 1;
+        bool Clip(float p, float q)
+        {
+            if (Math.Abs(p) < 1e-8f) return q >= 0;
+            float t = q / p;
+            if (p < 0) { if (t > leave) return false; enter = Math.Max(enter, t); }
+            else { if (t < enter) return false; leave = Math.Min(leave, t); }
+            return true;
+        }
+        if (!Clip(-delta.X, a.X) || !Clip(delta.X, edge - 1 - a.X) ||
+            !Clip(-delta.Y, a.Y) || !Clip(delta.Y, edge - 1 - a.Y)) return;
+        b = a + delta * leave;
+        a += delta * enter;
+        int x0 = (int)MathF.Round(a.X);
+        int y0 = (int)MathF.Round(a.Y);
+        int x1 = (int)MathF.Round(b.X);
+        int y1 = (int)MathF.Round(b.Y);
+        int dx = Math.Abs(x1 - x0);
+        int dy = Math.Abs(y1 - y0);
+        int sx = x0 < x1 ? 1 : -1;
+        int sy = y0 < y1 ? 1 : -1;
+        int err = dx - dy;
+        int step = 0, steps = Math.Max(dx, dy);
+        while (true)
+        {
+            if (x0 >= 0 && x0 < edge && y0 >= 0 && y0 < edge)
+            {
+                int dest = (y0 * edge + x0) * 4;
+                rgba[dest] = 240; rgba[dest + 1] = 240; rgba[dest + 2] = 240; rgba[dest + 3] = 255;
+            }
+            if (x0 == x1 && y0 == y1) break;
+            int e2 = 2 * err;
+            if (e2 > -dy) { err -= dy; x0 += sx; }
+            if (e2 < dx) { err += dx; y0 += sy; }
+            step++;
+        }
+    }
+
+    private static float Cross(float ax, float ay, float bx, float by) => ax * by - ay * bx;
+}

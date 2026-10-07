@@ -28,6 +28,10 @@
  *     width=1600        backbuffer width;  0 means the adapter's current mode
  *     height=1200       backbuffer height; 0 means the adapter's current mode
  *     log=1             write gizmo86-d3d9.log next to this DLL (default 1)
+ *     engine_display=1  opt-in fingerprinted engine dimensions/focus research fix
+ *     camera_aspect=1   correct recognized world-camera aspect (requires engine_display)
+ *     fov_scale=1.0     0.5..2.0 view multiplier; 1 preserves game FOV/zoom
+ *     ui_scale=1        opt-in centered uniform UI image/text fit (research)
  *
  * NO INI FILE MEANS PURE PASS-THROUGH. That is deliberate: it is how this build was
  * used to measure the engine in the first place, and it stays that way so the
@@ -40,9 +44,11 @@
 #define D3D_DISABLE_9EX
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
 #include <d3d9.h>
+#include <math.h>
 
 /* Opaque: the real IDirect3D9Ex is only ever passed through. */
 typedef struct IDirect3D9Ex IDirect3D9Ex;
@@ -58,9 +64,25 @@ typedef struct {
     int height;
     int log;
     int configured;      /* 0 => pass-through, i.e. the measurement build */
+    int engine_display;   /* fingerprinted research correction; opt-in */
+    int camera_aspect;    /* recognized 3D camera, preserve vertical FOV */
+    float fov_scale;      /* tangent-half-angle multiplier; 1 follows game */
+    int ui_scale;        /* opt-in uniform image/glyph quad scaling */
+    int image_crop;      /* fullscreen large images preserve proportions */
+    int video_crop;      /* Bink crop-to-fill, optional per-clip framing */
+    int image_fit;       /* fullscreen images show the complete frame */
+    int video_fit;       /* Bink videos show the complete frame */
+    int video_scaling;   /* 0 fit, 1 crop, 2 stretch */
+    int fullscreen;      /* 0 off, 1 borderless */
 } GzConfig;
 
-static GzConfig g_cfg = { 0, 0, 0, 1, 0 };
+typedef struct { const char *name; float anchor_x, anchor_y, aspect; } GzVideoProfile;
+static GzVideoProfile g_video_profiles[] = {
+    {"001b", .5f, .5f, 0}, {"001", .5f, .5f, 0}, {"001c", .5f, .5f, 0},
+    {"002", .5f, .5f, 0}, {"003", .5f, .5f, 0}, {"004", .5f, .5f, 0}
+};
+
+static GzConfig g_cfg = { .log = 1, .fov_scale = 1.0f };
 
 static void Log(const char *fmt, ...);   /* forward declaration; defined below */
 
@@ -121,6 +143,26 @@ static char *Trim(char *s) {
     return s;
 }
 
+static void LoadVideoProfile(const char *key, const char *value) {
+    static const char *fields[] = {"anchor_x", "anchor_y", "aspect"};
+    for (unsigned n = 0; n < sizeof(g_video_profiles) / sizeof(g_video_profiles[0]); ++n) {
+        for (unsigned field = 0; field < 3; ++field) {
+            char expected[64];
+            _snprintf_s(expected, sizeof(expected), _TRUNCATE, "video_%s_%s", g_video_profiles[n].name, fields[field]);
+            if (_stricmp(key, expected)) continue;
+            char *end;
+            float parsed = strtof(value, &end);
+            BOOL valid = end != value && !*end && isfinite(parsed) &&
+                (field == 2 ? (parsed == 0 || (parsed >= .1f && parsed <= 10.0f)) : (parsed >= 0 && parsed <= 1));
+            if (!valid) { Log("invalid video profile %s; retaining default/current value", key); return; }
+            if (field == 0) g_video_profiles[n].anchor_x = parsed;
+            else if (field == 1) g_video_profiles[n].anchor_y = parsed;
+            else g_video_profiles[n].aspect = parsed;
+            return;
+        }
+    }
+}
+
 static void LoadConfig(void) {
     char path[MAX_PATH];
     if (!g_self || !GetModuleFileNameA(g_self, path, MAX_PATH)) return;
@@ -156,9 +198,35 @@ static void LoadConfig(void) {
         char *val = Trim(eq + 1);
 
         if      (_stricmp(key, "windowed") == 0) g_cfg.windowed = atoi(val);
+        else if (_stricmp(key, "fullscreen") == 0) {
+            if (_stricmp(val, "borderless") == 0) g_cfg.fullscreen = 1;
+            else if (_stricmp(val, "off") == 0) g_cfg.fullscreen = 0;
+            else Log("invalid fullscreen; expected borderless or off");
+        }
         else if (_stricmp(key, "width")    == 0) g_cfg.width    = atoi(val);
         else if (_stricmp(key, "height")   == 0) g_cfg.height   = atoi(val);
         else if (_stricmp(key, "log")      == 0) g_cfg.log      = atoi(val);
+        else if (_stricmp(key, "engine_display") == 0) g_cfg.engine_display = atoi(val) == 1;
+        else if (_stricmp(key, "camera_aspect") == 0) g_cfg.camera_aspect = atoi(val) == 1;
+        else if (_stricmp(key, "ui_scale") == 0) g_cfg.ui_scale = atoi(val) == 1;
+        else if (_stricmp(key, "image_crop") == 0) g_cfg.image_crop = atoi(val) == 1;
+        else if (_stricmp(key, "video_crop") == 0) g_cfg.video_crop = atoi(val) == 1;
+        else if (_stricmp(key, "image_fit") == 0) g_cfg.image_fit = atoi(val) == 1;
+        else if (_stricmp(key, "video_fit") == 0) g_cfg.video_fit = atoi(val) == 1;
+        else if (_stricmp(key, "video_scaling") == 0) {
+            if (_stricmp(val, "fit") == 0) g_cfg.video_scaling = 0;
+            else if (_stricmp(val, "crop") == 0) g_cfg.video_scaling = 1;
+            else if (_stricmp(val, "stretch") == 0) g_cfg.video_scaling = 2;
+            else Log("invalid video_scaling; expected fit, crop, or stretch");
+        }
+        else if (_stricmp(key, "fov_scale") == 0) {
+            char *end;
+            float scale = strtof(val, &end);
+            if (end != val && !*end && isfinite(scale) && scale >= 0.5f && scale <= 2.0f)
+                g_cfg.fov_scale = scale;
+            else Log("invalid fov_scale; expected 0.5..2.0, retaining %.3f", g_cfg.fov_scale);
+        }
+        else LoadVideoProfile(key, val);
     }
 
     Log("config: windowed=%d width=%d height=%d log=%d",
@@ -217,6 +285,8 @@ static void NativeSize(IDirect3D9 *real, UINT adapter, UINT *w, UINT *h) {
         *h = (UINT)GetSystemMetrics(SM_CYSCREEN);
     }
 }
+
+#include "engine_bridge.h"
 
 static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3DDEVTYPE DevType,
                                                  HWND hFocusWindow, DWORD BehaviorFlags,
@@ -280,20 +350,78 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
     /* In windowed mode the backbuffer is the render target, so the window's client
      * area has to match it or the engine renders at one size and is shown at
      * another. Done here rather than via a device wrapper: it is one window call. */
-    if (mod.Windowed && hFocusWindow && mod.BackBufferWidth && mod.BackBufferHeight) {
-        RECT rc;
-        if (GetClientRect(hFocusWindow, &rc) &&
-            (rc.right - rc.left) != (LONG)mod.BackBufferWidth) {
-            Log("   resizing client area %dx%d -> %ux%u",
-                rc.right - rc.left, rc.bottom - rc.top,
+    if (mod.Windowed && hFocusWindow && mod.BackBufferWidth && mod.BackBufferHeight && !g_cfg.fullscreen) {
+        typedef UINT (WINAPI *GetDpiForWindowFn)(HWND);
+        typedef BOOL (WINAPI *AdjustWindowRectExForDpiFn)(LPRECT, DWORD, BOOL, DWORD, UINT);
+        HMODULE user32 = GetModuleHandleA("user32.dll");
+        GetDpiForWindowFn getDpiForWindow = user32
+            ? (GetDpiForWindowFn)GetProcAddress(user32, "GetDpiForWindow") : NULL;
+        AdjustWindowRectExForDpiFn adjustForDpi = user32
+            ? (AdjustWindowRectExForDpiFn)GetProcAddress(user32, "AdjustWindowRectExForDpi") : NULL;
+        DWORD style = (DWORD)GetWindowLongPtr(hFocusWindow, GWL_STYLE);
+        DWORD exStyle = (DWORD)GetWindowLongPtr(hFocusWindow, GWL_EXSTYLE);
+        BOOL hasMenu = GetMenu(hFocusWindow) != NULL;
+        UINT dpi = getDpiForWindow ? getDpiForWindow(hFocusWindow) : 0;
+        RECT client = { 0, 0, (LONG)mod.BackBufferWidth, (LONG)mod.BackBufferHeight };
+        BOOL adjusted = adjustForDpi && dpi
+            ? adjustForDpi(&client, style, hasMenu, exStyle, dpi)
+            : AdjustWindowRectEx(&client, style, hasMenu, exStyle);
+        RECT actual;
+        if (!adjusted) {
+            Log("   ERROR: could not calculate outer window size for client %ux%u (error=%lu)",
+                (unsigned)mod.BackBufferWidth, (unsigned)mod.BackBufferHeight,
+                (unsigned long)GetLastError());
+        } else if (!GetClientRect(hFocusWindow, &actual)) {
+            Log("   ERROR: GetClientRect before resize failed (error=%lu)",
+                (unsigned long)GetLastError());
+        } else if ((actual.right - actual.left) != (LONG)mod.BackBufferWidth ||
+                   (actual.bottom - actual.top) != (LONG)mod.BackBufferHeight) {
+            Log("   resizing client area %dx%d -> %ux%u; outer size %ldx%ld (dpi=%u, dpi-aware=%d)",
+                actual.right - actual.left, actual.bottom - actual.top,
+                (unsigned)mod.BackBufferWidth, (unsigned)mod.BackBufferHeight,
+                client.right - client.left, client.bottom - client.top,
+                dpi, (adjustForDpi && dpi) ? 1 : 0);
+            if (!SetWindowPos(hFocusWindow, NULL, 0, 0,
+                              client.right - client.left, client.bottom - client.top,
+                              SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)) {
+                Log("   ERROR: SetWindowPos failed (error=%lu)", (unsigned long)GetLastError());
+            }
+        }
+        if (GetClientRect(hFocusWindow, &actual)) {
+            Log("   client area after sizing: %dx%d (target %ux%u)",
+                actual.right - actual.left, actual.bottom - actual.top,
                 (unsigned)mod.BackBufferWidth, (unsigned)mod.BackBufferHeight);
-            SetWindowPos(hFocusWindow, NULL, 0, 0,
-                         (int)mod.BackBufferWidth, (int)mod.BackBufferHeight,
-                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        } else {
+            Log("   ERROR: GetClientRect after sizing failed (error=%lu)",
+                (unsigned long)GetLastError());
         }
     }
-
-
+    if (g_cfg.fullscreen && mod.Windowed && hFocusWindow) {
+        HMONITOR mon = MonitorFromWindow(hFocusWindow, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi;
+        mi.cbSize = sizeof(mi);
+        if (mon && GetMonitorInfo(mon, &mi)) {
+            DWORD exStyle = (DWORD)GetWindowLongPtr(hFocusWindow, GWL_EXSTYLE);
+            LONG_PTR style = GetWindowLongPtr(hFocusWindow, GWL_STYLE);
+            style = (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP | WS_VISIBLE;
+            SetWindowLongPtr(hFocusWindow, GWL_STYLE, style);
+            SetWindowLongPtr(hFocusWindow, GWL_EXSTYLE, exStyle & ~(WS_EX_CLIENTEDGE | WS_EX_WINDOWEDGE));
+            RECT rc = mi.rcMonitor;
+            BOOL ok = SetWindowPos(hFocusWindow, HWND_TOP, rc.left, rc.top,
+                                   rc.right - rc.left, rc.bottom - rc.top,
+                                   SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            Log("   borderless fullscreen: monitor %lux%lu at %ld,%ld, set window %s",
+                (unsigned long)(rc.right - rc.left), (unsigned long)(rc.bottom - rc.top),
+                rc.left, rc.top, ok ? "OK" : "FAILED");
+        } else {
+            Log("   borderless fullscreen requested but monitor info unavailable");
+        }
+    }
+    if (g_cfg.engine_display && SUCCEEDED(hr) && ppDevice && *ppDevice &&
+        ApplyEngineDisplay(hFocusWindow, *ppDevice, &orig, &mod)) {
+        *pp = mod;
+        Log("engine bridge: synchronized engine presentation parameters");
+    }
     return hr;
 }
 

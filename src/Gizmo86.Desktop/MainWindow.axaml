@@ -47,8 +47,18 @@
     </DataTemplate>
   </Window.DataTemplates>
 
-  <!-- One workspace: the real filesystem tree on the left, asset list in the middle, and preview on the right. -->
-  <TabControl>
+  <!-- Shared launch action stays visible regardless of the selected workspace tab. -->
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Right"
+                Spacing="8" Margin="8,6">
+      <TextBlock Text="{Binding LaunchHint}" Foreground="Gray" VerticalAlignment="Center"
+                 TextWrapping="Wrap" MaxWidth="420" />
+      <Button x:Name="GlobalLaunchButton" Content="Launch Pitfall"
+              Command="{Binding LaunchGameCommand}" IsEnabled="{Binding CanLaunchGame}"
+              ToolTip.Tip="{Binding LaunchHint}" />
+    </StackPanel>
+    <!-- One workspace: the real filesystem tree on the left, asset list in the middle, and preview on the right. -->
+    <TabControl>
     <TabItem Header="Files &amp; Assets">
       <Grid x:Name="GameDataRoot" RowDefinitions="Auto,*,Auto" Margin="8">
         <StackPanel Grid.Row="0" Margin="0,0,0,8">
@@ -67,8 +77,6 @@
             <Button x:Name="ExportSelectedButton" Content="Export selected…" IsEnabled="{Binding CanExportSelected}" Margin="0,0,6,4" />
             <Button x:Name="ExportArchiveButton" Content="Export archive…" IsEnabled="{Binding CanExportArchive}" Margin="0,0,6,4" />
             <Button x:Name="ExportAllButton" Content="Export catalog…" IsEnabled="{Binding CanExportAll}" Margin="0,0,8,4" />
-            <CheckBox x:Name="ExportPngOption" Content="Include PNG" IsChecked="True" Margin="0,0,8,4" />
-            <CheckBox x:Name="ExportDdsOption" Content="Include DDS" Margin="0,0,8,4" />
             <Button x:Name="CancelExportButton" Content="Cancel export" IsEnabled="{Binding IsExporting}" Margin="0,0,0,4" />
           </WrapPanel>
         </StackPanel>
@@ -84,7 +92,7 @@
               <TreeDataTemplate ItemsSource="{Binding Children}" DataType="{x:Type vm:DirectoryNode}">
                 <StackPanel>
                   <StackPanel Orientation="Horizontal" Spacing="4">
-                    <TextBlock Text="{Binding Name}" />
+                    <TextBlock Text="{Binding DisplayName}" />
                     <TextBlock Text="{Binding SizeText}" Foreground="Gray" />
                   </StackPanel>
                   <TextBlock Text="{Binding ErrorMessage}" Foreground="IndianRed" TextWrapping="Wrap" Margin="0,2,0,0" />
@@ -229,7 +237,26 @@
                      A TextBlock with no text measures to no height, so a pane with neither of them
                      shows neither without a converter. -->
                 <Grid RowDefinitions="Auto,*,Auto,Auto,Auto">
-                  <TextBlock Grid.Row="0" Text="{Binding Preview.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <StackPanel Grid.Row="0" Spacing="6">
+                    <TextBlock Text="{Binding Preview.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <WrapPanel IsVisible="{Binding Preview.HasSurface}">
+                      <TextBlock Text="View" VerticalAlignment="Center" Margin="0,0,6,0" />
+                      <ComboBox ItemsSource="{Binding Preview.RenderModeItems}" SelectedItem="{Binding Preview.RenderMode, Mode=TwoWay}" MinWidth="125" Margin="0,0,8,4" />
+                      <Button Content="Fit / Reset" Click="FitModel_Click" Margin="0,0,8,4" />
+                      <CheckBox IsChecked="{Binding Preview.ShowHelpers, Mode=TwoWay}" Content="Show helpers" Margin="0,0,8,4" />
+                      <CheckBox IsChecked="{Binding Preview.HelpersOnly, Mode=TwoWay}" Content="Helpers only" Margin="0,0,8,4" />
+                    </WrapPanel>
+                    <ComboBox IsVisible="{Binding HasAudioClips}" ItemsSource="{Binding AudioClips}" SelectedItem="{Binding SelectedAudioClip, Mode=TwoWay}" DisplayMemberBinding="{Binding Name}" HorizontalAlignment="Stretch" />
+                    <StackPanel IsVisible="{Binding Audio.HasAudio}" Spacing="4">
+                      <WrapPanel>
+                        <Button Content="{Binding Audio.PlayPauseLabel}" Command="{Binding Audio.PlayPauseCommand}" Margin="0,0,8,0" />
+                        <Button Content="Stop" Command="{Binding Audio.StopCommand}" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding Audio.TimeLabel}" VerticalAlignment="Center" />
+                      </WrapPanel>
+                      <Slider Minimum="0" Maximum="{Binding Audio.DurationSeconds}" Value="{Binding Audio.PositionSeconds, Mode=TwoWay}" IsEnabled="{Binding Audio.CanPlay}" />
+                      <TextBlock Text="{Binding Audio.Status}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </StackPanel>
                   <Border Grid.Row="1" Background="#2E2E2E" Margin="0,6" MinHeight="220">
                     <ctl:SquarePreviewSurface>
                       <Panel>
@@ -238,14 +265,15 @@
                              finished PNG from its provider and goes through PreviewImage. -->
                         <ctl:PreviewImage Png="{Binding Preview.Png}"
                                           IsVisible="{Binding Preview.ShowsRenderedImage}" />
+                         <ctl:ModelSurfacePreview x:Name="ModelPreviewControl" Surface="{Binding Preview.Surface}" RenderMode="{Binding Preview.RenderMode}" ShowHelpers="{Binding Preview.ShowHelpers}" HelpersOnly="{Binding Preview.HelpersOnly}" IsVisible="{Binding Preview.HasSurface}" />
                         <ctl:ModelSpinPreview Rotation="{Binding Preview.Rotation}"
                                               IsVisible="{Binding Preview.CanRotate}" />
                       </Panel>
                     </ctl:SquarePreviewSurface>
                   </Border>
                   <TextBlock Grid.Row="2" Text="{Binding Preview.Caption}" Foreground="Gray" TextWrapping="Wrap" />
-                  <TextBlock Grid.Row="3" Text="{Binding Preview.Hint}" Foreground="DimGray"
-                             TextWrapping="Wrap" FontSize="11" />
+                   <TextBlock Grid.Row="3" Text="{Binding Preview.Hint}" Foreground="DimGray"
+                              TextWrapping="Wrap" FontSize="11" />
                   <TextBlock Grid.Row="4" Text="{Binding Preview.Message}" Foreground="Gray" TextWrapping="Wrap" />
                 </Grid>
               </TabItem>
@@ -260,167 +288,187 @@
       </Grid>
     </TabItem>
 
-    <!-- The game's own graphics settings, shown under the names the game gives them and
-         never written, plus the modern-graphics switch that installs the display shim.
-         The view model is attached as a DataContext in code-behind, matching the Game Data
-         tab, so this markup depends on no new property on MainWindowViewModel. -->
     <TabItem Header="Game Settings">
-      <Grid x:Name="GameSettingsRoot" RowDefinitions="Auto,*,Auto" Margin="12">
-        <StackPanel Grid.Row="0" Margin="0,0,0,10">
-          <TextBlock Text="Game Settings" FontSize="16" FontWeight="SemiBold" />
-          <TextBlock Text="{Binding Subtitle}" Foreground="Gray" Margin="0,2,0,0" TextWrapping="Wrap" />
+      <Grid x:Name="GameSettingsRoot" RowDefinitions="*,Auto" Margin="8">
+        <TabControl Grid.Row="0">
+    <TabItem Header="Display">
+      <ScrollViewer Margin="12">
+        <StackPanel MaxWidth="850" HorizontalAlignment="Left">
+          <TextBlock Text="Display" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
+          <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12">
+            <StackPanel>
+              <TextBlock Text="Display mode" FontWeight="SemiBold" Margin="0,0,0,6" />
+              <TextBlock Foreground="Gray" Margin="0,0,0,10" TextWrapping="Wrap"
+                         Text="Runs the game in a window at a selected size. This adds two files next to the game and changes none of the game's own files." />
+              <StackPanel Orientation="Horizontal" Spacing="18" Margin="0,0,0,10">
+                <RadioButton Content="Windowed" GroupName="DisplayMode" IsChecked="{Binding IsWindowedPresentation}" />
+                <RadioButton Content="Fullscreen" GroupName="DisplayMode" IsChecked="{Binding IsBorderlessFullscreen}" />
+              </StackPanel>
+              <TextBlock Foreground="Gray" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"
+                         Text="Windowed runs at the selected window size. Fullscreen covers the monitor without borders and renders at the monitor's current size; choose Windowed with a matching size to keep the same look." />
+              <TextBlock Text="Window size" FontWeight="SemiBold" Margin="0,0,0,4" />
+              <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding SelectedMode}"
+                        HorizontalAlignment="Stretch" Margin="0,0,0,8">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel>
+                      <TextBlock Text="{Binding Text}" />
+                      <TextBlock Text="{Binding Note}" Foreground="Gray" FontSize="11" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Grid ColumnDefinitions="Auto,120,Auto,120" ColumnSpacing="8" RowSpacing="4"
+                    IsVisible="{Binding IsCustomResolution}" Margin="0,0,0,8">
+                <TextBlock Grid.Column="0" Text="Custom size" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Column="1" Minimum="320" Maximum="16384" Increment="1"
+                                Value="{Binding CustomWidth}" IsEnabled="{Binding CanChangeShim}" />
+                <TextBlock Grid.Column="2" Text="×" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Column="3" Minimum="240" Maximum="16384" Increment="1"
+                                Value="{Binding CustomHeight}" IsEnabled="{Binding CanChangeShim}" />
+              </Grid>
+              <TextBlock Text="Window size takes effect when Pitfall launches."
+                         Foreground="Gray" FontSize="11" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
         </StackPanel>
+      </ScrollViewer>
+    </TabItem>
 
-        <ScrollViewer Grid.Row="1">
-          <StackPanel>
+    <TabItem Header="Graphics">
+      <ScrollViewer Margin="12">
+        <StackPanel MaxWidth="850" HorizontalAlignment="Left">
+          <TextBlock Text="Graphics" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
+          <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12">
+            <StackPanel>
+              <TextBlock Text="The game's graphics options" FontWeight="SemiBold" Margin="0,0,0,6" />
+              <TextBlock Text="Everything the game's own options offer" Foreground="Gray"
+                         FontSize="11" Margin="0,0,0,4" TextWrapping="Wrap" />
+              <ItemsControl ItemsSource="{Binding GraphicsOptionsWithoutDistance}" Margin="0,2,0,0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <CheckBox IsEnabled="{Binding CanToggle}" IsChecked="{Binding IsOn}"
+                              Content="{Binding Name}" Margin="0,3" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <CheckBox IsChecked="{Binding DistanceClippingEnabled}"
+                        IsEnabled="{Binding SettingsEditable}"
+                        Content="Enable distance clipping" Margin="0,8,0,0" />
+              <TextBlock Text="{Binding DistanceNote}" Margin="0,8,0,0" TextWrapping="Wrap" />
+              <Slider Minimum="1" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                      Value="{Binding DistanceValue}" IsEnabled="{Binding DistanceActive}"
+                      Margin="0,4,0,0" />
+              <TextBlock Text="{Binding UndecodedText}" Foreground="Gray"
+                         Margin="0,10,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
 
-            <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4"
-                    Padding="12" Margin="0,0,0,12">
-              <StackPanel>
-                <TextBlock Text="The game's own settings" FontWeight="SemiBold" Margin="0,0,0,6" />
-                <TextBlock Text="{Binding SettingsStatus}" Foreground="Gray"
-                           TextWrapping="Wrap" Margin="0,0,0,10" />
+    <TabItem Header="Video">
+      <ScrollViewer Margin="12">
+        <StackPanel MaxWidth="850" HorizontalAlignment="Left">
+          <TextBlock Text="Video" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
+          <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12">
+            <StackPanel>
+              <TextBlock Text="Video scaling" FontWeight="SemiBold" Margin="0,0,0,6" />
+              <ComboBox ItemsSource="{Binding VideoScalingModes}"
+                        SelectedItem="{Binding SelectedVideoScalingMode}" />
+              <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"
+                         Text="Fit shows the complete video with borders. Crop fills the window and trims the edges. Stretch fills the window without preserving the original proportions." />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
 
-                <Grid ColumnDefinitions="220,*" Margin="0,0,0,6">
-                  <TextBlock Grid.Column="0" Text="Resolution" />
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="{Binding ResolutionText}" />
-                    <ComboBox MinWidth="220" ItemsSource="{Binding GameResolutions}"
-                              SelectedItem="{Binding SelectedGameResolution}"
-                              IsEnabled="{Binding SettingsEditable}">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate><TextBlock Text="{Binding Text}" /></DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <Button Content="Apply" Command="{Binding ApplyGameResolutionCommand}" />
-                  </StackPanel>
-                </Grid>
+    <TabItem Header="Controls">
+      <ScrollViewer Margin="12">
+        <StackPanel MaxWidth="850" HorizontalAlignment="Left">
+          <TextBlock Text="Controls" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
+          <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12">
+            <StackPanel>
+              <TextBlock Text="Keyboard and gamepad controls" FontWeight="SemiBold" Margin="0,0,0,6" />
+              <TextBlock Foreground="Gray" Margin="0,0,0,8" TextWrapping="Wrap"
+                         Text="The game keeps twenty key and twenty gamepad bindings under these names. The game's own configuration utility is the only thing that writes them, and it labels them with actions. Which action each slot holds has not been decoded yet, so these are shown as the game's raw values rather than as guesses." />
+              <TextBlock Text="{Binding BindingsText}" Foreground="Gray" TextWrapping="Wrap" Margin="0,0,0,4" />
+              <TextBlock Text="{Binding BindingValues}" Foreground="DimGray"
+                         FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
 
-                <CheckBox IsEnabled="{Binding SettingsEditable}" IsChecked="{Binding AntiAliasing}"
-                          Margin="0,4" Content="Full screen anti-aliasing" />
-                <CheckBox IsEnabled="{Binding SettingsEditable}" IsChecked="{Binding DetailedShadows}"
-                          Margin="0,4" Content="Detailed shadows" />
-                <TextBlock Text="{Binding DistanceNote}" Margin="0,12,0,0" TextWrapping="Wrap" />
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                  <Slider Width="240" Minimum="1" Maximum="100" TickFrequency="1"
-                          IsSnapToTickEnabled="True" Value="{Binding DistanceValue}"
-                          IsEnabled="{Binding SettingsEditable}" />
-                  <Button Content="Apply distance" Command="{Binding ApplyDistanceCommand}" />
-                </StackPanel>
-
-                <CheckBox IsEnabled="{Binding SettingsEditable}" IsChecked="{Binding HiResWater}"
-                          Margin="0,4" Content="High-resolution water" />
-
-                <TextBlock Text="Everything the game's own options offer" Foreground="Gray"
-                           FontSize="11" Margin="0,10,0,0" TextWrapping="Wrap" />
-                <ItemsControl ItemsSource="{Binding GraphicsOptionRows}" Margin="0,4,0,0">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <CheckBox IsEnabled="{Binding CanToggle}" IsChecked="{Binding IsOn}"
-                                Content="{Binding Name}" Margin="0,3" />
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <Button Content="Apply these options" HorizontalAlignment="Left" Margin="0,8,0,0"
-                        Command="{Binding ApplyGraphicsCommand}" />
-
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
-                  <Button Content="Apply these settings" Command="{Binding ApplyGraphicsCommand}" />
-                  <Button Content="Undo my changes" Command="{Binding RestoreSettingsCommand}" />
-                </StackPanel>
-
-                <TextBlock Text="{Binding ApplyNotice}" Foreground="Gray" Margin="0,6,0,0" TextWrapping="Wrap" />
-
-                <TextBlock Text="{Binding UndecodedText}" Foreground="Gray"
-                           Margin="0,10,0,0" TextWrapping="Wrap" />
-              </StackPanel>
-            </Border>
-
-            <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-              <StackPanel>
-                <TextBlock Text="Keyboard and gamepad controls" FontWeight="SemiBold" Margin="0,0,0,6" />
-                <TextBlock Foreground="Gray" Margin="0,0,0,8" TextWrapping="Wrap"
-                           Text="The game keeps twenty key and twenty gamepad bindings under these names. The game's own configuration utility is the only thing that writes them, and it labels them with actions. Which action each slot holds has not been decoded yet, so these are shown as the game's raw values rather than as guesses." />
-                <TextBlock Text="{Binding BindingsText}" Foreground="Gray" TextWrapping="Wrap" Margin="0,0,0,4" />
-                <TextBlock Text="{Binding BindingValues}" Foreground="DimGray"
-                           FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />
-              </StackPanel>
-            </Border>
-
-            <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-              <StackPanel>
-                <TextBlock Text="Actions the game engine has" FontWeight="SemiBold" Margin="0,0,0,6" />
-                <TextBlock Foreground="Gray" Margin="0,0,0,8" TextWrapping="Wrap"
-                           Text="Names read out of the running game engine. This is a record of what exists, not a set of switches: the engine imports no way to be told about these at launch, so no checkbox is offered." />
-                <TextBlock Foreground="DimGray" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"
-                           Text="No numbers are shown. Each of these was once given one, on the reading that they ran in sequence between two sentinels - but those sentinels turned out to be one record apart, not sixty, so the numbering was withdrawn." />
-                <ItemsControl ItemsSource="{Binding EngineActions}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
-                        <StackPanel Grid.Column="0">
-                          <TextBlock Text="{Binding Name}" FontFamily="Consolas" FontSize="11" />
-                          <TextBlock Text="{Binding Meaning}" Foreground="DimGray" FontSize="11"
-                                     TextWrapping="Wrap" />
-                        </StackPanel>
-                        <TextBlock Grid.Column="1" Foreground="DimGray" FontSize="11"
-                                   Text="{Binding OrdinalText}" VerticalAlignment="Center" />
-                      </Grid>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
-            </Border>
-
-            <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-              <StackPanel>
-                <TextBlock Text="Memory" FontWeight="SemiBold" Margin="0,0,0,6" />
-                <TextBlock Foreground="Gray" Margin="0,0,0,8" TextWrapping="Wrap"
-                           Text="The game is a 32-bit program, so it can normally use up to 2 GB. This changes one flag in its header so it may use 4 GB. Restart the game afterwards." />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <Button Content="Use 4 GB" Command="{Binding ToggleMemoryCommand}" IsEnabled="{Binding CanPatchMemory}" />
-                  <TextBlock Text="{Binding MemoryStatus}" VerticalAlignment="Center" TextWrapping="Wrap" />
-                </StackPanel>
-              </StackPanel>
-            </Border>
-
-            <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12">
-              <StackPanel>
-                <TextBlock Text="Modern graphics" FontWeight="SemiBold" Margin="0,0,0,6" />
-                <TextBlock Foreground="Gray" Margin="0,0,0,10" TextWrapping="Wrap"
-                           Text="Runs the game in a window, at a resolution the game's own settings do not offer. This adds two files next to the game and changes none of the game's own." />
-
-                <CheckBox IsEnabled="{Binding CanChangeShim}" IsChecked="{Binding ModernGraphicsEnabled}"
-                          Content="Windowed mode and extra resolutions" Margin="0,0,0,10" />
-
-                <TextBlock Text="Window size" FontWeight="SemiBold" Margin="0,0,0,4" />
-                <ComboBox ItemsSource="{Binding Modes}"
-                          SelectedItem="{Binding SelectedMode}"
-                          HorizontalAlignment="Stretch" Margin="0,0,0,6">
-                  <ComboBox.ItemTemplate>
-                    <DataTemplate>
-                      <StackPanel>
-                        <TextBlock Text="{Binding Text}" />
-                        <TextBlock Text="{Binding Note}" Foreground="Gray" FontSize="11" />
+    <TabItem Header="Engine options">
+      <ScrollViewer Margin="12">
+        <StackPanel MaxWidth="850" HorizontalAlignment="Left">
+          <TextBlock Text="Engine options" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
+          <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12">
+            <StackPanel>
+              <TextBlock Text="Actions the game engine has" FontWeight="SemiBold" Margin="0,0,0,6" />
+              <TextBlock Foreground="Gray" Margin="0,0,0,8" TextWrapping="Wrap"
+                         Text="Names read out of the running game engine. This is a record of what exists, not a set of switches: the engine imports no way to be told about these at launch, so no checkbox is offered." />
+              <TextBlock Foreground="DimGray" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"
+                         Text="No numbers are shown. Each of these was once given one, on the reading that they ran in sequence between two sentinels - but those sentinels turned out to be one record apart, not sixty, so the numbering was withdrawn." />
+              <ItemsControl ItemsSource="{Binding EngineActions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+                      <StackPanel Grid.Column="0">
+                        <TextBlock Text="{Binding Name}" FontFamily="Consolas" FontSize="11" />
+                        <TextBlock Text="{Binding Meaning}" Foreground="DimGray" FontSize="11"
+                                   TextWrapping="Wrap" />
                       </StackPanel>
-                    </DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
+                      <TextBlock Grid.Column="1" Foreground="DimGray" FontSize="11"
+                                 Text="{Binding OrdinalText}" VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
 
-                <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"
-                           Text="Takes effect the next time the game starts. Fullscreen is left as the game made it — a fullscreen mode has to be a real display mode, and this does not change those." />
-
-                <TextBlock Text="{Binding ShimStatus}" TextWrapping="Wrap" Margin="0,0,0,4" />
-                <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="Gray" />
+    <TabItem Header="Memory">
+      <ScrollViewer Margin="12">
+        <StackPanel MaxWidth="850" HorizontalAlignment="Left">
+          <TextBlock Text="Memory" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
+          <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12">
+            <StackPanel>
+              <TextBlock FontWeight="SemiBold" Margin="0,0,0,6" Text="4 GB address flag" />
+              <TextBlock Foreground="Gray" Margin="0,0,0,8" TextWrapping="Wrap"
+                         Text="The game is a 32-bit program, so it can normally use up to 2 GB. This changes one flag in its header so it may use 4 GB. Restart the game afterwards." />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Use 4 GB" Command="{Binding ToggleMemoryCommand}"
+                        IsEnabled="{Binding CanPatchMemory}" />
+                <TextBlock Text="{Binding MemoryStatus}" VerticalAlignment="Center" TextWrapping="Wrap" />
               </StackPanel>
-            </Border>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
 
-          </StackPanel>
-        </ScrollViewer>
-
-        <TextBlock Grid.Row="2" Text="{Binding SettingsStatus}" Margin="0,8,0,0"
-                   Foreground="Gray" TextWrapping="Wrap" />
+        </TabControl>
+        <Border Grid.Row="1" BorderBrush="#3A3A3A" BorderThickness="1,1,1,0"
+                Padding="10,8" Margin="0,6,0,0">
+          <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+            <Button Grid.Column="0" Content="Apply settings" Command="{Binding ApplySettingsCommand}"
+                    IsEnabled="{Binding CanApplySettings}" />
+            <Button Grid.Column="1" Content="Restore defaults" Command="{Binding RestoreDefaultsCommand}"
+                    IsEnabled="{Binding CanRestoreDefaults}" />
+            <TextBlock Grid.Column="2" Text="{Binding Notice}" Foreground="Gray"
+                       VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
+        </Border>
       </Grid>
     </TabItem>
-  </TabControl>
+
+    </TabControl>
+  </DockPanel>
 </Window>

@@ -1,5 +1,21 @@
 # Gizmo 86 roadmap
 
+## Current execution plan — 2026-10-07
+
+The next requested settings/export work is defined in [SETTINGS-AND-EXPORT-PLAN.md](SETTINGS-AND-EXPORT-PLAN.md). Organize settings by function; one resolution selector with custom entry; merge graphics/distance clipping; introduce pending/applied state, one Apply settings action and real Restore defaults; move Launch Pitfall to the global top right. Editable input, proven engine switches and later starting equipment/quick-item profiles have separate research gates. Remove PNG/DDS toolbar flags when Export As is functional; JPEG and FBX with embedded or companion textures are explicitly requested.
+
+U01 is implemented and the Windows EXE is published for user testing; see [U01-DELIVERY.md](U01-DELIVERY.md). U02 Restore defaults is implemented 2026-10-07: proven defaults come from the Revert-to-Defaults probe ([RUNTIME-REVERT-DEFAULTS.md](RUNTIME-REVERT-DEFAULTS.md)): resolution index 0 (Low 640x480), distance 50, launcher default bindings; options has no proven default and is excluded from Restore scope; Video Fit is a named Gizmo default. E01 export chooser is implemented 2026-10-07: the toolbar Include PNG/Include DDS checkboxes are gone, a per-export Export As dialog offers Original bytes (`ExportOptions.WriteRaw`, defaulted on), PNG and compatible DDS, refuses empty selections, and adapts its scope label to selected/archive/catalog export. E02 adds JPEG (SkiaSharp, quality + alpha-flatten choice) and E03 adds a static ASCII FBX 7.4 writer with sidecar PNG textures, validated by an Assimp import of a real quickclaw export (79 meshes, UVs, normals, materials). Binary FBX/texture embedding and DDS mips remain unproven and are not advertised. U03 borderless fullscreen is implemented 2026-10-07 on the research copy: the proxy accepts `fullscreen=borderless`, forces windowed=1, strips window chrome to cover the monitor, and resolves 0/0 backbuffer to the monitor's current mode; the app carries PresentationMode through draft/Apply/config. Runtime acceptance of proportions, focus, HUD, video and desktop return remains pending on the disposable copy.
+
+## Historical execution notes — 2026-10-05
+
+R00B recovery completed: [RUNTIME-R00B.md](RUNTIME-R00B.md). Offline captures were preserved and a ChangeFOV handler/setter/update chain traced. Historical region/protection claims are invalid because the collector queried its own process; its source is corrected but unbuilt. Next runtime task R00C resolves the projection-update consumer and obtains bounded world/UI evidence before patches.
+
+R00 started: [RUNTIME-R00.md](RUNTIME-R00.md) provides the initial executable/control map. Fingerprints and static wrapper review are complete; same-session capture/function tracing are pending. Action IDs 120/134 in the historical investigation were withdrawn and must not become cheat/skip toggles. Resolution zero currently means adapter current mode, not physical monitor native mode.
+
+The user's added runtime/admin goal is planned in track R of `tasks/plan.md`: executable analysis, monitor-native resolution, correct projection/aspect, HUD/text/input scaling, frame pacing, optional effects and proven cheat/debug presets. R00 (executable/control map) is the recommended first runtime research task here; routine implementation can then go to Open Code. Current wrapper resolution success does not establish correct aspect or UI. No runtime implementation/install is authorized by this planning update; original baseline remains untouched.
+
+[../tasks/plan.md](../tasks/plan.md) is the upload-ready V1 preview/export plan; [../tasks/todo.md](../tasks/todo.md) tracks its small tasks. It covers camera controls, textured/shaded/wireframe modes, optional helper geometry, PCM playback, script disassembly, rigs/weights/animation and relationship export. Recommended next implementation: task 01 (zoom/pan/fit). Difficult format research can stay in this chat before smaller implementation jobs go to Open Code. This update is planning only; stages 3–6 remain incomplete and modding remains V2.
+
 Updated 2026-09-30: Windows first; V1 reads, previews and exports the entire PC game. Modding is V2 or later.
 
 ## Working rules
@@ -62,7 +78,11 @@ loose files.
 
 Gate: every claimed decoder has representative pixel/audio/video parity checks and a working Windows preview/export path. Stop and report.
 
-## V1 Stage 4 — Models, levels and linked materials — awaiting approval
+## V1 Stage 4 — Models, levels and linked materials — started 2026-10-05
+
+Follow-up: model thumbnails now use textured surfaces; all 90 level entries can preview their same-named static mesh from models.arc. Complete level-instance assembly remains open and is explicitly distinguished in the app.
+
+Implemented structured PC triangle-strip reading and material → shader → base-texture lookup, plus interactive textured surface preview. All 1,797 installed model entries parsed; Quickclaw's rendered frame was visually inspected. See [MODEL-SURFACES.md](MODEL-SURFACES.md) for evidence and the Q script audit. Remaining: live desktop acceptance, final level helper-filter review, broader visual parity, full shader behavior, rig/animation, and standard mesh export. Stage remains incomplete; modding stays deferred. No regression tests were added or run in this session following automatic approval review's rejection.
 
 Prove mesh boundaries, positions, normals, UVs, topology, transforms and material records. Validate Q importer hypotheses against real fixtures; do not invent fallback faces or silently reuse a previous texture. Resolve material/texture identities through parsed archive tables. Preview correctly textured models/level geometry and export Blender-compatible glTF with images and source metadata. Inspect the collection's Blender/FBX files as reference candidates.
 

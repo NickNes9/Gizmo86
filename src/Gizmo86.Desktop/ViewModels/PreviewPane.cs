@@ -1,7 +1,9 @@
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Gizmo86.Core.Assets;
 using Gizmo86.Core.Previews;
+using Gizmo86.Core.Models;
 
 namespace Gizmo86.Desktop.ViewModels;
 
@@ -35,8 +37,59 @@ public sealed class PreviewPane : INotifyPropertyChanged
     private bool _hasSelection;
     private bool _hasImage;
     private ModelRotation? _rotation;
+    private ModelSurface? _surface;
+    public ModelSurface? Surface
+    {
+        get => _surface;
+        private set { _surface = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSurface)); OnPropertyChanged(nameof(ShowsRenderedImage)); }
+    }
+    public bool HasSurface => _surface is not null;
+
+    public void ShowAudio(string name, string detail)
+    {
+        Clear();
+        HasSelection = true;
+        Kind = PreviewResultKind.Ready;
+        Title = name;
+        Caption = detail;
+        Message = "Use Play/Pause, Stop and the seek bar. Cues may offer several clips; engine mixing, random selection and effects are not simulated.";
+    }
+
+    public void ShowSurface(ModelSurface surface)
+    {
+        Clear();
+        HasSelection = true;
+        Kind = PreviewResultKind.Ready;
+        Surface = surface;
+        Title = surface.Name;
+        Caption = $"{surface.VertexCount:N0} vertices · {surface.TriangleCount:N0} triangles · {surface.Parts.Length:N0} geometry parts";
+        Hint = "Left drag: rotate · Wheel: zoom · Right/middle drag: pan · Fit: reset camera";
+        int textured = surface.Parts.Count(p => p.Uvs.Length > 0 && surface.Textures.ContainsKey(p.MaterialId));
+        int collision = surface.Parts.Count(p => surface.CollisionMaterialIds.Contains(p.MaterialId));
+        Message = $"{textured:N0} parts have a linked base texture. Unresolved materials are shaded grey." +
+            (collision > 0 ? $" {collision:N0} parts with collision/helper shaders are hidden." : "");
+    }
     private string? _caption;
     private string? _hint;
+    private PreviewRenderMode _renderMode = PreviewRenderMode.Textured;
+    public PreviewRenderMode RenderMode
+    {
+        get => _renderMode;
+        set { if (_renderMode != value) { _renderMode = value; OnPropertyChanged(); } }
+    }
+    private bool _showHelpers;
+    public bool ShowHelpers
+    {
+        get => _showHelpers;
+        set { if (_showHelpers != value) { _showHelpers = value; OnPropertyChanged(); } }
+    }
+    private bool _helpersOnly;
+    public bool HelpersOnly
+    {
+        get => _helpersOnly;
+        set { if (_helpersOnly != value) { _helpersOnly = value; OnPropertyChanged(); } }
+    }
+    public IReadOnlyList<PreviewRenderMode> RenderModeItems { get; } = Enum.GetValues<PreviewRenderMode>();
 
     private const string NothingSelectedTitle = "Nothing selected";
     private const string NothingSelectedMessage = "Choose an archive, then an entry, to preview it.";
@@ -165,13 +218,14 @@ public sealed class PreviewPane : INotifyPropertyChanged
     /// leaves the visual tree, and an <c>IsVisible</c> collapse does not detach anything, so the
     /// picture the user was not looking at stays decoded and comes back without a decode.
     /// </summary>
-    public bool ShowsRenderedImage => _hasImage && _rotation is null;
+    public bool ShowsRenderedImage => _hasImage && _rotation is null && _surface is null;
 
     // Drops back to the empty state. Called when the selection stops being an entry the pane can be
     // about, because leaving the last image up while the list underneath it has been replaced would
     // be showing one entry's pixels beside another entry's name.
     public void Clear()
     {
+        Surface = null;
         HasSelection = false;
         Kind = default;
         Png = null;
@@ -194,6 +248,7 @@ public sealed class PreviewPane : INotifyPropertyChanged
     // provider was given, so nothing is duplicated.
     public void Show(PreviewResult result, AssetFormat format, ReadOnlyMemory<byte>? modelBytes = null)
     {
+        Surface = null;
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(format);
 
