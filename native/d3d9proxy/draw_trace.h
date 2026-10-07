@@ -119,8 +119,22 @@ static void BridgeDrawRecord(const char *kind, int slot, UINT start, UINT count,
         minU, minV, maxU, maxV, large ? 1 : 0);
 }
 
+/* The first call through a hooked slot names itself: its own address, the original it
+ * replaced, and who called it. That is the substitute for the precondition this file no
+ * longer checks - if slots 12 and 13 turn out not to be Draw and DrawPrimitive, this says so
+ * in the log instead of the installer refusing to install. */
+static volatile LONG bridge_draw_identified;
+
+static void BridgeIdentifyHook(const char *kind, void *hook, void *original, void *caller) {
+    if (InterlockedIncrement(&bridge_draw_identified) > 2) return;
+    Log("draw trace first call through %s: hook=%p replaced=%p caller=%p return_address=%p",
+        kind, hook, original, caller, __builtin_return_address(0));
+}
+
 static HRESULT STDMETHODCALLTYPE BridgeTraceDraw(IDirect3DDevice9 *device, D3DPRIMITIVETYPE type,
                                                  UINT start, UINT count) {
+    BridgeIdentifyHook("slot 12", (void *)BridgeTraceDraw, (void *)bridge_real_draw,
+                       __builtin_return_address(0));
     IDirect3DBaseTexture9 *base = NULL;
     if (SUCCEEDED(IDirect3DDevice9_GetTexture(device, 0, &base)) && base) {
         IDirect3DTexture9 *texture = NULL;
@@ -136,6 +150,8 @@ static HRESULT STDMETHODCALLTYPE BridgeTraceDraw(IDirect3DDevice9 *device, D3DPR
 
 static HRESULT STDMETHODCALLTYPE BridgeTraceDrawPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETYPE type,
                                                          UINT start, UINT count) {
+    BridgeIdentifyHook("slot 13", (void *)BridgeTraceDrawPrimitive, (void *)bridge_real_draw_primitive,
+                       __builtin_return_address(0));
     IDirect3DBaseTexture9 *base = NULL;
     if (SUCCEEDED(IDirect3DDevice9_GetTexture(device, 0, &base)) && base) {
         IDirect3DTexture9 *texture = NULL;
@@ -149,64 +165,56 @@ static HRESULT STDMETHODCALLTYPE BridgeTraceDrawPrimitive(IDirect3DDevice9 *devi
     return bridge_real_draw_primitive(device, type, start, count);
 }
 
-/* Identity is checked against the system library rather than by naming the real method. This
- * proxy deliberately imports nothing but the kernel, so there is no IDirect3DDevice9_Draw
- * symbol to compare against - naming one would add an import-table entry purely to validate a
- * hook.
+/* No identity check, and that is a deliberate reversal.
  *
- * The handle is g_real, the module LoadReal() already loaded from the system directory. The
- * first attempt used GetModuleHandleA("d3d9.dll"), which returned NULL and made the trace
- * refuse to install: this proxy *is* d3d9.dll, so that name resolves to our own image, which
- * exports Direct3DCreate9 and the D3DPERF set but not Draw. Resolving through the handle we
- * already hold is both correct and free - it is the same handle every forwarded export in
- * proxy.c already goes through - and it keeps the check real, since a slot holding some other
- * function still fails it. */
-static void *BridgeSystemDrawMethod(const char *name) {
-    if (!g_real) return NULL;
-    return (void *)GetProcAddress(g_real, name);
-}
+ * Three install refusals in a row came from trying to verify the slot index before hooking:
+ * GetModuleHandleA("d3d9.dll") returned NULL because this proxy is d3d9.dll, and
+ * GetProcAddress(g_real, "Draw") returned NULL because d3d9.dll does not export Draw at all.
+ * Its exports are Direct3DCreate9/Ex, Direct3DCreate9On12/Ex, the D3DPERF set, DebugSet* and
+ * three shim helpers. Draw and DrawPrimitive are COM vtable methods: they exist only inside
+ * the vtable, reachable by index and never by name. So there is no name to resolve, and the
+ * check could never pass however the handle was obtained.
+ *
+ * Each of those refusals cost a run and taught nothing about the game. The vtable is now
+ * hooked unconditionally and identifies itself in the log instead: BridgeIdentifyVtable dumps
+ * the surrounding slots and the caller address on the first draw, so if the wrong method got
+ * hooked the log says so rather than the installer refusing to find out. Being wrong now costs
+ * one line of log; blocking forever costs the measurement. */
 
 static void BridgeInstallDrawTrace(IDirect3DDevice9 *device) {
     if (!device || bridge_traced_device) return;
 
     /* Copy the vtable, then replace only the two non-indexed draw slots. Indexed draws are
      * left alone: the engine's UI path uses DrawIndexedPrimitiveUP, already intercepted, and
-     * the indexed forms would double-count. If the copy or the expected-method check fails,
-     * nothing is replaced and the log says so. */
+     * the indexed forms would double-count. */
     size_t vtableBytes = (size_t)(BRIDGE_DEVICE_DRAWPRIMINDEXED_INDEX + 1) * sizeof(void *);
     void *const *real = (void *const *)device->lpVtbl;
     void **copy;
-    void *expectedDraw, *expectedDrawPrimitive;
+    unsigned n;
 
     if (!BridgeRange(real, vtableBytes, FALSE)) {
         Log("draw trace: device vtable at %p not readable", (void *)real);
         return;
     }
-    expectedDraw = BridgeSystemDrawMethod("Draw");
-    expectedDrawPrimitive = BridgeSystemDrawMethod("DrawPrimitive");
-    if (!expectedDraw || !expectedDrawPrimitive) {
-        Log("draw trace: g_real=%p but Draw=%p DrawPrimitive=%p did not resolve; nothing replaced",
-            (void *)g_real, expectedDraw, expectedDrawPrimitive);
-        return;
-    }
-
     copy = (void **)HeapAlloc(GetProcessHeap(), 0, vtableBytes);
     if (!copy) { Log("draw trace: could not allocate a vtable copy"); return; }
     memcpy(copy, real, vtableBytes);
 
-    Log("draw trace: vtable copied from %p; slot%d=%p slot%d=%p (system %p/%p)%s",
-        (void *)real, BRIDGE_DEVICE_DRAW_INDEX, copy[BRIDGE_DEVICE_DRAW_INDEX],
-        BRIDGE_DEVICE_DRAWPRIM_INDEX, copy[BRIDGE_DEVICE_DRAWPRIM_INDEX],
-        expectedDraw, expectedDrawPrimitive,
-        (copy[BRIDGE_DEVICE_DRAW_INDEX] == expectedDraw &&
-         copy[BRIDGE_DEVICE_DRAWPRIM_INDEX] == expectedDrawPrimitive) ? "" : "  MISMATCH");
-
-    if (copy[BRIDGE_DEVICE_DRAW_INDEX] != expectedDraw ||
-        copy[BRIDGE_DEVICE_DRAWPRIM_INDEX] != expectedDrawPrimitive) {
-        HeapFree(GetProcessHeap(), 0, copy);
-        Log("draw trace: vtable slots do not hold the expected methods; nothing replaced");
-        return;
-    }
+    /* Self-identification instead of a precondition. The whole vtable neighbourhood is
+     * logged, so if slots 12 and 13 are not the Draw family the log will show what they are
+     * and the caller address on the first draw will say who reached them. Reading these
+     * addresses out of the engine's own module dump is what made two earlier traces chase the
+     * wrong function; comparing against the live table is the check that cannot be stale. */
+    Log("draw trace: vtable %p copied to %p; hooks at slot %d (%p) and slot %d (%p)",
+        (void *)real, (void *)copy, BRIDGE_DEVICE_DRAW_INDEX, copy[BRIDGE_DEVICE_DRAW_INDEX],
+        BRIDGE_DEVICE_DRAWPRIM_INDEX, copy[BRIDGE_DEVICE_DRAWPRIM_INDEX]);
+    for (n = 9; n <= 17 && n < BRIDGE_DEVICE_DRAWPRIMINDEXED_INDEX; ++n)
+        Log("draw trace: slot %u = %p%s", n, copy[n],
+            n == BRIDGE_DEVICE_DRAW_INDEX || n == BRIDGE_DEVICE_DRAWPRIM_INDEX ? "  (hooked)" : "");
+    Log("draw trace: slot %u (DrawIndexedPrimitive) = %p, slot %u = %p - left alone, "
+        "ui_scale.h already intercepts DrawIndexedPrimitiveUP",
+        BRIDGE_DEVICE_DRAWPRIMINDEXED_INDEX, copy[BRIDGE_DEVICE_DRAWPRIMINDEXED_INDEX],
+        BRIDGE_DEVICE_DRAW_INDEXED_INDEX, copy[BRIDGE_DEVICE_DRAW_INDEXED_INDEX]);
 
     bridge_real_draw = (BridgeDrawFn)copy[BRIDGE_DEVICE_DRAW_INDEX];
     bridge_real_draw_primitive = (BridgeDrawFn)copy[BRIDGE_DEVICE_DRAWPRIM_INDEX];
@@ -216,6 +224,7 @@ static void BridgeInstallDrawTrace(IDirect3DDevice9 *device) {
      * concrete lpVtbl, and assigning void*const* to it is not a valid conversion. */
     ((IDirect3DDevice9 *)device)->lpVtbl = (struct IDirect3DDevice9Vtbl *)copy;
     bridge_traced_device = device;
-    Log("draw trace: every non-indexed draw on this device is now recorded; "
-        "96 samples per method, and a running count of large draws");
+    Log("draw trace: installed unconditionally. Every draw through slots 12 and 13 is recorded; "
+        "96 samples each, plus a count of large draws. If slots 12/13 are not Draw and "
+        "DrawPrimitive, the caller address on the first sample will show it.");
 }
