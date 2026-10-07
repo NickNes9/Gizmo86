@@ -4,6 +4,42 @@ static LONG bridge_ui_scaled;
 static LONG bridge_image_crops;
 static LONG bridge_ui_outside;
 
+/* True when this quad is startup artwork: drawn in the bottom band of the backbuffer *and*
+ * sourced from the 512x512 sheet the publisher marks are cut from.
+ *
+ * Both halves are needed. The band catches the marks and nothing else measured, but the menu
+ * selection squiggle's anchor quad sits in the same band (y 612..655 against the marks'
+ * y 592..663), so the band alone also caught the squiggle and left it window-anchored while
+ * its text was book-anchored - too far left on the left page and too far right on the right.
+ * The texture size is measured per quad and separates them cleanly: 512x512 for the sheet,
+ * 8x8 for the squiggle anchor.
+ *
+ * Read through the device's stage-0 texture rather than trusted from the vertex data, because
+ * that is the texture actually bound to the draw.
+ */
+static BOOL BridgeStartupBandArtwork(IDirect3DDevice9 *device) {
+    static const GUID textureIID =
+        {0x85c31227,0x3de5,0x4f00,{0x9b,0x3a,0xf1,0x1a,0xc3,0x8c,0x18,0xb5}};
+    IDirect3DBaseTexture9 *base = NULL;
+    IDirect3DTexture9 *texture = NULL;
+    D3DSURFACE_DESC desc;
+    BOOL result = FALSE;
+
+    if (SUCCEEDED(IDirect3DDevice9_GetTexture(device, 0, &base)) && base) {
+        if (SUCCEEDED(IDirect3DBaseTexture9_QueryInterface(base, &textureIID, (void **)&texture)) && texture) {
+            if (SUCCEEDED(IDirect3DTexture9_GetLevelDesc(texture, 0, &desc)))
+                result = desc.Width == 512 && desc.Height == 512;
+            IDirect3DTexture9_Release(texture);
+        }
+        IDirect3DBaseTexture9_Release(base);
+    }
+    return result;
+}
+static DWORD bridge_ui_width, bridge_ui_height;
+static LONG bridge_ui_scaled;
+static LONG bridge_image_crops;
+static LONG bridge_ui_outside;
+
 static BOOL BridgeCropFullImage(IDirect3DDevice9 *device, const void *vertices, BYTE *adjusted) {
     static const GUID textureInterface =
         {0x85c31227,0x3de5,0x4f00,{0x9b,0x3a,0xf1,0x1a,0xc3,0x8c,0x18,0xb5}};
@@ -96,8 +132,11 @@ static HRESULT WINAPI BridgeUiPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETY
              * user reported. Coordinate bounds were never a test for "is this UI text"; the
              * y band is, because the marks and the menu do not overlap in it.
              *
-             * Expressed as a fraction of the backbuffer rather than a fixed 480, so it holds
-             * at any window size rather than only the two measured. */
+             * The band alone is not sufficient: the menu selection squiggle's anchor quad also
+             * lands in it, at y 612..655, and skipping that left the squiggle window-anchored
+             * while its text was book-anchored. BridgeStartupBandArtwork adds the measured
+             * texture size, so the band selects the region and the texture identifies what is
+             * actually in it. */
             BOOL inStartupBand = minY >= (float)bridge_ui_height * 0.80f;
             if (finite && coversScreen && (g_cfg.image_crop || g_cfg.image_fit) && BridgeCropFullImage(device, vertices, adjusted))
                 output = adjusted;
@@ -123,18 +162,22 @@ static HRESULT WINAPI BridgeUiPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETY
                         Log("UI uniform scale: factors %.6f %.6f offsets %.3f %.3f; quad %.3f %.3f..%.3f %.3f",
                             fx, fy, ox, oy, minX, minY, maxX, maxY);
                 }
-            } else if (g_cfg.ui_scale && finite && !coversScreen) {
-                /* The startup publisher marks: measured at y 592..663 at both measured window sizes,
-                 * far below any book menu row, and the only quads in that band. The uniform
-                 * rule above would compress them 25% horizontally, so they are left where the
-                 * engine put them. The band's own top is logged so a future window size that
-                 * moves the marks can be compared against this measurement rather than
-                 * re-guessed. */
+            } else if (g_cfg.ui_scale && finite && !coversScreen && BridgeStartupBandArtwork(device)) {
+                /* The startup publisher marks: cut from a 512x512 Splash.arc sheet and drawn at
+                 * y 592..663 at both window sizes measured, far below any book menu row whose
+                 * lowest ends at y 354. The uniform rule would compress them 25% horizontally, so
+                 * they are left where the engine put them.
+                 *
+                 * The band alone is not the test. The menu selection squiggle's anchor quad also
+                 * lands in it - measured at y 612..655 - and the user reported that once this band
+                 * was introduced the squiggle sat too far left on the left page and too far right
+                 * on the right, which is the signature of a window-anchored quad while its text is
+                 * book-anchored and centred. So membership of the band is combined with the
+                 * artwork's own texture size, which is measured per quad rather than inferred from
+                 * position: the sheet is 512x512 and the squiggle anchor is 8x8. */
                 if (InterlockedIncrement(&bridge_ui_outside) <= 8)
-                    Log("UI uniform scale: skipped startup band quad at %.3f %.3f..%.3f %.3f "
-                        "(band starts %.3f, backbuffer %lu)",
-                        minX, minY, maxX, maxY,
-                        (float)bridge_ui_height * 0.80f, (unsigned long)bridge_ui_height);
+                    Log("UI uniform scale: skipped 512x512 startup artwork at %.3f %.3f..%.3f %.3f",
+                        minX, minY, maxX, maxY);
             }
         }
     }
