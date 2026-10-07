@@ -5,6 +5,7 @@
 #include <float.h>
 #include <stdint.h>
 #include <string.h>
+#include <math.h>
 
 static BOOL BridgeCropFiniteFloat(float value) {
     return value == value && value <= FLT_MAX && value >= -FLT_MAX;

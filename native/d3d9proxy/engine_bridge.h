@@ -177,6 +177,9 @@ done:
 }
 
 #include "camera_aspect.h"
+#ifdef GIZMO_DRAW_TRACE
+#include "draw_trace.h"
+#endif
 #ifdef GIZMO_RENDER_TRACE
 #include "render_trace.h"
 #include "command_trace.h"
@@ -336,6 +339,13 @@ static BOOL ApplyEngineDisplay(HWND window, IDirect3DDevice9 *device,
         } else Log("engine bridge: keyboard hook release failed error=%lu", (unsigned long)GetLastError());
     }
     BridgeInstallCameraAspect(actual);
+#ifdef GIZMO_DRAW_TRACE
+    /* Placed at the device itself rather than at any engine boundary. Seven builds of
+     * narrower scopes - a named class, the two UI callsites, the command dispatch table -
+     * each saw only book text, because each boundary is chosen by whoever issues the draw.
+     * This one cannot be evaded by being issued from an unanticipated path. */
+    BridgeInstallDrawTrace(device);
+#endif
 #ifdef GIZMO_RENDER_TRACE
     BridgeInstallRenderTrace();
     BridgeInstallCommandTrace();

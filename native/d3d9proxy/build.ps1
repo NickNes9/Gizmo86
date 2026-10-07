@@ -21,6 +21,10 @@ param(
     [switch]$UiTrace,
     [switch]$RenderTrace,
     [switch]$StartupTrace,
+    #   -DrawTrace         every non-indexed draw on the D3D9 device, whatever issued it.
+    #                      The broadest scope: it cannot be evaded by a draw issued from an
+    #                      engine path none of the narrower scopes cover.
+    [switch]$DrawTrace,
     # Output name for a traced build, so a diagnostic DLL can never be mistaken for
     # the shipping one sitting next to it.
     [string]$OutputName = 'd3d9.dll'
@@ -68,6 +72,7 @@ $defines = @()
 if ($UiTrace)     { $defines += '-DGIZMO_UI_TRACE' }
 if ($RenderTrace) { $defines += '-DGIZMO_RENDER_TRACE' }
 if ($StartupTrace){ $defines += '-DGIZMO_STARTUP_TRACE' }
+if ($DrawTrace)   { $defines += '-DGIZMO_DRAW_TRACE' }
 if ($defines.Count) {
     Write-Host ("traces: {0}" -f (($defines | ForEach-Object { $_.TrimStart('-D') }) -join ' '))
 } else {

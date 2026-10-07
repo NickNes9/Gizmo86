@@ -122,7 +122,10 @@ if ($Restore) {
 # -RenderTrace as well: command_trace.h lives behind that flag, and it is the only scope
 # that can see a draw issued by a class whose own render method logs nothing. Without it the
 # menu selection squiggle, the Press Esc page and the intro image are all invisible.
-& $buildScript -StartupTrace -UiTrace -RenderTrace -OutputName 'd3d9-startup-trace.dll' | Out-Null
+# -DrawTrace as well: it sits on the D3D9 device rather than at any engine boundary, so it
+# sees a draw whatever issued it. The narrower scopes all missed the squiggle, the Press Esc
+# page and the intro image, because each of those boundaries is chosen by whoever draws.
+& $buildScript -StartupTrace -UiTrace -RenderTrace -DrawTrace -OutputName 'd3d9-startup-trace.dll' | Out-Null
 if (-not (Test-Path -LiteralPath $helperSrc)) { throw "The build did not produce $helperSrc" }
 
 if (-not (Test-Path -LiteralPath $evidence)) {
