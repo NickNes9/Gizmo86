@@ -14,7 +14,8 @@ public sealed class OwnedDisplayPreparation
     private readonly string _journalDirectory;
 
     private OwnedDisplayPreparation(string gameDirectory, string source, DisplayModeChoice mode,
-        VideoScalingMode videoMode, string recoveryRoot, PresentationMode presentation)
+        VideoScalingMode videoMode, string recoveryRoot, PresentationMode presentation,
+        float fovScale)
     {
         EnsureOrdinaryPath(gameDirectory);
         EnsureOrdinaryPath(Path.Combine(gameDirectory, GameInstallLocation.ExecutableName));
@@ -53,7 +54,7 @@ public sealed class OwnedDisplayPreparation
                 throw new IOException("An unrecognized display helper or settings file is present. Gizmo will not overwrite it.");
         }
 
-        byte[] configBytes = Encoding.UTF8.GetBytes(DisplayShim.RenderConfig(mode, videoMode, presentation));
+        byte[] configBytes = Encoding.UTF8.GetBytes(DisplayShim.RenderConfig(mode, videoMode, presentation, fovScale));
         byte[] ownershipBytes = JsonSerializer.SerializeToUtf8Bytes(
             new Ownership(gameDirectory, Hash(sourceBytes), Hash(configBytes)));
         _files.Add(new(targetShim, previousShim, sourceBytes));
@@ -69,8 +70,8 @@ public sealed class OwnedDisplayPreparation
 
     public static OwnedDisplayPreparation Prepare(string gameDirectory, string source,
         DisplayModeChoice mode, VideoScalingMode videoMode, string recoveryRoot,
-        PresentationMode presentation = PresentationMode.Windowed) =>
-        new(gameDirectory, source, mode, videoMode, recoveryRoot, presentation);
+        PresentationMode presentation = PresentationMode.Windowed, float fovScale = 1.0f) =>
+        new(gameDirectory, source, mode, videoMode, recoveryRoot, presentation, fovScale);
 
     public string RecoveryDirectory => _journalDirectory;
 

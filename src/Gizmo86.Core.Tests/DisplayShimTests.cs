@@ -121,6 +121,42 @@ public sealed class DisplayShimTests : IDisposable
         Assert.Contains("log=1", config, StringComparison.Ordinal);
     }
 
+
+    [Fact]
+    public void TheFovScaleRoundTripsThroughTheConfigTheShimReads()
+    {
+        // The helper parses fov_scale with its own 0.5..2.0 guard, so an out-of-range value
+        // here would be silently dropped at run time and the page would claim a change it
+        // never made.
+        string config = DisplayShim.RenderConfig(DisplayModes.All[0], VideoScalingMode.Fit,
+            PresentationMode.Windowed, 1.2f);
+
+        Assert.Contains("fov_scale=1.2", config, StringComparison.Ordinal);
+
+        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+        // The default carries no explicit multiplier's worth of meaning: 1.0 keeps the game's
+        // own field of view, so a fresh install reads back as 1.
+        Assert.Equal(1.0f, DisplayShim.ReadFovScale(GameDirectory), 3);
+    }
+
+    [Theory]
+    [InlineData(0.4f)]
+    [InlineData(2.5f)]
+    [InlineData(float.NaN)]
+    public void AnUnusableFovScaleReadsBackAsTheGamesOwn(float value)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "gizmo86-fov-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            File.WriteAllText(DisplayShim.ConfigPath(directory), $"windowed=1\nfov_scale={value}\n");
+            Assert.Equal(1.0f, DisplayShim.ReadFovScale(directory), 3);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
     [Fact]
     public void NativeIsWrittenAsZeroSoTheShimResolvesItAtRunTime()
     {

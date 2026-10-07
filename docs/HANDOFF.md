@@ -1,4 +1,6 @@
 > **FBX export work (2026-10-07):** the writer names the imported object after the game asset, applies a 10x import scale and an optional Blender Z-up axis mapping (game +Y becomes +Z), all exposed in Export As and on the CLI (`--fbx-scale`, `--fbx-axis`). Compatibility evidence, including the UV scalar-count rule Blender's threaded parser enforces, is in [FBX-ASCII-COMPATIBILITY.md](FBX-ASCII-COMPATIBILITY.md). The FlareGun texture question is measured in [MODEL-TEXTURE-LINKS.md](MODEL-TEXTURE-LINKS.md): the game's own material link points the flare guns at the Pilot's `pilot_legs` material, and preview and export both use it.
+> **R02B shipped (2026-10-07):** the measured view multiplier (`fov_scale`, 0.5-2.0, 1 keeps the game's own FOV; 1.2 turns 50 degrees into 58.46) is now an exposed Display control with a reset, carried through the pending draft, the Apply transaction and the helper config, and read back from it. U04 trace results are in [RUNTIME-U04-BINDINGS.md](RUNTIME-U04-BINDINGS.md): the value names are formatted `k%i_%i`/`gp%i_%i` and slot index i *is* `k0_i`; the action per slot still needs one human read of the launcher's Player Controls page.
+
 
 # Gizmo 86 â€” state of research and build
 

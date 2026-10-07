@@ -203,6 +203,8 @@ public partial class MainWindow : Window
         _catalog.RefreshSearchForCurrentScope();
     }
 
+    private void OnResetFovClick(object? sender, RoutedEventArgs e) => _gameSettings.FovScale = 1.0f;
+
     private async Task ChooseDataFolderAsync()
     {
         var topLevel = TopLevel.GetTopLevel(this);

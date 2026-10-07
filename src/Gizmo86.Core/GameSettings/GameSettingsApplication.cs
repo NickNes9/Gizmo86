@@ -2,7 +2,8 @@ namespace Gizmo86.Core.GameSettings;
 
 public sealed record GameSettingsDraft(GameGraphicsOptions Graphics, int Distance,
     DisplayModeChoice Resolution, VideoScalingMode VideoScaling,
-    PresentationMode Presentation = PresentationMode.Windowed);
+    PresentationMode Presentation = PresentationMode.Windowed,
+    float FovScale = 1.0f);
 
 /// <summary>One explicit Apply with rollback scoped to the state captured for that Apply.</summary>
 public static class GameSettingsApplication
@@ -28,7 +29,7 @@ public static class GameSettingsApplication
         {
             capture = writer.Capture();
             files = OwnedDisplayPreparation.Prepare(gameDirectory, shimSource, draft.Resolution,
-                draft.VideoScaling, recoveryRoot, draft.Presentation);
+                draft.VideoScaling, recoveryRoot, draft.Presentation, draft.FovScale);
             files.RecordRegistryCapture(capture);
             files.Commit();
             registryAttempted = true;

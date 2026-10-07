@@ -38,6 +38,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private DisplayModeOption? _selectedMode;
     private VideoScalingMode _selectedVideoScalingMode = VideoScalingMode.Fit;
     private PresentationMode _selectedPresentation = PresentationMode.Windowed;
+    private float _fovScale = 1.0f;
     private int _customWidth = 1280, _customHeight = 720, _distanceValue = 50;
     private bool _distanceClippingEnabled;
     private string _notice = "", _settingsStatus = "", _shimStatus = "", _memoryStatus = "";
@@ -112,6 +113,27 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         get => _selectedPresentation;
         set { if (Set(ref _selectedPresentation, value)) { OnPropertyChanged(nameof(IsWindowedPresentation)); OnPropertyChanged(nameof(IsBorderlessFullscreen)); DraftChanged(); } }
     }
+    /// <summary>
+    /// The optional view multiplier, matching what the display helper reads. One keeps the
+    /// game's own field of view; the measured example is 1.2 turning 50 degrees into 58.46.
+    /// </summary>
+    public float FovScale
+    {
+        get => _fovScale;
+        set
+        {
+            float clamped = Math.Clamp(value, DisplayShim.MinimumFovScale, DisplayShim.MaximumFovScale);
+            if (Math.Abs(_fovScale - clamped) < 0.001f) return;
+            _fovScale = clamped;
+            OnPropertyChanged(nameof(FovNote));
+            DraftChanged();
+        }
+    }
+
+    public string FovNote => _fovScale <= 1.001f
+        ? "The game's own field of view."
+        : $"Wider view: {_fovScale:0.00}x the game's field of view (1.2 turns 50 degrees into 58.46).";
+
     public bool IsWindowedPresentation
     {
         get => _selectedPresentation == PresentationMode.Windowed;
@@ -234,6 +256,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 ? DisplayShim.ReadVideoScalingMode(location.GameDirectory) : VideoScalingMode.Fit;
             _selectedPresentation = status.IsInstalled && location is not null
                 ? DisplayShim.ReadPresentationMode(location.GameDirectory) : PresentationMode.Windowed;
+            _fovScale = status.IsInstalled && location is not null
+                ? DisplayShim.ReadFovScale(location.GameDirectory) : 1.0f;
             _appliedDraft = _helperTrusted && snapshot is not null ? GetDraft() : null;
             _appliedDirectory = _appliedDraft is null ? null : location?.GameDirectory;
             RefreshMemory(); RebuildModeNotes(); _loaded = true; OnPropertyChanged("");
@@ -247,7 +271,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     {
         if (SelectedMode is null) return null;
         DisplayModeChoice mode = IsCustomResolution ? new($"{CustomWidth} x {CustomHeight}", CustomWidth, CustomHeight, "custom", false) : SelectedMode.Mode;
-        return new(ReadRows(), DistanceValue, mode, SelectedVideoScalingMode, SelectedPresentation);
+        return new(ReadRows(), DistanceValue, mode, SelectedVideoScalingMode, SelectedPresentation, FovScale);
     }
     private GameGraphicsOptions ReadRows() => new(Flag("full screen anti-aliasing"), Flag("Detailed Shadows"), Flag("Enable hi-res water"),
         Flag("Enable fog"), Flag("Particles"), Flag("High quality models"), DistanceClippingEnabled);

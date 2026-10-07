@@ -161,14 +161,19 @@ public static class DisplayShim
         RenderConfig(mode, VideoScalingMode.Fit);
 
     public static string RenderConfig(DisplayModeChoice mode, VideoScalingMode videoScalingMode) =>
-        RenderConfig(mode, videoScalingMode, PresentationMode.Windowed);
+        RenderConfig(mode, videoScalingMode, PresentationMode.Windowed, 1.0f);
+
+    // The optional view multiplier the display helper understands. 1.0 keeps the game's own
+    // field of view; the range mirrors the helper's own 0.5..2.0 guard. Measured: 1.2 turns the
+    // engine's 50 degrees into 58.46 (docs/RUNTIME-ASPECT-FOV.md).
+    public const float MinimumFovScale = 0.5f, MaximumFovScale = 2.0f;
 
     // Windowed mode keeps the accepted bordered window at the chosen size. Borderless
     // fullscreen reuses the same accepted windowed renderer (D3D9 windowed device), but
     // the window covers the monitor with no chrome and the backbuffer follows the
     // monitor, so 0/0 asks the shim to resolve them to its current mode.
     public static string RenderConfig(DisplayModeChoice mode, VideoScalingMode videoScalingMode,
-        PresentationMode presentationMode) =>
+        PresentationMode presentationMode, float fovScale = 1.0f) =>
         $"""
         # Written by Gizmo 86. Read by gizmo86-d3d9-shim.dll when the game starts.
         # Delete this file, or use the app, to go back to the game's own behaviour.
@@ -179,11 +184,30 @@ public static class DisplayShim
         log=1
         engine_display=1
         camera_aspect=1
+        fov_scale={fovScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}
         ui_scale=1
         video_scaling={videoScalingMode.ToString().ToLowerInvariant()}
 
         """;
 
+
+    /// <summary>The view multiplier the helper was last given, or 1.0 when it has none.</summary>
+    public static float ReadFovScale(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return 1.0f;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length != 2) continue;
+            if (pair[0].Equals("fov_scale", StringComparison.OrdinalIgnoreCase) &&
+                float.TryParse(pair[1], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out float scale) &&
+                scale >= MinimumFovScale && scale <= MaximumFovScale)
+                return scale;
+        }
+        return 1.0f;
+    }
     public static PresentationMode ReadPresentationMode(string gameDirectory)
     {
         string path = ConfigPath(gameDirectory);
