@@ -49,13 +49,35 @@ typedef void (__thiscall *BridgeCommandFn)(void *, const BYTE *);
  * is the 0x29 image route, all of them are hooked and each logs the opcode byte the command
  * actually carries, so the table identifies itself: byte 0 of every command is its opcode.
  */
+/* Entries 11-16 in the table, but only 11, 12 and 16 are hooked here.
+ *
+ * Entries 13, 14 and 15 belong to render_trace.h, which is installed first and replaces
+ * those three cells with its own forwarders. A run showed the collision plainly:
+ *
+ *   render trace: engine matrix commands 13/14/15 installed
+ *   command trace: entry 13 cell 0x8FFFB4 holds 61DA64E0 (expected 0069B5B0)  MISMATCH
+ *
+ * so the command trace read its own siblings, refused to hook, and traced nothing. Two
+ * traces must not fight over the same cell; the three unclaimed entries are taken instead
+ * and the matrix three are reported as owned rather than as a mismatch, so the log says
+ * which is which.
+ *
+ * Entries 11, 12 and 16 are the useful ones for this problem anyway: the menu selection
+ * squiggle, the Press Esc page and the intro image are draws, not matrix state, and these
+ * are the only non-matrix handlers in the block that nothing else claims. */
 #define BRIDGE_CMD_TABLE 0x8fff80u
 #define BRIDGE_CMD_FIRST 11
 #define BRIDGE_CMD_LAST 16
+#define BRIDGE_CMD_SLOTS 3
+
+/* Index into the hooked-entry arrays, by table entry. Non-contiguous, and the point of
+ * the whole exercise: entries 13-15 are skipped without shifting the others. */
+static const unsigned char BridgeCmdEntries[BRIDGE_CMD_SLOTS] = { 11, 12, 16 };
+static const uintptr_t BridgeCmdExpected[BRIDGE_CMD_SLOTS] = { 0x69b250, 0x69b290, 0x69b7e0 };
 
 typedef void (__thiscall *BridgeGenericCommandFn)(void *, const BYTE *);
-static BridgeGenericCommandFn bridge_command_slots[BRIDGE_CMD_LAST - BRIDGE_CMD_FIRST + 1];
-static volatile LONG bridge_command_slot_samples[BRIDGE_CMD_LAST - BRIDGE_CMD_FIRST + 1];
+static BridgeGenericCommandFn bridge_command_slots[BRIDGE_CMD_SLOTS];
+static volatile LONG bridge_command_slot_samples[BRIDGE_CMD_SLOTS];
 
 static void BridgeCommandDumpWords(const char *label, LONG sample, const BYTE *command,
                                    const char *note) {
@@ -72,66 +94,68 @@ static void BridgeCommandDumpWords(const char *label, LONG sample, const BYTE *c
 
 /* One forwarder per entry, so each keeps its own sample counter and is identified by the
  * index it was hooked at rather than by a name this file would have to invent. */
-#define BRIDGE_CMD_FORWARDER(n) \
-    static void __fastcall BridgeTraceCommand##n(void *renderer, void *unused, const BYTE *command) { \
+#define BRIDGE_CMD_FORWARDER(slot, entry) \
+    static void __fastcall BridgeTraceCommand##entry(void *renderer, void *unused, const BYTE *command) { \
         (void)unused; \
-        LONG sample = InterlockedIncrement(&bridge_command_slot_samples[n - BRIDGE_CMD_FIRST]); \
+        LONG sample = InterlockedIncrement(&bridge_command_slot_samples[slot]); \
         if (sample <= 64) { \
             char label[32]; \
-            _snprintf_s(label, sizeof(label), _TRUNCATE, "entry %d", n); \
+            _snprintf_s(label, sizeof(label), _TRUNCATE, "entry %d", entry); \
             BridgeCommandDumpWords(label, sample, command, "opcode is byte 0; payload raw words"); \
         } \
-        bridge_command_slots[n - BRIDGE_CMD_FIRST](renderer, command); \
+        bridge_command_slots[slot](renderer, command); \
     }
 
-BRIDGE_CMD_FORWARDER(11)
-BRIDGE_CMD_FORWARDER(12)
-BRIDGE_CMD_FORWARDER(13)
-BRIDGE_CMD_FORWARDER(14)
-BRIDGE_CMD_FORWARDER(15)
-BRIDGE_CMD_FORWARDER(16)
+BRIDGE_CMD_FORWARDER(0, 11)
+BRIDGE_CMD_FORWARDER(1, 12)
+BRIDGE_CMD_FORWARDER(2, 16)
 
-static void *const BridgeForwarders[BRIDGE_CMD_LAST - BRIDGE_CMD_FIRST + 1] = {
-    (void *)BridgeTraceCommand11, (void *)BridgeTraceCommand12, (void *)BridgeTraceCommand13,
-    (void *)BridgeTraceCommand14, (void *)BridgeTraceCommand15, (void *)BridgeTraceCommand16 };
+static void *const BridgeForwarders[BRIDGE_CMD_SLOTS] = {
+    (void *)BridgeTraceCommand11, (void *)BridgeTraceCommand12, (void *)BridgeTraceCommand16 };
 
 static void BridgeInstallCommandTrace(void) {
-    static const uintptr_t expected[BRIDGE_CMD_LAST - BRIDGE_CMD_FIRST + 1] = {
-        0x69b250, 0x69b290, 0x69b5b0, 0x69b600, 0x69b650, 0x69b7e0 };
-
-    /* Report every cell's actual contents before touching any of them. A table read is the
-     * cheapest possible way to find out that an address is wrong, and this diagnostic has
-     * already failed once by skipping that step. */
+    /* Report every cell before touching any, so a collision is visible in the log rather
+     * than silently producing a trace of the wrong handler. Entries 13-15 are expected to
+     * hold render_trace's forwarders by now: it is installed first and owns them. */
     for (unsigned n = BRIDGE_CMD_FIRST; n <= BRIDGE_CMD_LAST; ++n) {
         void **cell = (void **)(uintptr_t)(BRIDGE_CMD_TABLE + n * 4);
         if (!BridgeRange(cell, sizeof(*cell), FALSE)) {
             Log("command trace: entry %u cell %p unreadable", n, cell);
             return;
         }
-        Log("command trace: entry %u cell %p holds %p (expected %p)%s",
-            n, cell, *cell, (void *)expected[n - BRIDGE_CMD_FIRST],
-            *cell == (void *)expected[n - BRIDGE_CMD_FIRST] ? "" : "  MISMATCH");
+        unsigned slot = BRIDGE_CMD_SLOTS;
+        for (unsigned s = 0; s < BRIDGE_CMD_SLOTS; ++s)
+            if (BridgeCmdEntries[s] == n) { slot = s; break; }
+        if (slot < BRIDGE_CMD_SLOTS)
+            Log("command trace: entry %u cell %p holds %p (claimed here, expected %p)%s",
+                n, cell, *cell, (void *)BridgeCmdExpected[slot],
+                *cell == (void *)BridgeCmdExpected[slot] ? "" : "  MISMATCH");
+        else
+            Log("command trace: entry %u cell %p holds %p (render_trace owns this entry)",
+                n, cell, *cell);
     }
 
-    DWORD protection, unused;
-    for (unsigned n = BRIDGE_CMD_FIRST; n <= BRIDGE_CMD_LAST; ++n) {
+    for (unsigned s = 0; s < BRIDGE_CMD_SLOTS; ++s) {
+        unsigned n = BridgeCmdEntries[s];
         void **cell = (void **)(uintptr_t)(BRIDGE_CMD_TABLE + n * 4);
-        if (*cell != (void *)expected[n - BRIDGE_CMD_FIRST]) {
-            Log("command trace: entry %u is not the measured handler; entries %u-%u not hooked",
-                n, BRIDGE_CMD_FIRST, BRIDGE_CMD_LAST);
+        if (*cell != (void *)BridgeCmdExpected[s]) {
+            Log("command trace: entry %u is not the measured handler; nothing hooked", n);
             return;
         }
     }
-    for (unsigned n = BRIDGE_CMD_FIRST; n <= BRIDGE_CMD_LAST; ++n) {
+
+    DWORD protection, unused;
+    for (unsigned s = 0; s < BRIDGE_CMD_SLOTS; ++s) {
+        unsigned n = BridgeCmdEntries[s];
         void **cell = (void **)(uintptr_t)(BRIDGE_CMD_TABLE + n * 4);
         if (!VirtualProtect(cell, sizeof(*cell), PAGE_READWRITE, &protection)) {
             Log("command trace: entry %u could not be made writable; aborting", n);
             return;
         }
-        bridge_command_slots[n - BRIDGE_CMD_FIRST] = (BridgeGenericCommandFn)*cell;
-        InterlockedExchangePointer(cell, (void *)BridgeForwarders[n - BRIDGE_CMD_FIRST]);
+        bridge_command_slots[s] = (BridgeGenericCommandFn)*cell;
+        InterlockedExchangePointer(cell, (void *)BridgeForwarders[s]);
         VirtualProtect(cell, sizeof(*cell), protection, &unused);
     }
-    Log("command trace: installed at 0x8fff80 entries %d-%d, 64 samples each, opcode logged per command",
-        BRIDGE_CMD_FIRST, BRIDGE_CMD_LAST);
+    Log("command trace: installed at 0x8fff80 entries 11, 12 and 16; entries 13-15 left to "
+        "render_trace. 64 samples each, opcode logged per command");
 }
