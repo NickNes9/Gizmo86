@@ -18,12 +18,15 @@ public sealed record GameResolution(string Name, int Width, int Height)
 /// </summary>
 /// <param name="Slot">The index in the registry name.</param>
 /// <param name="Label">
-/// The action's name in the game's own Configuration Utility, when it is known. The
-/// launcher is the only writer of these values and owns this mapping; where the label is
-/// unknown the entry still appears, with <c>null</c>.
+/// The action's name in the game's own Configuration Utility, or <c>null</c> for one of the
+/// two slots the dialog does not label. Proved by reading the key shown beside each row and
+/// matching it against the live registry; see <see cref="GameInputBindings"/>.
 /// </param>
 public sealed record GameControlBinding(int Slot, string? Label, string RegistryName)
 {
+    /// <summary>False for a slot the launcher writes but does not put a row on the page.</summary>
+    public bool IsLabelled => Label is not null;
+
     public override string ToString() => Label is null ? RegistryName : $"{Label} ({RegistryName})";
 }
 
@@ -168,19 +171,19 @@ public static class GameSettingsVocabulary
     public const int GraphicsOptionCount = 7;
 
     /// <summary>
-    /// The registry names of the control-binding slots: twenty keyboard values
-    /// <c>k0_0..k0_19</c> and twenty gamepad values <c>gp0_0..gp0_19</c>.
+    /// The control-binding slots: twenty keyboard values <c>k0_0..k0_19</c> and twenty
+    /// gamepad values <c>gp0_0..gp0_19</c>, each labelled with the action it carries.
     ///
-    /// The Configuration Utility is the only writer of these - the engine imports no
-    /// write API at all (docs/GAME-RUNTIME.md) - and its <c>Player Controls</c> page
-    /// labels them <c>KB10</c>, <c>KB12</c>, <c>GP12</c> and so on, with the instruction
-    /// "Click one of the edit fields and press any key on your keyboard to assign it to
-    /// this action."
+    /// The Configuration Utility is the only writer of these - the engine imports no write API
+    /// at all (docs/GAME-RUNTIME.md) - and it builds the names at run time with the format
+    /// strings <c>k%i_%i</c> and <c>gp%i_%i</c> (VAs 0x424b10 and 0x424b08), writing them
+    /// from two 20-iteration loops at 0x4043ab and 0x4043f5. So the second number in the name
+    /// is the slot, and the action labels come from GameInputBindings rather than from the name.
     /// </summary>
     public static IReadOnlyList<GameControlBinding> ControlBindings(bool gamepad) =>
         Enumerable.Range(0, BindingSlotCount).Select(i => new GameControlBinding(
             i,
-            Label: null,
+            Label: GameInputBindings.ActionLabels[i],
             RegistryName: $"{(gamepad ? "gp" : "k")}0_{i}")).ToList();
 
     /// <summary>Slots per device family, as shipped.</summary>

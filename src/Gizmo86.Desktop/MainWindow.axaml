@@ -406,7 +406,7 @@
             <StackPanel>
               <TextBlock Text="Keyboard and gamepad controls" FontWeight="SemiBold" Margin="0,0,0,6" />
               <TextBlock Foreground="Gray" Margin="0,0,0,8" TextWrapping="Wrap"
-                         Text="The game keeps twenty key and twenty gamepad bindings under these names. The game's own configuration utility is the only thing that writes them, and it labels them with actions. Which action each slot holds has not been decoded yet, so these are shown as the game's raw values rather than as guesses." />
+                         Text="The game keeps twenty key and twenty gamepad bindings under these names. The game's own configuration utility is the only thing that writes them. Which action each slot holds has now been established by reading the key shown beside each row in the utility and matching it against the registry, so these are listed with their actions. They are read-only here: changing a binding through this app has not been proven to be picked up by the game." />
               <TextBlock Text="{Binding BindingsText}" Foreground="Gray" TextWrapping="Wrap" Margin="0,0,0,4" />
               <TextBlock Text="{Binding BindingValues}" Foreground="DimGray"
                          FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />

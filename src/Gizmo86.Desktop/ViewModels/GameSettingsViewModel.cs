@@ -190,6 +190,27 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private bool DraftIsValid => SelectedMode is not null && DistanceValue is >= 1 and <= 100 &&
         (!IsCustomResolution || (CustomWidth is >= 320 and <= 16384 && CustomHeight is >= 240 and <= 16384));
 
+    /// <summary>
+    /// The keyboard page as the game currently holds it: one line per labelled slot, giving the
+    /// action, the key the launcher shows for it and the registry name it lives in. The two
+    /// unlabelled slots are kept in the list rather than filtered out, because the launcher
+    /// still writes them and an empty slot is not the same thing as a slot that does not exist.
+    /// </summary>
+    private string DescribeBindings(GameSettingsSnapshot snapshot)
+    {
+        IReadOnlyList<GameControlBinding> slots = GameSettingsVocabulary.ControlBindings(gamepad: false);
+        var lines = new List<string>(slots.Count);
+        for (int i = 0; i < slots.Count && i < snapshot.KeyboardBindings.Count; i++)
+            lines.Add(GameInputBindings.Describe(slots[i], snapshot.KeyboardBindings[i], gamepad: false));
+
+        int gamepadCount = snapshot.GamepadBindings.Count;
+        lines.Add(string.Empty);
+        lines.Add(gamepadCount == 0
+            ? "gamepad: no gamepad bindings found."
+            : $"gamepad: the same {gamepadCount} rows in the same order; no gamepad was attached to read them back.");
+        return string.Join(Environment.NewLine, lines);
+    }
+
     public void SetDisplaySize(int width, int height)
     {
         if (_displayWidth == width && _displayHeight == height) return;
@@ -238,9 +259,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 _distanceClippingEnabled = snapshot.Graphics.EnableDistanceClipping;
                 _distanceValue = snapshot.Distance;
                 ResolutionText = snapshot.Resolution.ToString();
-                BindingsText = $"{snapshot.KeyboardBindings.Count} keyboard and {snapshot.GamepadBindings.Count} gamepad bindings; action mappings are not established.";
-                BindingValues = "keyboard " + string.Join(", ", snapshot.KeyboardBindings.Select((v, i) => $"{i}:{v}")) +
-                    " | gamepad " + string.Join(", ", snapshot.GamepadBindings.Select((v, i) => $"{i}:{v}"));
+                BindingsText = DescribeBindings(snapshot);
+                BindingValues = "";
                 UndecodedText = snapshot.HasUndecodedOptionBits ? $"Unidentified graphics bits: 0x{snapshot.UndecodedOptionBits:X}" : "";
             }
             DisplayModeChoice? actual = status.IsInstalled && location is not null ? DisplayShim.ReadMode(location.GameDirectory) : null;

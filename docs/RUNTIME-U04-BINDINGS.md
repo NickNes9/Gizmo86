@@ -67,7 +67,94 @@ the save produced no diff. The probes are kept
 snapshot-and-restore of the whole `Settings` key in both; every run ended by rewriting the
 pre-run values.
 
+## The complete table — settled 2026-10-07
+
+The last seven readings closed it: **crouch = C, strike = Left Ctrl, run = Z, look = V,
+sneak = X, look left = E, look right = Q.** Each one matches a distinct slot in the live
+registry, and the values they match are the ones already shown in the table above. So the
+slot order is the page's row order, with no gaps and no unused slot in the middle of the
+actions.
+
+| Slot | Action | Live key | Value |
+| --- | --- | --- | --- |
+| `k0_0` | up | Up | 200 |
+| `k0_1` | down | Down | 208 |
+| `k0_2` | turn left | Left | 203 |
+| `k0_3` | turn right | Right | 205 |
+| `k0_4` | item up | W | 17 |
+| `k0_5` | item down | S | 31 |
+| `k0_6` | item left | A | 30 |
+| `k0_7` | item right | D | 32 |
+| `k0_8` | jump | Space | 57 |
+| `k0_9` | crouch | C | 46 |
+| `k0_10` | strike | Left Ctrl | 29 |
+| `k0_11` | run | Z | 44 |
+| `k0_12` | look | V | 47 |
+| `k0_13` | sneak | X | 45 |
+| `k0_14` | look left | E | 18 |
+| `k0_15` | look right | Q | 16 |
+| `k0_16` | pause | Escape | 1 |
+| `k0_17` | *unlabelled* | unbound | -1 |
+| `k0_18` | toggle item | Numpad 8 | 72 |
+| `k0_19` | *unlabelled* | not assigned | 0 |
+
+Eighteen actions over twenty slots. The two spare rows are `k0_17` (holds `0xFFFFFFFF`, the
+launcher's unbound marker) and `k0_19` (holds 0). Neither appears as a labelled row on the
+page, and both are kept in the app rather than filtered out: the launcher still writes them.
+
+### Why this was hard, and the mistake that nearly hid the answer
+
+The page draws each key itself, so `GetWindowText` returns nothing for every field and no
+automated probe could read a single row. Every mapping claim rested on the user reading keys
+off the screen by eye. That made the **registry values** the load-bearing evidence: each key
+names one value, and each value lives in one slot.
+
+**The live registry is not the defaults file.** An earlier pass matched the readings against
+`artifacts/verification/registry-baseline-20261007-124723/revert-result-full.txt`, which is
+the output of the launcher's own *Revert to Defaults* button. This install has been rebound
+since, and the two tables disagree exactly where it matters:
+
+| Slot | Defaults file | Live registry |
+| --- | --- | --- |
+| `k0_0..k0_3` | 17/31/30/32 (WASD) | 200/208/203/205 (arrows) |
+| `k0_4..k0_7` | 200/208/203/205 (arrows) | 17/31/30/32 (WASD) |
+| `k0_8` jump | 80 (Numpad 2) | 57 (Space) |
+| `k0_9` | 72 (Numpad 8) | 46 (C) |
+| `k0_17` | 57 (Space) | -1 (unbound) |
+| `k0_18` | 76 (Numpad 5) | 72 (Numpad 8) |
+
+Matching the wrong table puts **toggle item on slot 9 and jump on slot 17** — which is exactly
+the "off by one, and not believable" result recorded above, and the reason that pass stalled.
+Only the live table is what the dialog shows, so only the live table identifies a row. Both
+tables are now kept, separately labelled: `GameInputBindings.KeyboardDefaults` for what a fresh
+player starts from, and the live values above for what this install holds.
+
+### The gamepad table, and one thing that stays ambiguous
+
+The gamepad carries the same eighteen rows in the same order, on the second page of the same
+two-column layout. That is the launcher's own row layout rather than an inference from the
+values — but it has **not** been read back against a physical pad, because the device combo
+is empty on this machine. The button names come from the DirectInput enumeration, nothing more.
+
+One value stays deliberately unresolved: **gamepad 0**. Button 0 is the A button on a pad, so
+a 0 is either a real binding or the launcher's unassigned marker. This install holds 0 in
+`gp0_12`, `gp0_17` and `gp0_19`, and nothing measured so far distinguishes the two readings.
+`GameInputBindings.GamepadButtonName` returns `"0 (A button, or unassigned)"` rather than
+choosing. The keyboard table has no such ambiguity — no DirectInput scan code is 0, so there 0
+can only mean unassigned.
+
+### What this does and does not license
+
+`GameSettingsVocabulary.ControlBindings` now returns real labels, and the Controls page lists
+each action with the key the game currently holds. The bindings stay **read-only**. Writing
+`k0_i` is a one-line `SetValue` and would almost certainly work, but "would probably work" is
+the bar this project has set itself for every other setting, and it has not been met: nothing
+has yet shown that the game re-reads a binding written outside the launcher, or that the
+launcher will not clobber it on next save. That needs an in-game check before it is offered.
+
 ## The one remaining step, and it is a 30-second human one
+
+*(superseded — kept for the record; the table above is the answer)*
 
 Open `D:\Games\Pitfall - TLE\Start.exe` → **Player Controls** → player 1, and read off the key
 shown in each row. A single screenshot is enough. The default values are already known and

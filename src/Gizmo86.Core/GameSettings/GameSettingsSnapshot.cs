@@ -11,8 +11,13 @@ namespace Gizmo86.Core.GameSettings;
 /// <param name="Graphics">The three toggles this design has decoded.</param>
 /// <param name="UndecodedOptionBits">Bits of <paramref name="Options"/> with no decoded meaning.</param>
 /// <param name="Distance">The raw <c>distance</c> value, undecoded and presented as such.</param>
-/// <param name="KeyboardBindings">Raw <c>k0_0..k0_19</c> values. Meaning unknown.</param>
-/// <param name="GamepadBindings">Raw <c>gp0_0..gp0_19</c> values. Meaning unknown.</param>
+/// <param name="KeyboardBindings">
+/// Raw <c>k0_0..k0_19</c> values - DirectInput scan codes. Which action each slot carries is
+/// in <see cref="GameInputBindings"/>.
+/// </param>
+/// <param name="GamepadBindings">
+/// Raw <c>gp0_0..gp0_19</c> values - DirectInput button indices, on the same row layout.
+/// </param>
 public sealed record GameSettingsSnapshot(
     int ResolutionIndex,
     GameResolution Resolution,
