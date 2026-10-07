@@ -139,6 +139,9 @@ done:
 #include "ui_trace.h"
 #include "ui_graphics_trace.h"
 #endif
+#ifdef GIZMO_STARTUP_TRACE
+#include "startup_trace.h"
+#endif
 #include "viewport_aspect.h"
 #include "aspect_crop.h"
 #include "video_crop.h"
@@ -293,6 +296,9 @@ static BOOL ApplyEngineDisplay(HWND window, IDirect3DDevice9 *device,
 #ifdef GIZMO_UI_TRACE
     BridgeInstallUiTrace();
     BridgeInstallUiGraphicsTrace();
+#endif
+#ifdef GIZMO_STARTUP_TRACE
+    BridgeInstallStartupTrace();
 #endif
     BridgeInstallViewportAspect(actual);
     BridgeInstallUiScale(actual);

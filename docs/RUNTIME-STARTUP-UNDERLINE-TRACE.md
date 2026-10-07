@@ -1,0 +1,121 @@
+# Startup still image and menu underline trace (2026-10-07)
+
+Both R03 items are unresolved, and both are unresolved for the same reason: **no producer has
+been identified for either.** `native/d3d9proxy/startup_trace.h` is the bounded read-only
+diagnostic added to find them. It changes no geometry and replaces no native D3D vtable entry;
+it forwards to the original and logs.
+
+## What was ruled out before this, and why it matters
+
+The existing `ui_graphics_trace.h` scopes `EUIDDMenuIconItem` (vtable `0x89D8D8`) and
+`EUIDDShaderIcon` (vtable `0x89E3F0`). The pause capture recorded in
+[RUNTIME-HUD-TRACE.md](RUNTIME-HUD-TRACE.md) shows **zero entries for both**, and the
+`EUIInventoryMenu` Render hook also had zero entries. So those three classes are not the
+underline producer. Re-running the same scopes would only confirm that again, so this trace
+measures the boundaries those classes share instead.
+
+## New static findings, from `module.bin` (base `0x400000`)
+
+All read out of `artifacts/research/runtime-r00b-20261005/module.bin` this session.
+
+### The splash callbacks are in one table, and the string references are unique
+
+| String | VA | Referenced from | Inside |
+| --- | --- | --- | --- |
+| `Data/Splash.arc` | `0x8AD224` | `0x696F62` | callback `0x696F00` |
+| `FB_texture%d.bmp` | `0x8AD234` | `0x6973F6` | callback `0x6973E0` |
+| `SplashBig` | `0x87D208` | `0x4BA6E0` | — |
+
+Each string has exactly **one** reference in the module. That is worth recording: it means these
+are reached through a table rather than from a call site, which is why a plain xref sweep finds
+nothing and why the trace patches a table cell.
+
+Both splash callbacks sit in the same resource-method table:
+
+| Cell | Holds | Callback |
+| --- | --- | --- |
+| `0x8AD248`–`0x8AD278` | twelve pointers | — |
+| `0x8AD264` | `0x6973E0` | `FB_texture%d.bmp` loader |
+| `0x8AD26C` | `0x696F00` | `Splash.arc` loader |
+
+### The startup image is stretched per-axis, and this is the mechanism
+
+`EUIMenu` vtable `0x8A6398`, slot 13 (`+0x34`) is cell `0x8A63CC` → `0x63D3E0`. Confirmed:
+prologue `55 8b ec 83 ec 7c 89 4d a8`.
+
+At `0x63D3E0`:
+
+1. It early-outs when `[this+0xB4]` is null, so that field is the bound resource.
+2. It reads the screen descriptor global `0x920DF0`, taking `+0x0C` and `+0x10`.
+3. It reads the stored image dimensions at `[this+0xB8]` and `[this+0xBC]`.
+4. It **divides the two, independently per axis** — the x scale comes from
+   `descriptor->0x0C / imageWidth` and the y scale from `descriptor->0x10 / imageHeight`.
+
+That per-axis divide is the stretch. A square `Splash.arc` member loaded at 512×512 gets
+`screenWidth/512` on x and `screenHeight/512` on y; at 16:9 those differ by 1.78, so the image
+is drawn at the window's aspect instead of its own. This is the same shape of bug the video
+path already had, and it explains why a whole-frame *video* fit is accepted while the startup
+still image is not.
+
+`BridgeStartupMenuImage` logs both stored dimensions and both screen dimensions and prints the
+two resulting per-axis factors, so a run either confirms this division is what stretches the
+splash or shows it is not the path in use.
+
+### What is still not proven
+
+- **That `EUIMenu` renders the startup splash.** The splash archive callbacks and the menu image
+  producer are separate code paths. `Splash.arc` being 512×512 and `EUIMenu` dividing by the
+  stored dimensions are two facts that fit together; nothing yet shows the splash reaches this
+  producer. If the trace shows `EUIMenu` firing during startup, the fix is a per-axis
+  correction at this boundary. If it never fires, the splash arrives by another route and the
+  splash callbacks need the scope instead — which is why both are instrumented in one build.
+- **The underline producer.** Unidentified, and still unidentified after this trace's scopes.
+  The candidates from static reading are exhausted; the next step depends on whether
+  `EUIDDMenuIconItem` fires at all on a live main menu.
+- **`SplashBig`/`SplashMedium`/`SplashSmall`** are three separately-named splash variants
+  referenced once each. Which one a given run uses, and whether the choice is resolution-driven,
+  is unexamined.
+
+## The build
+
+```powershell
+.\native\d3d9proxy\build.ps1 -StartupTrace -UiTrace -OutputName d3d9-startup-trace.dll
+```
+
+`build.ps1` grew `-UiTrace`, `-RenderTrace` and `-StartupTrace` switches. Each adds one bounded,
+read-only scope; the shipping build is compiled with none of them and is now built with no
+`-D` flag at all. A traced build must be given a distinct `-OutputName`, so a diagnostic DLL
+cannot be mistaken for the shipping one beside it.
+
+Verified:
+
+| Build | Size | Traces |
+| --- | --- | --- |
+| `d3d9.dll` (shipping) | 103,936 | none |
+| `d3d9-startup-trace.dll` | 117,248 | `GIZMO_UI_TRACE`, `GIZMO_STARTUP_TRACE` |
+
+Both are i386 (`0x14C`) and export `Direct3DCreate9`/`Direct3DCreate9Ex` undecorated, checked
+by the existing post-build verification in `build.ps1`.
+
+## How to run it, and what it costs
+
+Install `d3d9-startup-trace.dll` into the **disposable** copy only, set the helper config the
+way the shipped one is set (`image_fit=1`, `ui_scale=1`, `windowed=1`, the accepted camera
+helpers), and launch through `Start.exe`. The log lands beside the DLL as
+`gizmo86-d3d9.log`.
+
+One run through the startup sequence answers both items:
+
+1. **Startup image** — if `startup EUIMenu sample` appears with `image_dims` and the per-axis
+   factors, the stretch mechanism is confirmed and the fix is bounded. If only
+   `startup splash load sample` appears, the image arrives via `Splash.arc` instead and needs a
+   different boundary.
+2. **Underline** — `startup EUIMenu sample` entries on the **main menu**, after startup,
+   identify which owner draws menu imagery. `EUIDDMenuIconItem` and `EUIDDShaderIcon` are
+   already scoped by `GIZMO_UI_TRACE`, so their silence again is a confirmed negative.
+
+The user has to reach the main menu and move the selection to the underlined item. That is the
+only step in this that cannot be automated: the fields draw themselves, so a synthetic keypress
+does not register, which is the same limitation that ended the U04 capture attempts.
+
+Until a run produces this log, both items stay open. Neither is reported as fixed.

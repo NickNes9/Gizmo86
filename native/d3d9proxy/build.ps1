@@ -11,7 +11,19 @@
 
 [CmdletBinding()]
 param(
-    [string]$OutputDir = (Join-Path $PSScriptRoot 'out')
+    [string]$OutputDir = (Join-Path $PSScriptRoot 'out'),
+    # Diagnostic builds. The shipped helper is built with none of these, so a trace
+    # cannot reach the published output by accident. Each one adds a bounded,
+    # read-only scope that forwards to the original.
+    #   -UiTrace          EUIMenu/EUIIcon/EUIDDMenuIconItem/EUIDDShaderIcon/HUD owners
+    #   -RenderTrace      engine matrix commands 13/14/15 and the viewport
+    #   -StartupTrace     the startup still image and menu underline producers
+    [switch]$UiTrace,
+    [switch]$RenderTrace,
+    [switch]$StartupTrace,
+    # Output name for a traced build, so a diagnostic DLL can never be mistaken for
+    # the shipping one sitting next to it.
+    [string]$OutputName = 'd3d9.dll'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,7 +62,20 @@ if (-not (Test-Path -LiteralPath $OutputDir)) { New-Item -ItemType Directory -Pa
 # -shared             : build a DLL.
 $common = @('--target=i686-w64-windows-gnu', '-DCINTERFACE', '-static', '-Wl,--kill-at')
 
-& $clang @common -shared -O2 -o (Join-Path $OutputDir 'd3d9.dll') (Join-Path $PSScriptRoot 'proxy.c') '-ladvapi32'
+# Trace flags are opt-in and additive, so a traced build differs from the shipping
+# one in exactly the scopes that were asked for and nothing else.
+$defines = @()
+if ($UiTrace)     { $defines += '-DGIZMO_UI_TRACE' }
+if ($RenderTrace) { $defines += '-DGIZMO_RENDER_TRACE' }
+if ($StartupTrace){ $defines += '-DGIZMO_STARTUP_TRACE' }
+if ($defines.Count) {
+    Write-Host ("traces: {0}" -f (($defines | ForEach-Object { $_.TrimStart('-D') }) -join ' '))
+} else {
+    Write-Host "traces: none (shipping build)"
+}
+
+$dllPath = Join-Path $OutputDir $OutputName
+& $clang @common @defines -shared -O2 -o $dllPath (Join-Path $PSScriptRoot 'proxy.c') '-ladvapi32'
 if ($LASTEXITCODE -ne 0) { throw "proxy build failed ($LASTEXITCODE)" }
 
 & $clang @common -O1 -o (Join-Path $OutputDir 'slotscan.exe') (Join-Path $PSScriptRoot 'slotscan.c')
@@ -60,7 +85,7 @@ if ($LASTEXITCODE -ne 0) { throw "slotscan build failed ($LASTEXITCODE)" }
 if ($LASTEXITCODE -ne 0) { throw "control build failed ($LASTEXITCODE)" }
 
 # Verify what we shipped rather than trusting the build succeeding.
-$dll = Join-Path $OutputDir 'd3d9.dll'
+$dll = $dllPath
 $bytes = [System.IO.File]::ReadAllBytes($dll)
 $pe = [BitConverter]::ToInt32($bytes, 0x3C)
 $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
