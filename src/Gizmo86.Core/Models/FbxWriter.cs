@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using Gizmo86.Core.Textures.Encoding;
 
@@ -113,16 +114,10 @@ public static class FbxWriter
             sb.AppendLine($"    Geometry: {geomId}, \"Geometry::{name}\", \"Mesh\" {{");
             sb.AppendLine("        GeometryVersion: 124");
             sb.Append("        Vertices: *").Append(part.Positions.Length * 3).AppendLine(" {");
-            sb.Append("            a: ");
-            AppendFloats(sb, part.Positions, v => new[] { v.X, v.Y, v.Z });
+            AppendArray(sb, "            ", Positions(part.Positions));
             sb.AppendLine("        }");
             sb.Append("        PolygonVertexIndex: *").Append(part.Triangles.Length).AppendLine(" {");
-            sb.Append("            a: ");
-            var sbIndices = new StringBuilder();
-            for (int t = 0; t < part.Triangles.Length; t += 3)
-                sbIndices.Append(part.Triangles[t]).Append(',').Append(part.Triangles[t + 1]).Append(',').Append(~part.Triangles[t + 2]).Append(',');
-            if (sbIndices.Length > 0) sbIndices.Length--;
-            sb.AppendLine(sbIndices.ToString());
+            AppendArray(sb, "            ", PolygonIndices(part.Triangles));
             sb.AppendLine("        }");
             sb.AppendLine("        LayerElementNormal: 0 {");
             sb.AppendLine("            Version: 102");
@@ -130,8 +125,7 @@ public static class FbxWriter
             sb.AppendLine("            MappingInformationType: \"ByPolygonVertex\"");
             sb.AppendLine("            ReferenceInformationType: \"Direct\"");
             sb.Append("            Normals: *").Append(normals.Length).AppendLine(" {");
-            sb.Append("                a: ");
-            AppendFloats(sb, normals);
+            AppendArray(sb, "                ", Normals(normals));
             sb.AppendLine("            }");
             sb.AppendLine("        }");
             sb.AppendLine("        LayerElementUV: 0 {");
@@ -139,17 +133,11 @@ public static class FbxWriter
             sb.AppendLine("            Name: \"UVMap\"");
             sb.AppendLine("            MappingInformationType: \"ByPolygonVertex\"");
             sb.AppendLine("            ReferenceInformationType: \"IndexToDirect\"");
-            sb.Append("            UV: *").Append(uvs.Length / 2).AppendLine(" {");
-            sb.Append("                a: ");
-            AppendFloats(sb, uvs);
+            sb.Append("            UV: *").Append(part.Uvs.Length).AppendLine(" {");
+            AppendArray(sb, "                ", Normals(uvs));
             sb.AppendLine("            }");
             sb.Append("            UVIndex: *").Append(part.Triangles.Length).AppendLine(" {");
-            sb.Append("                a: ");
-            var sbUvIdx = new StringBuilder();
-            for (int t = 0; t < part.Triangles.Length; t++)
-                sbUvIdx.Append(part.Triangles[t]).Append(',');
-            if (sbUvIdx.Length > 0) sbUvIdx.Length--;
-            sb.AppendLine(sbUvIdx.ToString());
+            AppendArray(sb, "                ", PolygonIndices(part.Triangles, uvIndex: true));
             sb.AppendLine("            }");
             sb.AppendLine("        }");
             sb.AppendLine("        LayerElementMaterial: 0 {");
@@ -264,24 +252,60 @@ public static class FbxWriter
         return new string(name.Select(c => bad.Contains(c) ? '_' : c).ToArray());
     }
 
-    private static void AppendFloats(StringBuilder sb, float[] values)
+    private static IEnumerable<string> Positions(Vector3[] positions)
     {
-        var ci = CultureInfo.InvariantCulture;
-        for (int i = 0; i < values.Length; i++)
-            sb.Append(values[i].ToString("G9", ci)).Append(',');
-        if (values.Length > 0) sb.Length--;
+        foreach (Vector3 p in positions)
+        {
+            yield return F(p.X);
+            yield return F(p.Y);
+            yield return F(p.Z);
+        }
     }
 
-    private static void AppendFloats<T>(StringBuilder sb, T[] items, Func<T, float[]> pick)
+    private static IEnumerable<string> Normals(float[] values)
     {
-        var ci = CultureInfo.InvariantCulture;
-        bool first = true;
-        foreach (var item in items)
-            foreach (var f in pick(item))
-            {
-                if (!first) sb.Append(',');
-                sb.Append(f.ToString("G9", ci));
-                first = false;
-            }
+        foreach (float value in values) yield return F(value);
+    }
+
+    // FBX encodes the last index of each polygon as its bitwise complement; UVIndex is the
+    // per-polygon-vertex list and carries plain indices.
+    private static IEnumerable<string> PolygonIndices(int[] triangles, bool uvIndex = false)
+    {
+        if (uvIndex)
+        {
+            foreach (int t in triangles) yield return t.ToString(CultureInfo.InvariantCulture);
+            yield break;
+        }
+        for (int t = 0; t < triangles.Length; t += 3)
+        {
+            yield return triangles[t].ToString(CultureInfo.InvariantCulture);
+            yield return triangles[t + 1].ToString(CultureInfo.InvariantCulture);
+            yield return (~triangles[t + 2]).ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
+    private static string F(float value) =>
+        // Round-trip exact, and never a locale comma: an exponent is fine, NaN is not allowed
+        // to reach a file, and -0 is legal but pointless.
+        value.ToString("R", CultureInfo.InvariantCulture);
+
+    // Wraps the array across lines. Blender's FBX ASCII tokenizer reads into a fixed token
+    // buffer, so a mesh whose vertices all sit on one line (a 1,125-value array is ~12 KB)
+    // fails with "Threaded ASCII parse error" while streaming parsers such as Assimp accept
+    // it. Twelve values per line keeps every token far below that buffer, and newlines are
+    // ordinary whitespace inside an ASCII array.
+    private static void AppendArray(StringBuilder sb, string indent, IEnumerable<string> values, int perLine = 12)
+    {
+        int written = 0;
+        foreach (string value in values)
+        {
+            if (written == 0) sb.Append(indent).Append("a: ");
+            else if (written % perLine == 0) sb.Append(',').Append('\n').Append(indent);
+            else sb.Append(',');
+            sb.Append(value);
+            written++;
+        }
+        if (written == 0) sb.Append(indent).Append("a: ");
+        sb.Append('\n');
     }
 }
