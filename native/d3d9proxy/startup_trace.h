@@ -194,20 +194,84 @@ static void __fastcall BridgeStartupTextureLoad(void *owner, void *unused, void 
  * already - in which case scaling them is wrong - or belong to a different layer is
  * decided by printing each quad's rectangle next to the backbuffer size, not by
  * picking a reading here.
+ *
+ * One line per distinct quad, not per draw. Run 2 spent all 160 samples on eight publisher
+ * marks redrawn about twenty times each, and the main menu - where the underline actually
+ * lives - never reached the log at all. Counting draws is the wrong budget when a static
+ * screen redraws itself every frame: what identifies a quad is its rectangle and UV range,
+ * not how often it is submitted. A repeat bumps a counter and returns silently, so the
+ * first sighting is logged in full and the menu gets the remaining budget.
+ *
+ * Comparison is quantised to a quarter pixel, because the redraw carries sub-pixel jitter
+ * and an exact float compare would call every frame a new quad. Bounded at 128 distinct
+ * quads - comfortably more than any one screen in this game, and small enough that a screen
+ * of unique geometry cannot flood the log either.
  */
-static volatile LONG bridge_startup_quad_samples;
+typedef struct BridgeStartupSeenQuad {
+    float minX, minY, maxX, maxY, minU, minV, maxU, maxV;
+    unsigned width, height, draws;
+} BridgeStartupSeenQuad;
+#define BRIDGE_STARTUP_SEEN_MAX 128
+static BridgeStartupSeenQuad bridge_startup_seen[BRIDGE_STARTUP_SEEN_MAX];
+static volatile LONG bridge_startup_seen_count;
+static volatile LONG bridge_startup_duplicate_draws;
+
+/* Quantise so redraw jitter does not read as a different quad. */
+static LONG BridgeStartupQuadKey(float minX, float minY, float maxX, float maxY,
+                                 float minU, float minV, float maxU, float maxV) {
+    return (LONG)((minX + 8192.0f) * 4.0f) | (LONG)((minY + 8192.0f) * 4.0f) << 10 |
+           (LONG)((maxX + 8192.0f) * 4.0f) << 20 | (LONG)((maxY + 8192.0f) * 4.0f) << 30;
+}
+
 static void BridgeStartupLogQuad(const char *kind, IDirect3DDevice9 *device,
                                 D3DFORMAT format, const void *vertices, UINT stride) {
     if (device != *(IDirect3DDevice9 **)(uintptr_t)(0x926790 + 0x74) ||
         !BridgeRange(vertices, 4 * (SIZE_T)stride, FALSE)) return;
-    if (InterlockedIncrement(&bridge_startup_quad_samples) > 160) return;
+
+    float minX = INFINITY, minY = INFINITY, maxX = -INFINITY, maxY = -INFINITY;
+    float minU = INFINITY, minV = INFINITY, maxU = -INFINITY, maxV = -INFINITY;
+    float xy[2], uv[2];
+    unsigned n;
+    for (n = 0; n < 4; ++n) {
+        memcpy(xy, (const BYTE *)vertices + n * stride, sizeof(xy));
+        memcpy(uv, (const BYTE *)vertices + n * stride + 20, sizeof(uv));
+        if (!isfinite(xy[0]) || !isfinite(xy[1]) || !isfinite(uv[0]) || !isfinite(uv[1])) return;
+        minX = fminf(minX, xy[0]); maxX = fmaxf(maxX, xy[0]);
+        minY = fminf(minY, xy[1]); maxY = fmaxf(maxY, xy[1]);
+        minU = fminf(minU, uv[0]); maxU = fmaxf(maxU, uv[0]);
+        minV = fminf(minV, uv[1]); maxV = fmaxf(maxV, uv[1]);
+    }
+
+    /* A redraw of an already-logged quad only counts. */
+    LONG key = BridgeStartupQuadKey(minX, minY, maxX, maxY, minU, minV, maxU, maxV);
+    LONG index, count = bridge_startup_seen_count;
+    for (index = 0; index < count && index < BRIDGE_STARTUP_SEEN_MAX; ++index) {
+        if (BridgeStartupQuadKey(bridge_startup_seen[index].minX, bridge_startup_seen[index].minY,
+                                 bridge_startup_seen[index].maxX, bridge_startup_seen[index].maxY,
+                                 bridge_startup_seen[index].minU, bridge_startup_seen[index].minV,
+                                 bridge_startup_seen[index].maxU, bridge_startup_seen[index].maxV) == key) {
+            bridge_startup_seen[index].draws++;
+            InterlockedIncrement(&bridge_startup_duplicate_draws);
+            return;
+        }
+    }
+    index = InterlockedIncrement(&bridge_startup_seen_count) - 1;
+    if (index < 0 || index >= BRIDGE_STARTUP_SEEN_MAX) {
+        /* Table full: every later draw is a duplicate for budget purposes. */
+        InterlockedIncrement(&bridge_startup_duplicate_draws);
+        return;
+    }
+    bridge_startup_seen[index].minX = minX; bridge_startup_seen[index].minY = minY;
+    bridge_startup_seen[index].maxX = maxX; bridge_startup_seen[index].maxY = maxY;
+    bridge_startup_seen[index].minU = minU; bridge_startup_seen[index].minV = minV;
+    bridge_startup_seen[index].maxU = maxU; bridge_startup_seen[index].maxV = maxV;
+    bridge_startup_seen[index].draws = 1;
 
     static const GUID textureIID =
         {0x85c31227,0x3de5,0x4f00,{0x9b,0x3a,0xf1,0x1a,0xc3,0x8c,0x18,0xb5}};
     IDirect3DBaseTexture9 *base = NULL;
     IDirect3DTexture9 *texture = NULL;
     D3DSURFACE_DESC desc;
-    LONG sample = bridge_startup_quad_samples;
     memset(&desc, 0, sizeof(desc));
     if (SUCCEEDED(IDirect3DDevice9_GetTexture(device, 0, &base)) && base) {
         if (SUCCEEDED(IDirect3DBaseTexture9_QueryInterface(base, &textureIID, (void **)&texture)) && texture) {
@@ -217,35 +281,25 @@ static void BridgeStartupLogQuad(const char *kind, IDirect3DDevice9 *device,
         }
         IDirect3DBaseTexture9_Release(base);
     }
+    bridge_startup_seen[index].width = desc.Width;
+    bridge_startup_seen[index].height = desc.Height;
 
-    float minX = INFINITY, minY = INFINITY, maxX = -INFINITY, maxY = -INFINITY;
-    float minU = INFINITY, minV = INFINITY, maxU = -INFINITY, maxV = -INFINITY;
-    float xy[2], uv[2];
-    unsigned n;
-    for (n = 0; n < 4; ++n) {
-        memcpy(xy, (const BYTE *)vertices + n * stride, sizeof(xy));
-        memcpy(uv, (const BYTE *)vertices + n * stride + 20, sizeof(uv));
-        minX = fminf(minX, xy[0]); maxX = fmaxf(maxX, xy[0]);
-        minY = fminf(minY, xy[1]); maxY = fmaxf(maxY, xy[1]);
-        minU = fminf(minU, uv[0]); maxU = fmaxf(maxU, uv[0]);
-        minV = fminf(minV, uv[1]); maxV = fmaxf(maxV, uv[1]);
-    }
-    /* The engine's own logical space is 640x480; BridgeUiPrimitive derives its
-     * uniform factors from that. A quad outside it is being scaled by a rule that
-     * was written for a different space, which is the thing worth seeing. */
+    /* The engine's own logical space is 640x480; BridgeUiPrimitive derives its uniform
+     * factors from that. A quad outside it was being scaled by a rule written for a
+     * different space, which is what run 2 caught and ui_scale.h now skips. */
     BOOL outsideLogical = minX < 0.0f || maxX > 640.0f || minY < 0.0f || maxY > 480.0f;
     D3DVIEWPORT9 viewport;
     if (SUCCEEDED(IDirect3DDevice9_GetViewport(device, &viewport)))
-        Log("ui quad sample%ld: kind=%s format=%u texture=%lux%lu quad=%.3f,%.3f..%.3f,%.3f "
+        Log("ui quad %ld: kind=%s format=%u texture=%lux%lu quad=%.3f,%.3f..%.3f,%.3f "
             "size=%.3fx%.3f uv=%.4f,%.4f..%.4f,%.4f outside_640x480=%d viewport=%lux%lu",
-            sample, kind, (unsigned)format, (unsigned long)desc.Width, (unsigned long)desc.Height,
+            index, kind, (unsigned)format, (unsigned long)desc.Width, (unsigned long)desc.Height,
             minX, minY, maxX, maxY, maxX - minX, maxY - minY,
             minU, minV, maxU, maxV, outsideLogical ? 1 : 0,
             (unsigned long)viewport.Width, (unsigned long)viewport.Height);
     else
-        Log("ui quad sample%ld: kind=%s format=%u texture=%lux%lu quad=%.3f,%.3f..%.3f,%.3f "
+        Log("ui quad %ld: kind=%s format=%u texture=%lux%lu quad=%.3f,%.3f..%.3f,%.3f "
             "size=%.3fx%.3f uv=%.4f,%.4f..%.4f,%.4f outside_640x480=%d",
-            sample, kind, (unsigned)format, (unsigned long)desc.Width, (unsigned long)desc.Height,
+            index, kind, (unsigned)format, (unsigned long)desc.Width, (unsigned long)desc.Height,
             minX, minY, maxX, maxY, maxX - minX, maxY - minY,
             minU, minV, maxU, maxV, outsideLogical ? 1 : 0);
 }

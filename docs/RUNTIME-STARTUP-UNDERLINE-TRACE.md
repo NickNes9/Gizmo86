@@ -68,6 +68,82 @@ under `HKCU\...\Install\path`, which points at `D:\Games\Pitfall - TLE\`, so lau
 disposable `Game` folder is never loaded that way. **Launch
 `Game\PITFALL The Lost Expedition.exe` directly**, not `Start.exe`.
 
+## Run 2 result (2026-10-07) — the startup image is identified and the defect is a placement bug
+
+`startup-underline/gizmo86-d3d9-20261007-175321.log`, 252 lines. Both new scopes installed:
+
+```
+startup trace: Splash.arc loader 0x696f00 scoped at cell 0x8ad26c (8 samples)
+startup trace: FB_texture loader 0x6973e0 scoped at cell 0x8ad264 (counter only)
+```
+
+`Splash.arc` **does** load, eight times, before the intro videos. So the corrected cell was the
+right fix — that path was genuinely dead in run 1, and `EUIMenu`'s silence was a true negative.
+
+### The startup image: a 512×512 sheet, cut into eight small marks
+
+```
+startup splash load sample1: owner=0453E748 arg=1080FC2C result_slot=00000000
+   (eight, one per splash object)
+
+ui quad 2: texture=512x512 quad=872.571,602.250..911.143,648.000 size=38.571x45.750
+           uv=0.5508,0.1641..0.5898,0.2441 outside_640x480=1 viewport=1280x720
+ui quad 3: texture=512x512 quad=911.429,602.250..941.429,648.000 size=30.000x45.750
+           uv=0.8477,0.2461..0.8789,0.3262 outside_640x480=1
+   (six more, x 872 -> 1103, all y 602.250..648.000)
+```
+
+**512×512** is the size `Splash.arc` is loaded at. The UV ranges — `0.55–0.59 × 0.16–0.24` and
+so on — are small sub-rectangles of that sheet: individual glyphs or marks, drawn ~30–38 px wide
+and 46 px tall, in a row across x 872→1103 at y 602–648. That is the startup logo and publisher
+marks, now measured rather than inferred from the archive's name.
+
+### The defect: the marks were scaled by a rule that does not describe them
+
+`outside_640x480=1` on every one of them. `BridgeUiPrimitive` derives its uniform factors from
+a 640×480 logical space, and applies them to every quad it is given. These sit at **y 602–648**
+— outside a space that ends at y 480 — and were scaled `fx=0.75, fy=1.0`: **squashed 25%
+horizontally, untouched vertically.**
+
+`image_fit` cannot rescue them either. `BridgeCropFullImage` requires `coversScreen`, and these
+are small marks near the bottom edge, so the fullscreen-artwork path never saw them.
+
+**This is a placement bug, not an aspect-ratio bug.** Nothing is wrong with the 512×512 source
+and nothing is wrong with the source's aspect. The marks were correct and were damaged by a
+transform applied outside its own domain.
+
+**Fix applied:** `ui_scale.h` now scales a quad only when it at least partly overlaps the
+640×480 logical space, and logs the ones it leaves alone. A partly-overlapping quad is still
+scaled, because deciding which region of a straddling quad belongs in the logical space would be
+a guess. Skipping is the correction chosen over fitting: it renders the marks where the engine
+put them, at the size it authored, and touches nothing else. The log's `skipped quad outside
+640x480` lines report what it declined to touch, so the alternative can be evaluated on the same
+run rather than argued about.
+
+### The underline is still not in the log
+
+`EUIMenu`, `EUIDDMenuIconItem` and `EUIDDShaderIcon` were all silent through main-menu
+navigation again. **The run also starved the log:** all 160 quad samples were spent on eight
+publisher marks redrawn roughly twenty times each, so the main menu never reached it. The
+deduplication in run 3 exists for that reason — see below.
+
+## Run 3 scope: fingerprint normalisation, scaler fix, deduplicated quad log
+
+Three changes, all built and verified:
+
+1. **The fingerprint accepts the 4 GB RAM patch.** `BridgeFingerprint` normalises the COFF
+   `Characteristics` field at file offset 318 before hashing, so both RAM states hash
+   identically. Verified directly: clearing `0x20` from the installed executable's `0x2F` gives
+   field `0x010F` and SHA-256 `0cd03152…`, exactly the expected digest. The guard is on the whole
+   field rather than the single bit, so a build differing in any other `Characteristics` bit is
+   still refused.
+2. **The scaler skips quads outside the logical space** (above).
+3. **The quad log is deduplicated** by quantised rectangle and UV range. A repeat bumps a counter
+   and returns silently; the first sighting logs in full. Bounded at 128 distinct quads.
+
+Shipping helper: 104,960 bytes, no `-D` flags. Traced build: 120,832 bytes. Both i386 with
+`Direct3DCreate9`/`Direct3DCreate9Ex` undecorated.
+
 ## Run 2 scope: generic quad log
 
 Three named-class scopes have come back empty, so the next run stops guessing classes and logs

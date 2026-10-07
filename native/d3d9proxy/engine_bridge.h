@@ -96,6 +96,27 @@ static BOOL BridgeRange(const void *pointer, SIZE_T length, BOOL writable) {
            access == PAGE_EXECUTE_READ || access == PAGE_EXECUTE_READWRITE || access == PAGE_EXECUTE_WRITECOPY;
 }
 
+/* The 4 GB RAM patch, offset and values.
+ *
+ * LargeAddressAwarePatch.Apply in Gizmo86.Core sets IMAGE_FILE_LARGEADDRESSAWARE (0x20) in
+ * the COFF Characteristics field, which is at file offset 318 for this build: the PE header is
+ * at 0x128 and the field is at pe+22. The measured original is 0x010F, so the patched byte is
+ * 0x2F. Confirmed 2026-10-07: the installed executable differs from the original at exactly
+ * one byte, offset 318, 0x0F -> 0x2F, and its SHA-256 differs while its length does not.
+ *
+ * It lives in the COFF header, which ends before the first section's raw data at 0x400, so the
+ * packer never touched it and one OR of one bit is enough to change the hash of the whole file.
+ */
+#define BRIDGE_LAA_FLAG 0x0020
+#define BRIDGE_LAA_OFFSET 318
+#define BRIDGE_LAA_EXPECTED 0x010F
+#define BRIDGE_LAA_PATCHED 0x012F
+
+/* Whether the executable carries the 4 GB RAM flag, recorded so the log can say so. Set by
+ * BridgeFingerprint; the bridge's other behaviour does not depend on it, because raising the
+ * address ceiling changes no game logic. */
+static int bridge_ram_patched;
+
 static BOOL BridgeFingerprint(void) {
     static const BYTE expected[32] = {
         0x0c,0xd0,0x31,0x52,0xb1,0x9d,0x72,0xa9,0xd6,0x84,0x30,0xe7,0xbe,0x40,0xd5,0x01,
@@ -113,15 +134,39 @@ static BOOL BridgeFingerprint(void) {
     if (!GetFileSizeEx(file, &size) || size.QuadPart != 1850880) goto done;
     if (!CryptAcquireContextW(&provider, NULL, NULL, PROV_RSA_AES, CRYPT_VERIFYCONTEXT) ||
         !CryptCreateHash(provider, CALG_SHA_256, 0, 0, &hash)) goto done;
-    BYTE buffer[65536], digest[32]; DWORD count = 0;
+
+    BYTE buffer[65536], digest[32]; DWORD count = 0, digestSize = sizeof(digest);
     LONGLONG total = 0;
+    BOOL normalised = FALSE;
     for (;;) {
         if (!ReadFile(file, buffer, sizeof(buffer), &count, NULL)) goto done;
         if (!count) break;
-        total += count;
+        /* The Characteristics field is at offset 318, comfortably inside the first 64 KB read,
+         * so it is always wholly within one buffer. Normalise it before hashing: the RAM flag is
+         * an address-ceiling change, not a code change, and folding it into the fingerprint made
+         * a Gizmo-applied 4 GB patch look like a different program - which silently disabled
+         * every engine-side helper on the installed copy for as long as the patch was on.
+         *
+         * The guard is on the whole field, not the single bit: after clearing the flag it must
+         * equal the measured 0x010F exactly, so a build differing in any other Characteristics
+         * bit is still refused. One digest to maintain, and both RAM states hash identically. */
+        if (!normalised && (LONGLONG)count > BRIDGE_LAA_OFFSET + 1) {
+            unsigned field = (unsigned)buffer[BRIDGE_LAA_OFFSET] |
+                             ((unsigned)buffer[BRIDGE_LAA_OFFSET + 1] << 8);
+            bridge_ram_patched = (field & (unsigned)BRIDGE_LAA_FLAG) ? 1 : 0;
+            if ((field & ~(unsigned)BRIDGE_LAA_FLAG) != (unsigned)BRIDGE_LAA_EXPECTED) {
+                Log("engine bridge: characteristics 0x%04x, expected 0x%04x or 0x%04x",
+                    field, (unsigned)BRIDGE_LAA_EXPECTED, (unsigned)BRIDGE_LAA_PATCHED);
+                goto done;
+            }
+            buffer[BRIDGE_LAA_OFFSET] = (BYTE)(BRIDGE_LAA_EXPECTED & 0xff);
+            buffer[BRIDGE_LAA_OFFSET + 1] = (BYTE)((BRIDGE_LAA_EXPECTED >> 8) & 0xff);
+            normalised = TRUE;
+        }
         if (!CryptHashData(hash, buffer, count, 0)) goto done;
+        total += count;
     }
-    DWORD digestSize = sizeof(digest);
+    if (!normalised) goto done;
     if (total == size.QuadPart && CryptGetHashParam(hash, HP_HASHVAL, digest, &digestSize, 0) &&
         digestSize == sizeof(expected) && !memcmp(digest, expected, sizeof(expected))) valid = TRUE;
 done:
