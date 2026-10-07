@@ -154,6 +154,40 @@ there is one slot more than actions, so either a row is unused or two actions sh
 
 Reading seven more keys off the page completes the table. Nothing is exposed in the app until
 every row is either named or explicitly marked unused.
+
+## The page structure, corrected by the user
+
+The user corrected the shape of the dialog: **two pages, one for the keyboard and one for the
+gamepad, and each page has two columns.** The gamepad page carries Pause as well.
+
+That also explains why the automated capture never wrote anything, and why the control dump
+looked like nonsense:
+
+- `EnumChildWindows` walks the whole dialog, and a tab control keeps **every page's controls as
+  children** whether or not the page is showing. `TCM_SETCURSEL` changes the selection but does
+  not show the new page, so the dump was reading the keyboard page's controls and the gamepad
+  page's controls **interleaved**, both laid out at the same coordinates. That is the whole
+  reason for the pairs a couple of pixels apart (`1034`/`1016` at x 745/747, `1121`/`1037` at
+  895/896) — one of each pair belongs to each page, not to two columns.
+- The click-and-key probe was aimed at those coordinates, so it was pressing keys into whichever
+  page the coordinates happened to be over, and the save had nothing new to write.
+
+So the model is now: **20 keyboard slots on the keyboard page, 20 gamepad slots on the gamepad
+page, each page laid out in two columns.** The three anchors still hold, and they place rows
+in a way a two-column layout explains:
+
+| Slot | Key | Action | Position in a 20-row page |
+| --- | --- | --- | --- |
+| `k0_9` | Numpad 8 | toggle item | last row of the left column |
+| `k0_16` | Escape | pause | 7th row of the right column |
+| `k0_17` | Space | jump | 8th row of the right column |
+
+## What is still needed
+
+The seven unnamed actions — **crouch, strike, run, look, sneak, look left, look right** — hold
+the eight remaining keyboard slots, and every one of those slots is a numpad key (Numpad 1-7 and
+9, with Numpad 8 already taken by toggle item). Reading the key beside each of those seven rows
+on the keyboard page completes the table; the gamepad page then follows from the same row order.
 ## Until that table exists
 
 - `GameSettingsVocabulary.ControlBindings` keeps `Label: null` for all forty slots.
