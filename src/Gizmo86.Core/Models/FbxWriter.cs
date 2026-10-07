@@ -133,7 +133,14 @@ public static class FbxWriter
             sb.AppendLine("            Name: \"UVMap\"");
             sb.AppendLine("            MappingInformationType: \"ByPolygonVertex\"");
             sb.AppendLine("            ReferenceInformationType: \"IndexToDirect\"");
-            sb.Append("            UV: *").Append(part.Uvs.Length).AppendLine(" {");
+            // UV declares its SCALAR count, like Vertices: two numbers per pair. ufbx - the
+            // parser behind Blender 4.5 and later - counts values, not elements, when it
+            // parses an ASCII array of 64 values or more on a worker thread, so declaring
+            // the pair count here fails with "Threaded ASCII parse error". Meshes smaller
+            // than that threshold take the single-threaded path, which divides by the
+            // element size and would accept either number, which is why a small test mesh
+            // proves nothing here.
+            sb.Append("            UV: *").Append(uvs.Length).AppendLine(" {");
             AppendArray(sb, "                ", Normals(uvs));
             sb.AppendLine("            }");
             sb.Append("            UVIndex: *").Append(part.Triangles.Length).AppendLine(" {");

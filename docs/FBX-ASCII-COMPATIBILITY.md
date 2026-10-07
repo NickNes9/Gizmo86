@@ -4,65 +4,85 @@
 
 ## Symptom
 
-Blender refused a real export with:
+Blender refused a real export:
 
 ```
 FBX Import: Cannot import file '...FlareGun.fbx': 'Threaded ASCII parse error'
 ```
 
-Assimp imported the same file without complaint, which is why an Assimp-only check passed
-and the real importer did not.
+Assimp imported the same file without complaint, so an Assimp-only check passed while the
+importer people actually use failed.
 
-## Why
+## Two mistakes in the first diagnosis
 
-Two different parsers, two different limits:
+Both are worth recording, because each one made a wrong answer look right.
 
-- **Assimp** streams ASCII tokens and does not care how long a line is.
-- **Blender 4.5+** imports FBX through **ufbx**. Its threaded ASCII array scanner copies each
-  parsed value through a `char buffer[128]` while crossing span boundaries, returns failure on
-  a `"` inside a value, and requires the number of values it parses to match the array's
-  self-reported `*N` exactly (`if (t->offset != t->arr_size) return false;`). The thread path is
-  only used for arrays of 64 values or more, which every real mesh hits.
+1. **The first cause was wrong.** Line wrapping was assumed to be the problem because a vertex
+   array ran to ~12 KB. Wrapping is correct and stays, but it was never the failure.
+2. **The verification was not the code path Blender uses.** ufbx only parses ASCII on worker
+   threads when the *embedding application* supplies a thread pool
+   (`ufbxi_thread_pool_init` returns early unless `run_fn`/`wait_fn` are provided). A probe
+   that passes no pool takes the single-threaded path and is **more lenient**: it trusts the
+   array's own element size. Blender supplies a pool. A probe that does not supply one is not
+   evidence, however carefully it is written.
 
-The original writer put each array on one physical line: `Vertices: *1125` ran to about 12 KB.
-That is what the scanner chokes on, not the geometry.
+## The actual cause: `UV` declared as a pair count
 
-## Fixes
+ufbx's threaded scanner counts **values**, not elements:
 
-1. **Wrap arrays** at twelve values per line (longest line is now 171 characters). Newlines are
-   ordinary whitespace inside an ASCII array, so the value stream is unchanged.
-2. **LF line endings**, as the SDK writes them, rather than the platform's CRLF.
-3. **Exact counts** for every array: `Vertices` is a scalar count, `UV` is a pair count with
-   `UVIndex` covering the polygon vertices, `PolygonVertexIndex` carries the bitwise-complemented
-   last index of each polygon.
+```c
+if (t->offset != t->arr_size) return false;   // values parsed vs. declared *N
+```
+
+and it only uses that path for arrays of **64 values or more**. So for `UV`, `*N` must be the
+**scalar** count — two numbers per pair, exactly as `Vertices` is three per vertex. Declaring
+the pair count parses 2N values into an N-element array and fails. Below 64 values the
+threaded path is never taken, so a four-vertex test mesh accepts either number: a small
+fixture cannot catch this, only a real mesh can.
+
+Measured by bisection on the real FlareGun export (removing or shrinking one array at a time):
+
+| Variant | ufbx (threaded) |
+| --- | --- |
+| as exported | FAIL `Threaded ASCII parse error` |
+| `UV` array removed or shrunk below 64 values | OK |
+| `UV: *375` (pairs) | FAIL |
+| `UV: *750` (scalars) | OK — 375 verts, 468 indices, 156 faces, 1 UV set |
+
+Every other array was already correct: `Vertices` and `Normals` as scalar counts,
+`PolygonVertexIndex` with the bitwise-complemented last index of each polygon, `UVIndex`
+covering the polygon vertices.
+
+## The fixes
+
+1. `UV: *N` now declares scalars.
+2. Arrays wrap at twelve values per line (longest line 171 characters); newlines are ordinary
+   whitespace inside an ASCII array.
+3. LF line endings, as the SDK writes them.
 
 ## How this is verified
 
-`scripts/research/ufbx-fbx-probe.c` builds against upstream ufbx and loads a file with the same
-call Blender's importer makes:
+`scripts/research/ufbx-fbx-probe.c` builds against upstream ufbx **and supplies a thread pool**,
+so it exercises the same path as Blender's importer:
 
 ```
-clang -O1 -o probe.exe probe.c ufbx.c        # ufbx.c/ufbx.h from github.com/ufbx/ufbx
+clang -O1 -o probe.exe ufbx-fbx-probe.c ufbx.c     # ufbx.c/ufbx.h from github.com/ufbx/ufbx
 probe.exe Models/FlareGun.fbx
-```
-
-Result for the current writer:
-
-```
 OK meshes=1 materials=1 textures=1
   mesh 0: verts=375 indices=468 faces=156 uv_sets=1
 ```
 
-The same file also imports through Assimp with UVs and normals present.
-`FbxWriterTests` additionally pins the line-length bound, brace balance, array counts against
-their values, and the complemented polygon encoding, so the regression cannot come back
-unnoticed.
+Current results: `FlareGun` loads as above; `quickclaw` loads with 79 meshes, 79 materials and
+79 textures, UV set present on every mesh. Both also import through Assimp with UVs and
+normals.
+
+`FbxWriterTests` pins the line-length bound, brace balance, scalar array counts, the
+complemented polygon encoding, and uses a 10x8 grid fixture (81 vertices, 162 UV scalars)
+precisely because it crosses the 64-value threading threshold.
 
 ## Still open
 
-- Blender itself was not run on the user's machine from this session; the evidence above is
-  ufbx (its importer) plus Assimp.
+- Blender itself was not run from this session; the evidence is ufbx's importer plus Assimp.
 - UV orientation and axis conventions pass through from `ModelSurfaceReader`, the same reader
-  the in-app preview uses. Whether Blender's importer flips V on load is a visual check for the
-  user, not something this writer decides.
+  the in-app preview uses. Whether Blender flips V on load is a visual check for the user.
 - Binary FBX and embedded textures remain unimplemented and unadvertised.
