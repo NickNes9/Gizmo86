@@ -20,6 +20,12 @@
  * Implementation note: the device vtable is copied and two draw slots replaced, matching how
  * this project already forwards IDirect3D9. It is a copy, so the real vtable is untouched and
  * no state is altered. Only the trace is compiled in; the shipping helper never sees this file.
+ *
+ * The two slots replaced are the non-indexed Draw and DrawPrimitive. The indexed forms are
+ * deliberately left alone: the engine's UI path goes through DrawIndexedPrimitiveUP, which
+ * ui_scale.h already intercepts, so hooking those too would double-count the same draw. If a
+ * run shows the indexed family carrying the thing being hunted, that assumption is what to
+ * revisit - and the log line naming the method makes the two families distinguishable.
  */
 
 /* Slot indices in IDirect3DDevice9's vtable, read from the d3d9 headers rather than counted.
@@ -146,11 +152,18 @@ static HRESULT STDMETHODCALLTYPE BridgeTraceDrawPrimitive(IDirect3DDevice9 *devi
 /* Identity is checked against the system library rather than by naming the real method. This
  * proxy deliberately imports nothing but the kernel, so there is no IDirect3DDevice9_Draw
  * symbol to compare against - naming one would add an import-table entry purely to validate a
- * hook. Resolving through GetModuleHandle/GetProcAddress costs no import and keeps the check
- * real: a slot holding some other function still fails. */
+ * hook.
+ *
+ * The handle is g_real, the module LoadReal() already loaded from the system directory. The
+ * first attempt used GetModuleHandleA("d3d9.dll"), which returned NULL and made the trace
+ * refuse to install: this proxy *is* d3d9.dll, so that name resolves to our own image, which
+ * exports Direct3DCreate9 and the D3DPERF set but not Draw. Resolving through the handle we
+ * already hold is both correct and free - it is the same handle every forwarded export in
+ * proxy.c already goes through - and it keeps the check real, since a slot holding some other
+ * function still fails it. */
 static void *BridgeSystemDrawMethod(const char *name) {
-    HMODULE d3d9 = GetModuleHandleA("d3d9.dll");
-    return d3d9 ? (void *)GetProcAddress(d3d9, name) : NULL;
+    if (!g_real) return NULL;
+    return (void *)GetProcAddress(g_real, name);
 }
 
 static void BridgeInstallDrawTrace(IDirect3DDevice9 *device) {
@@ -172,7 +185,8 @@ static void BridgeInstallDrawTrace(IDirect3DDevice9 *device) {
     expectedDraw = BridgeSystemDrawMethod("Draw");
     expectedDrawPrimitive = BridgeSystemDrawMethod("DrawPrimitive");
     if (!expectedDraw || !expectedDrawPrimitive) {
-        Log("draw trace: could not resolve the system Draw/DrawPrimitive exports; nothing replaced");
+        Log("draw trace: g_real=%p but Draw=%p DrawPrimitive=%p did not resolve; nothing replaced",
+            (void *)g_real, expectedDraw, expectedDrawPrimitive);
         return;
     }
 
