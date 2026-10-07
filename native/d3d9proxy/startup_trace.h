@@ -284,24 +284,36 @@ static void BridgeStartupLogQuad(const char *kind, IDirect3DDevice9 *device,
     bridge_startup_seen[index].width = desc.Width;
     bridge_startup_seen[index].height = desc.Height;
 
-    /* The engine's own logical space is 640x480; BridgeUiPrimitive derives its uniform
-     * factors from that. A quad outside it was being scaled by a rule written for a
-     * different space, which is what run 2 caught and ui_scale.h now skips. */
-    BOOL outsideLogical = minX < 0.0f || maxX > 640.0f || minY < 0.0f || maxY > 480.0f;
+    /* The startup publisher-mark band. Measured at y 592..663 at both window sizes tested,
+     * far below any book menu row, whose lowest ends at y 354. Expressed against the
+     * backbuffer height from the viewport rather than from bridge_ui_height, which lives in
+     * ui_scale.h and is included after this file - startup_trace.h has to come first because
+     * engine_bridge.h uses its install hook.
+     *
+     * This replaces an earlier outside_640x480 flag, which was not measuring what its name
+     * implied - it recorded that a quad's coordinates exceeded 640x480, not that it lived in
+     * a different coordinate space, and it was read as the latter. The book's two text
+     * columns straddle x=640, so that flag separated the two columns instead of separating
+     * startup artwork from menu text. */
+    D3DVIEWPORT9 bandViewport;
+    float bandHeight = 0.0f;
+    if (SUCCEEDED(IDirect3DDevice9_GetViewport(device, &bandViewport)))
+        bandHeight = (float)bandViewport.Height;
+    BOOL startupBand = bandHeight > 0.0f && minY >= bandHeight * 0.80f;
     D3DVIEWPORT9 viewport;
     if (SUCCEEDED(IDirect3DDevice9_GetViewport(device, &viewport)))
         Log("ui quad %ld: kind=%s format=%u texture=%lux%lu quad=%.3f,%.3f..%.3f,%.3f "
-            "size=%.3fx%.3f uv=%.4f,%.4f..%.4f,%.4f outside_640x480=%d viewport=%lux%lu",
+            "size=%.3fx%.3f uv=%.4f,%.4f..%.4f,%.4f startup_band=%d viewport=%lux%lu",
             index, kind, (unsigned)format, (unsigned long)desc.Width, (unsigned long)desc.Height,
             minX, minY, maxX, maxY, maxX - minX, maxY - minY,
-            minU, minV, maxU, maxV, outsideLogical ? 1 : 0,
+            minU, minV, maxU, maxV, startupBand ? 1 : 0,
             (unsigned long)viewport.Width, (unsigned long)viewport.Height);
     else
         Log("ui quad %ld: kind=%s format=%u texture=%lux%lu quad=%.3f,%.3f..%.3f,%.3f "
-            "size=%.3fx%.3f uv=%.4f,%.4f..%.4f,%.4f outside_640x480=%d",
+            "size=%.3fx%.3f uv=%.4f,%.4f..%.4f,%.4f startup_band=%d",
             index, kind, (unsigned)format, (unsigned long)desc.Width, (unsigned long)desc.Height,
             minX, minY, maxX, maxY, maxX - minX, maxY - minY,
-            minU, minV, maxU, maxV, outsideLogical ? 1 : 0);
+            minU, minV, maxU, maxV, startupBand ? 1 : 0);
 }
 
 static void BridgeInstallStartupTrace(void) {

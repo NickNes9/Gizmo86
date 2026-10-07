@@ -79,23 +79,29 @@ static HRESULT WINAPI BridgeUiPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETY
              * This is a geometry policy, not a proven per-asset classification. */
             BOOL coversScreen = minX <= 0.5f && minY <= 0.5f &&
                 maxX >= bridge_ui_width - 1.5f && maxY >= bridge_ui_height - 1.5f;
-            /* Quads entirely outside the engine's 640x480 logical space are left alone.
+            /* The startup publisher marks are left alone; everything else is scaled.
              *
-             * Measured 2026-10-07: the startup publisher marks are drawn from a 512x512
-             * Splash.arc sheet at y 602..648, which is outside a space ending at y 480. The
-             * uniform rule below scaled them by fx=0.75 with fy=1.0 - compressing them 25%
-             * horizontally and leaving them vertically untouched - because nothing here
-             * checked whether the rule's own space contained them. image_fit does not save
-             * them either: it needs coversScreen, and these are small marks near the bottom
-             * edge. Skipping is the correction; the marks then render where the engine put
-             * them, at the size it authored.
+             * Measured 2026-10-07, both at 1280x720 and 960x720: those marks sit at
+             * y 592..663, well below every book menu row (the lowest ends at y 354), and they
+             * are the only quads that far down. The uniform rule compressed them 25%
+             * horizontally - fx=0.75 with fy=1.0 - which is what the first attempt at this
+             * was meant to stop. image_fit never reached them either: it needs coversScreen,
+             * and they are small marks near the bottom edge.
              *
-             * A quad that only partly overlaps the space is still scaled, because the
-             * alternative is to guess which region of a straddling quad belongs here. */
-            BOOL withinLogical = maxX >= 0.0f && maxY >= 0.0f && minX <= 640.0f && minY <= 480.0f;
+             * This replaces a bounds test against the 640x480 logical space, which was wrong
+             * and caused the defect this fixes. The book's two text columns straddle x=640:
+             * New Game/Load Game/Quit occupy x 197..584 and were scaled, while
+             * Options/Credits occupy x 767..1045, fell outside, and were skipped - leaving
+             * the right-hand column stretched and too far right, which is exactly what the
+             * user reported. Coordinate bounds were never a test for "is this UI text"; the
+             * y band is, because the marks and the menu do not overlap in it.
+             *
+             * Expressed as a fraction of the backbuffer rather than a fixed 480, so it holds
+             * at any window size rather than only the two measured. */
+            BOOL inStartupBand = minY >= (float)bridge_ui_height * 0.80f;
             if (finite && coversScreen && (g_cfg.image_crop || g_cfg.image_fit) && BridgeCropFullImage(device, vertices, adjusted))
                 output = adjusted;
-            if (g_cfg.ui_scale && finite && !coversScreen && withinLogical) {
+            if (g_cfg.ui_scale && finite && !coversScreen && !inStartupBand) {
                 IDirect3DSurface9 *target = NULL, *backbuffer = NULL;
                 HRESULT tr = IDirect3DDevice9_GetRenderTarget(device, 0, &target);
                 HRESULT br = IDirect3DDevice9_GetBackBuffer(device, 0, 0, D3DBACKBUFFER_TYPE_MONO, &backbuffer);
@@ -118,16 +124,17 @@ static HRESULT WINAPI BridgeUiPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETY
                             fx, fy, ox, oy, minX, minY, maxX, maxY);
                 }
             } else if (g_cfg.ui_scale && finite && !coversScreen) {
-                /* Left alone on purpose: the quad is entirely outside the engine's 640x480
-                 * logical space, so the rule above does not describe it. Run 2 measured the
-                 * startup publisher marks here - 512x512 sheet, y 602..648 - being squashed
-                 * by fx=0.75 with fy=1.0 purely by falling outside the space the factors
-                 * were derived from. Rendering them where the engine put them is the
-                 * correction; fitting them into the logical space instead is the other
-                 * candidate, and this run's log is what would tell the two apart. */
+                /* The startup publisher marks: measured at y 592..663 at both measured window sizes,
+                 * far below any book menu row, and the only quads in that band. The uniform
+                 * rule above would compress them 25% horizontally, so they are left where the
+                 * engine put them. The band's own top is logged so a future window size that
+                 * moves the marks can be compared against this measurement rather than
+                 * re-guessed. */
                 if (InterlockedIncrement(&bridge_ui_outside) <= 8)
-                    Log("UI uniform scale: skipped quad outside 640x480 at %.3f %.3f..%.3f %.3f",
-                        minX, minY, maxX, maxY);
+                    Log("UI uniform scale: skipped startup band quad at %.3f %.3f..%.3f %.3f "
+                        "(band starts %.3f, backbuffer %lu)",
+                        minX, minY, maxX, maxY,
+                        (float)bridge_ui_height * 0.80f, (unsigned long)bridge_ui_height);
             }
         }
     }
