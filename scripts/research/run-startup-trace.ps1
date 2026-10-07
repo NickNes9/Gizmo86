@@ -33,6 +33,9 @@ param(
     [string]$GameDirectory = 'D:\Games\Pitfall - TLE - disposable\Game',
     [int]$Width = 1280,
     [int]$Height = 720,
+    # Tag for the saved log filename, so a size comparison keeps its runs apart.
+    # Defaults to WxH, which is what distinguishes them.
+    [string]$Tag = '',
     [switch]$Restore
 )
 
@@ -97,7 +100,8 @@ if ($Restore) {
         if (-not (Test-Path -LiteralPath $evidence)) {
             New-Item -ItemType Directory -Path $evidence -Force | Out-Null
         }
-        $saved = Join-Path $evidence ('gizmo86-d3d9-{0}.log' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        $label = if ($Tag) { $Tag } else { "${Width}x${Height}" }
+        $saved = Join-Path $evidence ('gizmo86-d3d9-{0}-{1}.log' -f $label, (Get-Date -Format 'yyyyMMdd-HHmmss'))
         try {
             Copy-Item -LiteralPath $log -Destination $saved -Force
             Remove-Item -LiteralPath $log -Force
@@ -131,9 +135,14 @@ $hash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash
 # this file is written by hand to match the accepted research run rather than
 # reusing DisplayShim.RenderConfig. Doing the reverse - changing the accepted
 # configuration - would invalidate the comparison.
+#
+# A size-comparison run needs the same config at a different size and nothing
+# else changed, which is why Width/Height are the only variable: any difference
+# between two logs is then attributable to the window size alone.
 @"
-# Startup/underline trace run. Disposable copy only. Delete this file to stop.
+# Startup/underline trace run at ${Width}x${Height}. Disposable copy only.
 # Written by scripts/research/run-startup-trace.ps1; not by the app.
+# Delete this file to stop.
 windowed=1
 fullscreen=off
 width=$Width
