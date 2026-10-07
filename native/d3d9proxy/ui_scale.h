@@ -48,6 +48,14 @@ static HRESULT WINAPI BridgeUiPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETY
     D3DFORMAT format, const void *vertices, UINT stride) {
     const void *output = vertices;
     BYTE adjusted[4 * 28];
+#ifdef GIZMO_STARTUP_TRACE
+    /* Diagnostic only, compiled out of the shipping helper. This is the generic
+     * boundary the underline hunt needs: three named-class scopes have come back
+     * empty, so every quad is logged here with its owner unknown rather than
+     * guessing a fourth class. See startup_trace.h. */
+    if (type == D3DPT_TRIANGLELIST && vertexCount == 4 && stride == 28)
+        BridgeStartupLogQuad(device == 0 ? "" : "ui", device, format, vertices, stride);
+#endif
     if (device == *(IDirect3DDevice9 **)(uintptr_t)(0x926790 + 0x74) &&
         type == D3DPT_TRIANGLELIST && minimum == 0 && vertexCount == 4 && primitiveCount == 2 &&
         format == D3DFMT_INDEX16 && stride == 28 && BridgeRange(vertices, sizeof(adjusted), FALSE)) {

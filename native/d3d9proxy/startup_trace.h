@@ -148,6 +148,8 @@ static void __fastcall BridgeStartupIconImage(void *owner, void *unused, void *a
  * startup image comes through Splash.arc at all. */
 typedef void (__thiscall *BridgeSplashLoadFn)(void *, void *);
 static BridgeSplashLoadFn bridge_splash_load;
+static BridgeSplashLoadFn bridge_texture_load;
+static volatile LONG bridge_startup_texture_loads;
 
 static void __fastcall BridgeStartupSplashLoad(void *owner, void *unused, void *arg) {
     (void)unused;
@@ -160,10 +162,106 @@ static void __fastcall BridgeStartupSplashLoad(void *owner, void *unused, void *
     bridge_splash_load(owner, arg);
 }
 
+/* Counter only. Whether the FB_texture path runs at all is itself the finding. */
+static void __fastcall BridgeStartupTextureLoad(void *owner, void *unused, void *arg) {
+    (void)unused;
+    LONG sample = InterlockedIncrement(&bridge_startup_texture_loads);
+    if (sample <= 8)
+        Log("startup FB_texture load sample%ld: owner=%p arg=%p slot_28=%p",
+            sample, owner, arg,
+            BridgeRange((BYTE *)owner + 0x28, sizeof(void *), FALSE) ?
+                *(void **)((BYTE *)owner + 0x28) : NULL);
+    bridge_texture_load(owner, arg);
+}
+
+/* Report every engine UI quad, owner unknown.
+ *
+ * Three separate class guesses have now produced zero samples - EUIDDMenuIconItem,
+ * EUIDDShaderIcon and EUIInventoryMenu - so the underline's draw path is outside
+ * every named scope tried so far. Rather than guess a fourth class, this is called
+ * from BridgeUiPrimitive, which every flat UI quad must pass through on its way to
+ * the image draw at 0x69cc35 or the glyph draw at 0x69edce.
+ *
+ * Unconditional on purpose. The uniform scaler below only logs when it *changes* a
+ * quad, which is right for a shipping build and useless for this question: a path
+ * that should be corrected but is not produces no line at all, which is exactly the
+ * shape of the bug being chased. The scaler's own log already covers changed quads,
+ * so this adds the half it left alone.
+ *
+ * The 640x480 question is answered by the log rather than assumed. The 2026-10-07 run
+ * showed seven quads at y 602..648 scaled by factors 0.75/1.0, and y>480 means they
+ * are not in the logical space the scaler assumes. Whether they are screen-space
+ * already - in which case scaling them is wrong - or belong to a different layer is
+ * decided by printing each quad's rectangle next to the backbuffer size, not by
+ * picking a reading here.
+ */
+static volatile LONG bridge_startup_quad_samples;
+static void BridgeStartupLogQuad(const char *kind, IDirect3DDevice9 *device,
+                                D3DFORMAT format, const void *vertices, UINT stride) {
+    if (device != *(IDirect3DDevice9 **)(uintptr_t)(0x926790 + 0x74) ||
+        !BridgeRange(vertices, 4 * (SIZE_T)stride, FALSE)) return;
+    if (InterlockedIncrement(&bridge_startup_quad_samples) > 160) return;
+
+    static const GUID textureIID =
+        {0x85c31227,0x3de5,0x4f00,{0x9b,0x3a,0xf1,0x1a,0xc3,0x8c,0x18,0xb5}};
+    IDirect3DBaseTexture9 *base = NULL;
+    IDirect3DTexture9 *texture = NULL;
+    D3DSURFACE_DESC desc;
+    LONG sample = bridge_startup_quad_samples;
+    memset(&desc, 0, sizeof(desc));
+    if (SUCCEEDED(IDirect3DDevice9_GetTexture(device, 0, &base)) && base) {
+        if (SUCCEEDED(IDirect3DBaseTexture9_QueryInterface(base, &textureIID, (void **)&texture)) && texture) {
+            if (FAILED(IDirect3DTexture9_GetLevelDesc(texture, 0, &desc)))
+                memset(&desc, 0, sizeof(desc));
+            IDirect3DTexture9_Release(texture);
+        }
+        IDirect3DBaseTexture9_Release(base);
+    }
+
+    float minX = INFINITY, minY = INFINITY, maxX = -INFINITY, maxY = -INFINITY;
+    float minU = INFINITY, minV = INFINITY, maxU = -INFINITY, maxV = -INFINITY;
+    float xy[2], uv[2];
+    unsigned n;
+    for (n = 0; n < 4; ++n) {
+        memcpy(xy, (const BYTE *)vertices + n * stride, sizeof(xy));
+        memcpy(uv, (const BYTE *)vertices + n * stride + 20, sizeof(uv));
+        minX = fminf(minX, xy[0]); maxX = fmaxf(maxX, xy[0]);
+        minY = fminf(minY, xy[1]); maxY = fmaxf(maxY, xy[1]);
+        minU = fminf(minU, uv[0]); maxU = fmaxf(maxU, uv[0]);
+        minV = fminf(minV, uv[1]); maxV = fmaxf(maxV, uv[1]);
+    }
+    /* The engine's own logical space is 640x480; BridgeUiPrimitive derives its
+     * uniform factors from that. A quad outside it is being scaled by a rule that
+     * was written for a different space, which is the thing worth seeing. */
+    BOOL outsideLogical = minX < 0.0f || maxX > 640.0f || minY < 0.0f || maxY > 480.0f;
+    D3DVIEWPORT9 viewport;
+    if (SUCCEEDED(IDirect3DDevice9_GetViewport(device, &viewport)))
+        Log("ui quad sample%ld: kind=%s format=%u texture=%lux%lu quad=%.3f,%.3f..%.3f,%.3f "
+            "size=%.3fx%.3f uv=%.4f,%.4f..%.4f,%.4f outside_640x480=%d viewport=%lux%lu",
+            sample, kind, (unsigned)format, (unsigned long)desc.Width, (unsigned long)desc.Height,
+            minX, minY, maxX, maxY, maxX - minX, maxY - minY,
+            minU, minV, maxU, maxV, outsideLogical ? 1 : 0,
+            (unsigned long)viewport.Width, (unsigned long)viewport.Height);
+    else
+        Log("ui quad sample%ld: kind=%s format=%u texture=%lux%lu quad=%.3f,%.3f..%.3f,%.3f "
+            "size=%.3fx%.3f uv=%.4f,%.4f..%.4f,%.4f outside_640x480=%d",
+            sample, kind, (unsigned)format, (unsigned long)desc.Width, (unsigned long)desc.Height,
+            minX, minY, maxX, maxY, maxX - minX, maxY - minY,
+            minU, minV, maxU, maxV, outsideLogical ? 1 : 0);
+}
+
 static void BridgeInstallStartupTrace(void) {
     void **menuSlot = (void **)(uintptr_t)0x8a63cc; /* EUIMenu vtable 0x8a6398, slot 13 */
     void **iconSlot = (void **)(uintptr_t)0x8a65f4;  /* EUIIcon vtable 0x8a65c0, slot 13 */
-    void **splashSlot = (void **)(uintptr_t)0x8ad264;
+    /* Corrected cell after the 2026-10-07 run. The first pass wired 0x8ad264, which
+     * the log reported as not holding 0x696f00 - correctly, because that cell holds
+     * the other callback. The resource-method table reads:
+     *   0x8ad264 -> 0x6973e0  (FB_texture%d.bmp loader)
+     *   0x8ad26c -> 0x696f00  (Splash.arc loader)
+     * so the splash loader is one dword further on. Verified against the run's own
+     * log rather than against the header comment, which had it right all along. */
+    void **splashSlot = (void **)(uintptr_t)0x8ad26c;
+    void **textureSlot = (void **)(uintptr_t)0x8ad264;
     static const BYTE menuCode[] = {0x55,0x8b,0xec,0x83,0xec,0x7c,0x89,0x4d,0xa8};
     static const BYTE iconCode[] = {0x55,0x8b,0xec,0x51,0x89,0x4d,0xfc};
     static const BYTE ret8[] = {0xc2,0x08,0x00};
@@ -194,9 +292,10 @@ static void BridgeInstallStartupTrace(void) {
         }
     }
 
-    /* The splash loader lives in a resource-method table rather than a vtable, so
-     * it is only reached if that table still holds the traced address. A mismatch
-     * here is a finding too: it means the static address no longer names it. */
+    /* The splash loaders live in a resource-method table rather than a vtable, so
+     * each is only scoped if its cell still holds the traced address. A mismatch is
+     * reported rather than ignored: the 2026-10-07 run showed that a cell addressed
+     * one dword early fails silently and costs a whole run. */
     if (BridgeRange(splashSlot, sizeof(*splashSlot), FALSE) &&
         *splashSlot == (void *)(uintptr_t)0x696f00) {
         DWORD splashProtection, unused;
@@ -204,9 +303,29 @@ static void BridgeInstallStartupTrace(void) {
             bridge_splash_load = (BridgeSplashLoadFn)*splashSlot;
             InterlockedExchangePointer((PVOID volatile *)splashSlot, (PVOID)BridgeStartupSplashLoad);
             VirtualProtect(splashSlot, sizeof(*splashSlot), splashProtection, &unused);
-            Log("startup trace: Splash.arc loader 0x696f00 scoped (8 samples)");
+            Log("startup trace: Splash.arc loader 0x696f00 scoped at cell 0x8ad26c (8 samples)");
+        } else {
+            Log("startup trace: cell 0x8ad26c held 0x696f00 but could not be made writable");
         }
     } else {
-        Log("startup trace: Splash.arc loader cell 0x8ad264 does not hold 0x696f00; not scoped");
+        Log("startup trace: Splash.arc loader cell 0x8ad26c does not hold 0x696f00 (found %p); not scoped",
+            BridgeRange(splashSlot, sizeof(*splashSlot), FALSE) ? *splashSlot : NULL);
+    }
+
+    /* The FB_texture loader is scoped only as a counter. It is not a candidate
+     * producer for either open item, and seeing whether it runs at all separates
+     * "the startup still image never loads a texture" from "it loads one by a route
+     * we have not found yet". */
+    if (BridgeRange(textureSlot, sizeof(*textureSlot), FALSE) &&
+        *textureSlot == (void *)(uintptr_t)0x6973e0) {
+        DWORD textureProtection, unused;
+        if (VirtualProtect(textureSlot, sizeof(*textureSlot), PAGE_READWRITE, &textureProtection)) {
+            bridge_texture_load = (BridgeSplashLoadFn)*textureSlot;
+            InterlockedExchangePointer((PVOID volatile *)textureSlot, (PVOID)BridgeStartupTextureLoad);
+            VirtualProtect(textureSlot, sizeof(*textureSlot), textureProtection, &unused);
+            Log("startup trace: FB_texture loader 0x6973e0 scoped at cell 0x8ad264 (counter only)");
+        }
+    } else {
+        Log("startup trace: FB_texture loader cell 0x8ad264 does not hold 0x6973e0; not scoped");
     }
 }

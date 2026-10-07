@@ -5,6 +5,83 @@ been identified for either.** `native/d3d9proxy/startup_trace.h` is the bounded 
 diagnostic added to find them. It changes no geometry and replaces no native D3D vtable entry;
 it forwards to the original and logs.
 
+## Run 1 result (2026-10-07, disposable copy, 1280x720)
+
+`startup-underline/gizmo86-d3d9-20261007-174658.log`, 83 lines. **The stretch hypothesis is
+refuted.**
+
+| Prediction | Result |
+| --- | --- |
+| `EUIMenu` (`0x63D3E0`) renders the startup splash, dividing per axis | **Zero `startup EUIMenu` samples.** The producer that does the dividing is not the producer that draws the splash. |
+| `Splash.arc` loader scoped at cell `0x8AD264` | **Failed**: `cell 0x8ad264 does not hold 0x696f00; not scoped`. |
+| `EUIDDMenuIconItem` / `EUIDDShaderIcon` draw the underline | **Zero entries**, third confirmed negative. |
+| Some scope fires during main-menu navigation | **Nothing logged at all.** The underline's draw path is outside every scope installed. |
+
+Two of these are worth keeping for what they cost.
+
+### The trace caught a bug in itself
+
+The header comment of `startup_trace.h` had the table right — `0x6973E0` at `0x8AD264`,
+`0x696F00` at `0x8AD26C` — and the code wired `0x8AD264`. So the splash callbacks were **never
+scoped**, which is exactly the fallback built for "`EUIMenu` doesn't fire". Fixed to `0x8AD26C`,
+and `0x8AD264` is now scoped too as a counter.
+
+The lesson generalises past this bug: a diagnostic that reports its own failure to install is
+worth more than one that silently does nothing. Every scope in this file now logs the address it
+checked and what it found there.
+
+### Seven quads outside the 640x480 logical space
+
+```
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: ... quad 872.571 602.250..911.143 648.000
+   (six more, x 872 -> 1103, all y 602.250..648.000)
+```
+
+`BridgeUiPrimitive` derives its uniform factors from a 640×480 logical space
+(`fminf(width/640, height/480)`). These seven quads sit at **y 602–648**, outside that space
+entirely, and were scaled by the 640×480 rule anyway. Two readings, both unproven:
+
+- they are already screen-space, in which case scaling them by 0.75 is wrong, or
+- they belong to a layer that is not 640×480 UI at all.
+
+Seven separate images in a row is also roughly what "logo plus publisher marks" from
+`Splash.arc` would look like. That is a coincidence of shape, not evidence.
+
+### The baseline is sound here
+
+The engine bridge ran with **no fingerprint mismatch** on the disposable executable
+(`0CD03152…`, dated 22-Oct-04), camera aspect went 1.333→1.778, and book and HUD producers both
+installed. The disposable copy is a valid measurement target.
+
+By contrast the **installed** copy's executable (`1EEF7C5C…`, dated 06-Oct-26, same size) fails
+`BridgeFingerprint`, so every engine-side helper silently no-ops there:
+`engine bridge: executable fingerprint mismatch; no engine changes`. Runs against that copy
+cannot measure anything engine-side. **The installed copy's helpers are inert until that
+difference is explained.**
+
+### `Start.exe` resolves the game from the registry
+
+`Start.exe` is byte-identical in both trees (`D9783063…`, 487,424 bytes). It looks the game up
+under `HKCU\...\Install\path`, which points at `D:\Games\Pitfall - TLE\`, so launching the
+*disposable* `Start.exe` still starts the *installed* game. A diagnostic helper placed in the
+disposable `Game` folder is never loaded that way. **Launch
+`Game\PITFALL The Lost Expedition.exe` directly**, not `Start.exe`.
+
+## Run 2 scope: generic quad log
+
+Three named-class scopes have come back empty, so the next run stops guessing classes and logs
+the boundary every flat UI quad must cross. `BridgeStartupLogQuad` is called from
+`BridgeUiPrimitive` for every 4-vertex triangle-list quad, and records kind, format, texture
+size, quad rectangle, UV range, `outside_640x480` and the backbuffer size.
+
+Unconditional by design: `BridgeUiPrimitive`'s own log fires only when it *changes* a quad, so
+a path that should be corrected but is not produces no line at all. That silence is the shape of
+the bug being chased.
+
+Compiled only under `GIZMO_STARTUP_TRACE`, so the shipping helper is unaffected — verified at
+103,936 bytes with no `-D` flags, against 121,344 for the traced build.
+
 ## What was ruled out before this, and why it matters
 
 The existing `ui_graphics_trace.h` scopes `EUIDDMenuIconItem` (vtable `0x89D8D8`) and
