@@ -233,7 +233,10 @@ public static class FbxWriter
         sb.AppendLine("Connections:  {");
         sb.Append(connections);
         sb.AppendLine("}");
-        File.WriteAllText(fbxPath, sb.ToString());
+        sb.Append('\n');
+        // LF, not the platform's CRLF: the SDK writes ASCII FBX with Unix line endings and a
+        // strict importer has no reason to tolerate anything else.
+        File.WriteAllText(fbxPath, sb.ToString().Replace("\r\n", "\n"));
     }
 
     private static int CountObjects(ModelSurface surface, string t)
