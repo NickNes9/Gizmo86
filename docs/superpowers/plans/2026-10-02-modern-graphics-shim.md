@@ -19,7 +19,7 @@ Everything about milestone 2 follows from measurements, not preference:
 | The EXE is packed (`.text` entropy 7.943/8.0, imports only `kernel32.dll`) | Cannot be rebuilt or usefully patched. A drop-in DLL is the only route. |
 | An app-local `d3d9.dll` **is** loaded by this game | The proxy approach works. Proven with an export-less stub. |
 | `D3D9On12` is a translation layer | It cannot add resolutions — only intercepting `CreateDevice` can. Hence our own proxy rather than a bare shim. |
-| No video files in the install; the intro is engine-rendered | **Skip-intro is out of scope for this plan.** No Bink data exists to intercept. |
+| Six PC `.smo` Bink movies and 68 `.dee` streams are present; startup roles are unresolved | **Skip-intro remains a separate milestone.** Trace cold-start state and a normal completion path before choosing a narrowly scoped bypass. |
 
 ## Toolchain
 
@@ -126,9 +126,7 @@ exists to prevent.
 
 ## Explicitly not in this plan
 
-- **Skip intro.** The intro is a scripted engine sequence and there are no video
-  files to intercept. Needs a launch switch, a hook into the sequence, or a gated
-  archive edit. All three are separate work.
+- **Skip intro.** A cold-launch trace confirms six `.smo` Bink movies alongside scripted 3D content. Their startup roles and completion behavior are unresolved. A startup-state-scoped bypass is separate work.
 - Editing `scripts.arc` / `quickdat.arc`, which `AGENTS.md` gates behind archive
   writing, validation and rollback.
 - Distributing anything derived from a modified game executable.

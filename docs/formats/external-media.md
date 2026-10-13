@@ -21,7 +21,14 @@ The collection's `PC/WAV` contains 2,061 matching filename stems. Six reference 
 
 ## DEE and SMO: Bink 1 media
 
-All 68 `Dee/*.dee` and six `smo/*.smo` files begin `BIKi` and were identified by the installed FFprobe as Bink media with Bink video and Bink DCT audio. DEE video dimensions are 4x4 in all 68 files, consistent with an audio-focused stream carried in a video container; this role is an inference, not a demonstrated cue relationship. SMO contains four 640x480 and two 512x448 movies.
+All 68 `Dee/*.dee` and six `smo/*.smo` files begin `BIKi` and were identified by the installed FFprobe as Bink media with Bink video and Bink DCT audio. DEE video dimensions are 4x4 in all 68 files, consistent with an audio-focused stream carried in a video container; this role is an inference, not a demonstrated cue relationship. SMO contains four 640x480 and two 512x448 movies:
+
+| File | Frame size | Frame ratio |
+|---|---:|---:|
+| `001.smo`, `001b.smo`, `001c.smo`, `003.smo` | 640x480 | 4:3 |
+| `002.smo`, `004.smo` | 512x448 | 8:7 |
+
+The disposable PC run opened the videos in the order `001b`, `001`, `001c`, `002`, `003`, `004`; therefore the fourth clip in playback order is `002.smo`, whose encoded frame is 8:7 rather than 4:3. FFprobe reports no separate sample/display aspect ratio for these Bink streams, so 8:7 is the measured frame ratio. Fit mode should show the complete frame at that ratio. The same applies to `004.smo` if “fourth video” refers to the filename number instead of playback order. Evidence: the disposable run log archived with the R03C trace and FFprobe on all six `data/smo` files on 2026-10-13.
 
 Representative metadata: `Dee/0009ab59.dee` has 45.4 seconds, 4x4 video at 15 fps and stereo 44,000 Hz audio. `smo/001.smo` has 10.777444 seconds, 640x480 video at 29.97 fps and stereo 44,100 Hz audio. Both decoded through FFmpeg to a null sink without reported errors. That is representative decode evidence, not playback or parity validation for all files.
 

@@ -368,3 +368,40 @@ agreement is not independence, and their inline fields are annotated as guesses.
 
 `pit-model.bt`'s `vertexFlags` bits remain unverified - the format now has a
 measured vertex layout, but nothing here tests the flags against it.
+
+## Follow-up repository review (2026-10-12)
+
+Public GitHub repository metadata, READMEs, and relevant source files were reviewed read-only. No repository was cloned, built, or executed. Treat parser behavior as an author's implementation and a research lead; only comparisons against the PC files in our corpus can establish a format claim. Forks are not independent corroboration of their upstream project.
+
+### Avasam/ptle-tools: current use and boundaries
+
+The monorepo's root README indexes Dolphin Memory Watches and Action Replay/Gecko codes, Dolphin graphics and texture packs, the PC-to-Dolphin texture pack generator, a Dolphin entrance-randomizer prototype, the PC LiveSplit autosplitter, and asset tools. The root repo is LGPL-2.1, while submodules carry their own licenses. Its .gitmodules pins PitfallARCTool to UltiNaruto/PitfallARCTool and TexConvert to Helco/Pitfall; these are distinct from Avasam's standalone forks listed below.
+
+The [PC texture-pack generator](https://github.com/Avasam/ptle-tools/blob/main/Texture%20packs/Dolphin%20PC%20texture%20pack%20generator/README.md) extracts the PC install's textures, converts TXFL/LFXT through the upstream tools, maps asset names to Dolphin GX hashes using a GameCube extraction log, and splits texture channels for Dolphin. Its output is a Dolphin texture pack, not a PC replacement package. The README records known gaps: PC font shape differences, skipped LODs, some unused textures, and a GUI that is not complete. This pipeline is a useful reference for texture conversion and cross-platform name mapping, but none of its GX hashes or console output behavior should be applied as PC runtime facts.
+
+The [DMW notes](https://github.com/Avasam/ptle-tools/blob/main/Dolphin%20Memory%20Watches%20(DMW)/README.md) explicitly scope the listed Action Replay/Gecko codes to NTSC GameCube. They are not PC addresses or PC cheat recipes. The [technical notes folder](https://github.com/Avasam/ptle-tools/tree/main/Various%20technical%20notes) contains derived world and transition tables that may help label levels; compare them with the game's own Quickdata and archive data before using them as authoritative metadata.
+
+**Gizmo86 use:** keep this as a reference index for texture conversion, console comparison, and candidate level labels. Do not add a runtime dependency or port console memory codes from this repository.
+
+### Avasam/Pitfall: parser and asset-conversion fork
+
+[Avasam/Pitfall](https://github.com/Avasam/Pitfall) is an MIT-licensed fork of [Helco/Pitfall](https://github.com/Helco/Pitfall), so matching code or claims between them are not independent confirmation. Its [README](https://github.com/Avasam/Pitfall/blob/master/README.md) describes TexConvert options for image formats (BMP, DDS, GIF, JPEG, PBM, PNG, TGA, TIFF, WebP), vertical flipping, and combining split textures.
+
+The [ERModel parser](https://github.com/Avasam/Pitfall/blob/master/Pitfall/Storables/ERModel.cs) is a useful code-level comparison for model parsing: it reads Vector4 positions and flag-controlled texture coordinates, colors, packed normals, and 16-bit indices. It explicitly rejects the half-precision flag, so it does not cover every model variant. These flags and layouts remain hypotheses for Gizmo86 until checked against our PC samples; this fork inherits its upstream lineage.
+
+The model export path is expressly [WIP](https://github.com/Avasam/Pitfall/blob/master/ModelConvert/ModelConvert.cs): it hardcodes a developer's local game-data path and filters for explorermodel_type3. The [Unity .pm importer](https://github.com/Avasam/Pitfall/blob/master/ModelViewer/Assets/Scripts/ModelImporter.cs) takes one material supplied in the Unity inspector. Neither path demonstrates a reusable Gizmo86 renderer that discovers and links model textures, materials, rigs, or animations.
+
+For scripts, [ERScript.cs](https://github.com/Avasam/Pitfall/blob/master/Pitfall/Storables/ERScript.cs) and [ScriptTables.json](https://github.com/Avasam/Pitfall/blob/master/Pitfall/ScriptTables.json) provide an opcode/disassembly and function-table lead worth comparing with our PC script corpus. The [ERLevel parser](https://github.com/Avasam/Pitfall/blob/master/Pitfall/Storables/ERLevel.cs) documents PC null/empty sections and accepts read version 0, which is another comparison point. By contrast, [ERAnimation.cs](https://github.com/Avasam/Pitfall/blob/master/Pitfall/Storables/ERAnimation.cs) describes itself as a structural sketch: its compressed values are not decoded into animation playback. These files can guide validation, but do not establish a complete script or animation specification.
+
+**Gizmo86 use:** prioritize the script function table and compare the model/level parser assumptions against known PC files. Do not adopt the WIP model converter as the app implementation or describe model animation/texture linking as solved.
+
+### Avasam/PitfallARCTool: separate GPL fork
+
+[Avasam/PitfallARCTool](https://github.com/Avasam/PitfallARCTool) is a GPL-3.0 fork of [UltiNaruto/PitfallARCTool](https://github.com/UltiNaruto/PitfallARCTool). The ptle-tools submodule points to UltiNaruto's repository, not this fork. The [README](https://github.com/Avasam/PitfallARCTool/blob/main/README.md) advertises ARC extraction (-x), ARC creation (-c), and an index.ind update command (-u). The implementation stores per-entry CRC, offset, size, name, and timestamp in [ARC.cs](https://github.com/Avasam/PitfallARCTool/blob/main/PitfallARCTool/PitfallTLE/FileFormats/ARC.cs), with index metadata in [IND.cs](https://github.com/Avasam/PitfallARCTool/blob/main/PitfallARCTool/PitfallTLE/FileFormats/IND.cs).
+
+Two source-review cautions need disposable validation before relying on its writing path:
+
+- ARC entry fields use endian-aware reader/writer classes, but the leading file-table offset is read and written through BitConverter in [ARC.cs](https://github.com/Avasam/PitfallARCTool/blob/main/PitfallARCTool/PitfallTLE/FileFormats/ARC.cs#L72-L115). Therefore the presence of a big-endian mode does not, by itself, prove correct big-endian ARC handling. PC is little-endian, but this is still a useful format check.
+- The -u path in [Program.cs](https://github.com/Avasam/PitfallARCTool/blob/main/PitfallARCTool/Program.cs#L258-L265) imports and exports index.ind without calling IND.UpdateArchiveInfo(), although that method exists in [IND.cs](https://github.com/Avasam/PitfallARCTool/blob/main/PitfallARCTool/PitfallTLE/FileFormats/IND.cs#L187-L206). Static inspection therefore does not establish that -u refreshes index metadata after archive edits.
+
+**Gizmo86 use:** use the fork as an ARC/index comparison reference. Keep Gizmo86's own reader and writer validation as the basis for the app; do not rely on this fork to write even a disposable archive until round-trip and game-load checks pass. Check GPL-3.0 obligations before copying or linking any code.

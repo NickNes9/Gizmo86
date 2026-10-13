@@ -21,10 +21,15 @@ param(
     [switch]$UiTrace,
     [switch]$RenderTrace,
     [switch]$StartupTrace,
-    #   -DrawTrace         every non-indexed draw on the D3D9 device, whatever issued it.
-    #                      The broadest scope: it cannot be evaded by a draw issued from an
-    #                      engine path none of the narrower scopes cover.
+    #   -PauseShopTrace    retain centered 4:3 render states and shop-row geometry.
+    [switch]$PauseShopTrace,
+    #   -DrawTrace         all four D3D9 device draw families, whatever issued them.
+    #                      Captures indexed and UP submissions alongside vertex-buffer draws.
     [switch]$DrawTrace,
+    #   -MenuVertexTrace   sample small menu vertex buffers and bounded UP-draw payloads.
+    [switch]$MenuVertexTrace,
+    #   -DrawTraceIndexedUpOnly hooks only DrawIndexedPrimitiveUP for a narrow test.
+    [switch]$DrawTraceIndexedUpOnly,
     # Output name for a traced build, so a diagnostic DLL can never be mistaken for
     # the shipping one sitting next to it.
     [string]$OutputName = 'd3d9.dll'
@@ -72,7 +77,23 @@ $defines = @()
 if ($UiTrace)     { $defines += '-DGIZMO_UI_TRACE' }
 if ($RenderTrace) { $defines += '-DGIZMO_RENDER_TRACE' }
 if ($StartupTrace){ $defines += '-DGIZMO_STARTUP_TRACE' }
-if ($DrawTrace)   { $defines += '-DGIZMO_DRAW_TRACE' }
+if ($MenuVertexTrace -and $DrawTraceIndexedUpOnly) {
+    throw '-MenuVertexTrace needs the DrawPrimitive hook; do not combine it with -DrawTraceIndexedUpOnly.'
+}
+if ($MenuVertexTrace) {
+    $defines += '-DGIZMO_DRAW_TRACE'
+    $defines += '-DGIZMO_MENU_VERTEX_TRACE'
+}
+if ($PauseShopTrace) {
+    if (-not $RenderTrace -or -not $StartupTrace -or -not $MenuVertexTrace) {
+        throw '-PauseShopTrace requires -RenderTrace, -StartupTrace, and -MenuVertexTrace.'
+    }
+    $defines += '-DGIZMO_PAUSE_SHOP_TRACE'
+}
+if ($DrawTraceIndexedUpOnly) {
+    $defines += '-DGIZMO_DRAW_TRACE'
+    $defines += '-DGIZMO_DRAW_TRACE_INDEXED_UP_ONLY'
+} elseif ($DrawTrace -and -not $MenuVertexTrace) { $defines += '-DGIZMO_DRAW_TRACE' }
 if ($defines.Count) {
     Write-Host ("traces: {0}" -f (($defines | ForEach-Object { $_.TrimStart('-D') }) -join ' '))
 } else {

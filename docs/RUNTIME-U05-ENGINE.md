@@ -31,3 +31,7 @@
 `GameSettingsVocabulary.EngineActions`, which carries `null` ordinals and
 `null` meanings until a launcher trace or same-session capture proves them.
 The dialog shows these rows as informational only. No switch is fabricated.
+
+## 2026-10-12 startup-skip request
+
+The 2026-10-13 cold-launch-to-CREDITS trace records successful Bink opens for six PC `.smo` movies, correcting the earlier claim that no startup video payload exists. Which clips belong exclusively to startup is still unverified, as is the `SKIP_ALL_INTRO_SCREENS` dispatch. Gizmo has not added a skip control or config key. Correlate movie owners/selectors with startup and menu state, then verify a startup-only bypass through the normal completion path while leaving credits and in-level story cinematics unaffected.

@@ -316,6 +316,101 @@ static void BridgeStartupLogQuad(const char *kind, IDirect3DDevice9 *device,
             minU, minV, maxU, maxV, startupBand ? 1 : 0);
 }
 
+static void *bridge_startup_text_owners[64];
+static BridgeStartupImageRenderFn bridge_startup_text_render;
+static volatile LONG bridge_startup_menu_text_owner_count;
+
+static DWORD BridgeStartupTextWord(void *owner, unsigned offset) {
+    DWORD value = 0;
+    if (BridgeRange((BYTE *)owner + offset, sizeof(value), FALSE))
+        memcpy(&value, (BYTE *)owner + offset, sizeof(value));
+    return value;
+}
+
+static void BridgeStartupLogTextOwner(void *owner) {
+    if (!BridgeRange(owner, 0xe8, FALSE)) return;
+    void *vtable = *(void **)owner;
+    for (unsigned i = 0; i < 64; ++i) {
+        void *seen = InterlockedCompareExchangePointer(
+            (PVOID volatile *)&bridge_startup_text_owners[i], NULL, NULL);
+        if (seen == owner) return;
+    }
+    for (unsigned i = 0; i < 64; ++i) {
+        if (InterlockedCompareExchangePointer(
+                (PVOID volatile *)&bridge_startup_text_owners[i], owner, NULL) == NULL) {
+            DWORD f80 = BridgeStartupTextWord(owner, 0x80);
+            DWORD f84 = BridgeStartupTextWord(owner, 0x84);
+            DWORD f88 = BridgeStartupTextWord(owner, 0x88);
+            DWORD f8c = BridgeStartupTextWord(owner, 0x8c);
+            DWORD f90 = BridgeStartupTextWord(owner, 0x90);
+            DWORD f94 = BridgeStartupTextWord(owner, 0x94);
+            float layout80, layout84, layout88, layout8c, offset90, offset94;
+            memcpy(&layout80, &f80, sizeof(layout80));
+            memcpy(&layout84, &f84, sizeof(layout84));
+            memcpy(&layout88, &f88, sizeof(layout88));
+            memcpy(&layout8c, &f8c, sizeof(layout8c));
+            memcpy(&offset90, &f90, sizeof(offset90));
+            memcpy(&offset94, &f94, sizeof(offset94));
+            Log("startup menu text: class=%s owner=%p vtable=%p visible=%08lx text=%p children=%p "
+                "layout=%g,%g,%g,%g offsets=%g,%g",
+                vtable == (void *)(uintptr_t)0x8a64b0 ? "EUITextIcon" : "EUIDDMenuTextItem",
+                owner, vtable, (unsigned long)BridgeStartupTextWord(owner, 0x74),
+                (void *)(uintptr_t)BridgeStartupTextWord(owner, 0xe4),
+                (void *)(uintptr_t)BridgeStartupTextWord(owner, 0x64),
+                layout80, layout84, layout88, layout8c, offset90, offset94);
+#ifdef GIZMO_DRAW_TRACE
+            /* The main book menu has five EUIDDMenuTextItem rows. Arm the small-
+             * mesh diagnostic only after that live owner set appears, so intro,
+             * publisher, and gameplay meshes do not consume its bounded budget. */
+            if (vtable == (void *)(uintptr_t)0x89ded0 &&
+                InterlockedIncrement(&bridge_startup_menu_text_owner_count) == 5) {
+                InterlockedExchange(&bridge_draw_menu_phase, 1);
+                Log("menu D3D trace: armed after five main-menu text owners");
+            }
+#endif
+            return;
+        }
+    }
+}
+
+static void __fastcall BridgeStartupTextRender(void *owner, void *unused, void *arg1, void *arg2) {
+    (void)unused;
+    BridgeStartupLogTextOwner(owner);
+    bridge_startup_text_render(owner, arg1, arg2);
+}
+
+static void BridgeInstallStartupTextTrace(void) {
+    void **textIconSlot = (void **)(uintptr_t)0x8a64e4; /* EUITextIcon, slot 13 */
+    void **menuTextSlot = (void **)(uintptr_t)0x89df04; /* EUIDDMenuTextItem, slot 13 */
+    static const BYTE renderCode[] = {0x55,0x8b,0xec,0x51,0x89,0x4d,0xfc};
+    if (!BridgeRange(textIconSlot, sizeof(*textIconSlot), FALSE) ||
+        !BridgeRange(menuTextSlot, sizeof(*menuTextSlot), FALSE) ||
+        !BridgeRange((void *)(uintptr_t)0x63eaa0, sizeof(renderCode), FALSE) ||
+        memcmp((void *)(uintptr_t)0x63eaa0, renderCode, sizeof(renderCode)) ||
+        *textIconSlot != (void *)(uintptr_t)0x63eaa0 ||
+        *menuTextSlot != (void *)(uintptr_t)0x63eaa0) {
+        Log("startup trace: EUITextIcon/menu-text render slots or signature mismatch");
+        return;
+    }
+
+    DWORD textProtection, itemProtection, unused;
+    if (!VirtualProtect(textIconSlot, sizeof(*textIconSlot), PAGE_READWRITE, &textProtection)) {
+        Log("startup trace: could not make EUITextIcon render slot writable");
+        return;
+    }
+    if (!VirtualProtect(menuTextSlot, sizeof(*menuTextSlot), PAGE_READWRITE, &itemProtection)) {
+        VirtualProtect(textIconSlot, sizeof(*textIconSlot), textProtection, &unused);
+        Log("startup trace: could not make EUIDDMenuTextItem render slot writable");
+        return;
+    }
+
+    bridge_startup_text_render = (BridgeStartupImageRenderFn)*textIconSlot;
+    InterlockedExchangePointer((PVOID volatile *)textIconSlot, (PVOID)BridgeStartupTextRender);
+    InterlockedExchangePointer((PVOID volatile *)menuTextSlot, (PVOID)BridgeStartupTextRender);
+    VirtualProtect(textIconSlot, sizeof(*textIconSlot), textProtection, &unused);
+    VirtualProtect(menuTextSlot, sizeof(*menuTextSlot), itemProtection, &unused);
+    Log("startup trace: EUITextIcon and EUIDDMenuTextItem layout/child scopes installed");
+}
 static void BridgeInstallStartupTrace(void) {
     void **menuSlot = (void **)(uintptr_t)0x8a63cc; /* EUIMenu vtable 0x8a6398, slot 13 */
     void **iconSlot = (void **)(uintptr_t)0x8a65f4;  /* EUIIcon vtable 0x8a65c0, slot 13 */
@@ -394,4 +489,5 @@ static void BridgeInstallStartupTrace(void) {
     } else {
         Log("startup trace: FB_texture loader cell 0x8ad264 does not hold 0x6973e0; not scoped");
     }
+    BridgeInstallStartupTextTrace();
 }

@@ -2,7 +2,34 @@
 static float bridge_camera_aspect;
 static LONG bridge_camera_logs;
 #ifdef GIZMO_RENDER_TRACE
+#define BRIDGE_OTHER_CAMERA_CANDIDATE_MAX 64
+typedef struct BridgeOtherCameraCandidate {
+    BYTE *embedded;
+    const void *caller;
+    float aspect;
+} BridgeOtherCameraCandidate;
+static BridgeOtherCameraCandidate bridge_other_camera_candidates[BRIDGE_OTHER_CAMERA_CANDIDATE_MAX];
+static volatile LONG bridge_other_camera_candidate_count;
 static LONG bridge_other_camera_logs;
+static void BridgeTraceOtherCamera(BYTE *embedded, const void *caller,
+        float fov, float aspect, float nearPlane, float farPlane) {
+    if (aspect < 1.25f || aspect > 1.45f) return;
+    LONG count = bridge_other_camera_candidate_count;
+    if (count > BRIDGE_OTHER_CAMERA_CANDIDATE_MAX) count = BRIDGE_OTHER_CAMERA_CANDIDATE_MAX;
+    for (LONG i = 0; i < count; ++i) {
+        BridgeOtherCameraCandidate *seen = &bridge_other_camera_candidates[i];
+        if (seen->embedded == embedded && seen->caller == caller &&
+            fabsf(seen->aspect - aspect) < 0.0001f) return;
+    }
+    LONG index = InterlockedIncrement(&bridge_other_camera_candidate_count) - 1;
+    if (index < 0 || index >= BRIDGE_OTHER_CAMERA_CANDIDATE_MAX) return;
+    bridge_other_camera_candidates[index].embedded = embedded;
+    bridge_other_camera_candidates[index].caller = caller;
+    bridge_other_camera_candidates[index].aspect = aspect;
+    void *vtable = BridgeRange(embedded, sizeof(void *), FALSE) ? *(void **)embedded : NULL;
+    Log("camera 4:3 candidate%ld: this=%p vtable=%p caller=%p FOV=%.3f aspect=%.6f near=%.3f far=%.3f",
+        index, embedded, vtable, caller, fov, aspect, nearPlane, farPlane);
+}
 #endif
 typedef void (__thiscall *BridgeProjectionFn)(void *, float, float, float, float);
 static BridgeProjectionFn bridge_projection_original;
@@ -31,9 +58,12 @@ static void __fastcall BridgeProjection(BYTE *embedded, void *unused,
         fov = BridgeCameraFov(fov);
     }
 #ifdef GIZMO_RENDER_TRACE
-    else if (InterlockedIncrement(&bridge_other_camera_logs) <= 8)
-        Log("camera other: this=%p caller=%p FOV=%.3f aspect=%.6f near=%.3f far=%.3f",
-            embedded, __builtin_return_address(0), fov, aspect, nearPlane, farPlane);
+    else {
+        if (InterlockedIncrement(&bridge_other_camera_logs) <= 8)
+            Log("camera other: this=%p caller=%p FOV=%.3f aspect=%.6f near=%.3f far=%.3f",
+                embedded, __builtin_return_address(0), fov, aspect, nearPlane, farPlane);
+        BridgeTraceOtherCamera(embedded, __builtin_return_address(0), fov, aspect, nearPlane, farPlane);
+    }
 #endif
     bridge_projection_original(embedded, fov, aspect, nearPlane, farPlane);
 }

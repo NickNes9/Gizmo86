@@ -7,7 +7,12 @@ static DWORD bridge_movie_tls = TLS_OUT_OF_INDEXES;
 static struct { void *handle; int profile; } bridge_movie_profiles[8];
 static unsigned bridge_movie_profile_next;
 static LONG bridge_video_crops;
+static volatile LONG bridge_video_profile_logged[6];
 static volatile LONG bridge_video_scope_failed;
+
+static HRESULT BridgeSubmitUiQuadAlreadyFitted(IDirect3DDevice9 *device,
+    D3DPRIMITIVETYPE type, UINT minVertexIndex, UINT vertexCount, UINT primitiveCount,
+    const void *indexData, D3DFORMAT indexDataFormat, const void *vertices, UINT stride);
 
 static int BridgeMovieProfile(void *handle) {
     int profile = -1;
@@ -93,7 +98,10 @@ static HRESULT WINAPI BridgeVideoPrimitive(IDirect3DDevice9 *device, D3DPRIMITIV
                 scaling == 1 ? BridgeCropQuad(aspect, ax, ay, vertices, adjusted) : FALSE;
             if (changed) {
                 output = adjusted;
-                if (InterlockedIncrement(&bridge_video_crops) <= 8)
+                BOOL logClip = profile >= 0 && profile < 6 ?
+                    InterlockedCompareExchange(&bridge_video_profile_logged[profile], 1, 0) == 0 :
+                    InterlockedIncrement(&bridge_video_crops) <= 8;
+                if (logClip)
                     Log("video aspect (%s): clip=%s %lux%lu aspect=%.6f anchor=%.3f,%.3f; active UV bounds retained",
                         scaling == 0 ? "fit" : "crop",
                         profile >= 0 && profile < 6 ? g_video_profiles[profile].name : "unmapped",
@@ -101,6 +109,9 @@ static HRESULT WINAPI BridgeVideoPrimitive(IDirect3DDevice9 *device, D3DPRIMITIV
             }
         }
     }
+    if (output != vertices)
+        return BridgeSubmitUiQuadAlreadyFitted(device, type, minimum, vertexCount,
+            primitiveCount, indices, format, output, stride);
     return IDirect3DDevice9_DrawIndexedPrimitiveUP(device, type, minimum, vertexCount,
         primitiveCount, indices, format, output, stride);
 }

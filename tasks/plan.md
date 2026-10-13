@@ -1,5 +1,11 @@
 # Gizmo 86 — V1 preview and export plan
 
+2026-10-12 current source/tool review: [PROJECT-REVIEW-2026-10-12.md](../docs/PROJECT-REVIEW-2026-10-12.md). Proposed next stage repairs the DrawTrace ABI/table defect before further UI diagnostics; then use known-answer Ghidra analysis and optional REA, and audit existing community readers for scripts/animations/levels. This review does not restart already implemented OpenCode work or authorize installs/game writes.
+
+2026-10-09 Ghidra addition: [GHIDRA-ASSESSMENT.md](../docs/GHIDRA-ASSESSMENT.md) adds direct headless Ghidra as an alternative in the existing optional REA pilot. Avoid duplicate research tasks; reuse matching known-function evidence and databases before tackling one unresolved native-code question. Documentation only.
+
+2026-10-09 optional research addition: [REA-ASSESSMENT.md](../docs/REA-ASSESSMENT.md) proposes REA-P0–P3 for packaged Windows x86 compatibility, a known-answer comparison, one unresolved native-code question and a separate validation handoff. This is planning only and does not reorder or undo newer OpenCode implementations. Use REA only if the pilot demonstrates useful evidence; proprietary formats and runtime behavior retain existing validation gates.
+
 Updated 2026-10-06. Latest settings/export extension: [../docs/SETTINGS-AND-EXPORT-PLAN.md](../docs/SETTINGS-AND-EXPORT-PLAN.md). Its U01–U06 and E01–E03 stages supersede the old duplicated settings UI, toolbar conversion flags and JPEG/FBX deferrals. Next recommended stage is U01 (pending/applied settings, unified Apply, functional layout and global Launch). This extension is planning only; the implementation history below retains its original dates.
 
 ## Goal and boundaries
@@ -244,7 +250,7 @@ Acceptance: clean launch and launch with all overrides disabled work; originals/
 
 ### R09 — Optional skip intro videos
 
-User requested a toggle for startup intro videos. Default off; scope startup logos/intro/attract content, preserving title/menu initialization and story cutscenes. First trace actual startup media/transition paths and any recognized launch option. This PC installation has no known standalone video payload or registry skip setting; do not assume a Bink replacement or injected Esc will work. Implement only after a safe transition is demonstrated on a disposable copy. Acceptance: enabled reliably reaches the normal title/menu sooner, disabled restores startup, and later story cinematics still work. See docs/RUNTIME-R02A.md.
+User requested a toggle for startup intro videos. Default off; scope startup logos/intro/attract content, preserving title/menu initialization and story cutscenes. First trace actual startup media/transition paths and any recognized launch option. A 2026-10-13 runtime trace found six loose .smo Bink 1 movies and 68 .dee streams; the six movies are not yet classified by startup role, and no registry skip setting is verified. Do not assume a Bink replacement or injected Esc will work. Implement only after a safe transition is demonstrated on a disposable copy. Acceptance: enabled reliably reaches the normal title/menu sooner, disabled restores startup, and later story cinematics still work. See docs/RUNTIME-R02A.md.
 
 ### Division of work
 

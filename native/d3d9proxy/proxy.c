@@ -55,6 +55,7 @@ typedef struct IDirect3D9Ex IDirect3D9Ex;
 
 static HMODULE g_real = NULL;
 static HANDLE  g_log  = NULL;
+static BOOL    g_log_failed = FALSE;
 static CRITICAL_SECTION g_lock;
 static HMODULE g_self  = NULL;
 
@@ -79,7 +80,9 @@ typedef struct {
 typedef struct { const char *name; float anchor_x, anchor_y, aspect; } GzVideoProfile;
 static GzVideoProfile g_video_profiles[] = {
     {"001b", .5f, .5f, 0}, {"001", .5f, .5f, 0}, {"001c", .5f, .5f, 0},
-    {"002", .5f, .5f, 0}, {"003", .5f, .5f, 0}, {"004", .5f, .5f, 0}
+    /* Fourth in the observed intro sequence. The encoded raster is 512x448,
+     * but the intended display shape is 4:3; Fit must use display aspect. */
+    {"002", .5f, .5f, 4.0f / 3.0f}, {"003", .5f, .5f, 0}, {"004", .5f, .5f, 0}
 };
 
 static GzConfig g_cfg = { .log = 1, .fov_scale = 1.0f };
@@ -96,11 +99,22 @@ static const GUID kIID_IDirect3D9 =
 
 /* ---------------------------------------------------------------- logging */
 
+static void LogDisable(DWORD error, const char *operation) {
+    char message[192];
+    _snprintf_s(message, sizeof(message), _TRUNCATE,
+        "gizmo86 d3d9 proxy: log %s failed (error=%lu)\r\n",
+        operation, (unsigned long)error);
+    OutputDebugStringA(message);
+    if (g_log && g_log != INVALID_HANDLE_VALUE) CloseHandle(g_log);
+    g_log = NULL;
+    g_log_failed = TRUE;
+}
+
 static void Log(const char *fmt, ...) {
     char buf[2048];
     va_list ap;
 
-    if (!g_cfg.log) return;
+    if (!g_cfg.log || g_log_failed) return;
 
     va_start(ap, fmt);
     int n = _vsnprintf_s(buf, sizeof(buf), _TRUNCATE, fmt, ap);
@@ -109,28 +123,54 @@ static void Log(const char *fmt, ...) {
 
     if (!g_log && g_self) {
         char path[MAX_PATH];
-        if (GetModuleFileNameA(g_self, path, MAX_PATH)) {
-            char *slash = strrchr(path, '\\');
-            if (slash) { *(slash + 1) = '\0'; strcat_s(path, MAX_PATH, "gizmo86-d3d9.log"); }
-            else        { strcpy_s(path, MAX_PATH, "gizmo86-d3d9.log"); }
-            g_log = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL,
-                                CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-            if (g_log) {
-                char head[512];
-                int hn = _snprintf_s(head, sizeof(head), _TRUNCATE,
-                    "gizmo86 d3d9 proxy\r\npid=%lu tick=%lu configured=%d\r\n\r\n",
-                    (unsigned long)GetCurrentProcessId(), (unsigned long)GetTickCount(),
-                    g_cfg.configured);
-                if (hn > 0) { DWORD w = 0; WriteFile(g_log, head, (DWORD)hn, &w, NULL); }
-            }
+        if (!GetModuleFileNameA(g_self, path, MAX_PATH)) {
+            LogDisable(GetLastError(), "module path lookup");
+            return;
+        }
+        char *slash = strrchr(path, '\\');
+        if (slash) { *(slash + 1) = '\0'; strcat_s(path, MAX_PATH, "gizmo86-d3d9.log"); }
+        else        { strcpy_s(path, MAX_PATH, "gizmo86-d3d9.log"); }
+
+        HANDLE opened = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, NULL,
+                                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (opened == INVALID_HANDLE_VALUE) {
+            LogDisable(GetLastError(), "file open");
+            return;
+        }
+        g_log = opened;
+
+        char head[512];
+        int hn = _snprintf_s(head, sizeof(head), _TRUNCATE,
+            "gizmo86 d3d9 proxy\r\npid=%lu tick=%lu configured=%d\r\n\r\n",
+            (unsigned long)GetCurrentProcessId(), (unsigned long)GetTickCount(),
+            g_cfg.configured);
+        DWORD headerWritten = 0;
+        BOOL headerOk = hn > 0 && WriteFile(g_log, head, (DWORD)hn, &headerWritten, NULL);
+        if (!headerOk || headerWritten != (DWORD)hn) {
+            DWORD error = headerOk ? ERROR_WRITE_FAULT : (hn > 0 ? GetLastError() : ERROR_WRITE_FAULT);
+            LogDisable(error, "header write");
+            return;
         }
     }
-    if (!g_log) return;
+    if (!g_log || g_log == INVALID_HANDLE_VALUE) return;
 
     EnterCriticalSection(&g_lock);
-    DWORD w = 0;
-    WriteFile(g_log, buf, (DWORD)n, &w, NULL);
-    WriteFile(g_log, "\r\n", 2, &w, NULL);
+    DWORD written = 0;
+    BOOL recordOk = WriteFile(g_log, buf, (DWORD)n, &written, NULL);
+    DWORD error = recordOk ? ERROR_SUCCESS : GetLastError();
+    recordOk = recordOk && written == (DWORD)n;
+    if (recordOk) {
+        BOOL newlineOk = WriteFile(g_log, "\r\n", 2, &written, NULL);
+        if (!newlineOk || written != 2) {
+            error = newlineOk ? ERROR_WRITE_FAULT : GetLastError();
+            recordOk = FALSE;
+        }
+    }
+    if (!recordOk) {
+        LeaveCriticalSection(&g_lock);
+        LogDisable(error, "record write");
+        return;
+    }
     LeaveCriticalSection(&g_lock);
 }
 
@@ -422,6 +462,15 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
         *pp = mod;
         Log("engine bridge: synchronized engine presentation parameters");
     }
+#ifdef GIZMO_DRAW_TRACE
+    /* Keep the broad device trace independent of the optional engine-display/UI patches.
+     * A configured windowed CreateDevice call is sufficient to attach it. */
+    if (SUCCEEDED(hr) && ppDevice && *ppDevice) BridgeInstallDrawTrace(*ppDevice);
+#endif
+#ifdef GIZMO_PAUSE_SHOP_TRACE
+    if (SUCCEEDED(hr) && ppDevice && *ppDevice) BridgeInstallD3DViewportTrace(*ppDevice);
+#endif
+    if (SUCCEEDED(hr) && ppDevice && *ppDevice) BridgeInstallUiQuadScale(*ppDevice);
     return hr;
 }
 

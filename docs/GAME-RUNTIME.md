@@ -108,105 +108,47 @@ list lives inside the packed engine (Â§ 1), so asking for 1920x1080 still gets
   `CreateDevice` and can rewrite the backbuffer. GPLv2, shipped as an optional
   external component, never linked into this repository's binaries.
 
-## 4. The startup sequence, and why "skip intro" is not a setting
+## 4. The startup sequence and why a skip remains unverified
 
-Measured by screen-grabbing the game window on a disposable copy.
+A 2026-10-02 screen-grab on a disposable copy recorded this visible sequence:
 
-| Elapsed | What is on screen |
+| Elapsed | What was on screen |
 | --- | --- |
-| ~0â€“8s | Copyright / legal screen, bright, static |
-| ~10â€“90s | Intro video, playing (`binkw32.dll` loaded) |
-| ~90â€“120s+ | **Title screen: "Press [Esc] to Begin"** |
+| ~0–8s | Copyright / legal screen, bright and static |
+| ~10–90s | Scripted, engine-rendered 3D intro sequence |
+| ~90–120s+ | Title screen: “Press [Esc] to Begin” |
 
-Window facts: class **`PITFALL CLASS`**, title `PitFall - The Lost Expedition`,
-client 1600x1200 (outer 1624x1224) at (0,0) on this 3200x2000 panel.
+The captured 3D sequence is real, but it is not the whole media story. A later cold-launch-to-CREDITS runtime trace (2026-10-13) also records successful Bink opens for loose `.smo` movies. The trace has no timestamps or explicit title/menu markers, so it does not establish how the Bink clips align with the observed 3D segment.
 
-**There is no intro flag to set.** A full dump of the game's registry key
-(`HKCU\Software\Aspyr Media\PITFALL The Lost Expedition`) contains exactly:
-
-- `Install\path` â†’ `D:\Games\Pitfall - TLE\`
-- `Settings\version` = 1, `pad0` = `""`
-- `Settings\resolution` = 4, `options` = 50, `distance` = 50
-- `Settings\k0_0` â€¦ `k0_19` (keyboard bindings), `gp0_0` â€¦ `gp0_19` (gamepad bindings)
-
-No subkeys beyond `Install` and `Settings`, and no other Aspyr keys anywhere
-under `HKCU\Software`.
+The registry contains no verified intro preference or launch flag. The key `HKCU\Software\Aspyr Media\PITFALL The Lost Expedition` contains the install path, settings, and keyboard/gamepad bindings described above; no intro-skip value has been found.
 
 ### Synthetic key injection does not reach the game
 
-Worth recording as a closed question, because "just send Esc" is the obvious
-cheap answer and it does not work:
+The earlier attempts remain a closed result for those injection methods:
 
-- **13 `ESC` presses from 115s onward, at the title screen where the on-screen
-  prompt is literally "Press [Esc] to Begin"** â†’ still on the title screen at
-  165s.
-- **`ESC` every 2s from 4s onward** â†’ the intro video kept playing; the screen
-  never went static.
+- 13 `ESC` presses at the title screen did not advance it.
+- `ESC` every two seconds during the opening did not skip the sequence.
 
-The failure is not an automation artefact we can assume away, because the
-control case had the game telling us exactly which key it wanted. The port reads
-input through DirectInput and its own `Kbhook.dll`, and a message-injected key
-does not arrive that way.
+The port reads input through DirectInput and its own `Kbhook.dll`; these tests show that the tested message/input injection did not reach the game. They do not establish that the game has no skip action through another route.
 
-**The remaining candidates were a command-line switch (never tested) and a
-`binkw32.dll` beside the EXE to end playback â€” `binkw32.dll` *is* loaded from the
-game folder by name, so the mechanism in Â§ 3 would apply to it.**
+## 5. PC Bink movies and the limits of the startup trace
 
-**The `binkw32` idea is wrong, and Â§ 5 is why. There is no video to skip.**
-Recorded so it is not proposed a third time.
+The PC installation contains six `smo/*.smo` Bink 1 movies and 68 `Dee/*.dee` Bink streams. They begin with the `BIKi` signature and are inventoried in [formats/external-media.md](formats/external-media.md). The `.smo` files include 640x480 and 512x448 movies; `.dee` is a separate audio-focused family, but both use the game's Bink library.
 
-## 5. There are no video files in this PC install
+The 2026-10-13 disposable cold-launch-to-CREDITS trace records successful opens in this order: `001b.smo` (log line 151), `001.smo` (160), `001c.smo` (161), `002.smo` (162), then `003.smo` and `004.smo` (571–572). The `video_crop` wrapper calls the real BinkOpen first and logs only a non-null handle. For `001b`, the log also records the 640x480 movie reaching the video aspect path. The preserved trace is `artifacts/research/startup-underline/underline-fit-probe/pid7372/gizmo86-d3d9-menu-underline-fit-probe-pid7372.log`.
 
-The intro is **engine-rendered**, not played from a file. Three independent
-measurements agree:
+This supersedes the earlier conclusion that the PC has no video to skip. That conclusion searched conventional extensions and `BIKF`/`BIWF` signatures and overlooked `.smo` files with the `BIKi` signature. The empty `movies.arc` and the absence of four platform cutscene assets from the PC disc remain valid observations about those specific sources; they do not mean the PC install has no loose Bink movies.
 
-| Measurement | Result |
-| --- | --- |
-| Video-like files on disk | **none** â€” no `.bik`, `.avi`, `.mpg`, `.wmv`, `.mov` anywhere in the install |
-| `movies.arc` | **0 bytes** |
-| `BIKF` / `BIWF` Bink container signatures | **none**, in the EXE or any archive |
+The exact role of each `.smo` remains unresolved. The open order alone cannot classify a clip as a startup logo, intro, attract loop, credits, or story cinematic, and an open does not prove playback completed. The handle is reused, so handle identity alone does not separate movie lifetimes. The name `SKIP_ALL_INTRO_SCREENS` is still only an unvalidated string candidate; the historical ordinal/action-ID interpretation was withdrawn in §14.
 
-The single `BIKF` byte-sequence hit in `datasets.arc` is a **false positive**:
-its surrounding bytes are the ASCII run `IBBEFEEEEBFEEHFFBIKFLIH\JBFEE`, not a
-header. Do not re-derive it.
+### What this means for a safe skip
 
-Four cutscenes are defined for the platform â€” `start_screen`, `attract`,
-`eor_logo`, `atvi_logo` â€” and PS2/Wii ship them as 3-79 MB files. **PC disc 1
-ships none of them.** `index.ind` still lists all four with matching CRCs
-because that manifest describes the platform's *full* archive set rather than
-this disc, which is why the install boots despite the disagreement. Recorded in
-[formats/platforms.md](formats/platforms.md) Â§ Movies, entry counts in
-[formats/index.md](formats/index.md).
+- A Bink shim is no longer ruled out as irrelevant, but a global Bink bypass is unsafe. The library also serves `.dee` streams, and the startup-only roles of the `.smo` clips are not yet mapped.
+- `scripts.arc` contains a trigger named `play intro`, but its engine consumer and completion transition have not been identified.
+- The desired control must bypass only the proven startup sequence, preserve title/menu initialization, and leave credits, attract playback, `.dee` audio, and in-level story cinematics working.
+- The next useful capture is a cold launch with timestamps and visible-state markers tied to movie owner, selector, filename, first frame, close/completion, title entry, menu entry, and credits selection. Then prototype against the normal completion path for one confirmed startup-only clip.
 
-What the game plays instead is scripted engine content:
-
-- `scripts.arc` carries a trigger named literally **`play intro`**, alongside
-  `Prefetching Level:` and `Marker Tree Sound Source`.
-- The legal screen is a Quickdata page â€”
-  `c:\eor\projects\pitfall\qdata\legal\legalscreen.qdp`.
-- In-level cinematics are the same kind of thing: `m05_cinematic_gizmo_start`,
-  `b05_cinematic03_start_script`, `a53-cinematic_sounds_nicole`, and per-level
-  `a01-nicole movie`, `m01a-after-movie-player-pt-set.5`, `b62-movie bflies`.
-
-### What this changes
-
-- **A `binkw32.dll` shim is pointless.** It would break nothing (no Bink data
-  exists) and skip nothing (no video exists). `binkw32.dll` loads from the game
-  folder but has no media to decode.
-- **In-game cinematics are unaffected by any D3D shim.** They are
-  engine-rendered, so a resolution or windowed-mode change applies to them like
-  any other frame.
-- **Skipping the intro is now the hardest of the three goals, not the easiest.**
-  It is a scripted engine sequence, so the options are a launch switch, a hook,
-  or an edit to `scripts.arc` / `quickdat.arc` â€” and archive editing is gated by
-  `AGENTS.md` behind "archive writing, validation, and rollback", which the
-  read path does not satisfy.
-
-**Residual unknown:** the EXE is packed, so its unpacked in-memory image was not
-scanned. Bink data could in principle exist inside the decompressed engine and be
-invisible on disk. The behavioural evidence argues against it â€” the intro renders
-in the game's own 3D style with live geometry, not as a compressed video â€” but
-settling it needs a memory dump of the running process.
+The platform cutscenes `start_screen`, `attract`, `eor_logo`, and `atvi_logo` listed by the cross-platform index remain a separate archive/index discrepancy: PS2/Wii copies exist, while those named assets are absent from PC disc 1. Do not infer that they are the `.smo` files without a verified mapping.
 
 ## 6. Building the D3D9 proxy: four traps that each would have shipped a broken DLL
 

@@ -212,44 +212,13 @@ restored by removing its folder.
 
 ### Skip intro
 
-Requested as a third milestone-2 item, and it is the **hardest** of the three.
+Requested as a milestone-2 item. The control should be optional and default off, and should skip only content proven to belong to the cold-start intro. It must preserve title/menu setup, credits, attract playback, `.dee` audio and in-level story cinematics.
 
-**There is no setting for it.** The game's registry key contains only `version`,
-`pad0`, `resolution`, `options`, `distance` and the `k0_*` / `gp0_*` bindings.
+The earlier statement that there is no video to skip is superseded by the 2026-10-13 runtime trace. The PC install has six loose `.smo` Bink 1 movies and 68 `.dee` Bink streams (`BIKi`), as documented in `docs/formats/external-media.md`. A disposable cold-launch-to-CREDITS run successfully opened `001b.smo`, `001.smo`, `001c.smo`, `002.smo`, followed later by `003.smo` and `004.smo`. The trace does not yet map each clip to startup, attract, credits or story use. The opening also includes scripted, engine-rendered 3D content.
 
-**There is also no video to skip.** This install ships no video files at all:
-nothing with a video extension anywhere, `movies.arc` is **0 bytes**, and no Bink
-(`BIKF`/`BIWF`) signature exists in the EXE or any archive. The four platform
-cutscenes — `start_screen`, `attract`, `eor_logo`, `atvi_logo` — ship on PS2 and
-Wii but not on PC disc 1, while `index.ind` still lists all four because that
-manifest describes the platform's full archive set.
+There is no verified registry skip setting. `SKIP_ALL_INTRO_SCREENS` is a string candidate only; its old ordinal/action mapping was withdrawn. `scripts.arc` contains `play intro`, but its engine consumer and completion behavior remain unknown. A global `binkw32.dll` skip is not acceptable because Bink also carries `.dee` audio and movies from other game states.
 
-So the intro is **engine-rendered and scripted**: `scripts.arc` holds a trigger
-named `play intro`, and the legal screen is the Quickdata page
-`qdata\legal\legalscreen.qdp`. In-level cinematics are the same kind of thing
-(`m05_cinematic_gizmo_start`, `a01-nicole movie`, `b62-movie bflies`), which has
-one useful consequence — **they are unaffected by any D3D shim**, so windowed mode
-and a resolution override apply to them like any other frame.
-
-That leaves three routes, none of them free:
-
-1. **A launch switch.** Never tested, and the obvious candidates are guesswork.
-2. **A hook** that jumps past the sequence — the same interception point as the
-   shim, so it could ride along with it.
-3. **An archive edit** to `scripts.arc` / `quickdat.arc`. This is the most
-   direct, and `AGENTS.md` explicitly gates it behind "archive writing,
-   validation, and rollback", which the read path does not satisfy. It is also
-   the only route that edits game data, which this project has been careful to
-   avoid.
-
-A `binkw32.dll` proxy was considered and **discarded**: `binkw32.dll` does load
-from the game folder by name, so it would be interceptable, but with no Bink data
-in the install it would break nothing and skip nothing. Recorded in
-`docs/GAME-RUNTIME.md` § 5 so it is not proposed again.
-
-Also unanswered and recorded rather than guessed: what `distance` means, and what
-`k0_*` / `gp0_*` encode. Both are decodable by the same flip-and-observe method if
-they are ever wanted.
+Before implementation, capture a cold launch with timestamped movie owner/selector/filename, first-frame and completion events, and visible state markers for title, menu and credits. Identify one startup-only clip and its normal completion path, then prototype a state-scoped bypass. No toggle should ship until it has a verified effect and story/credits playback is preserved.
 
 ## Provenance
 

@@ -159,3 +159,9 @@ The string table and open call are the ones recorded above; the returned Bink ha
 ## Live address correction (2026-10-06)
 
 The live readback in video-signatures-live-01.json proves the final call is at 0x69E72E, with bytes FF 91 50 01 00 00. The earlier 0x69E72C address pointed into the preceding instruction; the signature guard rejected installation. The implementation now uses the verified address. Visual video acceptance is still pending.
+
+## 2026-10-13 cold-launch-to-CREDITS movie-open capture
+
+The disposable PID 7372 run confirms successful Bink opens for `001b.smo`, `001.smo`, `001c.smo`, `002.smo`, followed later by `003.smo` and `004.smo`. `native/d3d9proxy/video_crop.h` calls the original BinkOpen and logs only a non-null handle. The captured `001b` path also reports a 640x480 frame in the video aspect hook. Full trace snapshot: `artifacts/research/startup-underline/underline-fit-probe/pid7372/gizmo86-d3d9-menu-underline-fit-probe-pid7372.log` (SHA-256 `2554A6B692CD09774A1BA77C92A8B4F1812A81F7E02B2D4FBEFF30CE26DD71D`).
+
+The session was taken from cold launch through CREDITS, but the trace has no timestamps or explicit state markers. It proves the files opened during that run, not which files are startup-only, whether each played to completion, or whether a clip belongs to title attract, credits or story content. Because `.dee` streams use the same Bink library, a global Bink skip could also suppress audio. `docs/GAME-RUNTIME.md` §§4–5 now records the corrected evidence and the remaining classification work.

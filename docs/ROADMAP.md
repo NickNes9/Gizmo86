@@ -1,5 +1,19 @@
 # Gizmo 86 roadmap
 
+## Next user-selected stage — R09 skip intro (2026-10-13)
+
+The user's latest priority is the optional startup intro skip. The next scoped stage is to correlate .smo movie opens, ownership, first-frame/close events, and visible startup states; distinguish startup logos and attract content from title/menu initialization, credits, scripted 3D scenes, and later story cinematics. Do not add a global Bink bypass or a nonfunctional toggle. Implement a control only after a startup-only path and normal completion behavior are proven. The DrawTrace repair and REA/Ghidra pilot remain later research recommendations and do not preempt this user-selected stage. See tasks/plan.md R09 and docs/RUNTIME-R02A.md.
+
+## Current research recommendation — 2026-10-12
+
+Read [PROJECT-REVIEW-2026-10-12.md](PROJECT-REVIEW-2026-10-12.md) before another startup/UI capture: DrawTrace uses the wrong device slot and truncates the vtable. Repair that diagnostic first in a separate authorized stage, then perform a known-answer direct-Ghidra/optional-REA pilot. Audit existing Helco readers before new script/animation/level implementations; PC autosplitter inventory candidates inform later U06 research without authorizing item writes. Existing OpenCode stages and pending acceptance remain intact.
+
+## Optional executable-research tooling — 2026-10-09
+
+[GHIDRA-ASSESSMENT.md](GHIDRA-ASSESSMENT.md) adds direct Ghidra/headless analysis as an alternative within the same REA-P0–P3 pilot. Confirm existing tooling and matching databases first; Ghidra supports the PC x86/PE target independently of REA's package bridge. No new installation or implementation is authorized by this review.
+
+[REA-ASSESSMENT.md](REA-ASSESSMENT.md) adds a proposed REA/Ghidra evaluation: REA-P0 packaged Windows x86 readiness, REA-P1 known-answer comparison, REA-P2 one unresolved producer/dispatch question, REA-P3 validation handoff. It may accelerate existing script, rig/animation, level and runtime research without replacing their proof gates. No adoption or implementation now; current OpenCode stage history below remains intact. Separate approval starts each pilot stage; V2 modding boundaries remain unchanged.
+
 ## Current execution plan — 2026-10-07
 
 The next requested settings/export work is defined in [SETTINGS-AND-EXPORT-PLAN.md](SETTINGS-AND-EXPORT-PLAN.md). Organize settings by function; one resolution selector with custom entry; merge graphics/distance clipping; introduce pending/applied state, one Apply settings action and real Restore defaults; move Launch Pitfall to the global top right. Editable input, proven engine switches and later starting equipment/quick-item profiles have separate research gates. Remove PNG/DDS toolbar flags when Export As is functional; JPEG and FBX with embedded or companion textures are explicitly requested.

@@ -5,6 +5,9 @@ static DWORD bridge_output_width, bridge_output_height;
 static float bridge_world_source[16];
 static BOOL bridge_world_source_valid;
 static LONG bridge_viewport_corrections;
+#ifdef GIZMO_PAUSE_SHOP_TRACE
+static LONG bridge_focused_world_viewport_logs;
+#endif
 
 static BOOL BridgeWorldPerspective(const float *source) {
     return source && BridgeRange(source, 64, FALSE) && source[11] == -1.0f && source[15] == 0.0f &&
@@ -15,9 +18,21 @@ static BOOL BridgeWorldPerspective(const float *source) {
 static BOOL BridgeWorldViewportMatrix(BYTE *renderer, const float *source, float *matrix, const char *phase) {
     IDirect3DDevice9 *device = *(IDirect3DDevice9 **)(renderer + 0x74);
     D3DVIEWPORT9 viewport;
-    if (!device || FAILED(IDirect3DDevice9_GetViewport(device, &viewport)) || viewport.X != 0 ||
-        viewport.Width != bridge_output_width || !viewport.Height || viewport.Height > bridge_output_height ||
+    if (!device || FAILED(IDirect3DDevice9_GetViewport(device, &viewport)) ||
+        !viewport.Width || !viewport.Height || viewport.Height > bridge_output_height ||
         viewport.Y > bridge_output_height - viewport.Height) return FALSE;
+#ifdef GIZMO_PAUSE_SHOP_TRACE
+    float viewportAspect = (float)viewport.Width / viewport.Height;
+    if ((viewport.X != 0 || viewport.Width != bridge_output_width) &&
+        BridgeTraceAspect43(viewportAspect) &&
+        InterlockedIncrement(&bridge_focused_world_viewport_logs) <= 24)
+        Log("pause/shop main-camera viewport candidate phase=%s rect=%lu,%lu %lux%lu aspect=%.6f "
+            "camera_aspect=%.6f source_projection_aspect=%.6f",
+            phase,(unsigned long)viewport.X,(unsigned long)viewport.Y,
+            (unsigned long)viewport.Width,(unsigned long)viewport.Height,viewportAspect,
+            bridge_camera_aspect,source[0]>0.0f?source[5]/source[0]:0.0f);
+#endif
+    if (viewport.X != 0 || viewport.Width != bridge_output_width) return FALSE;
     IDirect3DSurface9 *target = NULL, *backbuffer = NULL;
     HRESULT targetResult = IDirect3DDevice9_GetRenderTarget(device, 0, &target);
     HRESULT bufferResult = IDirect3DDevice9_GetBackBuffer(device, 0, 0, D3DBACKBUFFER_TYPE_MONO, &backbuffer);
