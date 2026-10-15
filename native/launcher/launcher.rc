@@ -1,0 +1,2 @@
+#define IDI_GIZMO86 101
+IDI_GIZMO86 ICON "../../src/Gizmo86.Desktop/Assets/Gizmo86.ico"

@@ -763,7 +763,6 @@ static BOOL BridgeCropFullImage(IDirect3DDevice9 *device, const void *vertices,
             }
         }
     }
-
     /* The game reuses rotating square capture buffers for the pause and shop
      * backdrop. Fill the viewport by cropping the captured square, which keeps
      * the captured image's proportions and avoids 4:3 side bars on widescreen.
@@ -822,7 +821,11 @@ static HRESULT WINAPI BridgeUiPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETY
         float scale = fminf((float)bridge_ui_width / 640.0f, (float)bridge_ui_height / 480.0f);
         float fx = 640.0f * scale / bridge_ui_width, fy = 480.0f * scale / bridge_ui_height;
         D3DVIEWPORT9 viewport;
-        if ((g_cfg.image_crop || g_cfg.image_fit ||
+        BOOL hudCornerScope = g_cfg.hud_position &&
+            (bridge_hud_position_scope == BRIDGE_HUD_POSITION_LIFE_METER ||
+             bridge_hud_position_scope == BRIDGE_HUD_POSITION_INVENTORY) &&
+            (float)bridge_ui_width > (float)bridge_ui_height * (4.0f / 3.0f) + 0.5f;
+        if ((g_cfg.image_crop || g_cfg.image_fit || hudCornerScope ||
                 (g_cfg.ui_scale && (fx != 1.0f || fy != 1.0f ||
                     (glyphs && BridgePauseBookRecentlyDrawn())))) &&
             SUCCEEDED(IDirect3DDevice9_GetViewport(device, &viewport)) &&
@@ -845,24 +848,65 @@ static HRESULT WINAPI BridgeUiPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETY
                 alreadyFitted = TRUE;
             }
 
-            if (g_cfg.ui_scale && finite && !coversScreen && !leaveStartupAtlas) {
+            if ((g_cfg.ui_scale || hudCornerScope) && finite && !coversScreen && !leaveStartupAtlas) {
                 IDirect3DSurface9 *target = NULL, *backbuffer = NULL;
                 HRESULT tr = IDirect3DDevice9_GetRenderTarget(device, 0, &target);
                 HRESULT br = IDirect3DDevice9_GetBackBuffer(device, 0, 0, D3DBACKBUFFER_TYPE_MONO, &backbuffer);
                 BOOL mainTarget = SUCCEEDED(tr) && SUCCEEDED(br) && target == backbuffer;
+                BOOL sameSizeTarget = mainTarget;
+                if (!mainTarget && hudCornerScope && target && backbuffer) {
+                    D3DSURFACE_DESC targetDesc, backbufferDesc;
+                    sameSizeTarget =
+                        SUCCEEDED(IDirect3DSurface9_GetDesc(target, &targetDesc)) &&
+                        SUCCEEDED(IDirect3DSurface9_GetDesc(backbuffer, &backbufferDesc)) &&
+                        targetDesc.Width == bridge_ui_width && targetDesc.Height == bridge_ui_height &&
+                        backbufferDesc.Width == bridge_ui_width && backbufferDesc.Height == bridge_ui_height;
+                }
+                mainTarget = mainTarget || (hudCornerScope && sameSizeTarget);
+                if (hudCornerScope && InterlockedIncrement(&bridge_hud_position_screen_quads) <= 24) {
+                    Log("HUD screen quad candidate: scope=%s target=%p backbuffer=%p same_size=%d viewport=%lux%lu bounds=%.1f,%.1f..%.1f,%.1f",
+                        bridge_hud_position_scope == BRIDGE_HUD_POSITION_LIFE_METER ? "LifeMeter" : "HudInventory",
+                        target, backbuffer, sameSizeTarget ? 1 : 0,
+                        (unsigned long)viewport.Width, (unsigned long)viewport.Height,
+                        minX, minY, maxX, maxY);
+                }
                 if (target) IDirect3DSurface9_Release(target);
                 if (backbuffer) IDirect3DSurface9_Release(backbuffer);
                 if (mainTarget) {
                     memcpy(adjusted, vertices, sizeof(adjusted));
                     float ox = ((float)bridge_ui_width - 640.0f * scale) * 0.5f;
                     float oy = ((float)bridge_ui_height - 480.0f * scale) * 0.5f;
-                    BridgeApplyUiFit(adjusted, stride, fx, fy, ox, oy);
-                    if (glyphs) BridgeBookTextFitGlyph(adjusted, stride);
+                    if (g_cfg.ui_scale) {
+                        BridgeApplyUiFit(adjusted, stride, fx, fy, ox, oy);
+                        if (glyphs) BridgeBookTextFitGlyph(adjusted, stride);
+                    }
+                    if (hudCornerScope) {
+                        float sideOffset = ((float)bridge_ui_width -
+                            (float)bridge_ui_height * (4.0f / 3.0f)) * 0.5f;
+                        if (sideOffset > 0.5f && isfinite(sideOffset)) {
+                            float dx = bridge_hud_position_scope == BRIDGE_HUD_POSITION_LIFE_METER
+                                ? -sideOffset : sideOffset;
+                            for (unsigned n = 0; n < 4; ++n) {
+                                float xy[2];
+                                memcpy(xy, adjusted + n * stride, sizeof(xy));
+                                xy[0] += dx;
+                                memcpy(adjusted + n * stride, xy, sizeof(xy));
+                            }
+                            LONG sample = InterlockedIncrement(&bridge_hud_position_screen_quads);
+                            if (sample <= 48)
+                                Log("HUD screen quad adjusted: scope=%s aspect=%.6f horizontal_offset=%.3f fitted=%d",
+                                    bridge_hud_position_scope == BRIDGE_HUD_POSITION_LIFE_METER ? "LifeMeter" : "HudInventory",
+                                    (float)bridge_ui_width / (float)bridge_ui_height, dx, g_cfg.ui_scale ? 1 : 0);
+                        }
+                    }
                     output = adjusted;
                     alreadyFitted = TRUE;
-                    if (InterlockedIncrement(&bridge_ui_scaled) <= 400)
-                        Log("UI uniform scale: factors %.6f %.6f offsets %.3f %.3f; %s quad %.3f %.3f..%.3f %.3f",
-                            fx, fy, ox, oy, glyphs ? "glyph" : "image", minX, minY, maxX, maxY);
+                    if (g_cfg.ui_scale) {
+                        LONG sample = InterlockedIncrement(&bridge_ui_scaled);
+                        if (sample <= 8 || (sample <= 4096 && (sample % 256) == 0))
+                            Log("UI uniform scale: sample=%ld factors %.6f %.6f offsets %.3f %.3f; %s quad %.3f %.3f..%.3f %.3f",
+                                (long)sample, fx, fy, ox, oy, glyphs ? "glyph" : "image", minX, minY, maxX, maxY);
+                    }
                 }
             } else if (g_cfg.ui_scale && finite && leaveStartupAtlas) {
                 if (InterlockedIncrement(&bridge_ui_outside) <= 32)
@@ -896,9 +940,10 @@ static HRESULT WINAPI BridgeStartupStillPrimitive(IDirect3DDevice9 *device, D3DP
     UINT minimum, UINT vertexCount, UINT primitiveCount, const void *indices,
     D3DFORMAT format, const void *vertices, UINT stride) {
     BYTE adjusted[4 * 28];
-    if (type == D3DPT_TRIANGLELIST && minimum == 0 && vertexCount == 4 && primitiveCount == 2 &&
+    BOOL fitted = type == D3DPT_TRIANGLELIST && minimum == 0 && vertexCount == 4 && primitiveCount == 2 &&
         format == D3DFMT_INDEX16 && stride == 28 && BridgeRange(vertices, sizeof(adjusted), FALSE) &&
-        BridgeCropFullImage(device, vertices, adjusted, TRUE))
+        BridgeCropFullImage(device, vertices, adjusted, TRUE);
+    if (fitted)
         return BridgeSubmitUiQuadAlreadyFitted(device, type, minimum, vertexCount,
             primitiveCount, indices, format, adjusted, stride);
     if (BridgeAdjustUiQuad(device, type, minimum, vertexCount, primitiveCount,
@@ -938,7 +983,7 @@ static void BridgeInstallUiScale(const D3DPRESENT_PARAMETERS *actual) {
     if (BridgePatchUiDrawCall(startupStill, startupExpected, (void *)BridgeStartupStillPrimitive))
         Log("startup still: dedicated startup splash draw fitted to a 4:3 frame");
 
-    if (!g_cfg.ui_scale && !g_cfg.image_crop && !g_cfg.image_fit) return;
+    if (!g_cfg.ui_scale && !g_cfg.image_crop && !g_cfg.image_fit && !g_cfg.hud_position) return;
     BYTE *image = (BYTE *)(uintptr_t)0x69cc35;
     BYTE *glyph = (BYTE *)(uintptr_t)0x69edce;
     static const BYTE imageExpected[6] = {0xff,0x92,0x50,0x01,0,0};

@@ -44,6 +44,10 @@ public interface IGameSettingsWriter
     /// </summary>
     GameSettingsWriteResult SetDistance(int value);
 
+    /// <summary>Applies the complete twenty-slot keyboard table, preserving unchanged values.</summary>
+    GameSettingsWriteResult SetKeyboardBindings(IReadOnlyList<int> bindings) =>
+        GameSettingsWriteResult.Failed("This settings writer does not support keyboard binding changes.");
+
     GameSettingsWriteResult Restore();
 }
 
@@ -54,6 +58,11 @@ public interface IGameSettingsWriter
 public sealed class AspyrGameSettingsWriter : IGameSettingsWriter
 {
     private readonly AspyrGameSettingsStore _store;
+    private static readonly string[] BindingRegistryNames = Enumerable.Range(0, GameSettingsVocabulary.BindingSlotCount)
+        .SelectMany(i => new[] { $"k0_{i}", $"gp0_{i}" }).ToArray();
+    private static readonly string[] CapturedRegistryNames = new[] { "options", "resolution", "distance" }
+        .Concat(BindingRegistryNames).ToArray();
+    private static readonly HashSet<string> SupportedCapturedNames = CapturedRegistryNames.ToHashSet(StringComparer.Ordinal);
 
     public bool SupportsCapturedRestore => true;
 
@@ -62,7 +71,7 @@ public sealed class AspyrGameSettingsWriter : IGameSettingsWriter
         using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
         if (key is null) throw new IOException(failure!.Message);
         var values = new Dictionary<string, GameRegistryValue>();
-        foreach (string name in new[] { "options", "resolution", "distance" })
+        foreach (string name in CapturedRegistryNames)
         {
             object? value = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
             values.Add(name, new GameRegistryValue(value, value is null ? null : key.GetValueKind(name)));
@@ -78,7 +87,7 @@ public sealed class AspyrGameSettingsWriter : IGameSettingsWriter
             if (key is null) return failure!;
             foreach ((string name, GameRegistryValue saved) in capture.Values)
             {
-                if (name is not ("options" or "resolution" or "distance"))
+                if (!SupportedCapturedNames.Contains(name))
                     return GameSettingsWriteResult.Failed("Rollback contains an unsupported registry value.");
                 if (saved.Value is null) key.DeleteValue(name, throwOnMissingValue: false);
                 else key.SetValue(name, saved.Value, saved.Kind!.Value);
@@ -217,6 +226,51 @@ if (next == current)
             key.SetValue("distance", value, RegistryValueKind.DWord);
             return Verify("distance", value);
         }
+    }
+
+    /// <summary>
+    /// Writes the twenty keyboard slots. Existing unknown values are allowed when unchanged;
+    /// new values must be a known DirectInput scan code, unbound, or not assigned.
+    /// </summary>
+    public GameSettingsWriteResult SetKeyboardBindings(IReadOnlyList<int> bindings)
+    {
+        if (bindings.Count != GameSettingsVocabulary.BindingSlotCount)
+            return GameSettingsWriteResult.Failed("The keyboard binding list must contain twenty slots.");
+
+        using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
+        if (key is null) return failure!;
+
+        var currentValues = new int[bindings.Count];
+        for (int i = 0; i < bindings.Count; i++)
+        {
+            string name = $"k0_{i}";
+            int current = ReadInt(key, name);
+            int wanted = bindings[i];
+            currentValues[i] = current;
+            if (current == wanted) continue;
+            if (!GameInputBindings.IsSupportedKeyboardValue(wanted))
+                return GameSettingsWriteResult.Failed($"{GameInputBindings.KeyboardKeyName(wanted)} is not a supported keyboard key.");
+        }
+
+        bool changed = false;
+        for (int i = 0; i < bindings.Count; i++)
+        {
+            if (currentValues[i] == bindings[i]) continue;
+            string name = $"k0_{i}";
+            key.SetValue(name, bindings[i], RegistryValueKind.DWord);
+            changed = true;
+        }
+
+        for (int i = 0; i < bindings.Count; i++)
+        {
+            string name = $"k0_{i}";
+            if (ReadInt(key, name) != bindings[i])
+                return GameSettingsWriteResult.Failed($"Wrote {name} = {bindings[i]} but it did not read back correctly.");
+        }
+
+        return changed
+            ? GameSettingsWriteResult.Ok("Keyboard bindings were written and verified.")
+            : GameSettingsWriteResult.Unchanged("Keyboard bindings already match.");
     }
 
     /// <summary>Puts every value back exactly as they were before this session wrote.</summary>

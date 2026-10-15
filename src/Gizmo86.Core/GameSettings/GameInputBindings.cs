@@ -112,6 +112,13 @@ public static class GameInputBindings
         return DirectInputKeys.GetValueOrDefault(value) ?? $"Unrecognised ({value})";
     }
 
+    /// <summary>Every keyboard scan code recognized by the game's configuration utility.</summary>
+    public static IReadOnlyList<int> KnownKeyboardValues => DirectInputKeys.Keys.Order().ToArray();
+
+    /// <summary>Whether a value can be assigned to a keyboard slot by Gizmo.</summary>
+    public static bool IsSupportedKeyboardValue(int value) =>
+        value is Unbound or NeverAssigned || DirectInputKeys.ContainsKey(value);
+
     /// <summary>
     /// Names a gamepad slot value. DirectInput numbers the buttons 0-19 on a single pad with
     /// up to four axes, and the layout below is that enumeration. The face-button names follow

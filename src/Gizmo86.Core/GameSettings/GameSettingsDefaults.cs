@@ -26,6 +26,12 @@ public static class GameSettingsDefaults
     /// </summary>
     public const VideoScalingMode VideoScaling = VideoScalingMode.Fit;
 
+    /// <summary>Gizmo's default keeps the HUD toward the screen corners on widescreen displays.</summary>
+    public const bool ModernHudCorners = true;
+
+    /// <summary>Keep the experimental FPS overlay off by default after a runtime crash.</summary>
+    public const bool ShowFpsCounter = false;
+
     /// <summary>
     /// No proven original default exists for the graphics <c>options</c> word. The
     /// 2026-10-07 probe observed <c>Revert to Defaults</c> preserving the current

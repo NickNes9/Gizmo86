@@ -1,6 +1,37 @@
 # Gizmo 86 roadmap
 
-## Next user-selected stage — R09 skip intro (2026-10-13)
+## Current requested stage — U08 read-only Memory Watch — opt-in lifecycle implemented
+
+The Memory Watch page has separate live Start/Pause/Stop scanning and launch/manual snapshot comparison systems. Monitoring now starts off and requires the page toggle; enabling it starts process detection and captures a baseline when one Pitfall process is found. Disabling it stops polling and detaches, while saved snapshots remain available. Desktop sessions now go beside the portable launcher under `logs`, and sessions from the older per-user folder remain readable. See [MEMORY-WATCH.md](MEMORY-WATCH.md).
+
+A successful 2026-10-14 session captured one launch baseline and eleven full readable-memory snapshots after the user's eleven cheat entries. The user confirmed all eleven codes worked; each persistent PC cheat flag is identified and mapped to its exact executable RVA. See [RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md](RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md).
+
+Game Settings now has a Cheats page for saved character, speed and standalone cheat selections. On launch, Gizmo applies the eleven identified state bytes only when the executable matches the captured PC build fingerprint; the user confirmed Nicole at gameplay. Live apply now writes and verifies the eleven documented flags, and the user confirmed all four built-in character choices switch immediately through the fingerprinted in-game helper. The transient visual artifact reported during some switches settles after a moment; its cause is unknown. Memory Watch remains read-only. See [CHEAT-LAUNCH.md](CHEAT-LAUNCH.md).
+
+Static code inspection and snapshots now link the three character flags to resource lookup keys and the active gameplay actor/resource. The exact-build live switch calls the game's existing refresh routine for four built-in character choices, confirmed by the user. Arbitrary character replacement remains deferred because rig compatibility and resource lifetime are unresolved. Two exact PC fingerprints are supported after a full byte comparison showed the disposable copy differs only in its DOS stub. Memory Watch remains read-only; cheat controls remain limited to documented state bytes and the two exact fingerprints.
+
+### Latest runtime acceptance — 2026-10-15
+
+The user accepted the modern HUD corner placement as stable through item and health updates. Performance review found the cached opcode `0x0C` HUD hook still called `VirtualQuery` for ordinary world transforms when no HUD replay was active. It now forwards those commands before the validation checks. After applying the new helper, the user confirmed gameplay FPS returned to normal, with occasional brief lag. The helper is staged in the published Gizmo package and was verified in the disposable game (SHA-256 `BC46B945407DD1BA30E369650BAAD3AF4348C0B60FF85327CA65643BBBD6AFC5`). The earlier trace showed 98.8% unscoped direct matrix submissions, not a direct FPS measurement. See [RUNTIME-HUD-TRACE.md](RUNTIME-HUD-TRACE.md). The latest saved-Nicole run froze during the transition to gameplay; the helper log stopped after a live character-refresh request entered `.processing`. Launch was changed to wait for the stable post-initialization title-screen state and set cheat flags there, with no actor refresh during loading. Nicole launch remains unconfirmed. The disposable executable was byte-compared with the supported build and differs only in one DOS-stub byte; both exact hashes remain supported.
+## Settings entry point and unchanged launch — implemented 2026-10-13
+
+Game Settings is now the initial workspace page. The global Launch Pitfall button
+is enabled for a clean vanilla PC install when the loaded settings draft has not
+changed; it still refuses pending edits. If the owned display helper is already
+installed, launch continues to require a matching applied draft and validated
+helper ownership. See the U01 follow-up in
+[SETTINGS-AND-EXPORT-PLAN.md](SETTINGS-AND-EXPORT-PLAN.md).
+
+## Current admin research — U07 cheat catalog and runtime verification
+
+All eleven PC keyboard codes have now been entered successfully by the user, with a whole-process snapshot after each code. The confirmed state bytes, corrected snapshot names and build-specific addresses are in [U07-CHEAT-CATALOG.md](U07-CHEAT-CATALOG.md) and [RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md](RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md). Earlier automated replays remain inconclusive and do not override the manual capture.
+
+The three character selections now trace to specific resource lookup keys and a shared actor resource-loading path. The next comparison is a fresh run with only Nicole entered, followed by a separate fresh default-Harry run, capturing each gameplay actor after level load. Do not infer that arbitrary character assets can be substituted safely from the built-in choices alone. U04 keyboard editing remains implemented with its existing runtime acceptance pending; gamepad mapping remains pending.
+## Current release packaging — R10 — implemented 2026-10-13
+
+The Windows Desktop package now has a user-facing `Gizmo86.exe`, portable `Settings` folder and flat `Data` payload. The supplied Pitfall image is used for the launcher and app icons. See [RELEASE-PACKAGING.md](RELEASE-PACKAGING.md) and tasks/plan.md R10.
+
+## Previous user-selected stage — R09 skip intro (2026-10-13)
 
 The user's latest priority is the optional startup intro skip. The next scoped stage is to correlate .smo movie opens, ownership, first-frame/close events, and visible startup states; distinguish startup logos and attract content from title/menu initialization, credits, scripted 3D scenes, and later story cinematics. Do not add a global Bink bypass or a nonfunctional toggle. Implement a control only after a startup-only path and normal completion behavior are proven. The DrawTrace repair and REA/Ghidra pilot remain later research recommendations and do not preempt this user-selected stage. See tasks/plan.md R09 and docs/RUNTIME-R02A.md.
 
@@ -169,3 +200,23 @@ Resolution/aspect ratio/window mode first; antialiasing, filtering, effects and 
 ## Deferred platforms and historical research
 
 macOS/Linux publishing resumes only after Windows workflows are proven and approved. Editor portability does not guarantee the game runs elsewhere. Earlier requirements: [ROADMAP-REFERENCE.md](ROADMAP-REFERENCE.md). Format evidence: [RESEARCH.md](RESEARCH.md).
+
+
+## 2026-10-14 live cheats and inventory research
+
+The user confirmed that all four known player appearances switch live. Gizmo's live apply control now targets all eleven documented cheat flags, with exact-build checks, readback, and rollback on partial failure. Validate each non-character effect in a running game before marking its runtime behavior accepted. The inventory values in the user's Cheat Engine screenshots are recorded as leads in RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md; verify ownership fields separately from object-pointer slots before implementing inventory toggles. Research for arbitrary character resources is in RUNTIME-U07-CHEATS-CHARACTER-SWAP.md; only the four built-in player resources are currently supported.
+
+
+### Cheats page health and canteen amounts (implemented 2026-10-14)
+
+The exact supported PC executable accepted health `9/10` and canteen `4/10` writes. The user confirmed the canteen value appeared after unequipping and re-equipping it, and that consuming one reduced the count. Gizmo now reads the live values, applies edits after a short input debounce, checks them back, and rolls back partial memory writes. A game-thread request asks the existing LifeMeter update method to refresh its visuals. The in-game refresh still needs a new-build visual check; previous manual re-equip confirmed the values and normal HUD refresh behavior. Detailed provenance and limits are in [RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md](RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md) and [CHEAT-LAUNCH.md](CHEAT-LAUNCH.md).
+
+Widescreen HUD corner placement is now the default for new and legacy Gizmo settings, with a versioned Original/Modern choice so an explicit Original selection persists. The hook translates the health/canteen row and item wheel while preserving their size and spacing, and leaves 4:3 coordinates unchanged. The user confirmed the placement remains stable through HUD updates and confirmed that the cached-transform fast path restores gameplay FPS, with occasional brief lag. Details are in [RUNTIME-HUD-TRACE.md](RUNTIME-HUD-TRACE.md).
+
+### Live FPS overlay (runtime crash; disabled by default 2026-10-15)
+
+Game Settings → Video has a `Show FPS counter in Pitfall` checkbox. The first runtime attempt crashed immediately after the helper logged that the FPS hooks were installed. Keep the setting off by default while the hook is investigated. When enabled, the D3D9 helper counts frame presentations and draws a compact counter once per frame, updating its value once per second; this path is not runtime-verified and must not be treated as stable.
+
+Next: reproduce with the disposable copy under a debugger or crash dump, isolate whether the EndScene draw or device-vtable hook causes the crash, then verify the counter through menu/gameplay transitions and confirm its performance cost. Keep Memory Watch off during that comparison.
+
+The 2026-10-15 Windows publish includes the 32-bit helper and desktop launcher. The focused configuration round-trip is covered by the full suite: 1,053 passed, 12 skipped, 0 failed. In-game visibility and its measurement overhead still need the user's run-time check.

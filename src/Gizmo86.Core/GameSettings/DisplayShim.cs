@@ -106,13 +106,16 @@ public static class DisplayShim
     /// Installs the shim and writes its settings. Adds two files; touches nothing else.
     /// </summary>
     public static DisplayShimOutcome Install(string gameDirectory, string shimSourcePath, DisplayModeChoice mode,
-        VideoScalingMode videoScalingMode = VideoScalingMode.Fit)
+        VideoScalingMode videoScalingMode = VideoScalingMode.Fit, bool skipIntro = false,
+        bool modernHudCorners = false, bool showFpsCounter = false)
     {
         OwnedDisplayPreparation? prepared = null;
         try
         {
             string recoveryRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86", "backup");
-            prepared = OwnedDisplayPreparation.Prepare(gameDirectory, shimSourcePath, mode, videoScalingMode, recoveryRoot);
+            prepared = OwnedDisplayPreparation.Prepare(gameDirectory, shimSourcePath, mode, videoScalingMode,
+                recoveryRoot, skipIntro: skipIntro, modernHudCorners: modernHudCorners,
+                showFpsCounter: showFpsCounter);
             prepared.Commit();
             prepared.Complete();
             return DisplayShimOutcome.Ok($"Modern graphics are on. {Describe(mode)} Start the game to see it.");
@@ -161,7 +164,7 @@ public static class DisplayShim
         RenderConfig(mode, VideoScalingMode.Fit);
 
     public static string RenderConfig(DisplayModeChoice mode, VideoScalingMode videoScalingMode) =>
-        RenderConfig(mode, videoScalingMode, PresentationMode.Windowed, 1.0f);
+        RenderConfig(mode, videoScalingMode, PresentationMode.Windowed, 1.0f, false, true);
 
     // The optional view multiplier the display helper understands. 1.0 keeps the game's own
     // field of view; the range mirrors the helper's own 0.5..2.0 guard. Measured: 1.2 turns the
@@ -173,7 +176,8 @@ public static class DisplayShim
     // the window covers the monitor with no chrome and the backbuffer follows the
     // monitor, so 0/0 asks the shim to resolve them to its current mode.
     public static string RenderConfig(DisplayModeChoice mode, VideoScalingMode videoScalingMode,
-        PresentationMode presentationMode, float fovScale = 1.0f) =>
+        PresentationMode presentationMode, float fovScale = 1.0f, bool skipIntro = false,
+        bool modernHudCorners = true, bool showFpsCounter = false) =>
         $"""
         # Written by Gizmo 86. Read by gizmo86-d3d9-shim.dll when the game starts.
         # Delete this file, or use the app, to go back to the game's own behaviour.
@@ -186,7 +190,11 @@ public static class DisplayShim
         camera_aspect=1
         fov_scale={fovScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}
         ui_scale=1
+        hud_position={(modernHudCorners ? "modern" : "original")}
+        hud_position_version=2
         video_scaling={videoScalingMode.ToString().ToLowerInvariant()}
+        skip_intro={(skipIntro ? 1 : 0)}
+        fps_counter={(showFpsCounter ? 1 : 0)}
 
         """;
 
@@ -237,6 +245,68 @@ public static class DisplayShim
             if (pair[0].Equals("video_fit", StringComparison.OrdinalIgnoreCase) && pair[1] == "1") return VideoScalingMode.Fit;
         }
         return VideoScalingMode.Fit;
+    }
+
+    public static bool ReadSkipIntro(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return false;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("skip_intro", StringComparison.OrdinalIgnoreCase))
+                return pair[1] == "1";
+        }
+        return false;
+    }
+
+    public static bool ReadShowFpsCounter(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return GameSettingsDefaults.ShowFpsCounter;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("fps_counter", StringComparison.OrdinalIgnoreCase))
+                return pair[1] == "1";
+        }
+        return GameSettingsDefaults.ShowFpsCounter;
+    }
+
+    public static bool ReadModernHudCorners(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return true;
+        string? value = null;
+        int version = 0;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("hud_position", StringComparison.OrdinalIgnoreCase))
+                value = pair[1];
+            else if (pair.Length == 2 && pair[0].Equals("hud_position_version", StringComparison.OrdinalIgnoreCase) &&
+                     int.TryParse(pair[1], out int parsedVersion))
+                version = parsedVersion;
+        }
+        // Earlier Gizmo builds wrote "original" as their default. Adopt modern placement once,
+        // then persist explicit Original/Modern choices with the version marker below.
+        if (version < 2) return true;
+        return value?.Equals("modern", StringComparison.OrdinalIgnoreCase) == true ||
+               value?.Equals("modern_corners", StringComparison.OrdinalIgnoreCase) == true;
+    }
+
+    public static bool NeedsHudPositionMigration(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return true;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("hud_position_version", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(pair[1], out int version))
+                return version < 2;
+        }
+        return true;
     }
 
     public static bool HasWindowedConfiguration(string gameDirectory)

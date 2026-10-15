@@ -1,13 +1,12 @@
 <# .SYNOPSIS
-    Publishes a single-file, self-contained executable into artifacts/.
+    Publishes Gizmo 86 and assembles the Windows release launcher folder.
 
 .DESCRIPTION
-    The Desktop app cannot be copied out of bin\ on its own: Avalonia needs ~35
-    managed assemblies plus native Skia libraries under runtimes\. This bundles
-    them into one file so the exe can be moved somewhere and run.
+    The Desktop release has a small root launcher, a Settings folder, and a Data
+    folder. The actual Avalonia app and its dependencies stay flat together in Data.
 
     Self-contained by default so the exe runs on any supported PC with no
-    separate .NET runtime install (the runtime is packed into the single file).
+    separate .NET runtime install.
     Framework-dependent publish is a one-flag change to the arguments below.
 
 .PARAMETER Target
@@ -48,17 +47,11 @@ $targets = switch ($Target) {
     'All' { @('Cli', 'Desktop') }
 }
 
-# One payload folder, always current. An earlier version of this script put each build in its own
-# <version>/ subfolder with a latest.txt pointer. That was answering a question nobody asked: it
-# accumulates stale copies of the runtime, and "which folder is current" becomes a thing to get
-# wrong. There is exactly one output folder and it is republished in place, so the local build is
-# always the current one and an update rewrites only the files whose content changed.
-#
-# What we cannot do is put the framework assemblies in tidy subfolders: a self-contained .NET host
-# resolves them through the paths in <app>.deps.json, so moving them after publish breaks startup.
-# The payload stays flat inside its folder. Trimming would shrink it a lot, but four call sites
-# still serialize JSON by reflection - ExportManifestJson, InstallInventory, ModManifestJson and
-# ModBuildRecipe - and trimming reports IL2026 on all four.
+# Desktop is packaged as artifacts/publish/Gizmo86/<rid>/Gizmo86.exe, Settings, and Data. The
+# .NET host resolves dependencies through the app's .deps.json, so framework assemblies and
+# native libraries stay flat together inside Data. Trimming remains deferred because four call
+# sites serialize JSON by reflection: ExportManifestJson, InstallInventory, ModManifestJson and
+# ModBuildRecipe.
 
 $published = foreach ($name in $targets) {
     $projectDirectory = Join-Path (Join-Path $repoRoot 'src') "Gizmo86.$name"
@@ -67,10 +60,15 @@ $published = foreach ($name in $targets) {
         throw "Project not found for target '$name': $project"
     }
 
-    $output = Join-Path (Join-Path (Join-Path (Join-Path $repoRoot 'artifacts') 'publish') $name) $runtimeIdentifier
-    # Not cleaned by default. Publishing over the top of the previous build is the whole point:
-    # only files whose content actually changed get rewritten, so an update is small and it is
-    # obvious what changed. Use -Clean when a stale file would be left behind.
+    if ($name -eq 'Desktop') {
+        $packageRoot = Join-Path (Join-Path (Join-Path (Join-Path $repoRoot 'artifacts') 'publish') 'Gizmo86') $runtimeIdentifier
+        $output = Join-Path $packageRoot 'Data'
+    } else {
+        $packageRoot = Join-Path (Join-Path (Join-Path (Join-Path $repoRoot 'artifacts') 'publish') $name) $runtimeIdentifier
+        $output = $packageRoot
+    }
+    # Not cleaned by default. Publishing over the previous payload keeps updates small. For
+    # Desktop, -Clean clears Data only; portable preferences in Settings survive.
     if ($Clean -and (Test-Path -LiteralPath $output)) {
         # Verify the resolved target stays under this repository's generated publish directory.
         $publishRoot = [IO.Path]::GetFullPath((Join-Path $repoRoot 'artifacts/publish')) + [IO.Path]::DirectorySeparatorChar
@@ -81,11 +79,8 @@ $published = foreach ($name in $targets) {
         Remove-Item -LiteralPath $output -Recurse -Force
     }
 
-    # Structured output, deliberately not single-file. A single-file publish is one opaque blob:
-    # every build rewrites every byte of it, so there is no such thing as a partial update and
-    # no way to see which files changed. A folder keeps Gizmo86.Core.dll and each dependency
-    # separate, so a change to the core replaces one DLL and leaves the rest of the runtime alone.
-    # Packaging for distribution can be layered on later without changing this layout.
+    # Structured output, deliberately not single-file. Keeping dependency files separate makes
+    # updates inspectable, and the Data folder keeps them out of the release root.
     $arguments = @(
         'publish', $project
         '--configuration', 'Release'
@@ -155,18 +150,43 @@ $published = foreach ($name in $targets) {
 
         Copy-Item -LiteralPath $shimDll -Destination (Join-Path $output 'gizmo86-d3d9-shim.dll') -Force
         $shimStaged = $true
+
+        $launcherScript = Join-Path $repoRoot 'native/launcher/build.ps1'
+        if (-not (Test-Path -LiteralPath $launcherScript)) {
+            throw "The Windows release launcher source is missing: $launcherScript"
+        }
+        $launcherExe = Join-Path $packageRoot 'Gizmo86.exe'
+        & $launcherScript -OutputPath $launcherExe | Out-Null
+
+        $settingsDirectory = Join-Path $packageRoot 'Settings'
+        New-Item -ItemType Directory -Path $settingsDirectory -Force | Out-Null
+        $settingsReadme = Join-Path $settingsDirectory 'README.txt'
+        if (-not (Test-Path -LiteralPath $settingsReadme)) {
+            [System.IO.File]::WriteAllText($settingsReadme,
+                "Gizmo 86 portable preferences are stored here. The last browsed folder is saved as last-folder.txt, game-install.txt stores an optional selected Pitfall install, and launch-cheats.json stores selected launch cheats.`r`n`r`nGame settings and recovery backups remain in their existing per-user or game-specific locations.`r`n",
+                [System.Text.UTF8Encoding]::new($false))
+        }
+        $logsDirectory = Join-Path $packageRoot 'logs'
+        New-Item -ItemType Directory -Path $logsDirectory -Force | Out-Null
+        $logsReadme = Join-Path $logsDirectory 'README.txt'
+        if (-not (Test-Path -LiteralPath $logsReadme)) {
+            [System.IO.File]::WriteAllText($logsReadme,
+                "Memory Watch session snapshots and event logs are stored here.`r`n",
+                [System.Text.UTF8Encoding]::new($false))
+        }
     }
 
     # A folder publish is expected to produce many files, so there is nothing to assert here.
     # What is worth reporting is the total and the core assembly on its own, because the core
     # is the file that changes on a typical update and the rest is the runtime it rides on.
-    $all = @(Get-ChildItem -LiteralPath $output -File)
+    $all = @(Get-ChildItem -LiteralPath $output -File -Recurse)
+    if ($name -eq 'Desktop') { $all += Get-Item -LiteralPath (Join-Path $packageRoot 'Gizmo86.exe') }
     $totalBytes = ($all | Measure-Object -Property Length -Sum).Sum
     $core = Get-Item -LiteralPath (Join-Path $output 'Gizmo86.Core.dll') -ErrorAction SilentlyContinue
 
     [pscustomobject]@{
         Target = $name
-        Payload = $output
+        Payload = $packageRoot
         Files = $all.Count
         SizeMB = [math]::Round($totalBytes / 1MB, 2)
         CoreKB = if ($core) { [math]::Round($core.Length / 1KB, 1) } else { 0 }
@@ -180,6 +200,6 @@ $published | Format-Table -AutoSize
 
 Write-Output ''
 Write-Output "Runtime identifier : $runtimeIdentifier"
-Write-Output 'Layout             : <name>/<rid>/ - one folder, republished in place, payload flat inside.'
+Write-Output 'Layout             : Desktop has Gizmo86.exe, Settings\, and Data\ with the flat app payload.'
 Write-Output 'Requires           : none - the .NET 10 runtime ships alongside the exe (self-contained).'
 Write-Output "Rebuilt in place  : $((-not $Clean)) - pass -Clean to clear the folder first."

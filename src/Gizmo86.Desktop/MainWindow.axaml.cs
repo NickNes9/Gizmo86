@@ -33,7 +33,11 @@ public partial class MainWindow : Window
 
     // Same shape as _catalog: a field with its own model, attached to its own Grid as a
     // DataContext in code-behind, so adding this page gave no new job to MainWindowViewModel.
-    private readonly GameSettingsViewModel _gameSettings = GameSettingsViewModel.CreateDefault();
+    private readonly GameSettingsViewModel _gameSettings;
+
+    // Process inspection stays on its own workspace page, separate from the existing executable
+    // header flag under Game Settings > Memory.
+    private readonly MemoryWatchViewModel _memoryWatch;
 
     // Named on the command line, or null. Loaded from Opened rather than from the constructor,
     // because the catalog reads archives off the disk and the constructor runs before there is a
@@ -50,12 +54,31 @@ public partial class MainWindow : Window
 
     public MainWindow(string? startupPath)
     {
+        _memoryWatch = new MemoryWatchViewModel();
+        _gameSettings = GameSettingsViewModel.CreateDefault(_memoryWatch.RecordGizmoAction);
         _startupPath = startupPath;
         InitializeComponent();
         DataContext = _model;
         _catalog.Browser = _model;
         GameSettingsRoot.DataContext = _gameSettings;
         GlobalLaunchButton.DataContext = _gameSettings;
+        GameInstallChooseButton.Click += async (_, _) => await ChooseGameInstallAsync();
+        GameInstallDetectedButton.Click += (_, _) => _gameSettings.UseDetectedGameInstall();
+        MemoryWatchRoot.DataContext = _memoryWatch;
+        MemoryWatchClearLogsButton.Click += async (_, _) => await ClearMemoryWatchLogsAsync();
+        MemoryWatchRefreshButton.Click += (_, _) => _memoryWatch.RefreshProcesses();
+        MemoryWatchStartButton.Click += async (_, _) => await _memoryWatch.StartAsync();
+        MemoryWatchPauseButton.Click += async (_, _) => await _memoryWatch.PauseAsync();
+        MemoryWatchStopButton.Click += async (_, _) => await _memoryWatch.StopAsync();
+        MemoryWatchCaptureSnapshotButton.Click += async (_, _) => await _memoryWatch.CaptureSnapshotAsync();
+        MemoryWatchCompareSnapshotsButton.Click += async (_, _) => await _memoryWatch.CompareSnapshotsAsync();
+        MemoryWatchMarkButton.Click += (_, _) => _memoryWatch.MarkSelectedAddress();
+        MemoryWatchChooseTableButton.Click += async (_, _) => await ChooseMemoryTableAsync();
+        Closed += (_, _) =>
+        {
+            _memoryWatch.Dispose();
+            _gameSettings.Dispose();
+        };
 
         // TreeViewItem.ExpandedEvent bubbles up to the TreeView; the container's
         // DataContext is the DirectoryNode we want to lazy-load.
@@ -99,6 +122,10 @@ public partial class MainWindow : Window
             _gameSettings.SetDisplaySize(
                 NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSCREEN),
                 NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSCREEN));
+            // The shared launch button binds its command before the window is attached to the
+            // desktop. Requery after opening so its enabled state is correct without waiting for
+            // the user to touch a setting first.
+            _gameSettings.RefreshLaunchAvailability();
             // A command-line path wins; otherwise reopen whatever was last browsed. A remembered
             // folder that has since been deleted falls back to the empty pane instead of an error,
             // which is the same thing LastFolderStore.Save refuses to write in the first place.
@@ -205,6 +232,71 @@ public partial class MainWindow : Window
 
     private void OnResetFovClick(object? sender, RoutedEventArgs e) => _gameSettings.FovScale = 1.0f;
 
+    private async Task ChooseMemoryTableAsync()
+    {
+        if (StorageProvider is not { } storage)
+            return;
+        try
+        {
+            IReadOnlyList<IStorageFile> files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                AllowMultiple = false,
+                Title = "Choose a Cheat Engine table (XML only; scripts are not run)",
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("Cheat Engine table") { Patterns = ["*.CT", "*.ct"] },
+                    new FilePickerFileType("XML") { Patterns = ["*.xml"] }
+                ]
+            });
+            if (files.Count > 0)
+                _memoryWatch.LoadTable(files[0].Path.LocalPath);
+        }
+        catch (Exception error)
+        {
+            _memoryWatch.SetStatusMessage($"Could not open the table picker: {error.Message}");
+        }
+    }
+
+    private async Task ClearMemoryWatchLogsAsync()
+    {
+        if (!_memoryWatch.CanClearSavedLogs)
+            return;
+
+        var message = new StackPanel { Margin = new Thickness(18), Spacing = 14 };
+        message.Children.Add(new TextBlock
+        {
+            Text = "This permanently deletes saved memory snapshots and scan event logs from Gizmo's portable and AppData log folders. Saved labels and game settings are kept.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap
+        });
+
+        var actions = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            Spacing = 8
+        };
+        var cancel = new Button { Content = "Keep logs", MinWidth = 96 };
+        var clear = new Button { Content = "Clear logs", MinWidth = 96 };
+        actions.Children.Add(cancel);
+        actions.Children.Add(clear);
+        message.Children.Add(actions);
+
+        var dialog = new Window
+        {
+            Title = "Clear Memory Watch logs?",
+            Width = 460,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = message
+        };
+        cancel.Click += (_, _) => dialog.Close(false);
+        clear.Click += (_, _) => dialog.Close(true);
+
+        if (await dialog.ShowDialog<bool>(this))
+            await _memoryWatch.ClearSavedLogsAsync();
+    }
+
     private async Task ChooseDataFolderAsync()
     {
         var topLevel = TopLevel.GetTopLevel(this);
@@ -228,6 +320,24 @@ public partial class MainWindow : Window
             return;
 
         await LoadCatalogPathAsync(folders[0].Path.LocalPath);
+    }
+
+    private async Task ChooseGameInstallAsync()
+    {
+        if (StorageProvider is not { } storage)
+            return;
+
+        try
+        {
+            IReadOnlyList<IStorageFolder> folders = await storage.OpenFolderPickerAsync(
+                new FolderPickerOpenOptions { AllowMultiple = false, Title = "Choose the Pitfall install folder" });
+            if (folders.Count > 0)
+                _gameSettings.SelectGameInstallFolder(folders[0].Path.LocalPath);
+        }
+        catch (Exception error)
+        {
+            _gameSettings.SetGameInstallStatus($"Could not open the folder picker: {error.Message}");
+        }
     }
 
     // What the picker and the command line share: resolve the folder, load the catalog from it, and

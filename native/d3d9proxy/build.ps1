@@ -20,7 +20,11 @@ param(
     #   -StartupTrace     the startup still image and menu underline producers
     [switch]$UiTrace,
     [switch]$RenderTrace,
+    #   -HudCacheTrace    bounded forwarding trace for cached HUD lists and replayed matrices.
+    [switch]$HudCacheTrace,
     [switch]$StartupTrace,
+    #   -R09Trace         timestamped Bink movie opens/draws and main-menu marker
+    [switch]$R09Trace,
     #   -PauseShopTrace    retain centered 4:3 render states and shop-row geometry.
     [switch]$PauseShopTrace,
     #   -DrawTrace         all four D3D9 device draw families, whatever issued them.
@@ -30,6 +34,7 @@ param(
     [switch]$MenuVertexTrace,
     #   -DrawTraceIndexedUpOnly hooks only DrawIndexedPrimitiveUP for a narrow test.
     [switch]$DrawTraceIndexedUpOnly,
+    [switch]$BinkDisplayTrace,
     # Output name for a traced build, so a diagnostic DLL can never be mistaken for
     # the shipping one sitting next to it.
     [string]$OutputName = 'd3d9.dll'
@@ -74,9 +79,15 @@ $common = @('--target=i686-w64-windows-gnu', '-DCINTERFACE', '-static', '-Wl,--k
 # Trace flags are opt-in and additive, so a traced build differs from the shipping
 # one in exactly the scopes that were asked for and nothing else.
 $defines = @()
+if ($BinkDisplayTrace) { $defines += '-DGIZMO_BINK_DISPLAY_TRACE' }
 if ($UiTrace)     { $defines += '-DGIZMO_UI_TRACE' }
 if ($RenderTrace) { $defines += '-DGIZMO_RENDER_TRACE' }
-if ($StartupTrace){ $defines += '-DGIZMO_STARTUP_TRACE' }
+if ($HudCacheTrace) {
+    if (-not $RenderTrace) { throw '-HudCacheTrace requires -RenderTrace.' }
+    $defines += '-DGIZMO_HUD_CACHE_TRACE'
+}
+if ($StartupTrace -or $R09Trace) { $defines += '-DGIZMO_STARTUP_TRACE' }
+if ($R09Trace) { $defines += '-DGIZMO_R09_TRACE' }
 if ($MenuVertexTrace -and $DrawTraceIndexedUpOnly) {
     throw '-MenuVertexTrace needs the DrawPrimitive hook; do not combine it with -DrawTraceIndexedUpOnly.'
 }

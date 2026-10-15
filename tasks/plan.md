@@ -6,7 +6,7 @@
 
 2026-10-09 optional research addition: [REA-ASSESSMENT.md](../docs/REA-ASSESSMENT.md) proposes REA-P0–P3 for packaged Windows x86 compatibility, a known-answer comparison, one unresolved native-code question and a separate validation handoff. This is planning only and does not reorder or undo newer OpenCode implementations. Use REA only if the pilot demonstrates useful evidence; proprietary formats and runtime behavior retain existing validation gates.
 
-Updated 2026-10-06. Latest settings/export extension: [../docs/SETTINGS-AND-EXPORT-PLAN.md](../docs/SETTINGS-AND-EXPORT-PLAN.md). Its U01–U06 and E01–E03 stages supersede the old duplicated settings UI, toolbar conversion flags and JPEG/FBX deferrals. Next recommended stage is U01 (pending/applied settings, unified Apply, functional layout and global Launch). This extension is planning only; the implementation history below retains its original dates.
+Updated 2026-10-14. Latest settings/export extension: [../docs/SETTINGS-AND-EXPORT-PLAN.md](../docs/SETTINGS-AND-EXPORT-PLAN.md). U08 live capture succeeded on one installed PC executable: a baseline and eleven manual snapshots confirmed all eleven user-entered cheats and exposed the character resource lookup keys. See [../docs/RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md](../docs/RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md). The next runtime comparison is a fresh run with only Nicole entered, followed by a separate fresh default-Harry run; capture each actor and its resource after gameplay loads. U04 staged keyboard editing and full binding-table rollback are implemented; runtime acceptance and gamepad mapping remain pending. U06 item grants and character selection remain later stages.
 
 ## Goal and boundaries
 
@@ -218,11 +218,15 @@ Identify screen-space rendering separately from world projection. Apply uniform 
 
 Acceptance: HUD/menu/subtitle proportions and placement are correct at representative aspects and DPI settings; input targets align; no clipping or unwanted nonuniform stretch. Do not solve this by globally distorting the entire world image. Dependencies: R00–R02; split render classification, scaling and font work if needed.
 
+2026-10-15 update: the user accepted the modern HUD corner position as stable through health and item updates. This closes the HUD anchoring regression; keep the broader R03 scope open for any other screen-space elements that still need correction.
+
 ### R04 — Frame pacing and graphics controls
 
 Inventory proven antialiasing/filtering/shadow/water/distance controls alongside VSync/FPS-cap candidates. Check whether physics, input, animation or cutscenes depend on frame timing before offering uncapped/high refresh as supported. Capability-aware choices show unsupported values rather than silently ignoring them.
 
 Acceptance: each option's effect is measurable, supported modes have known compatibility, and defaults/restore work. An FPS counter alone is not evidence of correct high-rate gameplay. Do not label every stored option bit as understood.
+
+2026-10-15 update: gameplay still feels slow to the user. The last trace contained roughly 9–12 HUD main-render callbacks per second, not a direct FPS measurement. The shipping helper's repeated matrix/cache lookup work has been reduced; compare the next run at the same resolution and graphics settings before deciding whether to adjust game options or continue profiling. The latest test froze during the menu-to-gameplay transition after a live character-refresh request entered `.processing`; launch now applies saved flags at the stable post-init title screen and does not call the actor-refresh routine during loading.
 
 ### R05 — Optional post-processing
 
@@ -250,7 +254,11 @@ Acceptance: clean launch and launch with all overrides disabled work; originals/
 
 ### R09 — Optional skip intro videos
 
-User requested a toggle for startup intro videos. Default off; scope startup logos/intro/attract content, preserving title/menu initialization and story cutscenes. First trace actual startup media/transition paths and any recognized launch option. A 2026-10-13 runtime trace found six loose .smo Bink 1 movies and 68 .dee streams; the six movies are not yet classified by startup role, and no registry skip setting is verified. Do not assume a Bink replacement or injected Esc will work. Implement only after a safe transition is demonstrated on a disposable copy. Acceptance: enabled reliably reaches the normal title/menu sooner, disabled restores startup, and later story cinematics still work. See docs/RUNTIME-R02A.md.
+User requested an optional startup skip. The 2026-10-13 disposable runtime capture established the six `.smo` open order; the user-provided visible sequence maps the first five to the four studio logos and Pitfall cinematic, leaving `004.smo` as the Press ESC/title transition. A filename-scoped failed-open path skips `001b.smo`, `001.smo`, `001c.smo`, `002.smo`, and `003.smo`, then disables itself at the first `004.smo`. The Video tab checkbox is off by default and keeps the opening Splash.arc still visible. The user visually confirmed that the prompt, Main Menu backdrop, and selected-item squiggle appear correctly. Hiding the still created a black screen for the same hold duration, so that behavior was removed. See [docs/R09-INTRO-SKIP.md](../docs/R09-INTRO-SKIP.md). Remaining acceptance: verify both checkbox states through the published app and later story/attract/credits playback on a disposable copy.
+
+### R10 — Separate the Windows launcher from its support payload
+
+Package a small root `Gizmo86.exe`, a portable `Settings` folder, and a `Data` folder containing the real Avalonia app and its flat self-contained dependency payload. The launcher starts `Data\Gizmo86.Desktop.exe`, uses `Data` as its working directory, and points portable preference storage to `Settings`; read-only installs fall back to the existing per-user location. Game settings and recovery backups keep their established game/per-user locations. Use the supplied `Gizmo86.png` as the ICO embedded in both executables and the app window. Implementation and layout are recorded in [docs/RELEASE-PACKAGING.md](../docs/RELEASE-PACKAGING.md).
 
 ### Division of work
 

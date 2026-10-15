@@ -3,7 +3,11 @@ namespace Gizmo86.Core.GameSettings;
 public sealed record GameSettingsDraft(GameGraphicsOptions Graphics, int Distance,
     DisplayModeChoice Resolution, VideoScalingMode VideoScaling,
     PresentationMode Presentation = PresentationMode.Windowed,
-    float FovScale = 1.0f);
+    float FovScale = 1.0f,
+    bool SkipIntro = false,
+    IReadOnlyList<int>? KeyboardBindings = null,
+    bool ModernHudCorners = true,
+    bool ShowFpsCounter = false);
 
 /// <summary>One explicit Apply with rollback scoped to the state captured for that Apply.</summary>
 public static class GameSettingsApplication
@@ -21,6 +25,20 @@ public static class GameSettingsApplication
             return GameSettingsWriteResult.Failed("Custom resolution must be between 320 × 240 and 16384 × 16384.");
         if (!Enum.IsDefined(draft.VideoScaling))
             return GameSettingsWriteResult.Failed("Choose a supported video scaling mode.");
+        if (draft.KeyboardBindings is { } bindings)
+        {
+            if (bindings.Count != GameSettingsVocabulary.BindingSlotCount)
+                return GameSettingsWriteResult.Failed("The keyboard binding list is incomplete.");
+
+            var duplicate = bindings.Select((value, slot) => (value, slot))
+                .Where(x => GameInputBindings.ActionLabels[x.slot] is not null &&
+                    x.value is not (GameInputBindings.Unbound or GameInputBindings.NeverAssigned))
+                .GroupBy(x => x.value)
+                .FirstOrDefault(group => group.Count() > 1);
+            if (duplicate is not null)
+                return GameSettingsWriteResult.Failed(
+                    $"{GameInputBindings.KeyboardKeyName(duplicate.Key)} is assigned to more than one action.");
+        }
 
         OwnedDisplayPreparation? files = null;
         GameRegistryCapture? capture = null;
@@ -29,12 +47,15 @@ public static class GameSettingsApplication
         {
             capture = writer.Capture();
             files = OwnedDisplayPreparation.Prepare(gameDirectory, shimSource, draft.Resolution,
-                draft.VideoScaling, recoveryRoot, draft.Presentation, draft.FovScale);
+                draft.VideoScaling, recoveryRoot, draft.Presentation, draft.FovScale, draft.SkipIntro,
+                draft.ModernHudCorners, draft.ShowFpsCounter);
             files.RecordRegistryCapture(capture);
             files.Commit();
             registryAttempted = true;
             RequireSuccess(writer.SetGraphicsOptions(draft.Graphics));
             RequireSuccess(writer.SetDistance(draft.Distance));
+            if (draft.KeyboardBindings is not null)
+                RequireSuccess(writer.SetKeyboardBindings(draft.KeyboardBindings));
             // A custom/display-size selection belongs to the helper, never to a made-up registry index.
             int index = Enumerable.Range(0, GameSettingsVocabulary.KnownResolutionCount)
                 .FirstOrDefault(i => GameSettingsVocabulary.Resolutions[i].Width == draft.Resolution.Width &&

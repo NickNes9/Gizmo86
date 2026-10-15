@@ -139,14 +139,14 @@ The 2026-10-13 disposable cold-launch-to-CREDITS trace records successful opens 
 
 This supersedes the earlier conclusion that the PC has no video to skip. That conclusion searched conventional extensions and `BIKF`/`BIWF` signatures and overlooked `.smo` files with the `BIKi` signature. The empty `movies.arc` and the absence of four platform cutscene assets from the PC disc remain valid observations about those specific sources; they do not mean the PC install has no loose Bink movies.
 
-The exact role of each `.smo` remains unresolved. The open order alone cannot classify a clip as a startup logo, intro, attract loop, credits, or story cinematic, and an open does not prove playback completed. The handle is reused, so handle identity alone does not separate movie lifetimes. The name `SKIP_ALL_INTRO_SCREENS` is still only an unvalidated string candidate; the historical ordinal/action-ID interpretation was withdrawn in §14.
+The open order alone could not classify each `.smo`; it had to be paired with the user's observed startup sequence and owner/draw trace. That work now maps the first five opens to the four studio logos and Pitfall cinematic, with `004.smo` at the Press ESC/title transition. The filename-to-visible-role mapping is based on the observed order and is detailed in [R09-INTRO-SKIP.md](R09-INTRO-SKIP.md). The name `SKIP_ALL_INTRO_SCREENS` remains an unvalidated string candidate; the historical ordinal/action-ID interpretation was withdrawn in §14.
 
 ### What this means for a safe skip
 
-- A Bink shim is no longer ruled out as irrelevant, but a global Bink bypass is unsafe. The library also serves `.dee` streams, and the startup-only roles of the `.smo` clips are not yet mapped.
+- A global Bink bypass is unsafe because the library also serves `.dee` streams. The disposable `skip_intro=1` prototype instead returns null only for the five observed startup `.smo` names. It leaves `004.smo` active and ends the skip scope on its first open, so later movies and `.dee` audio are outside the bypass.
 - `scripts.arc` contains a trigger named `play intro`, but its engine consumer and completion transition have not been identified.
-- The desired control must bypass only the proven startup sequence, preserve title/menu initialization, and leave credits, attract playback, `.dee` audio, and in-level story cinematics working.
-- The next useful capture is a cold launch with timestamps and visible-state markers tied to movie owner, selector, filename, first frame, close/completion, title entry, menu entry, and credits selection. Then prototype against the normal completion path for one confirmed startup-only clip.
+- Runtime acceptance: the disposable run reached the Press ESC page; the user confirmed its instruction text, the Main Menu backdrop after Escape, and the selected-item squiggle are visible. Suppressing the cached Splash.arc still left a black screen for the same hold duration, so the still remains visible in the final behavior.
+- The optional setting is wired through Gizmo's Video tab and defaults off. Published-app verification for both checkbox states and visual playback of later story/attract/credits movies remain pending. Detailed evidence is in [R09-INTRO-SKIP.md](R09-INTRO-SKIP.md).
 
 The platform cutscenes `start_screen`, `attract`, `eor_logo`, and `atvi_logo` listed by the cross-platform index remain a separate archive/index discrepancy: PS2/Wii copies exist, while those named assets are absent from PC disc 1. Do not infer that they are the `.smo` files without a verified mapping.
 
@@ -220,13 +220,13 @@ receive our address as `this` and corrupt the real interface. All 17 slots get a
 forwarding stub. `proxy.c` copies the real table first only so a slot nobody
 thought of still behaves correctly.
 
-## 7. Force-killing the game breaks the Windows taskbar
-
-**Close the game with `CloseMainWindow`, never `Stop-Process -Force`.**
+## 7. Pitfall exit can leave the Windows taskbar unresponsive
 
 Observed twice on 2026-10-02, and the user independently identified opening and
-closing the game as the trigger. The game switches the display mode to
-1600x1200; killing it mid-change strands the desktop compositor.
+closing the game as the trigger. In that run the game switched the display mode
+to 1600x1200; killing it mid-change stranded the desktop compositor. A graceful
+close worked in that specific test, but this did not prove that every later
+launch configuration would restore the taskbar.
 
 The cheap fix does not work here either: killing `ShellExperienceHost` **did not
 respawn** (Windows normally restarts it within a second), and nothing was logged
@@ -239,6 +239,24 @@ exists" is not evidence the taskbar works.**
 `%LOCALAPPDATA%\Temp\opencode\game-common.ps1` holds `Stop-GameGracefully`,
 which requests a close, waits, and escalates only on timeout â€” treating the
 timeout as a finding to report rather than something to paper over.
+
+### Gizmo desktop recovery follow-up — 2026-10-14
+
+The user later reported that taskbar icons remain visible but clicks stop
+responding after both normal and forced exits. The installed helper log confirms
+the current Gizmo launch used a windowed D3D device (`Windowed=1`) at 2560x1440,
+so the old exclusive-mode explanation alone is insufficient.
+
+Gizmo keeps Force Quit as immediate process termination, asks the game window to
+cancel mouse capture, and clears cursor clipping before and after termination.
+Normal tracked exits also clear cursor clipping. If the safe helper is missing or
+out of date and the user has no pending settings edits, Launch Pitfall prepares
+the current settings automatically so the launch button does not require a dummy
+change or a separate Apply click. The D3D helper always requests a windowed
+device, including when its config cannot be read; if the selected mode is
+rejected, it retries at the adapter's current size with multisampling disabled,
+and never retries the game's original exclusive parameters. Runtime acceptance
+of taskbar clicks after normal and forced exits is still pending.
 
 ## 8. Phase A result: what the engine actually asks for
 
@@ -276,9 +294,7 @@ that a wrapper "may only need to resize a window rather than break out of an
 exclusive fullscreen mode". It was not a windowed presentation at all â€” it was a
 real mode switch to 1600x1200, which is why the window sat at (0,0).
 
-That also **explains Â§ 7**: force-killing the game breaks the taskbar because the
-process genuinely owns a display-mode change. The two findings are the same fact
-seen from opposite ends.
+That earlier exclusive-fullscreen finding explains the recorded force-kill case in section 7: the process owned a display-mode change. It does not explain the later taskbar failure during Gizmo's explicitly windowed launch; the separate cause is the game's own Shell_TrayWnd disable call documented in docs/RUNTIME-HUD-TRACE.md.
 
 The rest of the request, for Phase B:
 

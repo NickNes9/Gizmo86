@@ -119,6 +119,82 @@ public sealed class DisplayShimTests : IDisposable
         Assert.Contains("width=2560", config, StringComparison.Ordinal);
         Assert.Contains("height=1600", config, StringComparison.Ordinal);
         Assert.Contains("log=1", config, StringComparison.Ordinal);
+        Assert.Contains("skip_intro=0", config, StringComparison.Ordinal);
+        Assert.Contains("fps_counter=0", config, StringComparison.Ordinal);
+        Assert.Contains("hud_position=modern", config, StringComparison.Ordinal);
+        Assert.Contains("hud_position_version=2", config, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StartupMovieSkipRoundTripsThroughTheConfig()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "gizmo86-skip-intro-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            File.WriteAllText(DisplayShim.ConfigPath(directory), DisplayShim.RenderConfig(
+                DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed, 1.0f, skipIntro: true));
+
+            Assert.Contains("skip_intro=1", File.ReadAllText(DisplayShim.ConfigPath(directory)), StringComparison.Ordinal);
+            Assert.True(DisplayShim.ReadSkipIntro(directory));
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "skip_intro=0\n");
+            Assert.False(DisplayShim.ReadSkipIntro(directory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FpsCounterSettingRoundTripsThroughTheConfig()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "gizmo86-fps-counter-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            File.WriteAllText(DisplayShim.ConfigPath(directory), DisplayShim.RenderConfig(
+                DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed,
+                showFpsCounter: true));
+            Assert.True(DisplayShim.ReadShowFpsCounter(directory));
+
+            File.WriteAllText(DisplayShim.ConfigPath(directory), DisplayShim.RenderConfig(
+                DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed,
+                showFpsCounter: false));
+            Assert.False(DisplayShim.ReadShowFpsCounter(directory));
+
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "windowed=1\n");
+            Assert.Equal(GameSettingsDefaults.ShowFpsCounter, DisplayShim.ReadShowFpsCounter(directory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ModernHudCornerSettingRoundTripsThroughTheConfig()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "gizmo86-hud-position-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            File.WriteAllText(DisplayShim.ConfigPath(directory), DisplayShim.RenderConfig(
+                DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed,
+                modernHudCorners: true));
+
+            Assert.True(DisplayShim.ReadModernHudCorners(directory));
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "hud_position=original\nhud_position_version=2\n");
+            Assert.False(DisplayShim.ReadModernHudCorners(directory));
+            Assert.False(DisplayShim.NeedsHudPositionMigration(directory));
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "hud_position=original\n");
+            Assert.True(DisplayShim.ReadModernHudCorners(directory));
+            Assert.True(DisplayShim.NeedsHudPositionMigration(directory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
 

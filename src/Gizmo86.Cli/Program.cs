@@ -10,6 +10,10 @@ using Gizmo86.Core.Packages;
 using Gizmo86.Core.Textures;
 using Gizmo86.Core.Textures.Encoding;
 
+if (args.Length >= 2 && args[0].Equals("memory", StringComparison.OrdinalIgnoreCase) &&
+    args[1].Equals("watch", StringComparison.OrdinalIgnoreCase))
+    return MemoryWatchCommand.Run(args.Skip(2).ToArray());
+
 if (args.Length >= 2 && args[0].Equals("inventory", StringComparison.OrdinalIgnoreCase))
     return InventoryCommand(args.Skip(1).ToArray());
 
@@ -131,6 +135,7 @@ if (args.Length == 4 && string.Equals(args[0], "verify", StringComparison.Ordina
     return VerifyPreservation(args[1], args[3]);
 
 Console.Error.WriteLine("Usage:");
+Console.Error.WriteLine("  gizmo86 memory watch [--exe <Pitfall.exe>] [--wait] [--table <file.CT>] [--out <session-root>] [--interval-ms <n>] [--show-noisy]");
 Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
 Console.Error.WriteLine("  gizmo86 arc list <archive>");
 Console.Error.WriteLine("  gizmo86 arc verify <archive> --against <loose-dir>");

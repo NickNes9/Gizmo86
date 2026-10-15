@@ -319,6 +319,9 @@ static void BridgeStartupLogQuad(const char *kind, IDirect3DDevice9 *device,
 static void *bridge_startup_text_owners[64];
 static BridgeStartupImageRenderFn bridge_startup_text_render;
 static volatile LONG bridge_startup_menu_text_owner_count;
+#ifdef GIZMO_R09_TRACE
+static void BridgeR09LogMarker(const char *event);
+#endif
 
 static DWORD BridgeStartupTextWord(void *owner, unsigned offset) {
     DWORD value = 0;
@@ -358,14 +361,19 @@ static void BridgeStartupLogTextOwner(void *owner) {
                 (void *)(uintptr_t)BridgeStartupTextWord(owner, 0xe4),
                 (void *)(uintptr_t)BridgeStartupTextWord(owner, 0x64),
                 layout80, layout84, layout88, layout8c, offset90, offset94);
-#ifdef GIZMO_DRAW_TRACE
+#if defined(GIZMO_DRAW_TRACE) || defined(GIZMO_R09_TRACE)
             /* The main book menu has five EUIDDMenuTextItem rows. Arm the small-
              * mesh diagnostic only after that live owner set appears, so intro,
              * publisher, and gameplay meshes do not consume its bounded budget. */
             if (vtable == (void *)(uintptr_t)0x89ded0 &&
                 InterlockedIncrement(&bridge_startup_menu_text_owner_count) == 5) {
+#ifdef GIZMO_DRAW_TRACE
                 InterlockedExchange(&bridge_draw_menu_phase, 1);
                 Log("menu D3D trace: armed after five main-menu text owners");
+#endif
+#ifdef GIZMO_R09_TRACE
+                BridgeR09LogMarker("main_menu");
+#endif
             }
 #endif
             return;

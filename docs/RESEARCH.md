@@ -1,5 +1,23 @@
+2026-10-14 U09 humanoid rig compatibility: [RUNTIME-U09-HUMANOID-RIG-COMPATIBILITY.md](RUNTIME-U09-HUMANOID-RIG-COMPATIBILITY.md) compares the full-quality Harry, Nicole, Native Athlete, and supplied humanoid candidates; exact named-bone matches, partial NPC rig overlap, Nicole clothing-state assets, and runtime resource-key limits are documented. Read-only research; no game files or memory changed.
 # Research and discovered facts
 
+2026-10-14 taskbar exit follow-up: [GAME-RUNTIME.md §7](GAME-RUNTIME.md#7-pitfall-exit-can-leave-the-windows-taskbar-unresponsive) records the visible-but-unresponsive taskbar report, the current windowed-device log, and Gizmo's Force Quit/input-release and windowed-only launch safeguards. Runtime acceptance after both normal and forced exits is pending.
+
+2026-10-14 U08 live memory capture and character resource trace:
+[RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md](RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md) records the eleven identified cheat flags and their code paths to player resources; a same-process snapshot sequence proves the launch-time Nicole flag is reset before the title menu, then restored by manual code. Static decoding identifies the existing actor resource refresh routine and its three normal player-creation callers. Gizmo requests that routine through the fingerprinted in-process helper and verifies the new active resource key. In the latest user test, Nicole became visible only after movement input; resource verification and visible redraw are tracked as separate outcomes. Arbitrary resource replacement remains unproven.
+
+2026-10-14 U08 Memory Watch: [MEMORY-WATCH.md](MEMORY-WATCH.md) describes the separate Start/Pause/Stop live scanner and persistent launch/manual snapshot comparison systems. A live game session produced one automatic baseline and eleven manual full-memory snapshots. No memory writes were performed.
+
+2026-10-14 launch and live cheat controls: [CHEAT-LAUNCH.md](CHEAT-LAUNCH.md) describes saved selections, exact-build launch application, automatic live application, and the in-process character-resource refresh. The visible model still appears after movement input in the latest user test; whether that is caused by the keyboard-poll refresh hook remains unverified.
+
+2026-10-14 U07 PC cheat catalog and control-editing plan:
+[RUNTIME-U07-CHEATS-CHARACTER-SWAP.md](RUNTIME-U07-CHEATS-CHARACTER-SWAP.md) and
+[U07-CHEAT-CATALOG.md](U07-CHEAT-CATALOG.md) record the eleven PC codes from the user's
+configuration screenshot, verified against the read-only live keyboard registry, console
+fallback translations, and the earlier narrow Cheat Engine candidate checks. The new U08
+capture supersedes the earlier per-code outcome uncertainty; it does not supersede the
+automated replay's inconclusive status. U04 control labels are established; app binding
+writes remain subject to their existing runtime acceptance gate.
 2026-10-12 Avasam repository review: [EXTERNAL-REFERENCES.md](EXTERNAL-REFERENCES.md#follow-up-repository-review-2026-10-12) records the new source review of Avasam/Pitfall and Avasam/PitfallARCTool, plus new boundaries for ptle-tools. Parser leads remain unverified against our PC corpus; no code was run or adopted.
 
 2026-10-12 current project/tools review: [PROJECT-REVIEW-2026-10-12.md](PROJECT-REVIEW-2026-10-12.md) maps newer OpenCode work to Ghidra/REA/community tools, identifies incorrect/truncated D3D9 diagnostic vtable replacement, records autosplitter equipment-state candidates and updates REA main's DLL support boundary. Inspection/documentation only; no code repair, tests, build, game writes or tool installation.
@@ -19,6 +37,9 @@
 2026-10-06 settings/export revision: [SETTINGS-AND-EXPORT-PLAN.md](SETTINGS-AND-EXPORT-PLAN.md) is the current implementation-ready plan for functional settings sections, unified Apply/defaults, global Launch, fullscreen/input/engine controls, later starting inventory and requested JPEG/FBX export. [SETTINGS-REORGANIZATION-RESEARCH.md](SETTINGS-REORGANIZATION-RESEARCH.md) records the current distance-verification defect and ownership/state gaps; [EXPORT-FORMAT-RESEARCH.md](EXPORT-FORMAT-RESEARCH.md) records actual PNG/DDS limits and primary FBX references. These additions are planning only; the defect is not fixed by this documentation.
 
 2026-10-06 launcher implementation: basic Launch Pitfall and Fit/Crop/Stretch choices are published; [LAUNCHER-PLAN.md](LAUNCHER-PLAN.md) retains the broader profile/ownership/mode work. World/book/fonts/HUD/Video Fit have user acceptance at 1280x720; menu underline and startup image remain open. Read the current acceptance entries in [RUNTIME-ASPECT-FOV.md](RUNTIME-ASPECT-FOV.md) rather than older pending statements below.
+
+2026-10-14: the supported-build health/canteen memory paths are now editable live on the Cheats page, with a game-thread LifeMeter refresh request. Widescreen HUD placement defaults to Modern for legacy configs and remains toggleable. Runtime acceptance of immediate bar refresh and the 16:9 positions is pending; see [CHEAT-LAUNCH.md](CHEAT-LAUNCH.md), [RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md](RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md), and [RUNTIME-HUD-TRACE.md](RUNTIME-HUD-TRACE.md).
+2026-10-15: a disposable 1280x720 run reproduced the HUD returning to 4:3 positions on refresh because the installed helper lacked the cached-list replay correction. The shipping i386 helper was rebuilt and published. The same launch selected Nicole but did not complete cheat application; a later run froze during the main-menu-to-gameplay transition after a launch-time live actor refresh entered `.processing`. The launch path now restores the previously successful post-init timing: wait for lifecycle `0x2C/0x2C` to stabilize on the title screen, then apply the flags without refreshing an actor during loading. The user accepted the HUD position; Nicole launch and FPS confirmation remain pending. See [CHEAT-LAUNCH.md](CHEAT-LAUNCH.md), [RUNTIME-HUD-TRACE.md](RUNTIME-HUD-TRACE.md), and [RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md](RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md).
 
 2026-10-06: [RUNTIME-ASPECT-FOV.md](RUNTIME-ASPECT-FOV.md) records the camera callback, measured 16:9 projection and optional FOV multiplier. UI and video sizing remain separate open work. [RESEARCH-LINKS.md](RESEARCH-LINKS.md) consolidates used sources; [ADDITIONAL-RESEARCH-LINKS.md](ADDITIONAL-RESEARCH-LINKS.md) records further public tools and platform-specific limitations.
 
@@ -339,3 +360,9 @@ See [RUNTIME-R02A.md](RUNTIME-R02A.md): exact-process read-only sampling at wind
 ## Windowed crop, window stacking and background input — 2026-10-06
 
 [RUNTIME-DISPLAY-BRIDGE.md](RUNTIME-DISPLAY-BRIDGE.md) records the combined research build and live readback. [RUNTIME-CROP-TRACE.md](RUNTIME-CROP-TRACE.md) traces the stale selected display descriptor into later viewport calls; [RUNTIME-INPUT-TRACE.md](RUNTIME-INPUT-TRACE.md) locates the explicit topmost request and keyboard/controller polling. The descriptor now matches the output, the topmost flag is clear, and the background keyboard guard was observed executing with zeroed state. Manual rendered/gameplay acceptance remains pending. Original installed game and archives were not modified.
+
+## HUD acceptance, launch character and frame pacing — 2026-10-15
+
+The user accepted the modern HUD corner position as stable through health and item updates. The latest runtime trace showed about 9–12 HUD main-render callbacks per second, which is a proxy rather than direct FPS. The production helper's per-matrix and cached-list lookups were reduced; the same-settings gameplay comparison remains pending.
+
+The latest saved-Nicole run froze during the main-menu-to-gameplay load. The helper log ends after the character-refresh request enters `.processing`, with no result, pointing to the live resource refresh during loading. Launch now waits for the verified post-initialization title-screen state and applies flags there without calling the live refresh path. The disposable EXE differs from the supported installed EXE by one DOS-stub byte before the PE sections; both exact hashes remain allowlisted. The new i386 helper (SHA-256 `3272FDAF03EE7E793B98779B447BC4FE2AF1E252FDB056F7C9564A1E486E1B8E`) remains installed in the disposable copy. Nicole and frame-rate acceptance need another run.

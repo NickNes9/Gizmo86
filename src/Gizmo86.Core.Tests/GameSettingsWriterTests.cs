@@ -181,6 +181,66 @@ public sealed class GameSettingsWriterTests : IDisposable
         Assert.False(result.Success);
         Assert.Contains("Start the game once", result.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void CaptureIncludesAllBindingsAndRecordsMissingValuesAndKinds()
+    {
+        GameRegistryCapture capture = _writer.Capture();
+
+        Assert.Equal(43, capture.Values.Count);
+        Assert.Equal(RegistryValueKind.DWord, capture.Values["k0_0"].Kind);
+        Assert.Equal(200, capture.Values["k0_0"].Value);
+        Assert.Null(capture.Values["k0_1"].Value);
+        Assert.Null(capture.Values["gp0_19"].Value);
+    }
+
+    [Fact]
+    public void KeyboardBindingsWriteAndVerifyOnlyChangedSlots()
+    {
+        int[] bindings = new int[GameSettingsVocabulary.BindingSlotCount];
+        bindings[0] = 0x1E; // A
+        bindings[18] = 0x48; // Numpad 8
+
+        GameSettingsWriteResult result = _writer.SetKeyboardBindings(bindings);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(0x1E, GetValue("k0_0"));
+        Assert.Equal(0x48, GetValue("k0_18"));
+        using var key = Registry.CurrentUser.OpenSubKey(TestKeyPath)!;
+        Assert.Null(key.GetValue("k0_1")); // Missing values remain missing when staged as zero.
+    }
+
+    [Fact]
+    public void UnsupportedKeyboardValueIsRefusedBeforeWriting()
+    {
+        int[] bindings = new int[GameSettingsVocabulary.BindingSlotCount];
+        bindings[0] = 0x1E;
+        bindings[19] = 0x7FFF;
+
+        GameSettingsWriteResult result = _writer.SetKeyboardBindings(bindings);
+
+        Assert.False(result.Success);
+        Assert.Equal(200, GetValue("k0_0"));
+    }
+
+    [Fact]
+    public void CapturedRestoreReturnsBindingValuesAndMissingEntriesExactly()
+    {
+        GameRegistryCapture capture = _writer.Capture();
+        int[] bindings = new int[GameSettingsVocabulary.BindingSlotCount];
+        bindings[0] = 0x1E;
+        bindings[18] = 0x48;
+        Assert.True(_writer.SetKeyboardBindings(bindings).Success);
+        SetValue("gp0_12", 14);
+
+        GameSettingsWriteResult restored = _writer.RestoreCaptured(capture);
+
+        Assert.True(restored.Success, restored.Message);
+        Assert.Equal(200, GetValue("k0_0"));
+        using var key = Registry.CurrentUser.OpenSubKey(TestKeyPath)!;
+        Assert.Null(key.GetValue("k0_1"));
+        Assert.Null(key.GetValue("gp0_12"));
+    }
 }
 
 public sealed class LargeAddressAwarePatchTests : IDisposable

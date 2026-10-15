@@ -8,21 +8,44 @@ namespace Gizmo86.Core.Catalog;
 // exactly where the app started before. A preference that throws on a corrupt file would be worse
 // than no preference.
 //
-// The path is stored under the user's local application data, not beside the executable. The
-// published payload is a folder that gets republished in place, so a file written next to it would
-// be deleted by the next publish.
+// A release launcher can point this preference at its writable Settings folder. Direct app runs
+// retain the legacy LocalAppData location, and portable mode reads that legacy value once as a
+// fallback so users do not lose their last browsed folder when they adopt the new package.
 public static class LastFolderStore
 {
     public const string FileName = "last-folder.txt";
+    public const string SettingsDirectoryEnvironmentVariable = "GIZMO86_SETTINGS_DIR";
 
-    public static string DefaultFilePath =>
-        Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Gizmo86", FileName);
+    private static string LegacyFilePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Gizmo86", FileName);
+
+    public static string DefaultFilePath
+    {
+        get
+        {
+            string? settingsDirectory = Environment.GetEnvironmentVariable(SettingsDirectoryEnvironmentVariable);
+            return string.IsNullOrWhiteSpace(settingsDirectory)
+                ? LegacyFilePath
+                : Path.Combine(settingsDirectory, FileName);
+        }
+    }
 
     public static string? Load(string? filePath = null)
     {
         string path = filePath ?? DefaultFilePath;
+        string? saved = TryLoad(path);
+        if (saved is not null || filePath is not null ||
+            string.Equals(path, LegacyFilePath, StringComparison.OrdinalIgnoreCase))
+            return saved;
+
+        // A portable release can adopt the previous per-user preference without moving or
+        // deleting it. The next save writes into the release's Settings folder.
+        return TryLoad(LegacyFilePath);
+    }
+
+    private static string? TryLoad(string path)
+    {
         try
         {
             if (!File.Exists(path))

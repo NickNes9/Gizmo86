@@ -24,7 +24,7 @@
  * hand our address to the real interface as `this` and corrupt it.
  *
  * CONFIG, gizmo86-d3d9.ini beside this DLL:
- *     windowed=1        1 forces windowed; 0 leaves the engine's choice alone
+ *     windowed=1        windowed presentation is always enforced for desktop safety
  *     width=1600        backbuffer width;  0 means the adapter's current mode
  *     height=1200       backbuffer height; 0 means the adapter's current mode
  *     log=1             write gizmo86-d3d9.log next to this DLL (default 1)
@@ -32,13 +32,16 @@
  *     camera_aspect=1   correct recognized world-camera aspect (requires engine_display)
  *     fov_scale=1.0     0.5..2.0 view multiplier; 1 preserves game FOV/zoom
  *     ui_scale=1        opt-in centered uniform UI image/text fit (research)
+ *     hud_position=modern  move HUD groups outward on widescreen, preserving size
+ *     fps_counter=1    draw the optional live FPS overlay
  *
  * NO INI FILE MEANS PURE PASS-THROUGH. That is deliberate: it is how this build was
  * used to measure the engine in the first place, and it stays that way so the
  * measurement can be repeated after any game update.
  *
- * If the rewritten parameters are rejected, the original ones are retried and the
- * fallback is logged. A shim that silently fails is worse than no shim.
+ * Configured launches stay windowed. If a requested mode is rejected, the helper
+ * retries at the adapter's current size with multisampling disabled; it never falls
+ * back to the game's exclusive-fullscreen parameters.
  */
 
 #define D3D_DISABLE_9EX
@@ -69,12 +72,15 @@ typedef struct {
     int camera_aspect;    /* recognized 3D camera, preserve vertical FOV */
     float fov_scale;      /* tangent-half-angle multiplier; 1 follows game */
     int ui_scale;        /* opt-in uniform image/glyph quad scaling */
+    int hud_position;    /* 0 original; 1 aspect-proportional HUD corner translation */
     int image_crop;      /* fullscreen large images preserve proportions */
     int video_crop;      /* Bink crop-to-fill, optional per-clip framing */
     int image_fit;       /* fullscreen images show the complete frame */
     int video_fit;       /* Bink videos show the complete frame */
     int video_scaling;   /* 0 fit, 1 crop, 2 stretch */
+    int skip_intro;      /* opt-in bypass for the opening startup movies */
     int fullscreen;      /* 0 off, 1 borderless */
+    int fps_counter;     /* opt-in live FPS overlay */
 } GzConfig;
 
 typedef struct { const char *name; float anchor_x, anchor_y, aspect; } GzVideoProfile;
@@ -249,10 +255,17 @@ static void LoadConfig(void) {
         else if (_stricmp(key, "engine_display") == 0) g_cfg.engine_display = atoi(val) == 1;
         else if (_stricmp(key, "camera_aspect") == 0) g_cfg.camera_aspect = atoi(val) == 1;
         else if (_stricmp(key, "ui_scale") == 0) g_cfg.ui_scale = atoi(val) == 1;
+        else if (_stricmp(key, "hud_position") == 0) {
+            if (_stricmp(val, "modern") == 0 || _stricmp(val, "modern_corners") == 0) g_cfg.hud_position = 1;
+            else if (_stricmp(val, "original") == 0) g_cfg.hud_position = 0;
+            else Log("invalid hud_position; expected original or modern");
+        }
         else if (_stricmp(key, "image_crop") == 0) g_cfg.image_crop = atoi(val) == 1;
         else if (_stricmp(key, "video_crop") == 0) g_cfg.video_crop = atoi(val) == 1;
         else if (_stricmp(key, "image_fit") == 0) g_cfg.image_fit = atoi(val) == 1;
         else if (_stricmp(key, "video_fit") == 0) g_cfg.video_fit = atoi(val) == 1;
+        else if (_stricmp(key, "skip_intro") == 0) g_cfg.skip_intro = atoi(val) == 1;
+        else if (_stricmp(key, "fps_counter") == 0) g_cfg.fps_counter = atoi(val) == 1;
         else if (_stricmp(key, "video_scaling") == 0) {
             if (_stricmp(val, "fit") == 0) g_cfg.video_scaling = 0;
             else if (_stricmp(val, "crop") == 0) g_cfg.video_scaling = 1;
@@ -269,8 +282,10 @@ static void LoadConfig(void) {
         else LoadVideoProfile(key, val);
     }
 
-    Log("config: windowed=%d width=%d height=%d log=%d",
-        g_cfg.windowed, g_cfg.width, g_cfg.height, g_cfg.log);
+    Log("config: windowed=%d width=%d height=%d log=%d skip_intro=%d fps_counter=%d hud_position=%s",
+        g_cfg.windowed, g_cfg.width, g_cfg.height, g_cfg.log, g_cfg.skip_intro,
+        g_cfg.fps_counter,
+        g_cfg.hud_position ? "modern" : "original");
 }
 
 /* --------------------------------------------------- real library loading */
@@ -327,6 +342,10 @@ static void NativeSize(IDirect3D9 *real, UINT adapter, UINT *w, UINT *h) {
 }
 
 #include "engine_bridge.h"
+#include "fps_overlay.h"
+#ifdef GIZMO_BINK_DISPLAY_TRACE
+#include "bink_display_mode_trace.h"
+#endif
 
 static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3DDEVTYPE DevType,
                                                  HWND hFocusWindow, DWORD BehaviorFlags,
@@ -336,7 +355,7 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
     if (!pp) return self->real->lpVtbl->CreateDevice(self->real, Adapter, DevType,
                                                      hFocusWindow, BehaviorFlags, pp, ppDevice);
 
-    const D3DPRESENT_PARAMETERS orig = *pp;   /* kept for the fallback */
+    const D3DPRESENT_PARAMETERS orig = *pp;   /* retained for the diagnostic log */
     D3DPRESENT_PARAMETERS mod = *pp;
 
     Log("CreateDevice adapter=%u devType=%u hwnd=%p behaviour=0x%08lx",
@@ -347,7 +366,10 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
         orig.BackBufferCount, orig.MultiSampleType ? 1 : 0, (unsigned)orig.MultiSampleQuality);
 
     if (!g_cfg.configured) {
-        Log("   PASS-THROUGH: no configuration present");
+        /* An installed helper without a readable config must still fail safe. The
+         * Gizmo launcher normally blocks this state; this also protects manual runs. */
+        mod.Windowed = TRUE;
+        Log("   SAFE DEFAULT: no configuration present; forcing windowed presentation");
         HRESULT hr = self->real->lpVtbl->CreateDevice(self->real, Adapter, DevType,
                                                       hFocusWindow, BehaviorFlags, &mod, ppDevice);
         Log("   -> hr=0x%08lx", (unsigned long)hr);
@@ -365,7 +387,9 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
         Log("   resolving 0 to the adapter's current mode: %ux%u", (unsigned)wantW, (unsigned)wantH);
     }
 
-    if (g_cfg.windowed) mod.Windowed = TRUE;
+    if (!g_cfg.windowed)
+        Log("   configured exclusive fullscreen ignored; keeping desktop-safe windowed presentation");
+    mod.Windowed = TRUE;
     if (wantW && wantH) { mod.BackBufferWidth = wantW; mod.BackBufferHeight = wantH; }
 
     Log("   applying  %ux%u %s Windowed=%d SwapEffect=%u BackBufferCount=%d",
@@ -378,13 +402,31 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
     Log("   -> hr=0x%08lx device=%p", (unsigned long)hr, ppDevice ? (void *)*ppDevice : NULL);
 
     if (FAILED(hr)) {
-        /* The override was refused. Run the engine's own parameters rather than
-         * leaving the player with no game at all. */
-        Log("   OVERRIDE REFUSED (hr=0x%08lx); retrying with the engine's own parameters", (unsigned long)hr);
+        /* Never retry the engine's original Windowed=0 parameters: that switches the
+         * desktop into exclusive mode and leaves the taskbar vulnerable to force quit. */
+        D3DPRESENT_PARAMETERS safe = mod;
+        UINT safeW = 0, safeH = 0;
+        NativeSize(self->real, Adapter, &safeW, &safeH);
+        if (!safeW || !safeH) {
+            Log("   adapter size unavailable; refusing unsafe fullscreen retry");
+            return hr;
+        }
+        safe.BackBufferWidth = safeW;
+        safe.BackBufferHeight = safeH;
+        safe.MultiSampleType = D3DMULTISAMPLE_NONE;
+        safe.MultiSampleQuality = 0;
+        if (ppDevice) *ppDevice = NULL;
+        Log("   requested windowed mode refused (hr=0x%08lx); retrying windowed at current adapter size %ux%u without multisampling",
+            (unsigned long)hr, (unsigned)safeW, (unsigned)safeH);
         hr = self->real->lpVtbl->CreateDevice(self->real, Adapter, DevType,
-                                              hFocusWindow, BehaviorFlags, pp, ppDevice);
-        Log("   -> fallback hr=0x%08lx device=%p", (unsigned long)hr, ppDevice ? (void *)*ppDevice : NULL);
-        return hr;
+                                              hFocusWindow, BehaviorFlags, &safe, ppDevice);
+        Log("   -> safe windowed fallback hr=0x%08lx device=%p",
+            (unsigned long)hr, ppDevice ? (void *)*ppDevice : NULL);
+        if (FAILED(hr)) {
+            Log("   safe windowed fallback refused; no exclusive-fullscreen fallback attempted");
+            return hr;
+        }
+        mod = safe;
     }
 
     /* In windowed mode the backbuffer is the render target, so the window's client
@@ -471,6 +513,8 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
     if (SUCCEEDED(hr) && ppDevice && *ppDevice) BridgeInstallD3DViewportTrace(*ppDevice);
 #endif
     if (SUCCEEDED(hr) && ppDevice && *ppDevice) BridgeInstallUiQuadScale(*ppDevice);
+    if (SUCCEEDED(hr) && ppDevice && *ppDevice)
+        BridgeInstallFpsOverlay(*ppDevice, mod.BackBufferWidth, mod.BackBufferHeight);
     return hr;
 }
 
@@ -579,6 +623,7 @@ static IDirect3D9 *Wrap9(IDirect3D9 *real) {
 /* ------------------------------------------------------------- entry point */
 
 IDirect3D9 * WINAPI Direct3DCreate9(UINT sdk_version) {
+    BridgeTryInstallTaskbarGuard();
     LoadReal();
     if (!g_real) return NULL;
     PFN_Create9 real = (PFN_Create9)GetProcAddress(g_real, "Direct3DCreate9");
@@ -646,6 +691,11 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
         InitializeCriticalSection(&g_lock);
         DisableThreadLibraryCalls(hinst);
         LoadConfig();
+        BridgeStartTaskbarGuard();
+        BridgeStartStartupWindowPriorityGuard();
+#ifdef GIZMO_BINK_DISPLAY_TRACE
+        BridgeStartBinkDisplayModeTrace();
+#endif
     } else if (reason == DLL_PROCESS_DETACH) {
         if (g_log) { CloseHandle(g_log); g_log = NULL; }
         DeleteCriticalSection(&g_lock);

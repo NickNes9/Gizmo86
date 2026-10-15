@@ -8,8 +8,16 @@ static HWND (WINAPI *bridge_focus_original)(HWND);
 static BOOL (WINAPI *bridge_position_original)(HWND, HWND, int, int, int, int, UINT);
 static volatile LONG bridge_refusals;
 static LONG bridge_input_active = -1;
+static volatile LONG bridge_startup_window_demotions;
+static BOOL (WINAPI *bridge_enable_window_original)(HWND, BOOL);
+static volatile LONG bridge_taskbar_disable_refusals;
+
 static void BridgeRefreshCamera(void);
 static void BridgeRefreshVideoCrop(void);
+static void BridgeProcessLiveHudRefreshRequest(void);
+static BOOL BridgeRange(const void *pointer, SIZE_T length, BOOL writable);
+
+#include "live_character.h"
 
 static void BridgeReleaseWindowPriority(void) {
     /* A windowed research game must participate in normal desktop stacking. */
@@ -19,6 +27,44 @@ static void BridgeReleaseWindowPriority(void) {
             Log("engine bridge: removed window topmost state");
         else Log("engine bridge: could not remove topmost state error=%lu", (unsigned long)GetLastError());
     }
+}
+
+static BOOL CALLBACK BridgeDemoteStartupTopmost(HWND window, LPARAM owner_pid) {
+    DWORD window_pid = 0;
+    GetWindowThreadProcessId(window, &window_pid);
+    if (window_pid != (DWORD)owner_pid ||
+        !(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST)) return TRUE;
+
+    if (SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
+        LONG count = InterlockedIncrement(&bridge_startup_window_demotions);
+        if (count <= 8)
+            Log("startup window guard: removed topmost state from game window=%p", (void *)window);
+    } else {
+        Log("startup window guard: could not remove topmost state from game window=%p error=%lu",
+            (void *)window, (unsigned long)GetLastError());
+    }
+    return TRUE;
+}
+
+static DWORD WINAPI BridgeStartupWindowPriorityGuard(void *unused) {
+    (void)unused;
+    DWORD process_id = GetCurrentProcessId();
+    const unsigned passes = 125;
+    for (unsigned pass = 0; pass < passes; ++pass) {
+        EnumWindows(BridgeDemoteStartupTopmost, (LPARAM)process_id);
+        Sleep(16);
+    }
+    Log("startup window guard: finished after %u passes, demotions=%ld",
+        passes, (long)bridge_startup_window_demotions);
+    return 0;
+}
+
+static void BridgeStartStartupWindowPriorityGuard(void) {
+    if (!g_cfg.configured) return;
+    HANDLE thread = CreateThread(NULL, 0, BridgeStartupWindowPriorityGuard, NULL, 0, NULL);
+    if (thread) CloseHandle(thread);
+    else Log("startup window guard: thread creation failed error=%lu", (unsigned long)GetLastError());
 }
 
 static BOOL BridgeBackground(HWND target) {
@@ -57,6 +103,79 @@ static BOOL WINAPI BridgePosition(HWND target, HWND after, int x, int y, int cx,
     return bridge_position_original(target, after, x, y, cx, cy, flags);
 }
 
+static BOOL WINAPI BridgeEnableWindow(HWND target, BOOL enable) {
+    char class_name[128] = {0};
+    if (target) GetClassNameA(target, class_name, (int)sizeof(class_name));
+    if (_stricmp(class_name, "Shell_TrayWnd") == 0) {
+        BOOL forwarded_enable = enable;
+        if (!enable && g_cfg.windowed && !g_cfg.fullscreen) {
+            forwarded_enable = TRUE;
+            LONG count = InterlockedIncrement(&bridge_taskbar_disable_refusals);
+            if (count <= 12)
+                Log("taskbar guard: refused game EnableWindow(FALSE) for Shell_TrayWnd; forwarded TRUE");
+        } else {
+            LONG count = InterlockedIncrement(&bridge_taskbar_disable_refusals);
+            if (count <= 12)
+                Log("taskbar guard: forwarded game EnableWindow(%s) for Shell_TrayWnd",
+                    enable ? "TRUE" : "FALSE");
+        }
+        return bridge_enable_window_original(target, forwarded_enable);
+    }
+    return bridge_enable_window_original(target, enable);
+}
+
+/* PC build-specific API table, corroborated from the unpacked image:
+ * FindWindowA at RVA 0x469240, EnableWindow at 0x469244,
+ * SetWindowPos at 0x46923c. Verify all three before patching. */
+static BOOL BridgeTryInstallTaskbarGuard(void) {
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (!base || !user32) return FALSE;
+    void **find_slot = (void **)(base + 0x469240);
+    void **enable_slot = (void **)(base + 0x469244);
+    void **position_slot = (void **)(base + 0x46923c);
+    if (!BridgeRange(find_slot, sizeof(void *), FALSE) ||
+        !BridgeRange(enable_slot, sizeof(void *), FALSE) ||
+        !BridgeRange(position_slot, sizeof(void *), FALSE)) return FALSE;
+
+    void *find_window = (void *)GetProcAddress(user32, "FindWindowA");
+    void *enable_window = (void *)GetProcAddress(user32, "EnableWindow");
+    void *set_window_pos = (void *)GetProcAddress(user32, "SetWindowPos");
+    if (!find_window || !enable_window || !set_window_pos) return FALSE;
+    if (*enable_slot == (void *)BridgeEnableWindow) return TRUE;
+    if (*find_slot != find_window || *enable_slot != enable_window ||
+        *position_slot != set_window_pos) return FALSE;
+
+    HMODULE resident = NULL;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                            (LPCWSTR)(uintptr_t)BridgeEnableWindow, &resident)) return FALSE;
+    DWORD protection = 0;
+    if (!VirtualProtect(enable_slot, sizeof(void *), PAGE_READWRITE, &protection)) return FALSE;
+    bridge_enable_window_original = (BOOL (WINAPI *)(HWND, BOOL))enable_window;
+    InterlockedExchangePointer(enable_slot, (void *)BridgeEnableWindow);
+    DWORD ignored = 0;
+    VirtualProtect(enable_slot, sizeof(void *), protection, &ignored);
+    FlushInstructionCache(GetCurrentProcess(), enable_slot, sizeof(void *));
+    Log("taskbar guard: installed on verified EnableWindow API slot");
+    return TRUE;
+}
+
+static DWORD WINAPI BridgeTaskbarGuardThread(void *unused) {
+    (void)unused;
+    for (unsigned attempt = 0; attempt < 2000; ++attempt) {
+        if (BridgeTryInstallTaskbarGuard()) return 0;
+        Sleep(1);
+    }
+    Log("taskbar guard: verified EnableWindow API slot was not ready within 2000 ms");
+    return 0;
+}
+
+static void BridgeStartTaskbarGuard(void) {
+    if (!g_cfg.configured || !g_cfg.windowed || g_cfg.fullscreen) return;
+    HANDLE thread = CreateThread(NULL, 0, BridgeTaskbarGuardThread, NULL, 0, NULL);
+    if (thread) CloseHandle(thread);
+    else Log("taskbar guard: worker thread creation failed error=%lu", (unsigned long)GetLastError());
+}
 static void BridgeClearKeyboard(void) {
     /* The same current/previous 256-key buffers cleared by the engine's failure path. */
     ZeroMemory((void *)(uintptr_t)0x940ec0, 256);
@@ -64,6 +183,8 @@ static void BridgeClearKeyboard(void) {
 }
 
 static void __cdecl BridgeKeyboardPoll(void) {
+    BridgeProcessLiveCharacterRequest();
+    BridgeProcessLiveHudRefreshRequest();
     BridgeRefreshCamera();
     BridgeRefreshVideoCrop();
     BOOL active = !BridgeBackground(bridge_window);
@@ -194,6 +315,10 @@ done:
 #include "viewport_aspect.h"
 #include "aspect_crop.h"
 #include "video_crop.h"
+#include "ui_hud_position.h"
+#ifdef GIZMO_HUD_CACHE_TRACE
+#include "hud_cache_trace.h"
+#endif
 #include "ui_scale.h"
 #include "ui_book_scale.h"
 #include "ui_hud_scale.h"
@@ -354,6 +479,10 @@ static BOOL ApplyEngineDisplay(HWND window, IDirect3DDevice9 *device,
     BridgeInstallUiScale(actual);
     BridgeInstallBookScale(actual);
     BridgeInstallHudScale(actual);
+    BridgeInstallHudPosition(actual);
+#ifdef GIZMO_HUD_CACHE_TRACE
+    BridgeInstallHudCacheTrace();
+#endif
     BridgeInstallVideoCrop();
     return TRUE;
 }

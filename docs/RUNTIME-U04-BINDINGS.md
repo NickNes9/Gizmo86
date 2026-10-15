@@ -145,138 +145,30 @@ can only mean unassigned.
 
 ### What this does and does not license
 
-`GameSettingsVocabulary.ControlBindings` now returns real labels, and the Controls page lists
-each action with the key the game currently holds. The bindings stay **read-only**. Writing
-`k0_i` is a one-line `SetValue` and would almost certainly work, but "would probably work" is
-the bar this project has set itself for every other setting, and it has not been met: nothing
-has yet shown that the game re-reads a binding written outside the launcher, or that the
-launcher will not clobber it on next save. That needs an in-game check before it is offered.
+`GameSettingsVocabulary.ControlBindings` returns the measured action labels. The Controls page
+now stages keyboard key choices and includes them in the same Apply transaction as graphics and
+display settings. Gamepad rows remain read-only because no physical controller has been checked.
+An Apply captures all forty `k0_i` and `gp0_i` registry values, including missing entries and
+registry kinds; on failure it restores and verifies the captured table. Keyboard writes accept
+only known DirectInput scan codes, `unbound` (-1), or `not assigned` (0), and read back every
+slot. The two unlabelled keyboard slots are displayed but disabled, so they travel through the
+transaction unchanged.
 
-## The one remaining step, and it is a 30-second human one
+### U04 implementation status — 2026-10-14
 
-*(superseded — kept for the record; the table above is the answer)*
+The staged keyboard editor and transactional registry writer are implemented. Tests against a
+temporary HKCU key cover all-forty-value capture, key write/readback, unsupported values, and
+restoring both present and missing values. This proves Gizmo's registry transaction, not the
+game's runtime response. Acceptance remains pending: on the disposable game copy, change one
+keyboard action, confirm the game uses it, open `Start.exe` to ensure it displays and preserves
+the assignment, then restore and read back the original Settings key. The earlier synthesized
+Start.exe probes did not trigger its custom-drawn fields; complete this acceptance with a human
+input path or a separately verified capture method. Gamepad editing remains deferred until a
+physical device mapping and the meaning of button value 0 are checked.
 
-Open `D:\Games\Pitfall - TLE\Start.exe` → **Player Controls** → player 1, and read off the key
-shown in each row. A single screenshot is enough. The default values are already known and
-distinct (`k0_0`=17 W, `k0_2`=30 A, `k0_1`=31 S, `k0_3`=32 D, `k0_4..k0_7`=200/203/205/208
-arrows, `k0_16`=1 Escape), so matching what is displayed against the table
-(`artifacts/verification/registry-baseline-20261007-124723/revert-result-full.txt`) gives the
-label ↔ slot table outright, with no further automation.
+## Current status and remaining acceptance — 2026-10-14
 
-
-## What the user's control list settles, and what it does not
-
-The user read the page and listed the actions: **keyboard** — up, down, turn left, turn right,
-item up, item down, item left, item right, toggle item, jump, crouch, strike, run, look, sneak,
-look left, look right. **Gamepad** — the same eighteen with pause added.
-
-The eight movement slots fall out immediately and match the proven defaults exactly:
-
-| Slot | Default key | Action |
-| --- | --- | --- |
-| `k0_0` | 17 = W | up |
-| `k0_1` | 31 = S | down |
-| `k0_2` | 30 = A | turn left |
-| `k0_3` | 32 = D | turn right |
-| `k0_4` | 200 = Up arrow | item up |
-| `k0_5` | 208 = Down arrow | item down |
-| `k0_6` | 203 = Left arrow | item left |
-| `k0_7` | 205 = Right arrow | item right |
-
-Eight out of eight, in the order given, which is real evidence that **slot order follows the
-page's row order**.
-
-The tail does **not** follow. Carrying the same rule onto slots 8-16 lands jump/crouch/strike/
-run/look/sneak/look-left/look-right on Numpad 8, 4, 6, 1, 3, 7, 9 and Escape, which is not
-believable, and the live control dump explains why: the page is **two columns**, not one long
-list. The keyboard column's rows stop at "Toggle Item:" (ids 1015, 1034/1016, 1061/1017, 1063/1018,
-1065/1025, 1101/1027, 1103/1031, 1105/1035, 1107/1109, 1135) while the x≈895 column carries
-Jump, Crouch, Strike, Run, Look, Sneak, Look Left, Look Right and Pause. Two rows also hold two
-controls a few pixels apart (x 745 and 747, x 895 and 896), so the page shows a second set of
-fields for the same labels.
-
-So the action **names** are settled and the slot **order** is probably the page order, but which
-column a given action's key lives in is not. Three keys from the user settle it:
-
-1. the key shown next to **toggle item**,
-2. the key shown next to **jump**,
-3. the key shown next to **pause**.
-
-With those, the remaining seventeen rows follow deterministically from the default value table.
-Until then `GameSettingsVocabulary.ControlBindings` keeps `Label: null` and the page shows raw
-values, because a plausible-looking table that is off by one slot is worse than an honest gap.
-
-## Three anchors from the user, 2026-10-07 — the row layout is now parallel, not a single list
-
-The user read three keys off the page: **toggle item = Numpad 8, jump = Space, pause = Escape**.
-Each matches a distinct slot in the proven default table, which fixes three rows outright:
-
-| Slot | Value | Key | Action |
-| --- | --- | --- | --- |
-| `k0_9` | 72 | Numpad 8 | toggle item |
-| `k0_16` | 1 | Escape | pause |
-| `k0_17` | 57 | Space | jump |
-
-Two things follow. First, the rows are **not** in the order the page is read top to bottom:
-toggle item is row 9, not row 8. Second, the gamepad column shares the **same row layout** —
-`gp0_9` = 12 (button), `gp0_16` = 19 and `gp0_17` = 0, which is the ordinary DirectInput
-button order where 0 is the A button and 19 the Start button. One row, one action, two devices.
-
-That leaves nine keyboard slots for seven unnamed actions, all on the numpad:
-
-| Slot | Value | Key |
-| --- | --- | --- |
-| `k0_8` | 80 | Numpad 2 |
-| `k0_10` | 75 | Numpad 4 |
-| `k0_11` | 77 | Numpad 6 |
-| `k0_12` | 79 | Numpad 1 |
-| `k0_13` | 81 | Numpad 3 |
-| `k0_14` | 71 | Numpad 7 |
-| `k0_15` | 73 | Numpad 9 |
-| `k0_18` | 76 | Numpad 5 |
-| `k0_19` | 0 | unbound |
-
-against the unnamed actions **crouch, strike, run, look, sneak, look left, look right** — and
-there is one slot more than actions, so either a row is unused or two actions share a row.
-
-Reading seven more keys off the page completes the table. Nothing is exposed in the app until
-every row is either named or explicitly marked unused.
-
-## The page structure, corrected by the user
-
-The user corrected the shape of the dialog: **two pages, one for the keyboard and one for the
-gamepad, and each page has two columns.** The gamepad page carries Pause as well.
-
-That also explains why the automated capture never wrote anything, and why the control dump
-looked like nonsense:
-
-- `EnumChildWindows` walks the whole dialog, and a tab control keeps **every page's controls as
-  children** whether or not the page is showing. `TCM_SETCURSEL` changes the selection but does
-  not show the new page, so the dump was reading the keyboard page's controls and the gamepad
-  page's controls **interleaved**, both laid out at the same coordinates. That is the whole
-  reason for the pairs a couple of pixels apart (`1034`/`1016` at x 745/747, `1121`/`1037` at
-  895/896) — one of each pair belongs to each page, not to two columns.
-- The click-and-key probe was aimed at those coordinates, so it was pressing keys into whichever
-  page the coordinates happened to be over, and the save had nothing new to write.
-
-So the model is now: **20 keyboard slots on the keyboard page, 20 gamepad slots on the gamepad
-page, each page laid out in two columns.** The three anchors still hold, and they place rows
-in a way a two-column layout explains:
-
-| Slot | Key | Action | Position in a 20-row page |
-| --- | --- | --- | --- |
-| `k0_9` | Numpad 8 | toggle item | last row of the left column |
-| `k0_16` | Escape | pause | 7th row of the right column |
-| `k0_17` | Space | jump | 8th row of the right column |
-
-## What is still needed
-
-The seven unnamed actions — **crouch, strike, run, look, sneak, look left, look right** — hold
-the eight remaining keyboard slots, and every one of those slots is a numpad key (Numpad 1-7 and
-9, with Numpad 8 already taken by toggle item). Reading the key beside each of those seven rows
-on the keyboard page completes the table; the gamepad page then follows from the same row order.
-## Until that table exists
-
-- `GameSettingsVocabulary.ControlBindings` keeps `Label: null` for all forty slots.
-- The settings page shows the raw binding values, which is honest, and no assignment is
-  writable.
+Keyboard editing, registry readback, and full binding-table rollback are implemented as described
+above. The next acceptance check is to change one keyboard action on the disposable copy, confirm
+the game uses it and `Start.exe` retains it, then restore and verify the original HKCU values.
+Gamepad editing remains deferred until a physical device mapping is checked.

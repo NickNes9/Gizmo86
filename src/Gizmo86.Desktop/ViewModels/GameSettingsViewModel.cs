@@ -2,13 +2,52 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Avalonia.Threading;
 using Gizmo86.Core.GameSettings;
+using Gizmo86.Core.Memory;
 
 namespace Gizmo86.Desktop.ViewModels;
 
 public sealed record DisplayModeOption(DisplayModeChoice Mode, string Text, string Note);
 public sealed record GameResolutionOption(int Index, string Text);
 public sealed record DistanceClipRow(int Value, int Minimum, int Maximum, bool RequiresClipping);
+public sealed record KeyboardBindingOption(int Value, string Name)
+{
+    public override string ToString() => Name;
+}
+
+public sealed class KeyboardBindingRow(
+    int slot, string label, string registryName, IReadOnlyList<KeyboardBindingOption> options,
+    int value, bool isEditable) : INotifyPropertyChanged
+{
+    private int _value = value;
+    private KeyboardBindingOption? _selectedKey = options.FirstOrDefault(option => option.Value == value);
+
+    public int Slot { get; } = slot;
+    public string Label { get; } = label;
+    public string RegistryName { get; } = registryName;
+    public string SlotText { get; } = registryName;
+    public IReadOnlyList<KeyboardBindingOption> Options { get; } = options;
+    public bool IsEditable { get; } = isEditable;
+    public int Value => _value;
+    public KeyboardBindingOption? SelectedKey
+    {
+        get => _selectedKey;
+        set
+        {
+            if (ReferenceEquals(_selectedKey, value)) return;
+            _selectedKey = value;
+            if (value is not null) _value = value.Value;
+            PropertyChanged?.Invoke(this, new(nameof(SelectedKey)));
+            PropertyChanged?.Invoke(this, new(nameof(Value)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
 
 public sealed class GraphicsOptionRow(string name, bool isOn, bool canToggle) : INotifyPropertyChanged
 {
@@ -27,48 +66,104 @@ public sealed class GraphicsOptionRow(string name, bool isOn, bool canToggle) : 
 public sealed class GameSettingsViewModel : INotifyPropertyChanged
 {
     private readonly IGameSettingsStore _store;
-    private readonly Func<GameInstallLocation?> _locate;
+    private readonly Func<GameInstallLocation?> _detectedLocate;
     private readonly Func<string> _shimSourcePath;
     private readonly IGameSettingsWriter? _writer;
     private readonly Func<string> _backupDirectory;
+    private readonly Func<MemoryWatchGizmoAction, bool>? _recordGizmoAction;
+    private readonly string _cheatPreferencesPath;
+    private readonly DispatcherTimer _liveGameMonitor = new() { Interval = TimeSpan.FromSeconds(1) };
     private GameSettingsDraft? _appliedDraft;
-    private string? _appliedDirectory;
-    private bool _loading, _loaded, _settingsEditable, _canChangeShim, _helperTrusted;
+    private string? _verifiedHelperDirectory;
+    private GameSettingsDraft? _baselineDraft;
+    private string? _baselineDirectory;
+    private bool _loading, _loaded, _settingsEditable, _canChangeShim, _helperTrusted, _helperNeedsUpdate, _isPitfallRunning, _hasMatchingRunningGame;
+    private string? _selectedInstallRoot;
+    private string _gameInstallStatus = "";
+    private Process? _launchedGameProcess;
     private int _displayWidth, _displayHeight;
     private DisplayModeOption? _selectedMode;
     private VideoScalingMode _selectedVideoScalingMode = VideoScalingMode.Fit;
     private PresentationMode _selectedPresentation = PresentationMode.Windowed;
     private float _fovScale = 1.0f;
+    private bool _skipIntro, _showFpsCounter = GameSettingsDefaults.ShowFpsCounter;
+    private bool _modernHudCorners = GameSettingsDefaults.ModernHudCorners, _hudPositionMigrationPending;
     private int _customWidth = 1280, _customHeight = 720, _distanceValue = 50;
     private bool _distanceClippingEnabled;
     private string _notice = "", _settingsStatus = "", _shimStatus = "", _memoryStatus = "";
-    private string _bindingValues = "—", _bindingsText = "—", _undecodedText = "", _resolutionText = "—";
+    private string _bindingsText = "—", _undecodedText = "", _resolutionText = "—";
+    private string _selectedCharacterCheat = "Pitfall Harry", _selectedSpeedCheat = "None";
+    private bool _bottomlessCanteenCheat, _hyperpunchCheat, _stinkBombsCheat, _pitfall1Cheat, _pitfall2Cheat, _isApplyingLiveCheats;
+    private bool _isApplyingLaunchCheats, _liveCheatApplyQueued;
+    private int _healthCurrent = 10, _healthMaximum = 10, _canteenCurrent = 5, _canteenMaximum = 5;
+    private bool _liveResourceAmountsLoaded, _isReadingLiveResourceAmounts, _isApplyingLiveResourceAmounts, _liveResourceApplyQueued;
+    private CancellationTokenSource? _liveResourceApplyDelay;
+    private string _cheatPreferencesStatus = "Cheat selections are saved automatically.";
+    private string _liveCheatStatus = "Cheat selections will be applied the next time Pitfall launches through Gizmo.";
+    private string _liveResourceStatus = "Start Pitfall and read the current values. Amount changes apply immediately while the game is running.";
 
     public GameSettingsViewModel(IGameSettingsStore store, Func<GameInstallLocation?> locate,
-        Func<string> shimSourcePath, IGameSettingsWriter? writer = null, Func<string>? backupDirectory = null)
+        Func<string> shimSourcePath, IGameSettingsWriter? writer = null, Func<string>? backupDirectory = null,
+        Func<MemoryWatchGizmoAction, bool>? recordGizmoAction = null)
     {
-        _store = store; _locate = locate; _shimSourcePath = shimSourcePath; _writer = writer;
+        _store = store; _detectedLocate = locate; _selectedInstallRoot = GameInstallPreferenceStore.Load();
+        _shimSourcePath = shimSourcePath; _writer = writer;
+        _recordGizmoAction = recordGizmoAction;
         _backupDirectory = backupDirectory ?? (() => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86", "backup"));
+        _cheatPreferencesPath = ResolveCheatPreferencesPath();
+        LoadCheatPreferences();
         ApplySettingsCommand = new Relay(ApplySettings, () => CanApplySettings);
         RestoreDefaultsCommand = new Relay(RestoreSettings, () => CanRestoreDefaults);
         ApplyGraphicsCommand = ApplyDistanceCommand = ApplyGameResolutionCommand = ApplySettingsCommand;
         RestoreSettingsCommand = RestoreDefaultsCommand;
         ToggleMemoryCommand = new Relay(ToggleLargeAddressAware, () => CanPatchMemory);
-        LaunchGameCommand = new Relay(LaunchGame, () => CanLaunchGame);
+        LaunchGameCommand = new Relay(LaunchGame, () => CanRunLaunchAction);
+        ReadLiveResourceAmountsCommand = new Relay(ReadLiveResourceAmounts, () => CanReadLiveResourceAmounts);
+        _liveGameMonitor.Tick += (_, _) => RefreshLiveCheatAvailability();
         Load();
+        RefreshLiveCheatAvailability();
+        _liveGameMonitor.Start();
     }
 
-    public static GameSettingsViewModel CreateDefault()
+    public static GameSettingsViewModel CreateDefault(Func<MemoryWatchGizmoAction, bool>? recordGizmoAction = null)
     {
         IGameSettingsStore store = OperatingSystem.IsWindows() ? new AspyrGameSettingsStore() : new UnavailableGameSettingsStore();
         var registry = store as AspyrGameSettingsStore;
         Func<GameInstallLocation?> locate = () => OperatingSystem.IsWindows() && registry is not null ? registry.ReadInstallLocation() : null;
         IGameSettingsWriter? writer = OperatingSystem.IsWindows() && registry is not null ? new AspyrGameSettingsWriter(registry) : null;
-        return new(store, locate, () => Path.Combine(AppContext.BaseDirectory, DisplayShim.PackagedShimFileName), writer);
+        return new(store, locate, () => Path.Combine(AppContext.BaseDirectory, DisplayShim.PackagedShimFileName),
+            writer, recordGizmoAction: recordGizmoAction);
     }
 
     public string Subtitle => "Display, graphics, video and controls for Pitfall";
+    public string GameInstallExecutablePath
+    {
+        get
+        {
+            GameInstallLocation? location = LocateGameInstall();
+            if (location?.IsPlausible == true)
+                return Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName);
+            return _selectedInstallRoot is null
+                ? "No Pitfall installation was detected. Choose the folder containing Game, or Game itself."
+                : $"{_selectedInstallRoot} — game executable not found";
+        }
+    }
+    public string GameInstallStatusText
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(_gameInstallStatus)) return _gameInstallStatus;
+            if (_selectedInstallRoot is not null)
+                return LocateGameInstall()?.IsPlausible == true
+                    ? "Using the selected installation. Gizmo will launch this copy."
+                    : "The saved folder is unavailable. Choose another folder or use the detected installation.";
+            return LocateGameInstall()?.IsPlausible == true
+                ? "Using the installation recorded by Pitfall in Windows."
+                : "No valid installation is recorded. Choose the folder containing Game, or Game itself.";
+        }
+    }
+    public bool CanChangeGameInstall => !_isPitfallRunning && !_hasMatchingRunningGame;
     public ObservableCollection<GraphicsOptionRow> GraphicsOptionRows { get; } = [];
     public IEnumerable<GraphicsOptionRow> GraphicsOptionsWithoutDistance => GraphicsOptionRows;
     public bool CanToggleDistanceClipping => SettingsEditable;
@@ -151,6 +246,21 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         get => _selectedVideoScalingMode;
         set { if (Set(ref _selectedVideoScalingMode, value)) DraftChanged(); }
     }
+    public bool SkipIntro
+    {
+        get => _skipIntro;
+        set { if (Set(ref _skipIntro, value)) DraftChanged(); }
+    }
+    public bool ShowFpsCounter
+    {
+        get => _showFpsCounter;
+        set { if (Set(ref _showFpsCounter, value)) DraftChanged(); }
+    }
+    public bool ModernHudCorners
+    {
+        get => _modernHudCorners;
+        set { if (Set(ref _modernHudCorners, value)) DraftChanged(); }
+    }
     // Kept for existing callers: unified display settings always require the helper.
     public bool ModernGraphicsEnabled { get => true; set { } }
     public bool AntiAliasing { get => Flag("full screen anti-aliasing"); set => SetFlag("full screen anti-aliasing", value); }
@@ -168,12 +278,51 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             SelectedMode = Modes.FirstOrDefault(m => m.Mode.Width == r.Width && m.Mode.Height == r.Height);
         }
     }
-    public bool HasPendingChanges => _appliedDraft is null || GetDraft() != _appliedDraft ||
-        !string.Equals(_locate()?.GameDirectory, _appliedDirectory, StringComparison.OrdinalIgnoreCase);
-    public bool CanApplySettings => SettingsEditable && CanChangeShim && HasPendingChanges && DraftIsValid;
+    private bool HasUnappliedDraftChanges => _baselineDraft is null || !DraftsEqual(GetDraft(), _baselineDraft) ||
+        !string.Equals(LocateGameInstall()?.GameDirectory, _baselineDirectory, StringComparison.OrdinalIgnoreCase);
+    public bool HasPendingChanges => _hudPositionMigrationPending || HasUnappliedDraftChanges;
+    private bool HelperPreparationRequired => _helperNeedsUpdate || !_helperTrusted || _hudPositionMigrationPending ||
+        !string.Equals(LocateGameInstall()?.GameDirectory, _verifiedHelperDirectory, StringComparison.OrdinalIgnoreCase);
+    public bool CanApplySettings => SettingsEditable && CanChangeShim && (HasPendingChanges || HelperPreparationRequired) && DraftIsValid;
     public bool CanRestoreDefaults => SettingsEditable && !_loading;
-    public bool CanLaunchGame => OperatingSystem.IsWindows() && _helperTrusted && _appliedDraft is not null && !HasPendingChanges && _locate()?.IsPlausible == true;
-    public string LaunchHint => HasPendingChanges ? "Apply settings before launching." : "Launch with the applied settings.";
+    public bool CanLaunchGame
+    {
+        get
+        {
+            GameInstallLocation? location = LocateGameInstall();
+            if (!OperatingSystem.IsWindows() || HasUnappliedDraftChanges || location?.IsPlausible != true ||
+                !string.Equals(location.GameDirectory, _baselineDirectory, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            bool appliedHelperMatches = _helperTrusted &&
+                string.Equals(location.GameDirectory, _verifiedHelperDirectory, StringComparison.OrdinalIgnoreCase);
+            return (appliedHelperMatches && !_helperNeedsUpdate && !_hudPositionMigrationPending) ||
+                (HelperPreparationRequired && CanApplySettings);
+        }
+    }
+    public bool IsPitfallRunning
+    {
+        get => _isPitfallRunning;
+        private set
+        {
+            if (!Set(ref _isPitfallRunning, value)) return;
+            OnPropertyChanged(nameof(CanChangeGameInstall));
+            OnPropertyChanged(nameof(CanRunLaunchAction));
+            OnPropertyChanged(nameof(LaunchButtonText));
+            OnPropertyChanged(nameof(LaunchHint));
+            ((Relay)LaunchGameCommand).Raise();
+        }
+    }
+    public bool CanRunLaunchAction => IsPitfallRunning || _hasMatchingRunningGame || CanLaunchGame;
+    public string LaunchButtonText => IsPitfallRunning || _hasMatchingRunningGame ? "Exit Pitfall" : "Launch Pitfall";
+    public string LaunchHint => IsPitfallRunning || _hasMatchingRunningGame
+        ? "Pitfall is running. Exit Pitfall immediately ends the process and releases mouse capture."
+        : HasUnappliedDraftChanges && LocateGameInstall()?.IsPlausible == true
+        ? "Apply settings before launching."
+        : HelperPreparationRequired ? "Launch will prepare Gizmo's windowed helper using the current settings."
+        : SelectedLaunchCheatCount > 0 ? "Launch Pitfall with the saved cheat selection."
+        : _helperTrusted ? "Launch with the applied settings."
+        : "Choose a supported PC game installation.";
     public string ModeNote => SelectedMode?.Note ?? "";
     public bool SettingsEditable { get => _settingsEditable; private set => Set(ref _settingsEditable, value); }
     public bool CanChangeShim { get => _canChangeShim; private set => Set(ref _canChangeShim, value); }
@@ -182,11 +331,104 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public string SettingsStatus { get => _settingsStatus; private set => Set(ref _settingsStatus, value); }
     public string ShimStatus { get => _shimStatus; private set => Set(ref _shimStatus, value); }
     public string MemoryStatus { get => _memoryStatus; private set => Set(ref _memoryStatus, value); }
+    public string CheatPreferencesStatus { get => _cheatPreferencesStatus; private set => Set(ref _cheatPreferencesStatus, value); }
+    public string LiveCheatStatus { get => _liveCheatStatus; private set => Set(ref _liveCheatStatus, value); }
+    public bool IsApplyingLiveCheats
+    {
+        get => _isApplyingLiveCheats;
+        private set => Set(ref _isApplyingLiveCheats, value);
+    }
+    public decimal? HealthCurrent
+    {
+        get => _healthCurrent;
+        set
+        {
+            if (value is not decimal amount) return;
+            int next = (int)Math.Clamp(decimal.Truncate(amount), 0, _healthMaximum);
+            if (Set(ref _healthCurrent, next)) QueueLiveResourceAmountApply();
+        }
+    }
+    public decimal? HealthMaximum
+    {
+        get => _healthMaximum;
+        set
+        {
+            if (value is not decimal amount) return;
+            int next = (int)Math.Clamp(decimal.Truncate(amount), 1, 10);
+            if (!Set(ref _healthMaximum, next)) return;
+            if (_healthCurrent > next) { _healthCurrent = next; OnPropertyChanged(nameof(HealthCurrent)); }
+            QueueLiveResourceAmountApply();
+        }
+    }
+    public decimal? CanteenCurrent
+    {
+        get => _canteenCurrent;
+        set
+        {
+            if (value is not decimal amount) return;
+            int next = (int)Math.Clamp(decimal.Truncate(amount), 0, _canteenMaximum);
+            if (Set(ref _canteenCurrent, next)) QueueLiveResourceAmountApply();
+        }
+    }
+    public decimal? CanteenMaximum
+    {
+        get => _canteenMaximum;
+        set
+        {
+            if (value is not decimal amount) return;
+            int next = (int)Math.Clamp(decimal.Truncate(amount), 1, 10);
+            if (!Set(ref _canteenMaximum, next)) return;
+            if (_canteenCurrent > next) { _canteenCurrent = next; OnPropertyChanged(nameof(CanteenCurrent)); }
+            QueueLiveResourceAmountApply();
+        }
+    }
+    public string LiveResourceStatus { get => _liveResourceStatus; private set => Set(ref _liveResourceStatus, value); }
+    public bool CanReadLiveResourceAmounts => _hasMatchingRunningGame && !_isReadingLiveResourceAmounts;
+    public bool CanEditLiveResourceAmounts => _hasMatchingRunningGame && _liveResourceAmountsLoaded;
     public string BindingsText { get => _bindingsText; private set => Set(ref _bindingsText, value); }
-    public string BindingValues { get => _bindingValues; private set => Set(ref _bindingValues, value); }
+    public ObservableCollection<KeyboardBindingRow> KeyboardBindingRows { get; } = [];
     public string UndecodedText { get => _undecodedText; private set => Set(ref _undecodedText, value); }
     public string ResolutionText { get => _resolutionText; private set => Set(ref _resolutionText, value); }
-    public bool CanPatchMemory => _locate()?.IsPlausible == true;
+    public IReadOnlyList<string> CharacterCheatOptions { get; } = ["Pitfall Harry", "Nicole", "Old School Harry", "Native Athlete"];
+    public IReadOnlyList<string> SpeedCheatOptions { get; } = ["None", "Global Slow Motion", "Global Super Slow Motion", "Global Fast Motion"];
+    public string SelectedCharacterCheat
+    {
+        get => _selectedCharacterCheat;
+        set
+        {
+            string choice = CharacterCheatOptions.Contains(value) ? value : "Pitfall Harry";
+            string previous = _selectedCharacterCheat;
+            if (!Set(ref _selectedCharacterCheat, choice)) return;
+            RecordGizmoAction("launch_cheat_selection", "changed", CheatSelectionOutcome(), Guid.NewGuid().ToString("N"),
+                CurrentExecutablePath(), null, new { field = "character", previousValue = previous,
+                    selectedValue = choice, selection = CreateLaunchCheatSelection() });
+            SaveCheatPreferences();
+            LaunchCheatSelectionChanged();
+        }
+    }
+    public string SelectedSpeedCheat
+    {
+        get => _selectedSpeedCheat;
+        set
+        {
+            string choice = SpeedCheatOptions.Contains(value) ? value : "None";
+            string previous = _selectedSpeedCheat;
+            if (!Set(ref _selectedSpeedCheat, choice)) return;
+            RecordGizmoAction("launch_cheat_selection", "changed", CheatSelectionOutcome(), Guid.NewGuid().ToString("N"),
+                CurrentExecutablePath(), null, new { field = "speed", previousValue = previous,
+                    selectedValue = choice, selection = CreateLaunchCheatSelection() });
+            SaveCheatPreferences();
+            LaunchCheatSelectionChanged();
+        }
+    }
+    public bool BottomlessCanteenCheat { get => _bottomlessCanteenCheat; set => SetLaunchCheat(ref _bottomlessCanteenCheat, value); }
+    public bool HyperpunchCheat { get => _hyperpunchCheat; set => SetLaunchCheat(ref _hyperpunchCheat, value); }
+    public bool StinkBombsCheat { get => _stinkBombsCheat; set => SetLaunchCheat(ref _stinkBombsCheat, value); }
+    public bool Pitfall1Cheat { get => _pitfall1Cheat; set => SetLaunchCheat(ref _pitfall1Cheat, value); }
+    public bool Pitfall2Cheat { get => _pitfall2Cheat; set => SetLaunchCheat(ref _pitfall2Cheat, value); }
+    public int SelectedLaunchCheatCount => CreateLaunchCheatSelection().SelectedCount;
+    public System.Windows.Input.ICommand ReadLiveResourceAmountsCommand { get; }
+    public bool CanPatchMemory => LocateGameInstall()?.IsPlausible == true;
     private bool DraftIsValid => SelectedMode is not null && DistanceValue is >= 1 and <= 100 &&
         (!IsCustomResolution || (CustomWidth is >= 320 and <= 16384 && CustomHeight is >= 240 and <= 16384));
 
@@ -196,20 +438,31 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     /// unlabelled slots are kept in the list rather than filtered out, because the launcher
     /// still writes them and an empty slot is not the same thing as a slot that does not exist.
     /// </summary>
-    private string DescribeBindings(GameSettingsSnapshot snapshot)
+    private string DescribeGamepadBindings(GameSettingsSnapshot snapshot)
     {
-        IReadOnlyList<GameControlBinding> slots = GameSettingsVocabulary.ControlBindings(gamepad: false);
-        var lines = new List<string>(slots.Count);
-        for (int i = 0; i < slots.Count && i < snapshot.KeyboardBindings.Count; i++)
-            lines.Add(GameInputBindings.Describe(slots[i], snapshot.KeyboardBindings[i], gamepad: false));
-
+        IReadOnlyList<GameControlBinding> slots = GameSettingsVocabulary.ControlBindings(gamepad: true);
+        var lines = new List<string> { "Gamepad bindings are shown for reference; editing is waiting for a physical-device mapping check." };
         int gamepadCount = snapshot.GamepadBindings.Count;
-        lines.Add(string.Empty);
-        lines.Add(gamepadCount == 0
-            ? "gamepad: no gamepad bindings found."
-            : $"gamepad: the same {gamepadCount} rows in the same order; no gamepad was attached to read them back.");
+        for (int i = 0; i < slots.Count && i < gamepadCount; i++)
+            lines.Add(GameInputBindings.Describe(slots[i], snapshot.GamepadBindings[i], gamepad: true));
         return string.Join(Environment.NewLine, lines);
     }
+
+    private static IReadOnlyList<KeyboardBindingOption> KeyboardOptionsFor(int currentValue)
+    {
+        var options = new List<KeyboardBindingOption>
+        {
+            new(GameInputBindings.Unbound, "Unbound"),
+            new(GameInputBindings.NeverAssigned, "Not assigned"),
+        };
+        options.AddRange(GameInputBindings.KnownKeyboardValues
+            .Select(value => new KeyboardBindingOption(value, GameInputBindings.KeyboardKeyName(value))));
+        if (options.All(option => option.Value != currentValue))
+            options.Add(new(currentValue, GameInputBindings.KeyboardKeyName(currentValue)));
+        return options;
+    }
+
+    private void BindingChanged(object? sender, PropertyChangedEventArgs e) => DraftChanged();
 
     public void SetDisplaySize(int width, int height)
     {
@@ -217,9 +470,125 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         _displayWidth = width; _displayHeight = height; RebuildModeNotes();
     }
 
-    public void Load()
+    private bool IsInstalledHelperOutdated(string gameDirectory)
     {
-        if (_loaded && HasPendingChanges) return;
+        try
+        {
+            string packagedPath = _shimSourcePath();
+            string installedPath = DisplayShim.ShimPath(gameDirectory);
+            if (!File.Exists(packagedPath) || !File.Exists(installedPath)) return true;
+            using FileStream packaged = new(packagedPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using FileStream installed = new(installedPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return !CryptographicOperations.FixedTimeEquals(SHA256.HashData(packaged), SHA256.HashData(installed));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return true;
+        }
+    }
+
+    private GameInstallLocation? LocateGameInstall()
+    {
+        if (_selectedInstallRoot is null) return _detectedLocate();
+        try
+        {
+            // An unavailable explicit choice must not silently redirect a launch to another copy.
+            return GameInstallLocation.FromRoot(_selectedInstallRoot);
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException)
+        {
+            return new GameInstallLocation(_selectedInstallRoot, _selectedInstallRoot, false);
+        }
+    }
+
+    public bool SelectGameInstallFolder(string folder)
+    {
+        if (!CanChangeGameInstall)
+        {
+            _gameInstallStatus = "Close the selected Pitfall copy before changing its install folder.";
+            OnPropertyChanged(nameof(GameInstallStatusText));
+            return false;
+        }
+        if (HasPendingChanges)
+        {
+            _gameInstallStatus = "Apply settings or restore defaults before changing the install folder.";
+            OnPropertyChanged(nameof(GameInstallStatusText));
+            return false;
+        }
+
+        GameInstallLocation selected;
+        try
+        {
+            selected = GameInstallLocation.FromRoot(folder);
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException)
+        {
+            _gameInstallStatus = $"That folder could not be opened: {error.Message}";
+            OnPropertyChanged(nameof(GameInstallStatusText));
+            return false;
+        }
+
+        if (!selected.IsPlausible)
+        {
+            _gameInstallStatus = $"Pitfall was not found in “{folder}” or its Game subfolder.";
+            OnPropertyChanged(nameof(GameInstallStatusText));
+            return false;
+        }
+        if (!GameInstallPreferenceStore.Save(selected.Root))
+        {
+            _gameInstallStatus = "Gizmo could not save this folder choice.";
+            OnPropertyChanged(nameof(GameInstallStatusText));
+            return false;
+        }
+
+        _selectedInstallRoot = selected.Root;
+        _gameInstallStatus = "Selected install saved. The launch button now targets this executable.";
+        Load(force: true);
+        OnPropertyChanged(nameof(GameInstallExecutablePath));
+        OnPropertyChanged(nameof(GameInstallStatusText));
+        RefreshLaunchAvailability();
+        return true;
+    }
+
+    public void SetGameInstallStatus(string message)
+    {
+        _gameInstallStatus = message;
+        OnPropertyChanged(nameof(GameInstallStatusText));
+    }
+
+    public bool UseDetectedGameInstall()
+    {
+        if (!CanChangeGameInstall)
+        {
+            _gameInstallStatus = "Close the selected Pitfall copy before changing its install folder.";
+            OnPropertyChanged(nameof(GameInstallStatusText));
+            return false;
+        }
+        if (HasPendingChanges)
+        {
+            _gameInstallStatus = "Apply settings or restore defaults before changing the install folder.";
+            OnPropertyChanged(nameof(GameInstallStatusText));
+            return false;
+        }
+        if (!GameInstallPreferenceStore.Clear())
+        {
+            _gameInstallStatus = "Gizmo could not clear the saved folder choice.";
+            OnPropertyChanged(nameof(GameInstallStatusText));
+            return false;
+        }
+
+        _selectedInstallRoot = null;
+        _gameInstallStatus = "Using the installation recorded by Pitfall in Windows.";
+        Load(force: true);
+        OnPropertyChanged(nameof(GameInstallExecutablePath));
+        OnPropertyChanged(nameof(GameInstallStatusText));
+        RefreshLaunchAvailability();
+        return true;
+    }
+
+    public void Load(bool force = false)
+    {
+        if (_loaded && HasPendingChanges && !force) return;
         _loading = true;
         try
         {
@@ -234,7 +603,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             GameSettingsRead read = _store.Read();
             SettingsStatus = read.Reason;
             SettingsEditable = _writer?.SupportsCapturedRestore == true && read.Snapshot is not null;
-            GameInstallLocation? location = _locate();
+            GameInstallLocation? location = LocateGameInstall();
             CanChangeShim = location?.IsPlausible == true;
             DisplayShimStatus status = DisplayShim.Inspect(location?.GameDirectory ?? "");
             ShimStatus = status.Message;
@@ -244,8 +613,16 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             CanChangeShim = location?.IsPlausible == true && ownership.Success;
             _helperTrusted = status.IsInstalled && ownership.Success && location is not null &&
                 DisplayShim.HasWindowedConfiguration(location.GameDirectory);
+            _helperNeedsUpdate = CanChangeShim && location is not null &&
+                (!_helperTrusted || IsInstalledHelperOutdated(location.GameDirectory));
+            if (_helperNeedsUpdate)
+                ShimStatus = _helperTrusted
+                    ? "A newer Gizmo helper is available. Apply settings before launching Pitfall."
+                    : "Apply settings to install Gizmo's windowed helper before launching Pitfall.";
             if (!ownership.Success) { ShimStatus = ownership.Message; Notice = ownership.Message; }
             GameSettingsSnapshot? snapshot = read.Snapshot;
+            foreach (KeyboardBindingRow row in KeyboardBindingRows) row.PropertyChanged -= BindingChanged;
+            KeyboardBindingRows.Clear();
             foreach (GraphicsOptionRow row in GraphicsOptionRows) row.PropertyChanged -= RowChanged;
             GraphicsOptionRows.Clear();
             if (snapshot is not null)
@@ -259,8 +636,18 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 _distanceClippingEnabled = snapshot.Graphics.EnableDistanceClipping;
                 _distanceValue = snapshot.Distance;
                 ResolutionText = snapshot.Resolution.ToString();
-                BindingsText = DescribeBindings(snapshot);
-                BindingValues = "";
+                BindingsText = DescribeGamepadBindings(snapshot);
+                IReadOnlyList<GameControlBinding> keyboardSlots = GameSettingsVocabulary.ControlBindings(gamepad: false);
+                for (int i = 0; i < keyboardSlots.Count && i < snapshot.KeyboardBindings.Count; i++)
+                {
+                    GameControlBinding binding = keyboardSlots[i];
+                    string label = binding.Label ?? "Unlabelled slot";
+                    var row = new KeyboardBindingRow(binding.Slot, label, binding.RegistryName,
+                        KeyboardOptionsFor(snapshot.KeyboardBindings[i]), snapshot.KeyboardBindings[i],
+                        binding.IsLabelled && SettingsEditable);
+                    row.PropertyChanged += BindingChanged;
+                    KeyboardBindingRows.Add(row);
+                }
                 UndecodedText = snapshot.HasUndecodedOptionBits ? $"Unidentified graphics bits: 0x{snapshot.UndecodedOptionBits:X}" : "";
             }
             DisplayModeChoice? actual = status.IsInstalled && location is not null ? DisplayShim.ReadMode(location.GameDirectory) : null;
@@ -278,12 +665,23 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 ? DisplayShim.ReadPresentationMode(location.GameDirectory) : PresentationMode.Windowed;
             _fovScale = status.IsInstalled && location is not null
                 ? DisplayShim.ReadFovScale(location.GameDirectory) : 1.0f;
+            _skipIntro = status.IsInstalled && location is not null && DisplayShim.ReadSkipIntro(location.GameDirectory);
+            _showFpsCounter = status.IsInstalled && location is not null
+                ? DisplayShim.ReadShowFpsCounter(location.GameDirectory) : GameSettingsDefaults.ShowFpsCounter;
+            _modernHudCorners = status.IsInstalled && location is not null && DisplayShim.ReadModernHudCorners(location.GameDirectory);
+            _hudPositionMigrationPending = status.IsInstalled && location is not null &&
+                DisplayShim.NeedsHudPositionMigration(location.GameDirectory);
             _appliedDraft = _helperTrusted && snapshot is not null ? GetDraft() : null;
-            _appliedDirectory = _appliedDraft is null ? null : location?.GameDirectory;
+            _verifiedHelperDirectory = _helperTrusted ? location?.GameDirectory : null;
+            _baselineDraft = GetDraft();
+            _baselineDirectory = location?.GameDirectory;
             RefreshMemory(); RebuildModeNotes(); _loaded = true; OnPropertyChanged("");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        { Notice = $"Settings could not be read: {ex.Message}"; SettingsEditable = false; _appliedDraft = null; }
+        {
+            Notice = $"Settings could not be read: {ex.Message}"; SettingsEditable = false;
+            _appliedDraft = null; _baselineDraft = null; _baselineDirectory = null;
+        }
         finally { _loading = false; DraftChanged(); }
     }
 
@@ -291,7 +689,19 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     {
         if (SelectedMode is null) return null;
         DisplayModeChoice mode = IsCustomResolution ? new($"{CustomWidth} x {CustomHeight}", CustomWidth, CustomHeight, "custom", false) : SelectedMode.Mode;
-        return new(ReadRows(), DistanceValue, mode, SelectedVideoScalingMode, SelectedPresentation, FovScale);
+        return new(ReadRows(), DistanceValue, mode, SelectedVideoScalingMode, SelectedPresentation, FovScale, SkipIntro,
+            KeyboardBindingRows.Select(row => row.Value).ToArray(), ModernHudCorners, ShowFpsCounter);
+    }
+
+    private static bool DraftsEqual(GameSettingsDraft? left, GameSettingsDraft? right)
+    {
+        if (left is null || right is null) return left is null && right is null;
+        return left.Graphics == right.Graphics && left.Distance == right.Distance &&
+            left.Resolution == right.Resolution && left.VideoScaling == right.VideoScaling &&
+            left.Presentation == right.Presentation && left.FovScale.Equals(right.FovScale) &&
+            left.SkipIntro == right.SkipIntro && left.ModernHudCorners == right.ModernHudCorners &&
+            left.ShowFpsCounter == right.ShowFpsCounter &&
+            (left.KeyboardBindings ?? Array.Empty<int>()).SequenceEqual(right.KeyboardBindings ?? Array.Empty<int>());
     }
     private GameGraphicsOptions ReadRows() => new(Flag("full screen anti-aliasing"), Flag("Detailed Shadows"), Flag("Enable hi-res water"),
         Flag("Enable fog"), Flag("Particles"), Flag("High quality models"), DistanceClippingEnabled);
@@ -304,8 +714,15 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private void DraftChanged()
     {
         if (_loading) return;
-        OnPropertyChanged(nameof(HasPendingChanges)); OnPropertyChanged(nameof(CanApplySettings)); OnPropertyChanged(nameof(CanLaunchGame)); OnPropertyChanged(nameof(LaunchHint));
+        OnPropertyChanged(nameof(HasPendingChanges)); OnPropertyChanged(nameof(CanApplySettings)); OnPropertyChanged(nameof(CanLaunchGame)); OnPropertyChanged(nameof(CanRunLaunchAction)); OnPropertyChanged(nameof(LaunchHint));
         ((Relay)ApplySettingsCommand).Raise(); ((Relay)LaunchGameCommand).Raise(); ((Relay)RestoreDefaultsCommand).Raise();
+    }
+    public void RefreshLaunchAvailability()
+    {
+        OnPropertyChanged(nameof(CanLaunchGame));
+        OnPropertyChanged(nameof(CanRunLaunchAction));
+        OnPropertyChanged(nameof(LaunchHint));
+        ((Relay)LaunchGameCommand).Raise();
     }
     private void RebuildModeNotes()
     {
@@ -325,19 +742,46 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public void ApplySettings()
     {
         GameSettingsDraft? draft = GetDraft();
-        GameInstallLocation? location = _locate();
+        GameInstallLocation? location = LocateGameInstall();
+        string? executablePath = location?.IsPlausible == true
+            ? Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName)
+            : null;
+        string correlationId = Guid.NewGuid().ToString("N");
+        RecordGizmoAction("game_settings_apply", "started", "pending", correlationId,
+            executablePath, null, new { requestedSettings = draft });
         if (!CanApplySettings || draft is null || _writer is null || location?.IsPlausible != true)
-        { Notice = "Choose valid settings and a supported game installation before applying."; return; }
-        if (GameIsRunning(location.GameDirectory)) { Notice = "Close Pitfall before applying settings."; return; }
-        GameSettingsWriteResult result = GameSettingsApplication.Apply(_writer, draft, location.GameDirectory, _shimSourcePath(), _backupDirectory());
+        {
+            Notice = "Choose valid settings and a supported game installation before applying.";
+            RecordGizmoAction("game_settings_apply", "completed", "rejected", correlationId,
+                executablePath, null, new { message = Notice, requestedSettings = draft });
+            return;
+        }
+        if (GameIsRunning(location.GameDirectory))
+        {
+            Notice = "Close Pitfall before applying settings.";
+            RecordGizmoAction("game_settings_apply", "completed", "rejected", correlationId,
+                executablePath, null, new { message = Notice, requestedSettings = draft });
+            return;
+        }
+        GameSettingsWriteResult result = GameSettingsApplication.Apply(_writer, draft, location.GameDirectory,
+            _shimSourcePath(), _backupDirectory());
         Notice = result.Message;
+        RecordGizmoAction("game_settings_apply", "completed", result.Success ? "applied" : "failed",
+            correlationId, executablePath, null, new { message = result.Message, requestedSettings = draft });
         _appliedDraft = result.Success ? draft : null;
-        _appliedDirectory = result.Success ? location.GameDirectory : null;
+        _verifiedHelperDirectory = result.Success ? location.GameDirectory : null;
         _helperTrusted = result.Success;
+        _helperNeedsUpdate = false;
         if (result.Success)
         {
+            _hudPositionMigrationPending = false;
+            _baselineDraft = draft;
+            _baselineDirectory = location.GameDirectory;
             ShimStatus = "Display helper prepared for the applied settings.";
             ResolutionText = draft.Resolution.IsNative ? "Current desktop size" : draft.Resolution.Label;
+        }
+        else
+        {
         }
         DraftChanged();
     }
@@ -353,33 +797,679 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         SelectedMode = Modes.FirstOrDefault(m => m.Mode.Width == r.Width && m.Mode.Height == r.Height) ?? SelectedMode;
         SelectedVideoScalingMode = GameSettingsDefaults.VideoScaling;
         SelectedPresentation = PresentationMode.Windowed;
-        Notice = $"Defaults staged: {r.Name}, distance {GameSettingsDefaults.Distance}, video {GameSettingsDefaults.VideoScaling}, windowed presentation. " +
+        SkipIntro = false;
+        ShowFpsCounter = GameSettingsDefaults.ShowFpsCounter;
+        ModernHudCorners = GameSettingsDefaults.ModernHudCorners;
+        Notice = $"Defaults staged: {r.Name}, distance {GameSettingsDefaults.Distance}, video {GameSettingsDefaults.VideoScaling}, widescreen HUD placement, windowed presentation. " +
             GameSettingsDefaults.GraphicsBoundaryText + " Apply settings to commit, or keep editing to adjust.";
         DraftChanged();
     }
 
     private void LaunchGame()
     {
+        if (IsPitfallRunning || _hasMatchingRunningGame)
+        {
+            ExitPitfall();
+            return;
+        }
         if (!CanLaunchGame) { Notice = LaunchHint; return; }
-        GameInstallLocation? location = _locate();
+        GameInstallLocation? location = LocateGameInstall();
         if (location?.IsPlausible != true) { Notice = "The game was not found on this computer."; return; }
         if (GameIsRunning(location.GameDirectory)) { Notice = "This game copy is already running."; return; }
+        if (HelperPreparationRequired)
+        {
+            ApplySettings();
+            if (!_helperTrusted || _helperNeedsUpdate || _hudPositionMigrationPending ||
+                !string.Equals(location.GameDirectory, _verifiedHelperDirectory, StringComparison.OrdinalIgnoreCase)) return;
+        }
+
+        string executablePath = Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName);
+        string launchCorrelationId = Guid.NewGuid().ToString("N");
+        PcLaunchCheatSelection cheatSelection = CreateLaunchCheatSelection();
+        RecordGizmoAction("game_launch", "started", "pending", launchCorrelationId, executablePath, null,
+            new { appliedSettings = _appliedDraft, requestedCheats = cheatSelection });
         try
         {
             DisplayShimOutcome ownership = OwnedDisplayPreparation.ValidateExisting(location.GameDirectory, _shimSourcePath(), _backupDirectory());
-            if (!ownership.Success || !DisplayShim.Inspect(location.GameDirectory).IsInstalled ||
-                !DisplayShim.HasWindowedConfiguration(location.GameDirectory))
+            DisplayShimStatus status = DisplayShim.Inspect(location.GameDirectory);
+            bool appliedHelperReady = _helperTrusted &&
+                string.Equals(location.GameDirectory, _verifiedHelperDirectory, StringComparison.OrdinalIgnoreCase) && ownership.Success &&
+                status.IsInstalled && DisplayShim.HasWindowedConfiguration(location.GameDirectory);
+            if (!appliedHelperReady)
             {
-                _helperTrusted = false; Notice = ownership.Success ? "Apply settings to prepare the display helper." : ownership.Message;
+                _helperTrusted = false;
+                Notice = ownership.Success
+                    ? "Gizmo could not verify the display helper after preparing it. Launch was stopped to keep the desktop responsive."
+                    : ownership.Message;
+                RecordGizmoAction("game_launch", "completed", "rejected", launchCorrelationId,
+                    executablePath, null, new { message = Notice });
                 DraftChanged(); return;
             }
-            OwnedDisplayPreparation.EnsureOrdinaryPath(Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName));
-            Process.Start(new ProcessStartInfo(Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName))
-            { WorkingDirectory = location.GameDirectory, UseShellExecute = true });
-            Notice = "Pitfall launched with the applied settings.";
+            OwnedDisplayPreparation.EnsureOrdinaryPath(executablePath);
+            Process process = Process.Start(new ProcessStartInfo(executablePath)
+            { WorkingDirectory = location.GameDirectory, UseShellExecute = true })
+                ?? throw new InvalidOperationException("Windows did not return the launched game process.");
+            RecordGizmoAction("game_launch", "completed", "launched", launchCorrelationId,
+                executablePath, process.Id, new { appliedSettings = _appliedDraft, requestedCheats = cheatSelection });
+            TrackLaunchedGame(process, executablePath, launchCorrelationId);
+            if (cheatSelection.SelectedCount > 0)
+            {
+                string cheatCorrelationId = Guid.NewGuid().ToString("N");
+                RecordGizmoAction("launch_cheats_apply", "started", "pending", cheatCorrelationId,
+                    executablePath, process.Id, new { requestedCheats = cheatSelection });
+                _isApplyingLaunchCheats = true;
+                _liveCheatApplyQueued = false;
+                LiveCheatStatus = "Applying saved cheat selections after Pitfall starts…";
+                Notice = $"Pitfall launched. Waiting for initialization before applying {cheatSelection.SelectedCount} saved cheat selection(s)…";
+                _ = FinishCheatLaunchAsync(process, executablePath, cheatSelection, cheatCorrelationId);
+            }
+            else
+            {
+                process.Dispose();
+                Notice = "Pitfall launched with the applied settings.";
+            }
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
-        { Notice = $"The game could not be started: {ex.Message}"; }
+        {
+            Notice = $"The game could not be started: {ex.Message}";
+            RecordGizmoAction("game_launch", "completed", "failed", launchCorrelationId,
+                executablePath, null, new { error = ex.Message });
+        }
+    }
+
+    private void TrackLaunchedGame(Process launchedProcess, string executablePath, string launchCorrelationId)
+    {
+        Process trackedProcess = Process.GetProcessById(launchedProcess.Id);
+        _launchedGameProcess = trackedProcess;
+        IsPitfallRunning = true;
+        LiveCheatStatus = "Pitfall is running. Cheat selection changes apply automatically.";
+        trackedProcess.Exited += (_, _) => Dispatcher.UIThread.Post(() => ClearTrackedGame(trackedProcess));
+        trackedProcess.EnableRaisingEvents = true;
+        QueueLaunchDesktopProbes(trackedProcess, executablePath, launchCorrelationId);
+        if (trackedProcess.HasExited) ClearTrackedGame(trackedProcess);
+    }
+
+    private void QueueLaunchDesktopProbes(Process process, string executablePath, string launchCorrelationId)
+    {
+        _ = Task.Run(async () =>
+        {
+            // Sample startup and the first seconds of gameplay without releasing capture or
+            // changing focus. These observations are attached to the launch in Memory Watch.
+            foreach ((string stage, int delayMilliseconds) in new[]
+                     {
+                         ("launch_100ms", 100),
+                         ("launch_500ms", 400),
+                         ("launch_1500ms", 1_000),
+                         ("launch_5s", 3_500),
+                         ("launch_12s", 7_000)
+                     })
+            {
+                await Task.Delay(delayMilliseconds).ConfigureAwait(false);
+                WindowsLiveDesktopProbe? probe;
+                try
+                {
+                    probe = WindowsDesktopRecovery.CaptureLiveProbe(process, stage);
+                }
+                catch (Exception error) when (error is InvalidOperationException or Win32Exception or NotSupportedException)
+                {
+                    break;
+                }
+
+                if (probe is null) break;
+                Dispatcher.UIThread.Post(() => RecordGizmoAction(
+                    "game_desktop_probe", stage, "captured", launchCorrelationId,
+                    executablePath, probe.GameProcessId, probe));
+                if (!probe.GameProcessRunning) break;
+            }
+        });
+    }
+
+    private void ClearTrackedGame(Process trackedProcess)
+    {
+        if (!ReferenceEquals(_launchedGameProcess, trackedProcess))
+        {
+            trackedProcess.Dispose();
+            return;
+        }
+        WindowsDesktopRecovery.ReleaseGamePointer();
+        _launchedGameProcess = null;
+        IsPitfallRunning = false;
+        LiveCheatStatus = "Pitfall is closed. Saved cheat selections will be applied at the next Gizmo launch.";
+        trackedProcess.Dispose();
+    }
+
+    private void ExitPitfall()
+    {
+        string correlationId = Guid.NewGuid().ToString("N");
+        string? executablePath = CurrentExecutablePath();
+        try
+        {
+            var processIds = new List<int>();
+            if (executablePath is not null && FindRunningGameProcessId(executablePath) is int exactProcessId)
+                processIds.Add(exactProcessId);
+
+            // The shell launch handle can go stale while the game remains open. Keep it as a
+            // fallback, but always prefer the process whose image path matches the selected game.
+            Process? tracked = _launchedGameProcess;
+            if (tracked is not null)
+            {
+                try
+                {
+                    tracked.Refresh();
+                    if (!tracked.HasExited && !processIds.Contains(tracked.Id))
+                        processIds.Add(tracked.Id);
+                }
+                catch (Exception error) when (error is InvalidOperationException or Win32Exception or NotSupportedException)
+                {
+                    // A stale Process wrapper must not prevent resolving the live game by path.
+                }
+            }
+
+            if (processIds.Count == 0)
+            {
+                TryReleaseGamePointer(null);
+                IsPitfallRunning = false;
+                Notice = "Pitfall is no longer running under the selected game path.";
+                TryRecordGameExitAction("completed", "not_found", correlationId, executablePath,
+                    null, new { message = Notice });
+                return;
+            }
+
+            TryRecordGameExitAction("started", "pending", correlationId, executablePath,
+                processIds[0], new { processIds });
+            TryReleaseGamePointer(tracked);
+            foreach (int processId in processIds)
+                TerminatePitfallProcess(processId);
+
+            // Some game builds spawn the renderer process after the launcher process. Resolve by
+            // exact executable path once more so Exit closes the game the user can still see.
+            for (int attempt = 0; attempt < 2 && executablePath is not null; attempt++)
+            {
+                int? remainingProcessId = FindRunningGameProcessId(executablePath);
+                if (remainingProcessId is null) break;
+                TerminatePitfallProcess(remainingProcessId.Value);
+            }
+
+            bool stillRunning = executablePath is not null && FindRunningGameProcessId(executablePath) is not null;
+            if (!stillRunning)
+            {
+                if (ReferenceEquals(_launchedGameProcess, tracked))
+                {
+                    _launchedGameProcess = null;
+                    tracked?.Dispose();
+                }
+                IsPitfallRunning = false;
+                WindowsDesktopRecoverySnapshot? desktopRecovery = TryReleaseGamePointer(null);
+                Notice = desktopRecovery?.TaskbarResponded switch
+                {
+                    false => "Pitfall ended, but the Windows taskbar did not answer Gizmo's check. Details were saved in Memory Watch.",
+                    true => "Pitfall ended. Gizmo confirmed that the Windows taskbar is responding; pointer and hit-test details were saved in Memory Watch.",
+                    _ => "Pitfall ended. Pointer and taskbar diagnostics were saved in Memory Watch."
+                };
+                RefreshLiveCheatAvailability();
+                TryRecordGameExitAction("completed", "force_terminated", correlationId, executablePath,
+                    processIds[0], new { message = Notice, desktopRecovery });
+            }
+            else
+            {
+                IsPitfallRunning = true;
+                Notice = "Pitfall is still running. Gizmo kept its state so you can try Exit again.";
+                TryRecordGameExitAction("completed", "still_running", correlationId, executablePath,
+                    processIds[0], new { message = Notice });
+            }
+        }
+        catch (Exception error)
+        {
+            TryReleaseGamePointer(null);
+            Notice = $"Pitfall could not be ended: {error.Message}";
+            TryRecordGameExitAction("completed", "failed", correlationId, executablePath,
+                null, new { error = error.Message });
+        }
+    }
+
+    private static void TerminatePitfallProcess(int processId)
+    {
+        using Process process = Process.GetProcessById(processId);
+        TryReleaseGamePointer(process);
+        if (!process.HasExited)
+        {
+            process.Kill(entireProcessTree: true);
+            if (!process.WaitForExit(5000))
+                throw new TimeoutException($"Pitfall process {processId} did not exit within five seconds.");
+        }
+        TryReleaseGamePointer(process);
+    }
+
+    private static WindowsDesktopRecoverySnapshot? TryReleaseGamePointer(Process? process)
+    {
+        try
+        {
+            return WindowsDesktopRecovery.ReleaseGamePointer(process);
+        }
+        catch (Exception)
+        {
+            // Pointer release is best-effort and must never prevent process termination.
+            return null;
+        }
+    }
+
+    private void TryRecordGameExitAction(string stage, string outcome, string correlationId,
+        string? executablePath, int? processId, object details)
+    {
+        try
+        {
+            RecordGizmoAction("game_exit", stage, outcome, correlationId,
+                executablePath, processId, details);
+        }
+        catch
+        {
+            // Exit must still work if the optional memory-watch event log is unavailable.
+        }
+    }
+    private async Task FinishCheatLaunchAsync(Process process, string executablePath,
+        PcLaunchCheatSelection selection, string correlationId)
+    {
+        try
+        {
+            string result = await PcLaunchCheatService.ApplyAfterLaunchAsync(process, executablePath, selection);
+            RecordGizmoAction("launch_cheats_apply", "completed", result.StartsWith("Applied ", StringComparison.Ordinal)
+                    ? "applied" : "not_applied",
+                correlationId, executablePath, process.Id, new { requestedCheats = selection, result });
+            Dispatcher.UIThread.Post(() =>
+            {
+                LiveCheatStatus = result;
+                Notice = result;
+            });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception or System.Security.SecurityException)
+        {
+            RecordGizmoAction("launch_cheats_apply", "completed", "failed", correlationId,
+                executablePath, process.Id, new { requestedCheats = selection, error = error.Message });
+            process.Dispose();
+            Dispatcher.UIThread.Post(() =>
+            {
+                LiveCheatStatus = $"Pitfall launched, but saved cheats could not be applied: {error.Message}";
+                Notice = LiveCheatStatus;
+            });
+        }
+        finally
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                _isApplyingLaunchCheats = false;
+                StartQueuedLiveCheatApply();
+            });
+        }
+    }
+
+    private async Task ApplyLiveCheatsAsync()
+    {
+        if (_isApplyingLaunchCheats || IsApplyingLiveCheats)
+        {
+            _liveCheatApplyQueued = true;
+            return;
+        }
+
+        Process? process = _launchedGameProcess;
+        GameInstallLocation? location = LocateGameInstall();
+        if (location?.IsPlausible != true)
+        {
+            LiveCheatStatus = "Gizmo could not find the selected Pitfall installation. Your choices remain saved for the next launch.";
+            return;
+        }
+
+        string executablePath = Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName);
+        int processId;
+        try
+        {
+            if (process is not null && !process.HasExited)
+            {
+                processId = process.Id;
+            }
+            else if (FindRunningGameProcessId(executablePath) is int detectedProcessId)
+            {
+                processId = detectedProcessId;
+            }
+            else
+            {
+                LiveCheatStatus = "Pitfall is no longer running. Your choices remain saved for the next launch.";
+                return;
+            }
+        }
+        catch (Exception error) when (error is InvalidOperationException or Win32Exception)
+        {
+            LiveCheatStatus = $"Gizmo could not attach to the running Pitfall process: {error.Message}";
+            return;
+        }
+
+        PcLaunchCheatSelection selection = CreateLaunchCheatSelection();
+        string correlationId = Guid.NewGuid().ToString("N");
+        RecordGizmoAction("live_cheats_apply", "started", "pending", correlationId,
+            executablePath, processId, new { requestedCheats = selection });
+        IsApplyingLiveCheats = true;
+        LiveCheatStatus = "Applying the changed cheat selection automatically and checking the active player resource…";
+        try
+        {
+            LiveCheatStatus = await PcLaunchCheatService.ApplyLiveCheatsAsync(
+                processId, executablePath, _shimSourcePath(), selection);
+            RecordGizmoAction("live_cheats_apply", "completed", ClassifyLiveCheatResult(LiveCheatStatus),
+                correlationId, executablePath, processId,
+                new { requestedCheats = selection, result = LiveCheatStatus });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
+                                      Win32Exception or ArgumentException or System.Security.SecurityException)
+        {
+            LiveCheatStatus = $"Live cheat apply failed safely: {error.Message}";
+            RecordGizmoAction("live_cheats_apply", "completed", "failed", correlationId,
+                executablePath, processId, new { requestedCheats = selection, error = error.Message });
+        }
+        finally
+        {
+            IsApplyingLiveCheats = false;
+            StartQueuedLiveCheatApply();
+        }
+    }
+
+    private async void ReadLiveResourceAmounts() => await ReadLiveResourceAmountsAsync();
+
+    private async Task ReadLiveResourceAmountsAsync()
+    {
+        if (!CanReadLiveResourceAmounts || _isApplyingLiveResourceAmounts) return;
+        GameInstallLocation? location = LocateGameInstall();
+        string? executablePath = location?.IsPlausible == true
+            ? Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName)
+            : null;
+        int? processId = executablePath is null ? null : FindRunningGameProcessId(executablePath);
+        if (processId is null || executablePath is null)
+        {
+            LiveResourceStatus = "No matching Pitfall process is available to read.";
+            return;
+        }
+
+        _isReadingLiveResourceAmounts = true;
+        OnPropertyChanged(nameof(CanReadLiveResourceAmounts));
+        ((Relay)ReadLiveResourceAmountsCommand).Raise();
+        string correlationId = Guid.NewGuid().ToString("N");
+        RecordGizmoAction("live_resource_amounts_read", "started", "pending", correlationId,
+            executablePath, processId, null);
+        try
+        {
+            PcLiveResourceAmountResult result = await PcLiveResourceAmountService.ReadAsync(processId.Value, executablePath);
+            if (result.Success && result.Amounts is { } amounts)
+            {
+                SetLiveResourceAmountValues(amounts);
+                _liveResourceAmountsLoaded = true;
+                OnPropertyChanged(nameof(CanEditLiveResourceAmounts));
+            }
+            LiveResourceStatus = result.Message;
+            RecordGizmoAction("live_resource_amounts_read", "completed", result.Success ? "read" : "failed",
+                correlationId, executablePath, processId, new { result.Message, result.Amounts });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
+                                      Win32Exception or ArgumentException or System.Security.SecurityException)
+        {
+            LiveResourceStatus = $"Gizmo could not read the current game amounts: {error.Message}";
+            RecordGizmoAction("live_resource_amounts_read", "completed", "failed", correlationId,
+                executablePath, processId, new { error = error.Message });
+        }
+        finally
+        {
+            _isReadingLiveResourceAmounts = false;
+            OnPropertyChanged(nameof(CanReadLiveResourceAmounts));
+            ((Relay)ReadLiveResourceAmountsCommand).Raise();
+        }
+    }
+
+    private void SetLiveResourceAmountValues(PcLiveResourceAmounts amounts)
+    {
+        _healthCurrent = amounts.HealthCurrent;
+        _healthMaximum = amounts.HealthMaximum;
+        _canteenCurrent = amounts.CanteenCurrent;
+        _canteenMaximum = amounts.CanteenMaximum;
+        OnPropertyChanged(nameof(HealthCurrent));
+        OnPropertyChanged(nameof(HealthMaximum));
+        OnPropertyChanged(nameof(CanteenCurrent));
+        OnPropertyChanged(nameof(CanteenMaximum));
+    }
+
+    private void QueueLiveResourceAmountApply()
+    {
+        if (_isReadingLiveResourceAmounts || !_liveResourceAmountsLoaded || !_hasMatchingRunningGame) return;
+        _liveResourceApplyQueued = true;
+        if (_isApplyingLiveResourceAmounts) return;
+        _liveResourceApplyDelay?.Cancel();
+        var delay = new CancellationTokenSource();
+        _liveResourceApplyDelay = delay;
+        _ = ApplyLiveResourceAmountsAfterDelayAsync(delay);
+    }
+
+    private async Task ApplyLiveResourceAmountsAfterDelayAsync(CancellationTokenSource delay)
+    {
+        try
+        {
+            await Task.Delay(350, delay.Token);
+            if (!ReferenceEquals(_liveResourceApplyDelay, delay)) return;
+            _liveResourceApplyDelay = null;
+            await ApplyLiveResourceAmountsAsync();
+        }
+        catch (OperationCanceledException) { }
+        finally { delay.Dispose(); }
+    }
+
+    private async Task ApplyLiveResourceAmountsAsync()
+    {
+        if (_isApplyingLiveResourceAmounts)
+        {
+            _liveResourceApplyQueued = true;
+            return;
+        }
+        _liveResourceApplyQueued = false;
+        GameInstallLocation? location = LocateGameInstall();
+        string? executablePath = location?.IsPlausible == true
+            ? Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName)
+            : null;
+        int? processId = executablePath is null ? null : FindRunningGameProcessId(executablePath);
+        if (processId is null || executablePath is null)
+        {
+            LiveResourceStatus = "Pitfall is no longer running. Read the values again after launching the game.";
+            return;
+        }
+
+        var requested = new PcLiveResourceAmounts(_healthCurrent, _healthMaximum, _canteenCurrent, _canteenMaximum);
+        if (!requested.IsValid)
+        {
+            LiveResourceStatus = "Current amounts must not exceed their maximums.";
+            return;
+        }
+
+        _isApplyingLiveResourceAmounts = true;
+        OnPropertyChanged(nameof(CanEditLiveResourceAmounts));
+        LiveResourceStatus = "Applying the changed amounts and refreshing the in-game HUD…";
+        string correlationId = Guid.NewGuid().ToString("N");
+        RecordGizmoAction("live_resource_amounts_apply", "started", "pending", correlationId,
+            executablePath, processId, new { requested });
+        try
+        {
+            PcLiveResourceAmountResult result = await PcLiveResourceAmountService.ApplyAsync(processId.Value,
+                executablePath, _shimSourcePath(), requested);
+            if (result.Amounts is { } actual) SetLiveResourceAmountValues(actual);
+            LiveResourceStatus = result.Message;
+            RecordGizmoAction("live_resource_amounts_apply", "completed", result.Success ? "applied" : "failed",
+                correlationId, executablePath, processId,
+                new { requested, result.Message, actual = result.Amounts });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
+                                      Win32Exception or ArgumentException or System.Security.SecurityException)
+        {
+            LiveResourceStatus = $"Live amount change failed safely: {error.Message}";
+            RecordGizmoAction("live_resource_amounts_apply", "completed", "failed", correlationId,
+                executablePath, processId, new { requested, error = error.Message });
+        }
+        finally
+        {
+            _isApplyingLiveResourceAmounts = false;
+            OnPropertyChanged(nameof(CanEditLiveResourceAmounts));
+            if (_liveResourceApplyQueued) QueueLiveResourceAmountApply();
+        }
+    }
+
+    private PcLaunchCheatSelection CreateLaunchCheatSelection() => new(
+        SelectedCharacterCheat, SelectedSpeedCheat, BottomlessCanteenCheat, HyperpunchCheat,
+        StinkBombsCheat, Pitfall1Cheat, Pitfall2Cheat);
+
+    private void RecordGizmoAction(string action, string stage, string outcome, string correlationId,
+        string? targetPath, int? targetProcessId, object? details)
+    {
+        _recordGizmoAction?.Invoke(new MemoryWatchGizmoAction(action, stage, outcome, correlationId,
+            DateTimeOffset.UtcNow, targetProcessId, targetPath, details));
+    }
+
+    private string? CurrentExecutablePath()
+    {
+        try
+        {
+            GameInstallLocation? location = LocateGameInstall();
+            return location?.IsPlausible == true
+                ? Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName)
+                : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                                      InvalidOperationException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
+    private static string ClassifyLiveCheatResult(string result)
+    {
+        if (!result.StartsWith("Live cheat flags applied and verified", StringComparison.OrdinalIgnoreCase))
+            return "not_applied";
+        if (result.Contains("active resource still reads", StringComparison.OrdinalIgnoreCase))
+            return "partial";
+        if (result.Contains("will apply when", StringComparison.OrdinalIgnoreCase) ||
+            result.Contains("refresh is unavailable", StringComparison.OrdinalIgnoreCase))
+            return "deferred";
+        return "applied";
+    }
+
+    private void SetLaunchCheat(ref bool field, bool value, [CallerMemberName] string? propertyName = null)
+    {
+        bool previous = field;
+        if (!Set(ref field, value, propertyName)) return;
+        RecordGizmoAction("launch_cheat_selection", "changed", CheatSelectionOutcome(), Guid.NewGuid().ToString("N"),
+            CurrentExecutablePath(), null, new { field = propertyName, previousValue = previous,
+                selectedValue = value, selection = CreateLaunchCheatSelection() });
+        SaveCheatPreferences();
+        LaunchCheatSelectionChanged();
+    }
+
+    private void LaunchCheatSelectionChanged()
+    {
+        OnPropertyChanged(nameof(SelectedLaunchCheatCount));
+        OnPropertyChanged(nameof(LaunchHint));
+        if (!IsPitfallRunning && !_hasMatchingRunningGame) return;
+
+        LiveCheatStatus = "Selection changed. Applying it automatically to the running game…";
+        if (_isApplyingLaunchCheats || IsApplyingLiveCheats)
+        {
+            _liveCheatApplyQueued = true;
+            return;
+        }
+
+        _ = ApplyLiveCheatsAsync();
+    }
+
+    private string CheatSelectionOutcome() => IsPitfallRunning || _hasMatchingRunningGame
+        ? "auto_apply_queued"
+        : "saved_for_launch";
+
+    private void StartQueuedLiveCheatApply()
+    {
+        if (!_liveCheatApplyQueued || _isApplyingLaunchCheats || IsApplyingLiveCheats) return;
+        _liveCheatApplyQueued = false;
+        if (!IsPitfallRunning && !_hasMatchingRunningGame) return;
+        LiveCheatStatus = "Applying the latest selected cheats automatically to the running game…";
+        _ = ApplyLiveCheatsAsync();
+    }
+
+    private static string ResolveCheatPreferencesPath()
+    {
+        string appDirectory = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        string packageDirectory = Path.GetFileName(appDirectory).Equals("Data", StringComparison.OrdinalIgnoreCase)
+            ? Directory.GetParent(appDirectory)?.FullName ?? appDirectory
+            : appDirectory;
+        string portableDirectory = Path.Combine(packageDirectory, "Settings");
+        try
+        {
+            Directory.CreateDirectory(portableDirectory);
+            return Path.Combine(portableDirectory, "launch-cheats.json");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            string userDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86", "Settings");
+            Directory.CreateDirectory(userDirectory);
+            return Path.Combine(userDirectory, "launch-cheats.json");
+        }
+    }
+
+    private void LoadCheatPreferences()
+    {
+        try
+        {
+            if (!File.Exists(_cheatPreferencesPath)) return;
+            SavedCheatPreferences saved = JsonSerializer.Deserialize<SavedCheatPreferences>(File.ReadAllText(_cheatPreferencesPath)) ?? new();
+            bool migratedNativeLabel = saved.Character == "Native Outfit";
+            string savedCharacter = migratedNativeLabel ? "Native Athlete" : saved.Character;
+            _selectedCharacterCheat = savedCharacter == "None" ? "Pitfall Harry" : CharacterCheatOptions.Contains(savedCharacter) ? savedCharacter : "Pitfall Harry";
+            _selectedSpeedCheat = SpeedCheatOptions.Contains(saved.Speed) ? saved.Speed : "None";
+            _bottomlessCanteenCheat = saved.BottomlessCanteen;
+            _hyperpunchCheat = saved.Hyperpunch;
+            _stinkBombsCheat = saved.StinkBombs;
+            _pitfall1Cheat = saved.Pitfall1;
+            _pitfall2Cheat = saved.Pitfall2;
+            if (migratedNativeLabel) SaveCheatPreferences();
+            CheatPreferencesStatus = migratedNativeLabel
+                ? "Saved Native Outfit selection migrated to Native Athlete."
+                : "Saved cheat selections loaded.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or System.Security.SecurityException)
+        {
+            CheatPreferencesStatus = $"Saved cheat selections could not be loaded: {error.Message}";
+        }
+    }
+
+    private void SaveCheatPreferences()
+    {
+        try
+        {
+            var saved = new SavedCheatPreferences
+            {
+                Character = _selectedCharacterCheat,
+                Speed = _selectedSpeedCheat,
+                BottomlessCanteen = _bottomlessCanteenCheat,
+                Hyperpunch = _hyperpunchCheat,
+                StinkBombs = _stinkBombsCheat,
+                Pitfall1 = _pitfall1Cheat,
+                Pitfall2 = _pitfall2Cheat
+            };
+            File.WriteAllText(_cheatPreferencesPath, JsonSerializer.Serialize(saved, new JsonSerializerOptions { WriteIndented = true }));
+            CheatPreferencesStatus = "Cheat selections saved beside Gizmo 86.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            CheatPreferencesStatus = $"Could not save cheat selections: {error.Message}";
+        }
+    }
+
+    private sealed class SavedCheatPreferences
+    {
+        public string Character { get; init; } = "Pitfall Harry";
+        public string Speed { get; init; } = "None";
+        public bool BottomlessCanteen { get; init; }
+        public bool Hyperpunch { get; init; }
+        public bool StinkBombs { get; init; }
+        public bool Pitfall1 { get; init; }
+        public bool Pitfall2 { get; init; }
     }
     private static bool GameIsRunning(string directory)
     {
@@ -395,9 +1485,72 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         }
         return false;
     }
+
+    private static int? FindRunningGameProcessId(string executablePath)
+    {
+        string processName = Path.GetFileNameWithoutExtension(executablePath);
+        foreach (Process running in Process.GetProcessesByName(processName))
+        {
+            using (running)
+            {
+                try
+                {
+                    if (string.Equals(Path.GetFullPath(running.MainModule?.FileName ?? ""),
+                            Path.GetFullPath(executablePath), StringComparison.OrdinalIgnoreCase))
+                        return running.Id;
+                }
+                catch (Win32Exception)
+                {
+                    // An inaccessible process is not an attachable target; the writer performs
+                    // its own exact-path and executable-fingerprint checks before any write.
+                }
+                catch (InvalidOperationException) { }
+            }
+        }
+        return null;
+    }
+
+    private void RefreshLiveCheatAvailability()
+    {
+        GameInstallLocation? location = LocateGameInstall();
+        string? executablePath = location?.IsPlausible == true
+            ? Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName)
+            : null;
+        bool found = executablePath is not null && FindRunningGameProcessId(executablePath) is not null;
+        if (!Set(ref _hasMatchingRunningGame, found)) return;
+        OnPropertyChanged(nameof(CanChangeGameInstall));
+        OnPropertyChanged(nameof(CanRunLaunchAction));
+        OnPropertyChanged(nameof(LaunchButtonText));
+        OnPropertyChanged(nameof(LaunchHint));
+        ((Relay)LaunchGameCommand).Raise();
+        OnPropertyChanged(nameof(CanReadLiveResourceAmounts));
+        OnPropertyChanged(nameof(CanEditLiveResourceAmounts));
+        ((Relay)ReadLiveResourceAmountsCommand).Raise();
+        if (!found)
+        {
+            _liveResourceAmountsLoaded = false;
+            _liveResourceApplyDelay?.Cancel();
+            OnPropertyChanged(nameof(CanEditLiveResourceAmounts));
+            LiveResourceStatus = "Pitfall is closed. Start it and read the current amounts before editing.";
+        }
+        else
+        {
+            LiveResourceStatus = "Pitfall is running. Read the current amounts to enable live editing.";
+        }
+        if (!IsPitfallRunning && !_isApplyingLiveCheats)
+            LiveCheatStatus = found
+                ? "Pitfall is running. Cheat selection changes apply automatically."
+                : "No matching Pitfall process is running. Saved cheat selections will be applied at the next Gizmo launch.";
+    }
+
+    public void Dispose()
+    {
+        _liveGameMonitor.Stop();
+        _liveResourceApplyDelay?.Cancel();
+    }
     public void ToggleLargeAddressAware()
     {
-        GameInstallLocation? location = _locate();
+        GameInstallLocation? location = LocateGameInstall();
         if (location?.IsPlausible != true) return;
         if (GameIsRunning(location.GameDirectory)) { Notice = "Close Pitfall before changing its memory setting."; return; }
         try
@@ -414,7 +1567,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     }
     private void RefreshMemory()
     {
-        GameInstallLocation? location = _locate();
+        GameInstallLocation? location = LocateGameInstall();
         MemoryStatus = location is null ? "The game was not found on this computer." : LargeAddressAwarePatch.Inspect(location.GameDirectory).Message;
     }
 
@@ -441,6 +1594,236 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         public void Raise() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
     }
 }
+
+internal sealed record WindowsDesktopRecoveryRect(int Left, int Top, int Right, int Bottom);
+internal sealed record WindowsDesktopRecoveryWindowHit(string ClassName, int? ProcessId);
+internal sealed record WindowsDesktopRecoverySnapshot(
+    bool? ClipCursorReset,
+    int? ClipCursorError,
+    WindowsDesktopRecoveryRect? CursorClip,
+    WindowsDesktopRecoveryRect? VirtualDesktop,
+    bool? ClipCoversVirtualDesktop,
+    bool? CaptureReleaseSucceeded,
+    bool? CaptureRemainsOnGizmoThread,
+    bool TaskbarFound,
+    bool? TaskbarResponded,
+    bool? TaskbarEnabled,
+    bool? TaskbarVisible,
+    WindowsDesktopRecoveryRect? TaskbarRectangle,
+    IReadOnlyList<WindowsDesktopRecoveryWindowHit> WindowsHitAtTaskbarPoints);
+internal sealed record WindowsLiveDesktopProbe(
+    string Sample,
+    int GameProcessId,
+    bool GameProcessRunning,
+    long? GameWindowHandle,
+    string? GameWindowClass,
+    WindowsDesktopRecoveryRect? GameWindowRectangle,
+    bool? GameWindowTopmost,
+    long? ForegroundWindowHandle,
+    string? ForegroundWindowClass,
+    int? ForegroundProcessId,
+    WindowsDesktopRecoverySnapshot Desktop);
+
+internal static class WindowsDesktopRecovery
+{
+    private const uint WmCancelMode = 0x001F;
+    private const uint WmNull = 0x0000;
+    private const uint SmtoBlock = 0x0001;
+    private const uint SmtoAbortIfHung = 0x0002;
+    private const uint SmtoErrorOnExit = 0x0020;
+    private const int SmXVirtualScreen = 76;
+    private const int SmYVirtualScreen = 77;
+    private const int SmCxVirtualScreen = 78;
+    private const int SmCyVirtualScreen = 79;
+    private const int GwlExStyle = -20;
+    private const long WsExTopmost = 0x00000008;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern bool ClipCursor(IntPtr rect);
+
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam,
+        IntPtr lParam, uint flags, uint timeoutMilliseconds, out UIntPtr result);
+
+    [DllImport("user32.dll", EntryPoint = "GetClipCursor", ExactSpelling = true, SetLastError = true)]
+    private static extern bool GetClipCursor(out NativeRect rect);
+
+    [DllImport("user32.dll", EntryPoint = "GetSystemMetrics", ExactSpelling = true)]
+    private static extern int GetSystemMetrics(int index);
+
+    [DllImport("user32.dll", EntryPoint = "FindWindowW", ExactSpelling = true, SetLastError = true,
+        CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string? className, string? windowName);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowRect", ExactSpelling = true, SetLastError = true)]
+    private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+
+    [DllImport("user32.dll", EntryPoint = "IsWindowEnabled", ExactSpelling = true)]
+    private static extern bool IsWindowEnabled(IntPtr window);
+
+    [DllImport("user32.dll", EntryPoint = "IsWindowVisible", ExactSpelling = true)]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll", EntryPoint = "WindowFromPoint", ExactSpelling = true)]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, System.Text.StringBuilder className, int maximumCount);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId", ExactSpelling = true, SetLastError = true)]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    [DllImport("user32.dll", EntryPoint = "GetCapture", ExactSpelling = true)]
+    private static extern IntPtr GetCapture();
+
+    [DllImport("user32.dll", EntryPoint = "GetForegroundWindow", ExactSpelling = true)]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+
+    public static WindowsDesktopRecoverySnapshot? ReleaseGamePointer(Process? process = null)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+
+        bool clipCursorReset = ClipCursor(IntPtr.Zero);
+        int clipCursorError = clipCursorReset ? 0 : Marshal.GetLastWin32Error();
+        if (process is not null)
+        {
+            try
+            {
+                process.Refresh();
+                IntPtr window = process.MainWindowHandle;
+                if (window != IntPtr.Zero)
+                    _ = SendMessageTimeout(window, WmCancelMode, UIntPtr.Zero, IntPtr.Zero,
+                        SmtoBlock | SmtoAbortIfHung, 100, out _);
+            }
+            catch (Exception error) when (error is InvalidOperationException or Win32Exception or NotSupportedException)
+            {
+                // The process may have exited between the pointer reset and window lookup.
+            }
+        }
+
+        bool captureReleaseSucceeded = ReleaseCapture();
+        bool captureRemains = GetCapture() != IntPtr.Zero;
+        return CaptureDesktopState(clipCursorReset, clipCursorError, captureReleaseSucceeded, captureRemains);
+    }
+
+    public static WindowsLiveDesktopProbe? CaptureLiveProbe(Process process, string sample)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+
+        process.Refresh();
+        bool gameRunning = !process.HasExited;
+        int processId = process.Id;
+        IntPtr gameWindow = gameRunning ? process.MainWindowHandle : IntPtr.Zero;
+        var gameWindowInfo = ReadWindowIdentity(gameWindow);
+        WindowsDesktopRecoveryRect? gameRectangle = gameWindow != IntPtr.Zero &&
+            GetWindowRect(gameWindow, out NativeRect rect) ? ToRecord(rect) : null;
+        bool? gameTopmost = gameWindow != IntPtr.Zero
+            ? (GetWindowLongPtr(gameWindow, GwlExStyle).ToInt64() & WsExTopmost) != 0
+            : null;
+
+        IntPtr foregroundWindow = GetForegroundWindow();
+        var foregroundInfo = ReadWindowIdentity(foregroundWindow);
+        return new WindowsLiveDesktopProbe(sample, processId, gameRunning,
+            gameWindow == IntPtr.Zero ? null : gameWindow.ToInt64(), gameWindowInfo.ClassName,
+            gameRectangle, gameTopmost,
+            foregroundWindow == IntPtr.Zero ? null : foregroundWindow.ToInt64(),
+            foregroundInfo.ClassName, foregroundInfo.ProcessId,
+            CaptureDesktopState(null, null, null, null));
+    }
+
+    private static WindowsDesktopRecoverySnapshot CaptureDesktopState(
+        bool? clipCursorReset, int? clipCursorError, bool? captureReleaseSucceeded, bool? captureRemains)
+    {
+        bool clipRead = GetClipCursor(out NativeRect clipRect);
+        var clip = clipRead ? ToRecord(clipRect) : null;
+        int left = GetSystemMetrics(SmXVirtualScreen);
+        int top = GetSystemMetrics(SmYVirtualScreen);
+        int width = GetSystemMetrics(SmCxVirtualScreen);
+        int height = GetSystemMetrics(SmCyVirtualScreen);
+        var virtualDesktop = width > 0 && height > 0
+            ? new WindowsDesktopRecoveryRect(left, top, left + width, top + height)
+            : null;
+        bool? clipCoversDesktop = clip is not null && virtualDesktop is not null
+            ? clip == virtualDesktop
+            : null;
+
+        IntPtr taskbar = FindWindow("Shell_TrayWnd", null);
+        if (taskbar == IntPtr.Zero)
+            return new WindowsDesktopRecoverySnapshot(clipCursorReset, clipCursorError, clip, virtualDesktop,
+                clipCoversDesktop, captureReleaseSucceeded, captureRemains, false, null, null, null, null, []);
+
+        bool taskbarResponded = SendMessageTimeout(taskbar, WmNull, UIntPtr.Zero, IntPtr.Zero,
+            SmtoAbortIfHung | SmtoErrorOnExit, 150, out _) != IntPtr.Zero;
+        bool taskbarRectRead = GetWindowRect(taskbar, out NativeRect taskbarRect);
+        var taskbarBounds = taskbarRectRead ? ToRecord(taskbarRect) : null;
+        var hitTests = new List<WindowsDesktopRecoveryWindowHit>();
+        if (taskbarRectRead)
+        {
+            int taskbarWidth = taskbarRect.Right - taskbarRect.Left;
+            int taskbarHeight = taskbarRect.Bottom - taskbarRect.Top;
+            foreach (int fraction in new[] { 1, 2, 3 })
+            {
+                var point = new NativePoint
+                {
+                    X = taskbarRect.Left + (int)((long)taskbarWidth * fraction / 4),
+                    Y = taskbarRect.Top + taskbarHeight / 2
+                };
+                IntPtr hit = WindowFromPoint(point);
+                if (hit == IntPtr.Zero)
+                {
+                    hitTests.Add(new WindowsDesktopRecoveryWindowHit("<none>", null));
+                    continue;
+                }
+
+                var className = new System.Text.StringBuilder(128);
+                _ = GetClassName(hit, className, className.Capacity);
+                _ = GetWindowThreadProcessId(hit, out uint processId);
+                hitTests.Add(new WindowsDesktopRecoveryWindowHit(className.ToString(),
+                    processId == 0 ? null : checked((int)processId)));
+            }
+        }
+
+        return new WindowsDesktopRecoverySnapshot(clipCursorReset, clipCursorError, clip, virtualDesktop,
+            clipCoversDesktop, captureReleaseSucceeded, captureRemains, true, taskbarResponded,
+            IsWindowEnabled(taskbar), IsWindowVisible(taskbar), taskbarBounds, hitTests);
+    }
+
+    private static WindowsDesktopRecoveryRect ToRecord(NativeRect rect) =>
+        new(rect.Left, rect.Top, rect.Right, rect.Bottom);
+
+    private static WindowsDesktopRecoveryWindowHit ReadWindowIdentity(IntPtr window)
+    {
+        if (window == IntPtr.Zero) return new WindowsDesktopRecoveryWindowHit("<none>", null);
+        var className = new System.Text.StringBuilder(128);
+        _ = GetClassName(window, className, className.Capacity);
+        _ = GetWindowThreadProcessId(window, out uint processId);
+        return new WindowsDesktopRecoveryWindowHit(className.ToString(),
+            processId == 0 ? null : checked((int)processId));
+    }
+}
+
 public sealed class UnavailableGameSettingsStore : IGameSettingsStore
 {
     public GameSettingsRead Read() => GameSettingsRead.Unsupported("This build cannot read the game's settings on this platform.");

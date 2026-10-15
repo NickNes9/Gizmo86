@@ -1,0 +1,64 @@
+# Verified launch cheats
+
+**Status (2026-10-15): live character-resource switching is user-confirmed. A new launch attempt froze while entering gameplay, and the helper log ended after it moved the launch character request into a `.processing` file. Launch no longer requests a live actor refresh during this transition. It now waits for the two observed post-initialization lifecycle values to remain `0x2C` across four 250 ms samples, then applies and verifies the saved cheat flags on the title screen before gameplay creates the player. This follows the previously successful Nicole-at-launch timing and needs a new run to confirm.**
+
+Open **Game Settings → Cheats** to choose one character, one speed mode, and any combination of the five other cheats. Gizmo saves the selections automatically in the portable `Settings\launch-cheats.json` file; if that folder is unavailable, it uses `%LOCALAPPDATA%\Gizmo86\Settings`. `Pitfall Harry` is the default character choice and does not enable a character cheat.
+
+When launched with at least one selection, Gizmo waits for the game process and startup window, checks that the running executable is the configured game file, and verifies its SHA-256 against one of the two byte-compared PC copies below. It then waits for both observed lifecycle fields to remain `0x2C` for four consecutive 250 ms reads. This is the verified post-initialization title-screen state: the startup reset has occurred and no player actor exists yet. Gizmo applies and verifies the selected flags there, allowing the game's ordinary player-creation path to select the saved character. Launch does not invoke the live actor-refresh routine during level loading.
+
+`1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F`
+
+The disposable copy used for current testing has SHA-256 `0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`. It is byte-for-byte identical to the supported executable across both PE sections; the only difference is one byte at file offset `0x13E` in the DOS stub, before the first section. Both exact hashes are allowlisted. This comparison was completed after the earlier read-only capture, so it supersedes that capture's temporary no-write restriction for this exact disposable executable.
+
+For this exact build, Gizmo sets the eleven identified one-byte cheat flags at module-relative addresses `0x50DA18` through `0x50DA24`, omitting the two unrecognized bytes at `0x50DA1A` and `0x50DA1B`. It reads the previous values first, writes only these named flags, and verifies them afterward. If a write or verification fails, it attempts to restore the previous values. If the executable fingerprint or module layout differs, Gizmo still launches the game but does not write memory.
+
+Runtime acceptance: the user previously confirmed Nicole at gameplay in one launch run. The latest disposable run failed to show Nicole, so the updated saved-launch path still needs the next in-game confirmation. Other launch selections also need in-game confirmation.
+
+## Options and addresses
+
+| Gizmo setting | Module RVA | Selection behavior |
+| --- | ---: | --- |
+| Nicole | `0x50DA18` | One character choice at a time |
+| Native Athlete (existing Native Outfit cheat) | `0x50DA19` | Loads the confirmed `NativeAthleteModel` / `NativePlayer` pair |
+| Global Slow Motion | `0x50DA1C` | One speed choice at a time |
+| Global Super Slow Motion | `0x50DA1D` | One speed choice at a time |
+| Global Fast Motion | `0x50DA1E` | One speed choice at a time |
+| Old School Harry | `0x50DA1F` | One character choice at a time |
+| Pitfall 1 emulator | `0x50DA20` | Independent checkbox |
+| Pitfall 2 emulator | `0x50DA21` | Independent checkbox |
+| Stink Bombs | `0x50DA22` | Independent checkbox |
+| Bottomless Canteen | `0x50DA23` | Independent checkbox |
+| Hyperpunch | `0x50DA24` | Independent checkbox |
+
+The addresses and meanings come from the user's successful cheat-entry run, matching full-memory snapshots, and the follow-up static inspection recorded in [RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md](RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md). Each known flag changed from `00` to `01` after its corresponding code was accepted. Character and speed setters were found to clear their competing flags.
+
+Memory Watch remains read-only. Launch and live application write only the eleven documented cheat flags; unknown bytes, game assets, scripts, and executable code are untouched.
+
+## Live cheat application
+
+When a cheat selection changes while Pitfall is running, Gizmo checks the exact executable path and one of the two SHA-256 fingerprints above, waits for the observed initialized-state values, then applies and reads back all eleven documented cheat flags. Rapid changes are coalesced so the newest selection is applied after an in-progress write finishes. Gizmo writes only bytes that differ from the requested selection and restores any bytes it changed if a write or verification fails. The unknown bytes 0x50DA1A and 0x50DA1B remain untouched. When the game is closed, selections are saved for the next Gizmo launch.
+
+When the selected character differs from the active player, Gizmo also verifies that the exact display helper from the selected game folder is loaded with engine_display=1, then sends a one-shot request to the existing game-thread bridge. The bridge validates the player actor and resource vtables and invokes the same internal resource refresh routine used by normal player creation. It verifies the resulting resource key; Gizmo does not replace actor or resource pointers itself. If there is no active player, the character choice is left for the next player creation. If the helper is missing or outdated, all selected cheat flags are still verified and the character refresh limitation is shown.
+
+The user confirmed that live switching among Pitfall Harry, Nicole, Native Outfit (now labeled Native Athlete), and Old School Harry worked. A brief visual glitch sometimes appears during a switch and clears shortly afterward; its cause is not yet known. In the latest test, Gizmo's Nicole resource change was accepted, but Nicole did not appear onscreen until the user pressed a movement key. The refresh request is consumed by the game's verified keyboard-poll hook, so the visible redraw may be tied to a subsequent gameplay update; that connection is a working explanation, not yet isolated by a controlled test. The Native Athlete label resolves to the same existing Native Outfit cheat flag and resource key, not an additional distinct cheat. Automatic live application also covers the other documented flags, but their gameplay effects after a live change still need in-game confirmation.
+
+Only these four built-in player resources are supported. Other archive characters are not established as compatible with the player resource managers, skeleton, or animation state; see RUNTIME-U07-CHEATS-CHARACTER-SWAP.md for the research boundary.
+
+Automatic live-apply status is visible on the Cheats page. Changes to the selected options are saved automatically and are also used for the next Gizmo launch.
+
+
+## Live health and canteen amounts
+
+The Cheats page now reads and edits health and canteen current/maximum values while the exact supported PC build is running. Each amount is limited to 0–10, with current no greater than maximum. Gizmo verifies the executable path and SHA-256, validates the player and amount ranges, writes only the four documented 32-bit fields, reads them back, and restores prior values if verification fails. Changes are coalesced briefly while the numeric controls are being edited.
+
+After a successful write, Gizmo asks the in-process helper to invoke the verified `EUIHudLifeMeter` vtable slot 67 (`0x5D03D0`) from the game's keyboard-poll thread. The helper validates the exact build, LifeMeter vtable, method slot, function prologue, and return byte before calling it. The result is shown in the Cheats page and recorded with other Gizmo actions. Runtime visual confirmation of this direct refresh is still pending; if no active meter is available, the memory values remain applied and the normal game update will refresh the display later.
+
+Evidence: the exact supported executable SHA-256 is `1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F`, module base `0x00400000`. The 32-bit health fields are current `+0x638` and maximum `+0x634` from `PITFALL.exe+0x517034`; canteen fields are current `+0x78` and maximum `+0x7C` from `PITFALL.exe+0x4EEC58`. In the user's supported-build test, Gizmo wrote health `9/10` and canteen `4/10`. The user observed `4/10` after re-equipping the canteen and confirmed one use decremented it. Re-equipping also caused health to display `10/10`, so game-side health changes can occur during that refresh; Gizmo reads back after the HUD request and reflects the resulting values. Earlier captures on a different disposable binary remain historical read-only evidence and are not used to authorize writes.
+
+## Saved character selection at launch — 2026-10-15
+
+The latest disposable run froze while loading from the main menu into gameplay. The helper log shows startup and menu rendering, then stops after the bridge renamed Nicole's request to `.processing`; no result was written. This implicates the live actor-refresh call during the loading transition, although the exact instruction that stalled was not captured. The launch path now avoids that call and returns to the previously successful sequence: wait for lifecycle `0x2C/0x2C` to stabilize on the title screen, then apply the flags before gameplay creates the actor. The freeze run did not reach gameplay, so it gives no useful FPS comparison.
+
+The supported installed executable hash is `1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F`; the disposable copy hash is `0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`. A full comparison found a single changed byte at DOS-stub offset `0x13E`; both PE sections, code and data are identical. The two exact hashes are therefore accepted by the flag and resource-amount writers. See the appended comparison in [RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md](RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md).
+
+The updated EXE and helper are built and staged, and the rebuilt helper is installed in the disposable game. Nicole-at-launch still needs the next gameplay run for runtime confirmation; the previously confirmed live switch remains separate evidence.
