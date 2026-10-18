@@ -15,6 +15,8 @@ typedef struct {
 
 static BridgeFpsEndSceneFn bridge_fps_real_end_scene;
 static BridgeFpsPresentFn bridge_fps_real_present;
+static IDirect3DDevice9 *bridge_fps_device;
+static IDirect3DDevice9Vtbl *bridge_fps_vtable;
 static IDirect3DStateBlock9 *bridge_fps_state_block;
 static volatile LONG bridge_fps_frame_count;
 static volatile LONG bridge_fps_value;
@@ -87,12 +89,26 @@ static const BYTE *BridgeFpsGlyph(char character) {
     return glyphs[3];
 }
 
+static BOOL BridgeFpsIsBackBuffer(IDirect3DDevice9 *device) {
+    IDirect3DSurface9 *target = NULL;
+    IDirect3DSurface9 *backbuffer = NULL;
+    HRESULT targetResult = IDirect3DDevice9_GetRenderTarget(device, 0, &target);
+    HRESULT backbufferResult = IDirect3DDevice9_GetBackBuffer(device, 0, 0,
+        D3DBACKBUFFER_TYPE_MONO, &backbuffer);
+    BOOL isBackBuffer = SUCCEEDED(targetResult) && SUCCEEDED(backbufferResult) &&
+        target && backbuffer && target == backbuffer;
+    if (target) IDirect3DSurface9_Release(target);
+    if (backbuffer) IDirect3DSurface9_Release(backbuffer);
+    return isBackBuffer;
+}
+
 static void BridgeFpsDraw(IDirect3DDevice9 *device) {
     char text[16];
     UINT length, scale, x, y, textWidth, textHeight, count = 0;
     LONG fps = InterlockedCompareExchange(&bridge_fps_value, 0, 0);
     IDirect3DStateBlock9 *state = bridge_fps_state_block;
-    if (!device || !state || !bridge_fps_width || !bridge_fps_height) return;
+    if (!device || device != bridge_fps_device || !state ||
+        !bridge_fps_width || !bridge_fps_height || !BridgeFpsIsBackBuffer(device)) return;
     if (FAILED(IDirect3DStateBlock9_Capture(state))) return;
 
     _snprintf_s(text, sizeof(text), _TRUNCATE, "FPS %03lu",
@@ -156,49 +172,65 @@ static void BridgeFpsDraw(IDirect3DDevice9 *device) {
 }
 
 static HRESULT STDMETHODCALLTYPE BridgeFpsEndScene(IDirect3DDevice9 *device) {
-    BridgeFpsDraw(device);
+    if (device == bridge_fps_device) BridgeFpsDraw(device);
     return bridge_fps_real_end_scene(device);
 }
 
 static HRESULT STDMETHODCALLTYPE BridgeFpsPresent(IDirect3DDevice9 *device,
     const RECT *source, const RECT *destination, HWND overrideWindow, const RGNDATA *dirtyRegion) {
-    BridgeFpsUpdate();
+    if (device == bridge_fps_device) BridgeFpsUpdate();
     return bridge_fps_real_present(device, source, destination, overrideWindow, dirtyRegion);
 }
 
 static void BridgeInstallFpsOverlay(IDirect3DDevice9 *device, UINT width, UINT height) {
     if (!g_cfg.fps_counter || !device) return;
-    IDirect3DDevice9Vtbl **vtableSlot = (IDirect3DDevice9Vtbl **)device;
-    IDirect3DDevice9Vtbl *original = *vtableSlot;
-    IDirect3DDevice9Vtbl *shadow = (IDirect3DDevice9Vtbl *)HeapAlloc(
-        GetProcessHeap(), 0, sizeof(IDirect3DDevice9Vtbl));
-    if (!shadow) { Log("FPS overlay: vtable allocation failed"); return; }
-    memcpy(shadow, original, sizeof(IDirect3DDevice9Vtbl));
-    bridge_fps_real_end_scene = original->EndScene;
-    bridge_fps_real_present = original->Present;
-    if (!bridge_fps_real_end_scene || !bridge_fps_real_present ||
+    IDirect3DDevice9Vtbl *vtable = device->lpVtbl;
+    const size_t vtableBytes = sizeof(struct IDirect3DDevice9Vtbl);
+    if (!vtable || !BridgeRange(vtable, vtableBytes, FALSE)) {
+        Log("FPS overlay: original D3D9 vtable is unreadable");
+        return;
+    }
+    if (bridge_fps_vtable == vtable &&
+        vtable->EndScene == BridgeFpsEndScene && vtable->Present == BridgeFpsPresent) {
+        bridge_fps_width = width;
+        bridge_fps_height = height;
+        return;
+    }
+    if (vtable->EndScene == BridgeFpsEndScene || vtable->Present == BridgeFpsPresent) {
+        Log("FPS overlay: refusing a partially hooked D3D9 vtable");
+        return;
+    }
+    BridgeFpsEndSceneFn originalEndScene = vtable->EndScene;
+    BridgeFpsPresentFn originalPresent = vtable->Present;
+    if (!originalEndScene || !originalPresent ||
         FAILED(IDirect3DDevice9_CreateStateBlock(device, D3DSBT_ALL, &bridge_fps_state_block))) {
-        HeapFree(GetProcessHeap(), 0, shadow);
         Log("FPS overlay: Direct3D state setup failed");
         return;
     }
-    bridge_fps_width = width;
-    bridge_fps_height = height;
-    shadow->EndScene = BridgeFpsEndScene;
-    shadow->Present = BridgeFpsPresent;
-    DWORD oldProtect = 0;
-    if (!VirtualProtect(vtableSlot, sizeof(*vtableSlot), PAGE_READWRITE, &oldProtect)) {
+
+    DWORD oldProtect = 0, ignored = 0;
+    if (!VirtualProtect(vtable, vtableBytes, PAGE_EXECUTE_READWRITE, &oldProtect)) {
         IDirect3DStateBlock9_Release(bridge_fps_state_block);
         bridge_fps_state_block = NULL;
-        HeapFree(GetProcessHeap(), 0, shadow);
-        Log("FPS overlay: device hook could not be installed (error=%lu)", (unsigned long)GetLastError());
+        Log("FPS overlay: original vtable could not be patched (error=%lu)",
+            (unsigned long)GetLastError());
         return;
     }
-    *vtableSlot = shadow;
-    DWORD ignored = 0;
-    VirtualProtect(vtableSlot, sizeof(*vtableSlot), oldProtect, &ignored);
-    Log("FPS overlay: enabled at %ux%u; present-counted, updated once per second",
-        (unsigned)width, (unsigned)height);
+    bridge_fps_real_end_scene = originalEndScene;
+    bridge_fps_real_present = originalPresent;
+    bridge_fps_device = device;
+    bridge_fps_vtable = vtable;
+    bridge_fps_width = width;
+    bridge_fps_height = height;
+    vtable->EndScene = BridgeFpsEndScene;
+    vtable->Present = BridgeFpsPresent;
+    BOOL protectionRestored = VirtualProtect(vtable, vtableBytes, oldProtect, &ignored);
+    FlushInstructionCache(GetCurrentProcess(), vtable, vtableBytes);
+    if (!protectionRestored)
+        Log("FPS overlay: warning: original vtable protection could not be restored (error=%lu)",
+            (unsigned long)GetLastError());
+    Log("FPS overlay: patched EndScene and Present in original D3D9 vtable at %p; vtable identity preserved; backbuffer-only drawing at %ux%u",
+        (void *)vtable, (unsigned)width, (unsigned)height);
 }
 
 #endif
