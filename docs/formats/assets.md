@@ -62,10 +62,10 @@ waveforms, and `datasets.arc` does not contain one thing:
 | `samples` | 2,084 | **The actual audio.** ~29-byte header then a compressed codec |
 | `audiostr` | 68 | Music and ambience streams, each tagged with a small integer 1–43 |
 | `datasets` | 266 | **Compound containers**: `uint32 count` at offset 8, then `name\0` + `size` + data, sections labelled `Scripts`, `Samples`, `Textures` |
-| `animatio` | 1,518 | Animation; payload leads with its own name, lowercase |
-| `shaders` | 2,404 | Shader definitions, name-led, 106 bytes typical |
-| `particle` | 650 | Particle definitions, name-led |
-| `characte` | 268 | Scene and prop placements, name-led |
+| `animatio` | 1,518 | Compressed animation clips; payload leads with its own name, lowercase; Text view decodes channel tracks |
+| `shaders` | 2,404 | Shader definitions, name-led; structured PC layout, 106 bytes typical; see [shader definitions](shaders.md) |
+| `particle` | 650 | Particle parameter records, name-led; numeric word meanings unresolved |
+| `characte` | 268 | Character skeletons and rest-pose data, name-led; one 127-byte matrix block per bone remains unresolved |
 | `levels` | 90 | **Level geometry** — the same chunk format as models, with 16-bit indices |
 | `quickdat` | 72 | All 72 carry a small-integer tag |
 | `scripts` | 3,584 | 3,453 carry a small-integer tag 1–24: binary bytecode, not text |

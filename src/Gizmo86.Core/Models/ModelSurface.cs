@@ -4,14 +4,59 @@ using Gizmo86.Core.Textures;
 
 namespace Gizmo86.Core.Models;
 
-public sealed record SurfacePart(uint MaterialId, Vector3[] Positions, Vector2[] Uvs, int[] Triangles);
+public sealed record SurfaceSkinBinding(int[] BonePalette, byte[]? VertexWeights);
+public sealed record SurfacePart(uint MaterialId, Vector3[] Positions, Vector2[] Uvs, int[] Triangles)
+{
+    /// <summary>Joint slots and optional four byte weights for this geometry block.</summary>
+    public SurfaceSkinBinding? Skinning { get; init; }
+}
 public sealed record SurfaceTexture(string Name, int Width, int Height, byte[] Rgba);
 public sealed record ModelSurface(string Name, SurfacePart[] Parts, IReadOnlyDictionary<uint, SurfaceTexture> Textures)
 {
+    /// <summary>The rig whose joint indices and weights are stored by this model.</summary>
+    public CharacterRig? SourceSkeleton { get; init; }
+    public CharacterRig? Skeleton { get; init; }
+    /// <summary>Current model-space skin transforms for an animated preview pose.</summary>
+    public IReadOnlyList<Matrix4x4>? PoseSkinningMatrices { get; init; }
     public IReadOnlySet<uint> CollisionMaterialIds { get; init; } = new HashSet<uint>();
     public IReadOnlySet<uint> HiddenMaterialIds { get; init; } = new HashSet<uint>();
     public int VertexCount => Parts.Sum(p => p.Positions.Length);
     public int TriangleCount => Parts.Sum(p => p.Triangles.Length / 3);
+
+    /// <summary>
+    /// Reuses the original mesh's skin palettes with an otherwise identical profile-retargeted
+    /// surface. The gameplay profile changes only palette joint references, so preview binding
+    /// must use the original model rig and bind data rather than the gameplay target's indices.
+    /// </summary>
+    public ModelSurface WithSkinBindingsFrom(ModelSurface original)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        if (Parts.Length != original.Parts.Length)
+            throw new InvalidDataException("The original and retargeted models have different part counts.");
+
+        var parts = new SurfacePart[Parts.Length];
+        for (int index = 0; index < parts.Length; index++)
+        {
+            SurfacePart currentPart = Parts[index];
+            SurfacePart originalPart = original.Parts[index];
+            if (currentPart.MaterialId != originalPart.MaterialId ||
+                !currentPart.Positions.SequenceEqual(originalPart.Positions) ||
+                !currentPart.Uvs.SequenceEqual(originalPart.Uvs) ||
+                !currentPart.Triangles.SequenceEqual(originalPart.Triangles))
+                throw new InvalidDataException($"The original and retargeted model geometry differs in part {index}.");
+
+            SurfaceSkinBinding? currentSkin = currentPart.Skinning;
+            SurfaceSkinBinding? originalSkin = originalPart.Skinning;
+            if ((currentSkin is null) != (originalSkin is null) ||
+                (currentSkin is not null && originalSkin is not null &&
+                 !currentSkin.VertexWeights.AsSpan().SequenceEqual(originalSkin.VertexWeights)))
+                throw new InvalidDataException($"The original and retargeted skin weights differ in part {index}.");
+
+            parts[index] = currentPart with { Skinning = originalSkin };
+        }
+
+        return this with { Parts = parts };
+    }
 }
 
 // ERModel's typed command stream, independently implemented from the format described in
@@ -46,12 +91,19 @@ public static class ModelSurfaceReader
                 uint material = reader.ReadUInt32(), flags = reader.ReadUInt32();
                 reader.ReadUInt32(); // reported geometry count, not a byte length
                 bool extra = false;
+                var bonePalette = new SortedDictionary<int, int>();
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
                     byte command = reader.ReadByte();
                     if (command == 6) break;
-                    if (command == 1) { reader.ReadUInt16(); reader.ReadByte(); continue; }
+                    if (command == 1)
+                    {
+                        ushort bone = reader.ReadUInt16();
+                        byte slot = reader.ReadByte();
+                        bonePalette[slot] = bone;
+                        continue;
+                    }
                     if (command is 2 or 4) { extra = true; continue; }
                     if (command is 3 or 5) { extra = false; continue; }
                     if (command != 0) throw new InvalidDataException($"Unknown model command {command} at {stream.Position - 1}.");
@@ -70,7 +122,13 @@ public static class ModelSurfaceReader
                     }
                     Vector2[] uv = (flags & 2) != 0 ? new Vector2[n] : [];
                     for (int i = 0; i < uv.Length; i++) uv[i] = new(reader.ReadSingle(), reader.ReadSingle());
-                    stream.Position += (long)n * (((flags & 4) != 0 ? 4 : 0) + ((flags & 8) != 0 ? 4 : 0) + (extra ? 4 : 0));
+                    stream.Position += (long)n * (((flags & 4) != 0 ? 4 : 0) + ((flags & 8) != 0 ? 4 : 0));
+                    byte[]? weights = null;
+                    if (extra)
+                    {
+                        weights = reader.ReadBytes(checked(n * 4));
+                        if (weights.Length != checked(n * 4)) throw new InvalidDataException("Truncated model skin weights.");
+                    }
                     int[] strip;
                     if ((flags & 32) != 0 && (flags & 0x10000000) == 0)
                     {
@@ -95,7 +153,27 @@ public static class ModelSurfaceReader
                         if (Vector3.Cross(positions[b] - positions[a], positions[c] - positions[a]).LengthSquared() < 1e-16f) continue;
                         triangles.Add(a); triangles.Add(b); triangles.Add(c);
                     }
-                    parts.Add(new(material, positions, uv, triangles.ToArray()));
+                    SurfaceSkinBinding? skinning = null;
+                    if (bonePalette.Count > 0)
+                    {
+                        int paletteLength = bonePalette.Keys.Max() + 1;
+                        var palette = new int[paletteLength];
+                        Array.Fill(palette, -1);
+                        foreach ((int slot, int bone) in bonePalette) palette[slot] = bone;
+                        if (weights is not null)
+                        {
+                            for (int vertex = 0; vertex < n; vertex++)
+                            {
+                                int weightOffset = vertex * 4;
+                                for (int slot = 0; slot < 4; slot++)
+                                    if (weights[weightOffset + slot] > 0 && (slot >= palette.Length || palette[slot] < 0))
+                                        throw new InvalidDataException($"Model vertex {vertex} has a weight for missing skin palette slot {slot}.");
+                            }
+                        }
+                        skinning = new SurfaceSkinBinding(palette, weights);
+                    }
+                    parts.Add(new SurfacePart(material, positions, uv, triangles.ToArray()) { Skinning = skinning });
+                    bonePalette.Clear();
                 }
             }
         }

@@ -8,6 +8,7 @@ using Gizmo86.Desktop.ViewModels;
 using Gizmo86.Core.Export;
 
 using Gizmo86.Core.Catalog;
+using Gizmo86.Core.Control;
 
 namespace Gizmo86.Desktop;
 
@@ -38,6 +39,7 @@ public partial class MainWindow : Window
     // Process inspection stays on its own workspace page, separate from the existing executable
     // header flag under Game Settings > Memory.
     private readonly MemoryWatchViewModel _memoryWatch;
+    private readonly GizmoControlPipeServer _controlPipe;
 
     // Named on the command line, or null. Loaded from Opened rather than from the constructor,
     // because the catalog reads archives off the disk and the constructor runs before there is a
@@ -62,6 +64,8 @@ public partial class MainWindow : Window
         _catalog.Browser = _model;
         GameSettingsRoot.DataContext = _gameSettings;
         GlobalLaunchButton.DataContext = _gameSettings;
+        _controlPipe = new GizmoControlPipeServer(DispatchControlRequestAsync);
+        _controlPipe.Start();
         GameInstallChooseButton.Click += async (_, _) => await ChooseGameInstallAsync();
         GameInstallDetectedButton.Click += (_, _) => _gameSettings.UseDetectedGameInstall();
         MemoryWatchRoot.DataContext = _memoryWatch;
@@ -76,8 +80,10 @@ public partial class MainWindow : Window
         MemoryWatchChooseTableButton.Click += async (_, _) => await ChooseMemoryTableAsync();
         Closed += (_, _) =>
         {
+            _catalog.Dispose();
             _memoryWatch.Dispose();
             _gameSettings.Dispose();
+            _ = _controlPipe.DisposeAsync();
         };
 
         // TreeViewItem.ExpandedEvent bubbles up to the TreeView; the container's
@@ -99,6 +105,7 @@ public partial class MainWindow : Window
         ExportSelectedButton.Click += async (_, _) => await ExportCatalogAsync("selected");
         ExportArchiveButton.Click += async (_, _) => await ExportCatalogAsync("archive");
         ExportAllButton.Click += async (_, _) => await ExportCatalogAsync("all");
+        ExtractCinematicsButton.Click += async (_, _) => await ExtractBinkCinematicsAsync();
         CancelExportButton.Click += (_, _) => _catalog.CancelExport();
 
         // Both middle panes select entries, and both have to: the details list and the thumbnail grid
@@ -322,6 +329,17 @@ public partial class MainWindow : Window
         await LoadCatalogPathAsync(folders[0].Path.LocalPath);
     }
 
+    private Task<GizmoControlResponse> DispatchControlRequestAsync(GizmoControlRequest request)
+    {
+        var completion = new TaskCompletionSource<GizmoControlResponse>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(() =>
+        {
+            try { completion.TrySetResult(_gameSettings.HandleControlRequest(request)); }
+            catch (Exception error) { completion.TrySetResult(new(false, error.Message)); }
+        });
+        return completion.Task;
+    }
     private async Task ChooseGameInstallAsync()
     {
         if (StorageProvider is not { } storage)
@@ -383,6 +401,21 @@ public partial class MainWindow : Window
             await _catalog.ExportAsync(output, options, scope);
         }
         catch (Exception error) { _catalog.Status = $"Export failed: {error.Message}"; }
+    }
+
+    private async Task ExtractBinkCinematicsAsync()
+    {
+        if (StorageProvider is not { } storage || _catalog.IsExporting) return;
+        try
+        {
+            var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            { AllowMultiple = false, Title = "Choose where to create the cinematic video export" });
+            if (folders.Count == 0) return;
+            string output = Path.Combine(folders[0].Path.LocalPath,
+                $"Pitfall-cinematics-lossless-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}");
+            await _catalog.ExportSmoVideosAsync(output);
+        }
+        catch (Exception error) { _catalog.Status = $"Video export failed: {error.Message}"; }
     }
 
     private async Task OnCatalogEntrySelectedAsync()

@@ -176,7 +176,7 @@ public sealed class AssetExporterTests : IDisposable
             .Select(p => p.Name)
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { "FbxFlipTextureV", "FbxOptions", "FbxScale", "FbxYupToZup", "JpegFlattenOntoBlack", "JpegQuality", "WriteDds", "WriteFbx", "WriteJpeg", "WriteManifest", "WritePng", "WriteRaw" }, options);
+        Assert.Equal(new[] { "FbxFlipTextureV", "FbxIncludeAnimations", "FbxOptions", "FbxScale", "FbxYupToZup", "JpegFlattenOntoBlack", "JpegQuality", "WriteDds", "WriteFbx", "WriteJpeg", "WriteManifest", "WritePng", "WriteRaw" }, options);
 
         var ids = typeof(ExportConversions)
             .GetFields(BindingFlags.Public | BindingFlags.Static)
@@ -198,14 +198,14 @@ public sealed class AssetExporterTests : IDisposable
     }
 
     [Fact]
-    public void ManifestIsWrittenUnlessDisabled()
+    public void ManifestIsOptIn()
     {
         AssetExporter.Export(_data, _out, new ExportOptions(false, false), cancellationToken: TestContext.Current.CancellationToken);
-        Assert.True(File.Exists(Path.Combine(_out, "manifest.json")));
+        Assert.False(File.Exists(Path.Combine(_out, "manifest.json")));
 
         string other = Path.Combine(_root, "out2");
-        AssetExporter.Export(_data, other, new ExportOptions(false, false, WriteManifest: false), cancellationToken: TestContext.Current.CancellationToken);
-        Assert.False(File.Exists(Path.Combine(other, "manifest.json")));
+        AssetExporter.Export(_data, other, new ExportOptions(false, false, WriteManifest: true), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(File.Exists(Path.Combine(other, "manifest.json")));
     }
 
     [Fact]
@@ -292,7 +292,7 @@ public sealed class AssetExporterTests : IDisposable
 
         Assert.Empty(artifacts);
         Assert.True(Directory.Exists(Path.Combine(_out, empty)));
-        Assert.True(File.Exists(Path.Combine(_out, "manifest.json")));
+        Assert.False(File.Exists(Path.Combine(_out, "manifest.json")));
     }
 
     [Fact]

@@ -44,7 +44,7 @@ public sealed class LiveExportTests
         try
         {
             var artifacts = AssetExporter.Export(dataDirectory, outDirectory,
-                new ExportOptions(WritePng: true, false), category: "Textures", cancellationToken: TestContext.Current.CancellationToken);
+                new ExportOptions(WritePng: true, false, WriteManifest: true), category: "Textures", cancellationToken: TestContext.Current.CancellationToken);
 
             int raw = artifacts.Count(a => a.Format == ExportConversions.FormatRaw);
             int png = artifacts.Count(a => a.Format == ExportConversions.FormatPng);

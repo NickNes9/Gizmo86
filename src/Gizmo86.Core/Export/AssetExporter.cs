@@ -95,6 +95,9 @@ public static class AssetExporter
 
         Directory.CreateDirectory(outputDirectory);
         var artifacts = new List<ExportArtifact>();
+        using var fbxContext = options.WriteFbx
+            ? new FbxExportArchiveContext(dataDirectory, options.FbxIncludeAnimations, note)
+            : null;
         bool matchedEntry = entryName is null;
 
         int total = selected.Sum(d => d.Category is null ? 1 : d.Entries.Count(e => entryName is null || e.EntryName == entryName));
@@ -137,7 +140,7 @@ public static class AssetExporter
                         continue;
                     cancellationToken.ThrowIfCancellationRequested();
                     matchedEntry = true;
-                    ExportEntry(reader, entry, categoryName, discovery.Archive, categoryDirectory, options, artifacts, writtenKeys, note, cancellationToken, dataDirectory);
+                    ExportEntry(reader, entry, categoryName, discovery.Archive, categoryDirectory, options, artifacts, writtenKeys, note, cancellationToken, dataDirectory, fbxContext);
                     progress?.Invoke(new ExportProgress(++completed, total, entry.Name));
                 }
             }
@@ -188,7 +191,8 @@ public static class AssetExporter
     }
     private static void ExportEntry(
         ArcArchiveReader reader, ArcEntry entry, string category, string archiveName, string categoryDirectory,
-        ExportOptions options, List<ExportArtifact> artifacts, HashSet<string> writtenKeys, Action<string>? note, CancellationToken cancellationToken, string dataDirectory)
+        ExportOptions options, List<ExportArtifact> artifacts, HashSet<string> writtenKeys, Action<string>? note, CancellationToken cancellationToken, string dataDirectory,
+        FbxExportArchiveContext? fbxContext)
     {
         string crc = entry.StoredCrc.ToString("X8");
 
@@ -251,7 +255,7 @@ public static class AssetExporter
                 byte[] modelBytes = ReadEntryBytes(reader, entry);
                 Models.ModelSurface surface = Models.ModelSurfaceReader.Load(modelBytes, dataDirectory);
                 ExportModelFbx(surface, categoryDirectory, entry.Name, crc, archiveName, category,
-                    artifacts, writtenKeys, note, options.FbxOptions);
+                    artifacts, writtenKeys, note, options.FbxOptions, fbxContext, options.FbxIncludeAnimations, cancellationToken);
             }
             catch (Exception error) when (error is InvalidDataException or TxflException)
             {
@@ -297,7 +301,8 @@ public static class AssetExporter
     private static void ExportModelFbx(
         Models.ModelSurface surface, string categoryDirectory, string entryName, string crc,
         string archiveName, string category, List<ExportArtifact> artifacts,
-        HashSet<string> writtenKeys, Action<string>? note, Models.FbxExportOptions fbxOptions)
+        HashSet<string> writtenKeys, Action<string>? note, Models.FbxExportOptions fbxOptions,
+        FbxExportArchiveContext? fbxContext, bool includeAnimations, CancellationToken cancellationToken)
     {
         foreach (uint unresolved in surface.Parts.Select(p => p.MaterialId).Distinct()
             .Where(id => !surface.Textures.ContainsKey(id)))
@@ -307,7 +312,11 @@ public static class AssetExporter
         string textures = Path.Combine(categoryDirectory, Path.GetFileNameWithoutExtension(target) + ".fbm");
         // surface.Name carries the archive entry name, so the imported object is named after
         // the game asset rather than after an internal part id.
-        Models.FbxWriter.Write(surface with { Name = entryName }, fbxPath, textures, fbxOptions);
+        Models.CharacterRig? rig = fbxContext?.ResolveSkinRig(entryName, surface.Parts, note);
+        IReadOnlyList<Models.FbxAnimationSource>? animations = includeAnimations && rig is not null
+            ? fbxContext?.ReadAnimations(entryName, rig, cancellationToken, note)
+            : null;
+        Models.FbxWriter.Write(surface with { Name = entryName }, fbxPath, textures, fbxOptions, rig, animations, note);
         artifacts.Add(new ExportArtifact(category, archiveName, entryName, ExportConversions.FormatFbx,
             Relative(category, target), new FileInfo(fbxPath).Length,
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fbxPath))).ToLowerInvariant(),
@@ -320,6 +329,176 @@ public static class AssetExporter
                 Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(media))).ToLowerInvariant(),
                 crc, ExportConversions.Raster, false));
         }
+    }
+
+    /// <summary>Reads the native character rig archive once and optionally decodes matching clips.</summary>
+    private sealed class FbxExportArchiveContext : IDisposable
+    {
+        private readonly string _dataDirectory;
+        private readonly bool _includeAnimations;
+        private readonly IReadOnlyList<Models.CharacterRig> _rigs;
+        private readonly FileStream? _animationStream;
+        private readonly ArcArchiveReader? _animationReader;
+        private readonly ArcArchive? _animationArchive;
+
+        public FbxExportArchiveContext(string dataDirectory, bool includeAnimations, Action<string>? note)
+        {
+            _dataDirectory = dataDirectory;
+            _includeAnimations = includeAnimations;
+            string rigPath = Path.Combine(dataDirectory, "characte.arc");
+            if (!File.Exists(rigPath))
+            {
+                _rigs = [];
+                return;
+            }
+
+            try
+            {
+                using var rigStream = File.OpenRead(rigPath);
+                var reader = new ArcArchiveReader(rigStream);
+                ArcArchive archive = reader.Read("characte.arc");
+                var rigs = new List<Models.CharacterRig>(archive.Entries.Count);
+                foreach (ArcEntry entry in archive.Entries)
+                {
+                    try
+                    {
+                        using Stream payload = reader.OpenEntry(entry);
+                        byte[] bytes = new byte[checked((int)entry.Size)];
+                        payload.ReadExactly(bytes);
+                        rigs.Add(Models.CharacterRigReader.Read(bytes));
+                    }
+                    catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException or OverflowException)
+                    {
+                        note?.Invoke($"NOTE FBX rig {entry.Name} could not be read: {error.Message}");
+                    }
+                }
+                _rigs = rigs;
+            }
+            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException)
+            {
+                note?.Invoke($"NOTE FBX character rig archive could not be read: {error.Message}");
+                _rigs = [];
+            }
+
+            if (!includeAnimations) return;
+            string animationPath = Path.Combine(dataDirectory, "animatio.arc");
+            if (!File.Exists(animationPath)) return;
+            try
+            {
+                _animationStream = File.OpenRead(animationPath);
+                _animationReader = new ArcArchiveReader(_animationStream);
+                _animationArchive = _animationReader.Read("animatio.arc");
+            }
+            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException)
+            {
+                note?.Invoke($"NOTE FBX animation archive could not be read: {error.Message}");
+                _animationStream?.Dispose();
+            }
+        }
+
+        public Models.CharacterRig? ResolveSkinRig(string modelName, Models.SurfacePart[] parts, Action<string>? note)
+        {
+            Models.CharacterRigAssociation? association = Models.CharacterRigAssociationResolver.Resolve(modelName, _rigs);
+            Models.CharacterRig? rig = association?.Rig;
+            if (rig is null)
+            {
+                if (parts.Any(part => part.Skinning is not null))
+                    note?.Invoke($"NOTE FBX mesh {modelName} has skin weights but no matching character rig.");
+                return null;
+            }
+
+            int[] missing = parts.SelectMany(part => part.Skinning?.BonePalette ?? [])
+                .Where(index => index >= rig.Bones.Count).Distinct().Order().ToArray();
+            if (missing.Length == 0) return rig;
+
+            string modelKey = NormalizeRigName(modelName);
+            if (!modelKey.StartsWith("nicole", StringComparison.Ordinal) &&
+                !modelKey.StartsWith("nichole", StringComparison.Ordinal))
+                return rig;
+            Models.CharacterRig[] playerRigs = _rigs
+                .Where(candidate => NormalizeRigName(candidate.Name) == "nicholeasharry").ToArray();
+            if (playerRigs.Length != 1) return rig;
+            Models.CharacterRig player = playerRigs[0];
+            foreach (int index in missing)
+            {
+                if (index >= player.Bones.Count) return rig;
+                string target = NormalizeRigName(player.Bones[index].Name);
+                if (target.Length == 0 || rig.Bones.Count(bone => NormalizeRigName(bone.Name) == target) != 1)
+                    return rig;
+            }
+            note?.Invoke($"NOTE FBX skin source inferred for {modelName}: palette joints {string.Join(", ", missing)} use {player.Name}.");
+            return player;
+        }
+
+        public IReadOnlyList<Models.FbxAnimationSource> ReadAnimations(string modelName, Models.CharacterRig targetRig,
+            CancellationToken cancellationToken, Action<string>? note)
+        {
+            if (!_includeAnimations || _animationReader is null || _animationArchive is null) return [];
+            Models.CharacterRig? animationRig = ResolveAnimationSetRig(modelName, targetRig);
+            if (animationRig is null)
+            {
+                note?.Invoke($"NOTE FBX {modelName}: no matching character animation set was found.");
+                return [];
+            }
+
+            var sources = new List<Models.FbxAnimationSource>();
+            foreach (ArcEntry entry in _animationArchive.Entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!ReferenceEquals(Models.AnimationRigAssociationResolver.Resolve(entry.Name, _rigs), animationRig))
+                    continue;
+                try
+                {
+                    using Stream payload = _animationReader.OpenEntry(entry);
+                    if (entry.Size < 0 || entry.Size > int.MaxValue)
+                    {
+                        note?.Invoke($"SKIP FBX animation {entry.Name}: clip size is outside the supported range.");
+                        continue;
+                    }
+                    byte[] bytes = new byte[(int)entry.Size];
+                    payload.ReadExactly(bytes);
+                    Models.AnimationClip clip = Models.AnimationClipReader.Read(bytes);
+                    Models.AnimationClipChannelData channels = Models.AnimationClipChannelDecoder.Decode(clip);
+                    sources.Add(new(clip, channels, animationRig));
+                }
+                catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException or OverflowException)
+                {
+                    note?.Invoke($"SKIP FBX animation {entry.Name}: {error.Message}");
+                }
+            }
+            return sources;
+        }
+
+        private Models.CharacterRig? ResolveAnimationSetRig(string modelName, Models.CharacterRig targetRig)
+        {
+            bool HasClips(Models.CharacterRig rig) => _animationArchive!.Entries.Any(entry =>
+                ReferenceEquals(Models.AnimationRigAssociationResolver.Resolve(entry.Name, _rigs), rig));
+            if (HasClips(targetRig)) return targetRig;
+
+            Models.CharacterRig? harry = _rigs.SingleOrDefault(rig => NormalizeRigName(rig.Name) == "harry");
+            if (harry is null || !HasClips(harry)) return null;
+            string modelKey = NormalizeRigName(modelName);
+            string rigKey = NormalizeRigName(targetRig.Name);
+            if (modelKey.StartsWith("nicole", StringComparison.Ordinal) || modelKey.StartsWith("nichole", StringComparison.Ordinal) ||
+                rigKey.StartsWith("nicole", StringComparison.Ordinal) || rigKey.StartsWith("nichole", StringComparison.Ordinal))
+                return harry;
+
+            HashSet<string> left = harry.Bones.Select(bone => NormalizeBoneName(bone.Name)).Where(name => name.Length > 0).ToHashSet(StringComparer.Ordinal);
+            HashSet<string> right = targetRig.Bones.Select(bone => NormalizeBoneName(bone.Name)).Where(name => name.Length > 0).ToHashSet(StringComparer.Ordinal);
+            left.IntersectWith(right);
+            return left.Count >= 30 ? harry : null;
+        }
+
+        private static string NormalizeRigName(string name) =>
+            new string(name.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant().Replace("model", "", StringComparison.Ordinal);
+
+        private static string NormalizeBoneName(string name)
+        {
+            string key = new string(name.Trim().TrimStart('?').Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+            return key.StartsWith("bip02", StringComparison.Ordinal) ? "bip01" + key[5..] : key;
+        }
+
+        public void Dispose() => _animationStream?.Dispose();
     }
 
     // The file's own bytes are the whole payload, so they are copied rather than decoded. Nothing

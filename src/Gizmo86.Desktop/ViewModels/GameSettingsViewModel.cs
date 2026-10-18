@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia.Threading;
+using Gizmo86.Core.Control;
 using Gizmo86.Core.GameSettings;
 using Gizmo86.Core.Memory;
 
@@ -94,7 +95,12 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private string _bindingsText = "—", _undecodedText = "", _resolutionText = "—";
     private string _selectedCharacterCheat = "Pitfall Harry", _selectedSpeedCheat = "None";
     private bool _bottomlessCanteenCheat, _hyperpunchCheat, _stinkBombsCheat, _pitfall1Cheat, _pitfall2Cheat, _isApplyingLiveCheats;
-    private bool _isApplyingLaunchCheats, _liveCheatApplyQueued;
+    private bool _isApplyingLaunchCheats, _liveCheatApplyQueued, _batchingControlCheats;
+    private bool _isCheckingSelectedCharacter;
+    private int _characterMismatchSamples, _characterMismatchProcessId;
+    private uint _characterMismatchActorAddress, _characterMismatchResourceAddress, _characterMismatchResourceKey;
+    private string? _characterMismatchTarget;
+    private DateTime _nextCharacterRestoreUtc;
     private int _healthCurrent = 10, _healthMaximum = 10, _canteenCurrent = 5, _canteenMaximum = 5;
     private bool _liveResourceAmountsLoaded, _isReadingLiveResourceAmounts, _isApplyingLiveResourceAmounts, _liveResourceApplyQueued;
     private CancellationTokenSource? _liveResourceApplyDelay;
@@ -120,6 +126,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         ToggleMemoryCommand = new Relay(ToggleLargeAddressAware, () => CanPatchMemory);
         LaunchGameCommand = new Relay(LaunchGame, () => CanRunLaunchAction);
         ReadLiveResourceAmountsCommand = new Relay(ReadLiveResourceAmounts, () => CanReadLiveResourceAmounts);
+        ApplyCharacterModelCommand = new Relay(() => _ = ApplyLiveCheatsAsync(), () => CanApplyCharacterModel);
         _liveGameMonitor.Tick += (_, _) => RefreshLiveCheatAvailability();
         Load();
         RefreshLiveCheatAvailability();
@@ -311,9 +318,11 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(LaunchButtonText));
             OnPropertyChanged(nameof(LaunchHint));
             ((Relay)LaunchGameCommand).Raise();
+            ((Relay)ApplyCharacterModelCommand).Raise();
         }
     }
     public bool CanRunLaunchAction => IsPitfallRunning || _hasMatchingRunningGame || CanLaunchGame;
+    public bool CanApplyCharacterModel => IsPitfallRunning || _hasMatchingRunningGame;
     public string LaunchButtonText => IsPitfallRunning || _hasMatchingRunningGame ? "Exit Pitfall" : "Launch Pitfall";
     public string LaunchHint => IsPitfallRunning || _hasMatchingRunningGame
         ? "Pitfall is running. Exit Pitfall immediately ends the process and releases mouse capture."
@@ -389,7 +398,51 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public ObservableCollection<KeyboardBindingRow> KeyboardBindingRows { get; } = [];
     public string UndecodedText { get => _undecodedText; private set => Set(ref _undecodedText, value); }
     public string ResolutionText { get => _resolutionText; private set => Set(ref _resolutionText, value); }
-    public IReadOnlyList<string> CharacterCheatOptions { get; } = ["Pitfall Harry", "Nicole", "Old School Harry", "Native Athlete"];
+    public IReadOnlyList<string> CharacterCheatOptions { get; } =
+    [
+        "Pitfall Harry", "Nicole", "Old School Harry", "Native Athlete", "Harry Snow Gear",
+        "Harry Super (invisible; resource issue)",
+        "Nicole Stage 1 (retarget test)", "Nicole Stage 2 (retarget test)", "Nicole Stage 3 (retarget test)",
+        "Nicole Stage 5 (retarget test)", "Nicole Stage 6 (retarget test)", "Nicole Snow Gear (retarget test)",
+        "Leech (retarget test)", "Mole (retarget test)", "Native Chief (retarget test)", "Pusca (retarget test)",
+        "Renegade Native (retarget test)", "Shaman (retarget test)", "Spinja (retarget test)",
+        "Henchman (retarget test)", "Explorer 1 (retarget test)", "Explorer 2 (retarget test)",
+        "Explorer 3 (retarget test)", "Bush Ninja (retarget test)", "Renegade Bush Ninja (retarget test)",
+        "StClaire (retarget test)", "Generic Native (retarget test)", "Bittenbinder (retarget test)",
+        "Graham (retarget test)", "Micah (Nicole player path; retarget test)", "Kevin McCallister - Dead Model (static; no rig)",
+        "SnowBowler (model import needed)"
+    ];
+    private static readonly IReadOnlyDictionary<string, string> CharacterChoiceLabelMigrations = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["Harry Snow Gear (experimental)"] = "Harry Snow Gear",
+        ["Harry Super (failed: invisible; retarget needed)"] = "Harry Super (invisible; resource issue)",
+        ["Nicole Stage 1 (failed: broken mesh; retarget needed)"] = "Nicole Stage 1 (retarget test)",
+        ["Nicole Stage 2 (failed: broken mesh; retarget needed)"] = "Nicole Stage 2 (retarget test)",
+        ["Nicole Stage 3 (failed: broken mesh; retarget needed)"] = "Nicole Stage 3 (retarget test)",
+        ["Nicole Stage 5 (failed: broken mesh; retarget needed)"] = "Nicole Stage 5 (retarget test)",
+        ["Nicole Stage 6 (failed: broken mesh; retarget needed)"] = "Nicole Stage 6 (retarget test)",
+        ["Nicole Snow Gear (failed: broken mesh; retarget needed)"] = "Nicole Snow Gear (retarget test)",
+        ["Leech (failed: broken mesh; retarget needed)"] = "Leech (retarget test)",
+        ["Mole (failed: broken mesh; retarget needed)"] = "Mole (retarget test)",
+        ["Native Chief (failed: broken mesh; retarget needed)"] = "Native Chief (retarget test)",
+        ["Pusca (failed: broken mesh; retarget needed)"] = "Pusca (retarget test)",
+        ["Renegade Native (failed: broken mesh; retarget needed)"] = "Renegade Native (retarget test)",
+        ["Shaman (failed: broken mesh; retarget needed)"] = "Shaman (retarget test)",
+        ["Spinja (failed: broken mesh; retarget needed)"] = "Spinja (retarget test)",
+        ["Henchman (failed: broken mesh; retarget needed)"] = "Henchman (retarget test)",
+        ["Explorer 1 (failed: broken mesh; retarget needed)"] = "Explorer 1 (retarget test)",
+        ["Explorer 2 (failed: broken mesh; retarget needed)"] = "Explorer 2 (retarget test)",
+        ["Explorer 3 (failed: broken mesh; retarget needed)"] = "Explorer 3 (retarget test)",
+        ["Bush Ninja (failed: broken mesh; retarget needed)"] = "Bush Ninja (retarget test)",
+        ["Renegade Bush Ninja (failed: broken mesh; retarget needed)"] = "Renegade Bush Ninja (retarget test)",
+        ["StClaire (untested)"] = "StClaire (retarget test)",
+        ["Generic Native (untested)"] = "Generic Native (retarget test)",
+        ["Bittenbinder (untested)"] = "Bittenbinder (retarget test)",
+        ["Graham (untested)"] = "Graham (retarget test)",
+        ["Micah (untested)"] = "Micah (Nicole player path; retarget test)",
+        ["Micah (retarget test)"] = "Micah (Nicole player path; retarget test)",
+        ["Kevin McCallister - Dead Model (untested)"] = "Kevin McCallister - Dead Model (static; no rig)"
+    };
     public IReadOnlyList<string> SpeedCheatOptions { get; } = ["None", "Global Slow Motion", "Global Super Slow Motion", "Global Fast Motion"];
     public string SelectedCharacterCheat
     {
@@ -428,6 +481,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public bool Pitfall2Cheat { get => _pitfall2Cheat; set => SetLaunchCheat(ref _pitfall2Cheat, value); }
     public int SelectedLaunchCheatCount => CreateLaunchCheatSelection().SelectedCount;
     public System.Windows.Input.ICommand ReadLiveResourceAmountsCommand { get; }
+    public System.Windows.Input.ICommand ApplyCharacterModelCommand { get; }
     public bool CanPatchMemory => LocateGameInstall()?.IsPlausible == true;
     private bool DraftIsValid => SelectedMode is not null && DistanceValue is >= 1 and <= 100 &&
         (!IsCustomResolution || (CustomWidth is >= 320 and <= 16384 && CustomHeight is >= 240 and <= 16384));
@@ -805,6 +859,255 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         DraftChanged();
     }
 
+    public GizmoControlResponse HandleControlRequest(GizmoControlRequest request)
+    {
+        switch (request.Command.Trim().ToLowerInvariant())
+        {
+            case "status":
+                return new(true, "Gizmo control is ready.", new
+                {
+                    gameExecutable = GameInstallExecutablePath,
+                    gameRunning = IsPitfallRunning || _hasMatchingRunningGame,
+                    canLaunch = CanLaunchGame,
+                    settingsPending = HasPendingChanges,
+                    character = SelectedCharacterCheat,
+                    speed = SelectedSpeedCheat,
+                    launchCheatCount = SelectedLaunchCheatCount,
+                    liveCheatStatus = LiveCheatStatus
+                });
+            case "apply":
+                return ApplyControlConfiguration(request.Configuration);
+            case "launch":
+                if (IsPitfallRunning || _hasMatchingRunningGame)
+                    return new(false, "Pitfall is already running.", new { gameExecutable = GameInstallExecutablePath });
+                LaunchGame();
+                return IsPitfallRunning
+                    ? new(true, Notice, new { gameExecutable = GameInstallExecutablePath })
+                    : new(false, Notice);
+            case "stop":
+                ExitPitfall();
+                return new(true, Notice, new { gameRunning = IsPitfallRunning || _hasMatchingRunningGame });
+            default:
+                return new(false, $"Unknown Gizmo control command '{request.Command}'.");
+        }
+    }
+
+    private GizmoControlResponse ApplyControlConfiguration(GizmoControlConfiguration? configuration)
+    {
+        if (configuration is null)
+            return new(false, "The apply command needs a JSON configuration.");
+
+        string? configurationError = ValidateControlConfiguration(configuration);
+        if (configurationError is not null) return new(false, configurationError);
+
+        if (!string.IsNullOrWhiteSpace(configuration.InstallRoot))
+        {
+            GameInstallLocation selected = GameInstallLocation.FromRoot(configuration.InstallRoot);
+            if (!selected.IsPlausible)
+                return new(false, $"Pitfall was not found in '{configuration.InstallRoot}' or its Game subfolder.");
+            if (!string.Equals(selected.Root, _selectedInstallRoot, StringComparison.OrdinalIgnoreCase) &&
+                !SelectGameInstallFolder(configuration.InstallRoot))
+                return new(false, GameInstallStatusText);
+        }
+
+        if (configuration.Settings is not null)
+        {
+            if (IsPitfallRunning || _hasMatchingRunningGame)
+                return new(false, "Close Pitfall before applying game settings.");
+
+            string? validation = StageControlSettings(configuration.Settings);
+            if (validation is not null) return new(false, validation);
+
+            if (CanApplySettings)
+            {
+                ApplySettings();
+                if (HasPendingChanges) return new(false, Notice);
+            }
+            else if (HasPendingChanges)
+            {
+                return new(false, "The requested settings cannot be applied in the current Gizmo state.", new { notice = Notice });
+            }
+        }
+
+        if (configuration.Cheats is not null)
+        {
+            string? validation = StageControlCheats(configuration.Cheats);
+            if (validation is not null) return new(false, validation);
+        }
+
+        if (configuration.LaunchAfterApply)
+        {
+            if (IsPitfallRunning || _hasMatchingRunningGame)
+                return new(true, "Settings and cheat selection were applied; Pitfall is already running.", new { liveCheatStatus = LiveCheatStatus });
+            LaunchGame();
+            if (!IsPitfallRunning) return new(false, Notice);
+        }
+
+        return new(true, "Gizmo configuration applied.", new
+        {
+            gameExecutable = GameInstallExecutablePath,
+            gameRunning = IsPitfallRunning || _hasMatchingRunningGame,
+            settingsPending = HasPendingChanges,
+            character = SelectedCharacterCheat,
+            speed = SelectedSpeedCheat,
+            liveCheatStatus = LiveCheatStatus
+        });
+    }
+
+    private string? ValidateControlConfiguration(GizmoControlConfiguration configuration)
+    {
+        if (!string.IsNullOrWhiteSpace(configuration.InstallRoot))
+        {
+            try
+            {
+                if (!GameInstallLocation.FromRoot(configuration.InstallRoot).IsPlausible)
+                    return $"Pitfall was not found in '{configuration.InstallRoot}' or its Game subfolder.";
+            }
+            catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException)
+            {
+                return $"The game folder could not be read: {error.Message}";
+            }
+        }
+
+        if (configuration.Settings is { } settings)
+        {
+            if (settings.Distance is int distance &&
+                distance is < GameSettingsVocabulary.DistanceMinimum or > GameSettingsVocabulary.DistanceMaximum)
+                return $"Distance must be between {GameSettingsVocabulary.DistanceMinimum} and {GameSettingsVocabulary.DistanceMaximum}.";
+
+            if (settings.Resolution is { } resolution &&
+                !resolution.Equals("native", StringComparison.OrdinalIgnoreCase))
+            {
+                string[] dimensions = resolution.Trim().Split(['x', 'X'], StringSplitOptions.TrimEntries);
+                if (dimensions.Length != 2 ||
+                    !int.TryParse(dimensions[0], out int width) ||
+                    !int.TryParse(dimensions[1], out int height) ||
+                    width is < 320 or > 16384 || height is < 240 or > 16384)
+                    return "Resolution must be 'native' or a width and height such as '1280x720'.";
+            }
+
+            if (settings.VideoScaling is { } videoScaling &&
+                (!Enum.TryParse(videoScaling, ignoreCase: true, out VideoScalingMode parsedVideoScaling) ||
+                 !Enum.IsDefined(parsedVideoScaling)))
+                return "Video scaling must be Fit, Crop, or Stretch.";
+
+            if (settings.Presentation is { } presentation &&
+                (!Enum.TryParse(presentation, ignoreCase: true, out PresentationMode parsedPresentation) ||
+                 !Enum.IsDefined(parsedPresentation)))
+                return "Presentation must be Windowed or BorderlessFullscreen.";
+
+            if (settings.FovScale is float fovScale &&
+                (!float.IsFinite(fovScale) || fovScale < DisplayShim.MinimumFovScale || fovScale > DisplayShim.MaximumFovScale))
+                return $"FOV scale must be between {DisplayShim.MinimumFovScale} and {DisplayShim.MaximumFovScale}.";
+        }
+
+        if (configuration.Cheats is { } cheats)
+        {
+            if (cheats.Character is { } character && !CharacterCheatOptions.Contains(character, StringComparer.Ordinal))
+                return $"Unknown character '{character}'. Use an exact character choice from Gizmo.";
+            if (cheats.Speed is { } speed && !SpeedCheatOptions.Contains(speed, StringComparer.Ordinal))
+                return $"Unknown speed option '{speed}'. Use None, Global Slow Motion, Global Super Slow Motion, or Global Fast Motion.";
+        }
+        return null;
+    }
+    private string? StageControlSettings(GizmoControlGameSettings settings)
+    {
+        if (settings.Distance is int distance)
+        {
+            if (distance is < GameSettingsVocabulary.DistanceMinimum or > GameSettingsVocabulary.DistanceMaximum)
+                return $"Distance must be between {GameSettingsVocabulary.DistanceMinimum} and {GameSettingsVocabulary.DistanceMaximum}.";
+            DistanceValue = distance;
+        }
+
+        if (settings.Resolution is { } resolution)
+        {
+            DisplayModeOption? mode;
+            if (resolution.Equals("native", StringComparison.OrdinalIgnoreCase))
+            {
+                mode = Modes.FirstOrDefault(option => option.Mode.IsNative);
+            }
+            else
+            {
+                string[] dimensions = resolution.Trim().Split(['x', 'X'], StringSplitOptions.TrimEntries);
+                if (dimensions.Length != 2 ||
+                    !int.TryParse(dimensions[0], out int width) ||
+                    !int.TryParse(dimensions[1], out int height) ||
+                    width is < 320 or > 16384 || height is < 240 or > 16384)
+                    return "Resolution must be 'native' or a width and height such as '1280x720'.";
+                mode = Modes.FirstOrDefault(option => option.Text == "Custom");
+                CustomWidth = width;
+                CustomHeight = height;
+            }
+            if (mode is null) return $"Gizmo does not offer the requested resolution '{resolution}'.";
+            SelectedMode = mode;
+        }
+
+        if (settings.VideoScaling is { } videoScaling)
+        {
+            if (!Enum.TryParse(videoScaling, ignoreCase: true, out VideoScalingMode parsedVideoScaling) ||
+                !Enum.IsDefined(parsedVideoScaling))
+                return "Video scaling must be Fit, Crop, or Stretch.";
+            SelectedVideoScalingMode = parsedVideoScaling;
+        }
+
+        if (settings.Presentation is { } presentation)
+        {
+            if (!Enum.TryParse(presentation, ignoreCase: true, out PresentationMode parsedPresentation) ||
+                !Enum.IsDefined(parsedPresentation))
+                return "Presentation must be Windowed or BorderlessFullscreen.";
+            SelectedPresentation = parsedPresentation;
+        }
+
+        if (settings.FovScale is float fovScale)
+        {
+            if (!float.IsFinite(fovScale) || fovScale < DisplayShim.MinimumFovScale || fovScale > DisplayShim.MaximumFovScale)
+                return $"FOV scale must be between {DisplayShim.MinimumFovScale} and {DisplayShim.MaximumFovScale}.";
+            FovScale = fovScale;
+        }
+
+        if (settings.SkipIntro is bool skipIntro) SkipIntro = skipIntro;
+        if (settings.ModernHudCorners is bool modernHudCorners) ModernHudCorners = modernHudCorners;
+        if (settings.ShowFpsCounter is bool showFpsCounter) ShowFpsCounter = showFpsCounter;
+
+        if (settings.Graphics is { } graphics)
+        {
+            if (graphics.FullScreenAntiAliasing is bool aa) SetFlag("full screen anti-aliasing", aa);
+            if (graphics.DetailedShadows is bool shadows) SetFlag("Detailed Shadows", shadows);
+            if (graphics.HiResWater is bool water) SetFlag("Enable hi-res water", water);
+            if (graphics.EnableFog is bool fog) SetFlag("Enable fog", fog);
+            if (graphics.Particles is bool particles) SetFlag("Particles", particles);
+            if (graphics.HighQualityModels is bool models) SetFlag("High quality models", models);
+            if (graphics.EnableDistanceClipping is bool clipping) SetFlag("Enable distance clipping", clipping);
+        }
+        return null;
+    }
+
+    private string? StageControlCheats(GizmoControlCheats cheats)
+    {
+        if (cheats.Character is { } character && !CharacterCheatOptions.Contains(character, StringComparer.Ordinal))
+            return $"Unknown character '{character}'. Use an exact character choice from Gizmo.";
+        if (cheats.Speed is { } speed && !SpeedCheatOptions.Contains(speed, StringComparer.Ordinal))
+            return $"Unknown speed option '{speed}'. Use None, Global Slow Motion, Global Super Slow Motion, or Global Fast Motion.";
+
+        _batchingControlCheats = true;
+        try
+        {
+            if (cheats.Character is not null) SelectedCharacterCheat = cheats.Character;
+            if (cheats.Speed is not null) SelectedSpeedCheat = cheats.Speed;
+            if (cheats.BottomlessCanteen is bool canteen) BottomlessCanteenCheat = canteen;
+            if (cheats.Hyperpunch is bool hyperpunch) HyperpunchCheat = hyperpunch;
+            if (cheats.StinkBombs is bool stinkBombs) StinkBombsCheat = stinkBombs;
+            if (cheats.Pitfall1 is bool pitfall1) Pitfall1Cheat = pitfall1;
+            if (cheats.Pitfall2 is bool pitfall2) Pitfall2Cheat = pitfall2;
+        }
+        finally
+        {
+            _batchingControlCheats = false;
+        }
+
+        LaunchCheatSelectionChanged();
+        return null;
+    }
     private void LaunchGame()
     {
         if (IsPitfallRunning || _hasMatchingRunningGame)
@@ -1365,6 +1668,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
 
     private void LaunchCheatSelectionChanged()
     {
+        if (_batchingControlCheats) return;
+        ResetCharacterMismatch();
         OnPropertyChanged(nameof(SelectedLaunchCheatCount));
         OnPropertyChanged(nameof(LaunchHint));
         if (!IsPitfallRunning && !_hasMatchingRunningGame) return;
@@ -1419,7 +1724,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             if (!File.Exists(_cheatPreferencesPath)) return;
             SavedCheatPreferences saved = JsonSerializer.Deserialize<SavedCheatPreferences>(File.ReadAllText(_cheatPreferencesPath)) ?? new();
             bool migratedNativeLabel = saved.Character == "Native Outfit";
-            string savedCharacter = migratedNativeLabel ? "Native Athlete" : saved.Character;
+            bool migratedCharacterLabel = CharacterChoiceLabelMigrations.TryGetValue(saved.Character, out string? migratedLabel);
+            string savedCharacter = migratedNativeLabel ? "Native Athlete" : migratedCharacterLabel ? migratedLabel! : saved.Character;
             _selectedCharacterCheat = savedCharacter == "None" ? "Pitfall Harry" : CharacterCheatOptions.Contains(savedCharacter) ? savedCharacter : "Pitfall Harry";
             _selectedSpeedCheat = SpeedCheatOptions.Contains(saved.Speed) ? saved.Speed : "None";
             _bottomlessCanteenCheat = saved.BottomlessCanteen;
@@ -1427,9 +1733,11 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             _stinkBombsCheat = saved.StinkBombs;
             _pitfall1Cheat = saved.Pitfall1;
             _pitfall2Cheat = saved.Pitfall2;
-            if (migratedNativeLabel) SaveCheatPreferences();
+            if (migratedNativeLabel || migratedCharacterLabel) SaveCheatPreferences();
             CheatPreferencesStatus = migratedNativeLabel
                 ? "Saved Native Outfit selection migrated to Native Athlete."
+                : migratedCharacterLabel
+                    ? "Saved character selection updated to the rig-retarget test option."
                 : "Saved cheat selections loaded.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or System.Security.SecurityException)
@@ -1516,13 +1824,20 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         string? executablePath = location?.IsPlausible == true
             ? Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName)
             : null;
-        bool found = executablePath is not null && FindRunningGameProcessId(executablePath) is not null;
+        int? processId = executablePath is null ? null : FindRunningGameProcessId(executablePath);
+        bool found = processId is not null;
+        if (processId is int runningProcessId && executablePath is not null)
+            _ = MonitorSelectedCharacterAsync(runningProcessId, executablePath);
+        else
+            ResetCharacterMismatch();
         if (!Set(ref _hasMatchingRunningGame, found)) return;
         OnPropertyChanged(nameof(CanChangeGameInstall));
         OnPropertyChanged(nameof(CanRunLaunchAction));
         OnPropertyChanged(nameof(LaunchButtonText));
         OnPropertyChanged(nameof(LaunchHint));
         ((Relay)LaunchGameCommand).Raise();
+        OnPropertyChanged(nameof(CanApplyCharacterModel));
+        ((Relay)ApplyCharacterModelCommand).Raise();
         OnPropertyChanged(nameof(CanReadLiveResourceAmounts));
         OnPropertyChanged(nameof(CanEditLiveResourceAmounts));
         ((Relay)ReadLiveResourceAmountsCommand).Raise();
@@ -1541,6 +1856,92 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             LiveCheatStatus = found
                 ? "Pitfall is running. Cheat selection changes apply automatically."
                 : "No matching Pitfall process is running. Saved cheat selections will be applied at the next Gizmo launch.";
+    }
+
+    private async Task MonitorSelectedCharacterAsync(int processId, string executablePath)
+    {
+        string target = _selectedCharacterCheat;
+        if (target is "Pitfall Harry" or "None" || _isCheckingSelectedCharacter ||
+            _isApplyingLaunchCheats || IsApplyingLiveCheats)
+        {
+            if (target is "Pitfall Harry" or "None") ResetCharacterMismatch();
+            return;
+        }
+
+        _isCheckingSelectedCharacter = true;
+        try
+        {
+            PcActiveCharacterSnapshot? active = await PcLaunchCheatService.ReadActiveCharacterAsync(
+                processId, executablePath);
+            if (_selectedCharacterCheat != target || _isApplyingLaunchCheats || IsApplyingLiveCheats ||
+                FindRunningGameProcessId(executablePath) != processId)
+            {
+                ResetCharacterMismatch();
+                return;
+            }
+
+            if (active is null || active.Name == target)
+            {
+                ResetCharacterMismatch();
+                return;
+            }
+
+            bool sameMismatch = _characterMismatchProcessId == processId &&
+                _characterMismatchTarget == target &&
+                _characterMismatchActorAddress == active.ActorAddress &&
+                _characterMismatchResourceAddress == active.ResourceAddress &&
+                _characterMismatchResourceKey == active.ResourceKey;
+            if (sameMismatch)
+            {
+                _characterMismatchSamples++;
+            }
+            else
+            {
+                _characterMismatchProcessId = processId;
+                _characterMismatchTarget = target;
+                _characterMismatchActorAddress = active.ActorAddress;
+                _characterMismatchResourceAddress = active.ResourceAddress;
+                _characterMismatchResourceKey = active.ResourceKey;
+                _characterMismatchSamples = 1;
+            }
+
+            if (_characterMismatchSamples < 2 || DateTime.UtcNow < _nextCharacterRestoreUtc)
+                return;
+
+            _characterMismatchSamples = 0;
+            _nextCharacterRestoreUtc = DateTime.UtcNow.AddSeconds(10);
+            string correlationId = Guid.NewGuid().ToString("N");
+            object details = new
+            {
+                requestedCharacter = target,
+                observedCharacter = active.Name,
+                active.ResourceKey,
+                active.ActorAddress,
+                active.ResourceAddress
+            };
+            RecordGizmoAction("character_area_transition_restore", "started", "pending", correlationId,
+                executablePath, processId, details);
+            LiveCheatStatus = $"Pitfall reset the player to {active.Name}; restoring {target}…";
+            await ApplyLiveCheatsAsync();
+            RecordGizmoAction("character_area_transition_restore", "completed",
+                ClassifyLiveCheatResult(LiveCheatStatus), correlationId, executablePath, processId,
+                new { requestedCharacter = target, observedCharacter = active.Name, result = LiveCheatStatus });
+        }
+        finally
+        {
+            _isCheckingSelectedCharacter = false;
+        }
+    }
+
+    private void ResetCharacterMismatch()
+    {
+        _characterMismatchSamples = 0;
+        _characterMismatchProcessId = 0;
+        _characterMismatchTarget = null;
+        _characterMismatchActorAddress = 0;
+        _characterMismatchResourceAddress = 0;
+        _characterMismatchResourceKey = 0;
+        _nextCharacterRestoreUtc = DateTime.MinValue;
     }
 
     public void Dispose()

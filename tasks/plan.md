@@ -126,9 +126,9 @@ Acceptance: hierarchy/unknowns are explicit; association has evidence beyond sim
 
 ### 08B — Rig overlay and bone list
 
-Draw a proven skeleton over the static mesh, with optional bone names/selection and a hierarchy list. No skinning is required to inspect a skeleton.
+Draw the character archive's reference-pose joints and parent links over the static mesh in orange. Let the user choose any available character rig, defaulting to a unique normalized name match and keeping ambiguous or missing associations manual. Show joint names and parents in a scrollable list. No skinning is required to inspect a skeleton.
 
-Acceptance: overlay matches proven coordinates; toggling leaves camera/mode intact; unresolved associations remain labelled. Dependency: 08A; small/medium scope.
+Acceptance: overlay uses the first three floats of each 156-byte joint record, whose coordinate bounds closely match the full-quality Harry mesh; toggling or changing only the rig leaves camera/mode intact; unresolved associations remain labelled. Treat the other 144 bytes as opaque. Dependency: 08A; small/medium scope.
 
 ### 09 — Weights and bind pose
 

@@ -1,0 +1,28 @@
+{
+  "installRoot": "D:\\Games\\Pitfall - TLE - disposable",
+  "settings": {
+    "resolution": "1280x720",
+    "videoScaling": "Stretch",
+    "presentation": "Windowed",
+    "fovScale": 1.0,
+    "skipIntro": true,
+    "modernHudCorners": true,
+    "showFpsCounter": false,
+    "distance": 50,
+    "graphics": {
+      "enableFog": true,
+      "enableDistanceClipping": true,
+      "highQualityModels": true
+    }
+  },
+  "cheats": {
+    "character": "StClaire (retarget test)",
+    "speed": "None",
+    "bottomlessCanteen": false,
+    "hyperpunch": false,
+    "stinkBombs": false,
+    "pitfall1": false,
+    "pitfall2": false
+  },
+  "launchAfterApply": true
+}

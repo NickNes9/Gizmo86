@@ -16,8 +16,13 @@ static void BridgeRefreshCamera(void);
 static void BridgeRefreshVideoCrop(void);
 static void BridgeProcessLiveHudRefreshRequest(void);
 static BOOL BridgeRange(const void *pointer, SIZE_T length, BOOL writable);
+static BOOL BridgeAnimationRetargetReadProfile(const WCHAR *directory, DWORD processId,
+                                               const WCHAR *id, uint32_t requestedKey);
+static BOOL BridgeAnimationRetargetTrackPlayer(void);
+static BOOL BridgeAnimationRetargetIsActive(void);
 
 #include "live_character.h"
+#include "animation_retarget.h"
 
 static void BridgeReleaseWindowPriority(void) {
     /* A windowed research game must participate in normal desktop stacking. */
@@ -184,6 +189,7 @@ static void BridgeClearKeyboard(void) {
 
 static void __cdecl BridgeKeyboardPoll(void) {
     BridgeProcessLiveCharacterRequest();
+    BridgeAnimationRetargetTrackPlayer();
     BridgeProcessLiveHudRefreshRequest();
     BridgeRefreshCamera();
     BridgeRefreshVideoCrop();

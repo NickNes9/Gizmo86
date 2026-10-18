@@ -33,6 +33,6 @@ public sealed class AssetInspectionTests
     {
         using var stream = new MemoryStream(new byte[] { 0, 1, 2, 255 });
         var result = AssetInspection.Read(stream, TestContext.Current.CancellationToken);
-        Assert.Contains("Binary data — script instructions are not decoded.", result.Text);
+        Assert.Contains("Binary data — no format-specific text view is registered.", result.Text);
     }
 }

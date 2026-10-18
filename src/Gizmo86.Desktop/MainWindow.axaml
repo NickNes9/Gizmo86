@@ -77,11 +77,12 @@
             <Button x:Name="ExportSelectedButton" Content="Export selected…" IsEnabled="{Binding CanExportSelected}" Margin="0,0,6,4" />
             <Button x:Name="ExportArchiveButton" Content="Export archive…" IsEnabled="{Binding CanExportArchive}" Margin="0,0,6,4" />
             <Button x:Name="ExportAllButton" Content="Export catalog…" IsEnabled="{Binding CanExportAll}" Margin="0,0,8,4" />
+            <Button x:Name="ExtractCinematicsButton" Content="Extract Bink cinematics…" ToolTip.Tip="Decode Pitfall's .smo movies to lossless MKV files for editing and upscaling." IsEnabled="{Binding CanExportCinematics}" Margin="0,0,8,4" />
             <Button x:Name="CancelExportButton" Content="Cancel export" IsEnabled="{Binding IsExporting}" Margin="0,0,0,4" />
           </WrapPanel>
         </StackPanel>
 
-        <Grid Grid.Row="1" ColumnDefinitions="*,6,1.6*,6,1.4*">
+        <Grid Grid.Row="1" ColumnDefinitions="*,6,1.6*,6,1.6*">
           <TreeView Grid.Column="0" x:Name="ArchiveTree" ItemsSource="{Binding Browser.TreeRoots}">
             <TreeView.Styles>
               <Style Selector="TreeViewItem">
@@ -236,16 +237,98 @@
                      released. And a caption drawn by the picture could be covered by the picture.
                      A TextBlock with no text measures to no height, so a pane with neither of them
                      shows neither without a converter. -->
-                <Grid RowDefinitions="Auto,*,Auto,Auto,Auto">
+                <Grid RowDefinitions="Auto,*,Auto,Auto,Auto,Auto">
                   <StackPanel Grid.Row="0" Spacing="6">
                     <TextBlock Text="{Binding Preview.Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <WrapPanel IsVisible="{Binding Preview.HasSurface}">
                       <TextBlock Text="View" VerticalAlignment="Center" Margin="0,0,6,0" />
                       <ComboBox ItemsSource="{Binding Preview.RenderModeItems}" SelectedItem="{Binding Preview.RenderMode, Mode=TwoWay}" MinWidth="125" Margin="0,0,8,4" />
+                      <CheckBox IsVisible="{Binding Preview.HasTexturedLightingOption}"
+                                IsChecked="{Binding Preview.TexturedLightingEnabled, Mode=TwoWay}"
+                                Content="Lighting" Margin="0,0,8,4" />
                       <Button Content="Fit / Reset" Click="FitModel_Click" Margin="0,0,8,4" />
                       <CheckBox IsChecked="{Binding Preview.ShowHelpers, Mode=TwoWay}" Content="Show helpers" Margin="0,0,8,4" />
                       <CheckBox IsChecked="{Binding Preview.HelpersOnly, Mode=TwoWay}" Content="Helpers only" Margin="0,0,8,4" />
+                      <ToggleButton IsVisible="{Binding Preview.ShowRigOverrideToggle}"
+                                    IsChecked="{Binding Preview.IsSkeletonPickerExpanded, Mode=TwoWay}"
+                                    Content="{Binding Preview.SkeletonPickerToggleLabel}" Margin="0,0,8,4" />
+                      <ComboBox IsVisible="{Binding Preview.ShowSkeletonPicker}"
+                                ItemsSource="{Binding Preview.SkeletonChoices}"
+                                SelectedItem="{Binding Preview.SelectedSkeleton, Mode=TwoWay}"
+                                DisplayMemberBinding="{Binding Name}" MinWidth="190" Margin="0,0,8,4" />
+                      <CheckBox IsVisible="{Binding Preview.HasSelectedSkeleton}"
+                                IsChecked="{Binding Preview.ShowSkeleton, Mode=TwoWay}"
+                                Content="Skeleton overlay" Margin="0,0,8,4" />
                     </WrapPanel>
+                    <TextBlock Text="{Binding Preview.SkeletonStatus}" Foreground="DarkOrange"
+                               IsVisible="{Binding Preview.HasSkeletonStatus}" TextWrapping="Wrap" FontSize="11" />
+                    <StackPanel IsVisible="{Binding Preview.HasAnimationSourceChoices}" Spacing="3" Margin="0,4,0,2">
+                      <WrapPanel>
+                        <TextBlock Text="Animation set" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <ComboBox ItemsSource="{Binding Preview.AnimationSourceChoices}"
+                                  SelectedItem="{Binding Preview.SelectedAnimationSource, Mode=TwoWay}"
+                                  DisplayMemberBinding="{Binding Name}" MinWidth="190" />
+                      </WrapPanel>
+                      <WrapPanel IsVisible="{Binding Preview.HasAnimationChoices}">
+                        <TextBlock Text="Base animation" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <ComboBox ItemsSource="{Binding Preview.AnimationChoices}"
+                                  SelectedItem="{Binding Preview.SelectedAnimation, Mode=TwoWay}"
+                                  DisplayMemberBinding="{Binding DisplayName}" MinWidth="230" />
+                      </WrapPanel>
+                      <WrapPanel IsVisible="{Binding Preview.HasAnimationChoices}" Margin="0,2,0,0">
+                        <Button Content="{Binding Preview.AnimationPlayPauseLabel}"
+                                Command="{Binding Preview.AnimationPlayPauseCommand}"
+                                IsEnabled="{Binding Preview.CanPlayAnimation}" Margin="0,0,6,0" />
+                        <Button Content="Stop" Command="{Binding Preview.AnimationStopCommand}"
+                                IsEnabled="{Binding Preview.CanStopAnimation}" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding Preview.AnimationTimeLabel}" Foreground="Gray"
+                                   VerticalAlignment="Center" />
+                      </WrapPanel>
+                      <WrapPanel IsVisible="{Binding Preview.HasAnimationChoices}" Margin="0,3,0,0">
+                        <TextBlock Text="Layers" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <Button Content="Add layer" Command="{Binding Preview.AnimationLayerAddCommand}"
+                                IsEnabled="{Binding Preview.CanAddAnimationLayer}" />
+                      </WrapPanel>
+                      <ItemsControl ItemsSource="{Binding Preview.AnimationLayers}"
+                                    IsVisible="{Binding Preview.HasAnimationLayers}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Border Background="#202020" BorderBrush="#505050" BorderThickness="1"
+                                    Padding="4" Margin="0,2">
+                              <StackPanel Spacing="2">
+                                <WrapPanel>
+                                  <TextBlock Text="{Binding Label}" VerticalAlignment="Center"
+                                             Margin="0,0,6,0" />
+                                  <ComboBox ItemsSource="{Binding Choices}"
+                                            SelectedItem="{Binding SelectedClip, Mode=TwoWay}"
+                                            DisplayMemberBinding="{Binding DisplayName}" MinWidth="180" />
+                                  <ComboBox ItemsSource="{Binding BlendModes}"
+                                            SelectedItem="{Binding BlendMode, Mode=TwoWay}" MinWidth="90"
+                                            Margin="4,0,0,0" />
+                                  <Button Content="Remove" Command="{Binding RemoveCommand}"
+                                          Margin="4,0,0,0" />
+                                </WrapPanel>
+                                <WrapPanel>
+                                  <CheckBox Content="Only animated bones"
+                                            IsChecked="{Binding OnlyAnimatedBones, Mode=TwoWay}"
+                                            ToolTip.Tip="When off, Override also blends bones without clip channels toward neutral. Additive always leaves bones without channels unchanged."
+                                            VerticalAlignment="Center" Margin="0,0,10,0" />
+                                  <TextBlock Text="Weight" VerticalAlignment="Center" Margin="0,0,4,0" />
+                                  <Slider Minimum="0" Maximum="1" TickFrequency="0.1"
+                                          Value="{Binding Weight, Mode=TwoWay}" Width="130" />
+                                  <TextBlock Text="{Binding WeightLabel}" VerticalAlignment="Center"
+                                             Margin="4,0,8,0" />
+                                  <TextBlock Text="{Binding Status}" Foreground="Gray"
+                                             VerticalAlignment="Center" />
+                                </WrapPanel>
+                              </StackPanel>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Text="{Binding Preview.AnimationStatus}" Foreground="Gray"
+                                 IsVisible="{Binding Preview.HasAnimationStatus}" TextWrapping="Wrap" FontSize="11" />
+                    </StackPanel>
                     <ComboBox IsVisible="{Binding HasAudioClips}" ItemsSource="{Binding AudioClips}" SelectedItem="{Binding SelectedAudioClip, Mode=TwoWay}" DisplayMemberBinding="{Binding Name}" HorizontalAlignment="Stretch" />
                     <StackPanel IsVisible="{Binding Audio.HasAudio}" Spacing="4">
                       <WrapPanel>
@@ -257,7 +340,7 @@
                       <TextBlock Text="{Binding Audio.Status}" TextWrapping="Wrap" />
                     </StackPanel>
                   </StackPanel>
-                  <Border Grid.Row="1" Background="#2E2E2E" Margin="0,6" MinHeight="220">
+                  <Border Grid.Row="1" Background="#2E2E2E" Margin="0,6" MinHeight="250">
                     <ctl:SquarePreviewSurface>
                       <Panel>
                         <!-- Two ways to draw one entry's picture. A model is turned by the mouse, so
@@ -265,7 +348,7 @@
                              finished PNG from its provider and goes through PreviewImage. -->
                         <ctl:PreviewImage Png="{Binding Preview.Png}"
                                           IsVisible="{Binding Preview.ShowsRenderedImage}" />
-                         <ctl:ModelSurfacePreview x:Name="ModelPreviewControl" Surface="{Binding Preview.Surface}" RenderMode="{Binding Preview.RenderMode}" ShowHelpers="{Binding Preview.ShowHelpers}" HelpersOnly="{Binding Preview.HelpersOnly}" IsVisible="{Binding Preview.HasSurface}" />
+                         <ctl:ModelSurfacePreview x:Name="ModelPreviewControl" Surface="{Binding Preview.Surface}" IsAnimationPlaying="{Binding Preview.IsAnimationPlaying}" RenderMode="{Binding Preview.RenderMode}" TexturedLightingEnabled="{Binding Preview.TexturedLightingEnabled}" ShowHelpers="{Binding Preview.ShowHelpers}" HelpersOnly="{Binding Preview.HelpersOnly}" ShowSkeleton="{Binding Preview.ShowSkeleton}" IsVisible="{Binding Preview.HasSurface}" />
                         <ctl:ModelSpinPreview Rotation="{Binding Preview.Rotation}"
                                               IsVisible="{Binding Preview.CanRotate}" />
                       </Panel>
@@ -275,6 +358,13 @@
                    <TextBlock Grid.Row="3" Text="{Binding Preview.Hint}" Foreground="DimGray"
                               TextWrapping="Wrap" FontSize="11" />
                   <TextBlock Grid.Row="4" Text="{Binding Preview.Message}" Foreground="Gray" TextWrapping="Wrap" />
+                  <ScrollViewer Grid.Row="5" MaxHeight="110" IsVisible="{Binding Preview.HasSelectedSkeleton}">
+                    <ItemsControl ItemsSource="{Binding Preview.SkeletonBoneLabels}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate><TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="11" /></DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
                 </Grid>
               </TabItem>
               <TabItem Header="Metadata"><TextBox Text="{Binding MetadataText}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" /></TabItem>
@@ -520,15 +610,19 @@
               <Separator Margin="0,10,0,2" />
               <TextBlock Text="Choose cheats" FontWeight="SemiBold" />
               <TextBlock Foreground="Gray" TextWrapping="Wrap"
-                         Text="Selections save automatically. Changes apply automatically while Pitfall is running; saved selections are also applied when you launch the game through Gizmo." />
+                         Text="Selections save automatically. Built-in cheats apply at launch; changes apply automatically while Pitfall is running." />
               <Grid ColumnDefinitions="150,*" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="8" Margin="0,4,0,4">
-                <TextBlock Grid.Row="0" Grid.Column="0" Text="Character" VerticalAlignment="Center" />
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Player model" VerticalAlignment="Center" />
                 <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding CharacterCheatOptions}"
                           SelectedItem="{Binding SelectedCharacterCheat, Mode=TwoWay}" />
                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Speed mode" VerticalAlignment="Center" />
                 <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding SpeedCheatOptions}"
                           SelectedItem="{Binding SelectedSpeedCheat, Mode=TwoWay}" />
               </Grid>
+              <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap"
+                         Text="Choices marked failed are blocked until their mesh is retargeted. Untested choices are direct PC resource swaps and may deform or fail; test only with a disposable game copy. A model file existing in the archive does not prove it is playable." />
+              <Button Content="Apply character model now" Command="{Binding ApplyCharacterModelCommand}"
+                      IsEnabled="{Binding CanApplyCharacterModel}" HorizontalAlignment="Left" />
               <TextBlock Text="{Binding LiveCheatStatus}" Foreground="Gray" FontSize="11" TextWrapping="Wrap" />
               <TextBlock Foreground="DimGray" FontSize="11" TextWrapping="Wrap"
                          Text="Gizmo verifies the selected game build, cheat flags, and active player resource. The game may redraw a character change after processing gameplay input." />

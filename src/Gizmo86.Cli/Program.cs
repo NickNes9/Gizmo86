@@ -6,9 +6,13 @@ using Gizmo86.Core.Assets;
 using Gizmo86.Core.Catalog;
 using Gizmo86.Core.Export;
 using Gizmo86.Core.Indexing;
+using Gizmo86.Core.Models;
 using Gizmo86.Core.Packages;
 using Gizmo86.Core.Textures;
 using Gizmo86.Core.Textures.Encoding;
+
+if (args.Length >= 2 && args[0].Equals("control", StringComparison.OrdinalIgnoreCase))
+    return GizmoControlCommand.Run(args.Skip(1).ToArray());
 
 if (args.Length >= 2 && args[0].Equals("memory", StringComparison.OrdinalIgnoreCase) &&
     args[1].Equals("watch", StringComparison.OrdinalIgnoreCase))
@@ -45,6 +49,14 @@ if (args.Length == 7 && string.Equals(args[0], "arc", StringComparison.OrdinalIg
     string.Equals(args[3], "--entry", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[5], "--out", StringComparison.OrdinalIgnoreCase))
     return ArcExtract(args[2], args[4], args[6]);
+
+if (args.Length == 4 && string.Equals(args[0], "model", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "translations-all", StringComparison.OrdinalIgnoreCase))
+    return ModelRigTranslationsAll(args[2], args[3]);
+// Reindex a skinned model's command-1 joint references from one character rig to another.
+if ((args.Length == 6 || args.Length == 7) && string.Equals(args[0], "model", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "retarget", StringComparison.OrdinalIgnoreCase))
+    return ModelRigRetarget(args[2], args[3], args[4], args[5], args.Length == 7 ? args[6] : null);
 
 if (args.Length == 5 && string.Equals(args[0], "arc", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "rebuild", StringComparison.OrdinalIgnoreCase) &&
@@ -120,7 +132,7 @@ if (args.Length >= 4 && string.Equals(args[0], "names", StringComparison.Ordinal
     string.Equals(args[2], "--against", StringComparison.OrdinalIgnoreCase))
     return CompareNames(args[1], args.Skip(3).ToArray());
 
-// export all/one: `export <game-dir> --out <dir> [--category X] [--entry Y] [--formats ...] [--no-manifest] [--dry-run] [--search text]`
+// export all/one: `export <game-dir> --out <dir> [--category X] [--entry Y] [--formats ...] [--manifest] [--dry-run] [--search text]`
 // Three arguments is the shortest legal call, not four: --out is optional while --dry-run is set,
 // so `export <dir> --dry-run` must reach the handler rather than falling through to the usage block.
 if (args.Length >= 3 && string.Equals(args[0], "export", StringComparison.OrdinalIgnoreCase))
@@ -142,6 +154,8 @@ Console.Error.WriteLine("  gizmo86 arc verify <archive> --against <loose-dir>");
 Console.Error.WriteLine("  gizmo86 arc rebuild <archive> [--block-size <n>]");
 Console.Error.WriteLine("  gizmo86 arc extract <archive> --out <dir>");
 Console.Error.WriteLine("  gizmo86 arc extract <archive> --entry <name> --out <dir>");
+Console.Error.WriteLine("  gizmo86 model retarget <model> <source-rig> <target-rig> <out-model> [<map.csv>]");
+Console.Error.WriteLine("  gizmo86 model translations-all <characte.arc> <out.csv>");
 Console.Error.WriteLine("  gizmo86 texture info <file>");
 Console.Error.WriteLine("  gizmo86 texture decode <file> <out.rgba> [<out.ppm>]");
 Console.Error.WriteLine("  gizmo86 texture export <file> <out.png>");
@@ -152,7 +166,7 @@ Console.Error.WriteLine("  gizmo86 index list <index.ind>");
 Console.Error.WriteLine("  gizmo86 index verify <index.ind> --against <data-dir>");
 Console.Error.WriteLine("  gizmo86 package build <out.TNT> --game <dir> --recipe <path>");
 Console.Error.WriteLine("  gizmo86 package inspect <file.TNT>");
-Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds,jpeg,fbx] [--no-manifest] [--dry-run] [--search <text>]");
+Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds,jpeg,fbx] [--fbx-animations] [--manifest] [--dry-run] [--search <text>]");
 Console.Error.WriteLine("  gizmo86 verify <game-dir> --out <dir>");
 Console.Error.WriteLine("  gizmo86 inventory <install> [--search text | --inspect exact-id | --out new-directory | --verify existing-export | --json output.json]");
 return 2;
@@ -522,6 +536,289 @@ int ArcExtract(string archivePath, string? entryName, string outputDirectory)
         Console.Error.WriteLine($"{Path.GetFileName(archivePath)}: {error.Message}");
         return 1;
     }
+}
+
+int ModelRigTranslationsAll(string characterArchivePath, string outputPath)
+{
+    var candidates = new (string Label, string Model, string Notes, bool Include)[]
+    {
+        ("Pitfall Harry", "harrymodel", "Reference player rig.", true),
+        ("Harry Snow Gear", "harrymodel_snowgear", "Known alias to Harry player rig.", true),
+        ("Nicole Player", "nichole_as_harry", "Exact Harry-order player rig.", true),
+        ("Native Athlete / NativePlayer", "nativeathletemodel", "Exact Harry-order player rig; NativePlayer bundle resolves to this appearance.", true),
+        ("Native", "Native", "User-listed candidate; profile is generated only if a matching character rig exists.", true),
+        ("Harry Original", "harrymodel_original", "Exact 76-bone player rig.", true),
+        ("Harry Super", "harrymodel_super", "Exact 76-bone player rig; separate visibility issue is not addressed here.", true),
+        ("Nicole Stage 1", "nichole", "Named Nicole rig.", true),
+        ("Nicole Stage 2", "nichole_stage2", "Named Nicole rig.", true),
+        ("Nicole Stage 3", "nichole_stage3", "Inferred shared Nichole rig; no dedicated character rig entry.", true),
+        ("Nicole Stage 4", "nichole_stage4", "No PC model entry was found.", false),
+        ("Nicole Stage 5", "nicole_stage5", "Inferred shared Nichole rig; no dedicated character rig entry.", true),
+        ("Nicole Stage 6", "nichole_stage6", "Inferred shared Nichole rig; no dedicated character rig entry.", true),
+        ("Nicole Snow Gear", "nichole_snowgear", "Known alias to Nichole rig.", true),
+        ("Nicole Chute", "nicholewchutemodel", "Full-quality model and named rig association from U12 inventory.", true),
+        ("StClaire", "stClair", "Named humanoid rig.", true),
+        ("Micah", "micay", "Named humanoid rig; intended Nicole player path.", true),
+        ("Leech", "leechmodel", "Named humanoid rig.", true),
+        ("Mole", "themole", "Named humanoid rig.", true),
+        ("Native Chief", "chief", "Bip02 aliases normalize to Harry naming.", true),
+        ("Pusca", "pusca", "Named humanoid rig.", true),
+        ("Renegade Native", "renegadenative", "Named humanoid rig.", true),
+        ("Generic Native", "genericnative", "Known alias to native_gen.", true),
+        ("Native Villager", "NativeVillager", "User-listed test name; association with genericnative is not confirmed.", true),
+        ("Explorer 1", "ExplorerModel", "Named humanoid rig.", true),
+        ("Explorer 2", "explorermodel_type2", "Known Explorer 2 rig alias.", true),
+        ("Explorer 3", "explorermodel_type3", "Known Explorer 3 rig alias.", true),
+        ("Henchman", "henchmanmodel", "Named humanoid rig.", true),
+        ("Shaman", "ShamanModel", "Named humanoid rig.", true),
+        ("Spinja", "spinjamodel", "Named humanoid rig; seated-leg pose issue is separate.", true),
+        ("Bush Ninja", "bushninja", "Named humanoid rig.", true),
+        ("Bush Native", "BushNative", "User-listed candidate; profile is generated only if a matching character rig exists.", true),
+        ("Renegade Bush Ninja", "renegadebushninja", "Named humanoid rig.", true),
+        ("Bittenbinder", "bernardmodel", "Named humanoid rig.", true),
+        ("Graham / Pilot", "Pilot", "Named humanoid rig; thigh parent differs from Harry.", true),
+        ("SnowBowler", "snbowlermodel", "Rig exists, but no matching full-quality model was confirmed.", true),
+        ("Supai", "Supai", "Different Point_* rig naming; no safe Harry match is inferred.", false),
+        ("Quickclaw", "quickclaw", "Quadruped; excluded from humanoid translation.", false),
+        ("Kevin McCallister - Dead", "mcallister_dead", "Static dead-body model has no rigged skin references.", false)
+    };
+
+    try
+    {
+        using var archiveStream = File.OpenRead(characterArchivePath);
+        var archiveReader = new ArcArchiveReader(archiveStream);
+        ArcArchive archive = archiveReader.Read(characterArchivePath);
+        var rigs = new List<CharacterRig>();
+        foreach (ArcEntry entry in archive.Entries)
+        {
+            try
+            {
+                using Stream entryStream = archiveReader.OpenEntry(entry);
+                using var bytes = new MemoryStream();
+                entryStream.CopyTo(bytes);
+                rigs.Add(CharacterRigReader.Read(bytes.ToArray()));
+            }
+            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or OverflowException)
+            {
+                // The character archive also contains entries that are not rig records.
+            }
+        }
+
+        CharacterRigAssociation? harryAssociation = CharacterRigAssociationResolver.Resolve("harrymodel", rigs);
+        if (harryAssociation is null)
+            throw new InvalidDataException("The archive has no uniquely associated Harry player rig.");
+        CharacterRig harry = harryAssociation.Rig;
+        var profileRows = new List<string>();
+        var summaryRows = new List<string>();
+        var nicolePlayerRows = new List<string>();
+        var nicolePlayerSummaryRows = new List<string>();
+        int builtProfiles = 0;
+        int boneRows = 0;
+        CharacterRig? nicolePlayerRig = CharacterRigAssociationResolver.Resolve("nichole_as_harry", rigs)?.Rig;
+
+        foreach ((string label, string model, string notes, bool include) in candidates)
+        {
+            CharacterRigAssociation? association = CharacterRigAssociationResolver.Resolve(model, rigs);
+            if (!include)
+            {
+                string exclusionStatus = model switch
+                {
+                    "nichole_stage4" => "missing model entry",
+                    "Supai" => "no safe Harry map",
+                    "quickclaw" => "excluded quadruped",
+                    "mcallister_dead" => "excluded static mesh",
+                    _ => "excluded"
+                };
+                WriteSummary(label, model, exclusionStatus, "", association?.Rig.Name ?? "", notes, null);
+                WriteProfileStatus(label, model, exclusionStatus, association?.Kind.ToString() ?? "", association?.Rig.Name ?? "", notes);
+                continue;
+            }
+            if (association is null)
+            {
+                WriteSummary(label, model, "no rig association", "", "", notes, null);
+                WriteProfileStatus(label, model, "no rig association", "", "", notes);
+                continue;
+            }
+
+            BoneTranslationProfile profile = BoneTranslationProfileBuilder.Build(harry, association.Rig);
+            builtProfiles++;
+            string profileStatus = model == "snbowlermodel"
+                ? "rig profile - full-quality model unconfirmed"
+                : association.Kind == CharacterRigAssociationKind.InferredAlias ? "candidate - inferred rig" : "candidate";
+            WriteSummary(label, model, profileStatus, association.Kind.ToString(), association.Rig.Name, notes, profile);
+            foreach (BoneTranslationEntry bone in profile.Bones)
+            {
+                boneRows++;
+                profileRows.Add(string.Join(',', new[]
+                {
+                    Field(label), Field(model), Field("candidate profile - not applied"), Field(association.Kind.ToString()),
+                    Field(harry.Name), Field(association.Rig.Name), bone.SourceIndex.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    Field(bone.SourceName), bone.TargetIndex.ToString(System.Globalization.CultureInfo.InvariantCulture), Field(bone.TargetName),
+                    Field(bone.MappingReason), Bool(bone.DirectNameMatch), Bool(bone.ParentCompatible), Bool(bone.IsAttachmentBone),
+                    Number(bone.SourceLocalPosition.X), Number(bone.SourceLocalPosition.Y), Number(bone.SourceLocalPosition.Z),
+                    Number(bone.TargetLocalPosition.X), Number(bone.TargetLocalPosition.Y), Number(bone.TargetLocalPosition.Z),
+                    NullableVector(bone.LocalTranslationDeltaCandidate),
+                    Number(bone.SourceRootRelativePosition.X), Number(bone.SourceRootRelativePosition.Y), Number(bone.SourceRootRelativePosition.Z),
+                    Number(bone.TargetRootRelativePosition.X), Number(bone.TargetRootRelativePosition.Y), Number(bone.TargetRootRelativePosition.Z),
+                    NullableVector(bone.RootRelativePositionDifference), Field(notes)
+                }));
+            }
+
+            if (nicolePlayerRig is not null && IsNicoleAppearance(model))
+            {
+                BoneTranslationProfile nicoleProfile = BoneTranslationProfileBuilder.Build(association.Rig, nicolePlayerRig);
+                nicolePlayerSummaryRows.Add(string.Join(',', new[]
+                {
+                    Field(label), Field(model), Field(association.Rig.Name), Field(nicolePlayerRig.Name),
+                    nicoleProfile.SourceBoneCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    nicoleProfile.TargetBoneCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    nicoleProfile.DirectMatchCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    nicoleProfile.ParentCompatibleDirectMatchCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    nicoleProfile.ParentFallbackCount.ToString(System.Globalization.CultureInfo.InvariantCulture), Field(notes)
+                }));
+                foreach (BoneTranslationEntry bone in nicoleProfile.Bones)
+                {
+                    nicolePlayerRows.Add(string.Join(',', new[]
+                    {
+                        Field(label), Field(model), Field(association.Rig.Name), Field(nicolePlayerRig.Name),
+                        bone.SourceIndex.ToString(System.Globalization.CultureInfo.InvariantCulture), Field(bone.SourceName),
+                        bone.TargetIndex.ToString(System.Globalization.CultureInfo.InvariantCulture), Field(bone.TargetName),
+                        Field(bone.MappingReason), Bool(bone.DirectNameMatch), Bool(bone.ParentCompatible),
+                        Number(bone.SourceLocalPosition.X), Number(bone.SourceLocalPosition.Y), Number(bone.SourceLocalPosition.Z),
+                        Number(bone.TargetLocalPosition.X), Number(bone.TargetLocalPosition.Y), Number(bone.TargetLocalPosition.Z),
+                        NullableVector(bone.LocalTranslationDeltaCandidate), Field(notes)
+                    }));
+                }
+            }
+        }
+
+        string fullOutput = Path.GetFullPath(outputPath);
+        string? directory = Path.GetDirectoryName(fullOutput);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        using (var writer = new StreamWriter(fullOutput, false, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+        {
+            writer.WriteLine("candidate,model_entry,profile_status,association_kind,source_rig,target_rig,source_index,source_bone,target_index,target_bone,mapping_reason,direct_name_match,parent_compatible,attachment_bone,source_local_x,source_local_y,source_local_z,target_local_x,target_local_y,target_local_z,local_translation_delta_x_y_z,source_root_relative_x,source_root_relative_y,source_root_relative_z,target_root_relative_x,target_root_relative_y,target_root_relative_z,root_relative_position_difference_x_y_z,notes");
+            foreach (string row in profileRows) writer.WriteLine(row);
+        }
+
+        string summaryPath = fullOutput + ".summary.csv";
+        using (var writer = new StreamWriter(summaryPath, false, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+        {
+            writer.WriteLine("candidate,model_entry,profile_status,association_kind,source_rig,target_rig,target_bones,direct_matches,parent_compatible_direct_matches,parent_fallbacks,notes");
+            foreach (string row in summaryRows) writer.WriteLine(row);
+        }
+
+        string nicolePath = fullOutput + ".nicole-player.csv";
+        using (var writer = new StreamWriter(nicolePath, false, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+        {
+            writer.WriteLine("candidate,model_entry,source_rig,target_rig,source_index,source_bone,target_index,target_bone,mapping_reason,direct_name_match,parent_compatible,source_local_x,source_local_y,source_local_z,target_local_x,target_local_y,target_local_z,local_translation_delta_x_y_z,notes");
+            foreach (string row in nicolePlayerRows) writer.WriteLine(row);
+        }
+
+        string nicoleSummaryPath = nicolePath + ".summary.csv";
+        using (var writer = new StreamWriter(nicoleSummaryPath, false, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+        {
+            writer.WriteLine("candidate,model_entry,source_rig,target_rig,source_bones,target_bones,direct_matches,parent_compatible_direct_matches,parent_fallbacks,notes");
+            foreach (string row in nicolePlayerSummaryRows) writer.WriteLine(row);
+        }
+
+        Console.WriteLine($"Harry rig: {harry.Name} ({harry.Bones.Count} bones); parsed {rigs.Count} character rigs from {Path.GetFileName(characterArchivePath)}.");
+        Console.WriteLine($"Translations: {boneRows} bone rows across {builtProfiles} rig profiles; exclusions and missing assets are also recorded -> {fullOutput}");
+        Console.WriteLine($"Coverage and exclusions -> {summaryPath}");
+        Console.WriteLine($"Nicole source-rig -> Nicole Player skin-binding profiles -> {nicolePath}");
+        return 0;
+
+        void WriteSummary(string label, string model, string status, string associationKind, string targetRig, string notes, BoneTranslationProfile? profile)
+        {
+            summaryRows.Add(string.Join(',', new[]
+            {
+                Field(label), Field(model), Field(status), Field(associationKind), Field(harry.Name), Field(targetRig),
+                profile?.TargetBoneCount.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
+                profile?.DirectMatchCount.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
+                profile?.ParentCompatibleDirectMatchCount.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
+                profile?.ParentFallbackCount.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
+                Field(notes)
+            }));
+        }
+
+        void WriteProfileStatus(string label, string model, string status, string associationKind, string targetRig, string notes)
+        {
+            profileRows.Add(string.Join(',', new[]
+            {
+                Field(label), Field(model), Field(status), Field(associationKind), Field(harry.Name), Field(targetRig),
+                "", "", "", "", Field(""), "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", Field(notes)
+            }));
+        }
+    }
+    catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or InvalidDataException or OverflowException)
+    {
+        Console.Error.WriteLine($"Bone translation export failed: {error.Message}");
+        return 1;
+    }
+
+    static string Field(string value) => $"\"{value.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
+    static bool IsNicoleAppearance(string model) => model is
+        "nichole" or "nichole_stage2" or "nichole_stage3" or "nicole_stage5" or "nichole_stage6" or "nichole_snowgear";
+    static string Bool(bool value) => value ? "true" : "false";
+    static string Number(float value) => value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+    static string NullableVector(System.Numerics.Vector3? value) => value is System.Numerics.Vector3 vector
+        ? string.Join(';', Number(vector.X), Number(vector.Y), Number(vector.Z))
+        : "";
+}
+int ModelRigRetarget(string modelPath, string sourceRigPath, string targetRigPath, string outputPath, string? mapCsvPath)
+{
+    try
+    {
+        byte[] model = File.ReadAllBytes(modelPath);
+        CharacterRig sourceRig = CharacterRigReader.Read(File.ReadAllBytes(sourceRigPath));
+        CharacterRig targetRig = CharacterRigReader.Read(File.ReadAllBytes(targetRigPath));
+        IReadOnlyDictionary<int, int>? overrides = mapCsvPath is null ? null : ReadRigMapCsv(mapCsvPath);
+        ModelRigRetargetResult result = ModelRigRetargeter.Retarget(model, sourceRig, targetRig, overrides);
+
+        string fullOutput = Path.GetFullPath(outputPath);
+        string? directory = Path.GetDirectoryName(fullOutput);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllBytes(fullOutput, result.Bytes);
+        string mapPath = fullOutput + ".map.csv";
+        using (var writer = new StreamWriter(mapPath, false, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+        {
+            writer.WriteLine("source_index,source_joint,target_index,target_joint,mapping");
+            foreach (BoneIndexMapping mapping in result.BoneMappings)
+                writer.WriteLine($"{mapping.SourceIndex},{Csv(mapping.SourceName)},{mapping.TargetIndex},{Csv(mapping.TargetName)},{Csv(mapping.Reason)}");
+        }
+
+        Console.WriteLine($"{result.ModelName}: rig {sourceRig.Name} ({sourceRig.Bones.Count} joints) -> {targetRig.Name} ({targetRig.Bones.Count} joints)");
+        Console.WriteLine($"Joint references: {result.ChangedReferenceCount} changed of {result.ReferenceCount}; map: {mapPath}");
+        return 0;
+    }
+    catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or InvalidDataException or OverflowException)
+    {
+        Console.Error.WriteLine($"Model rig retarget failed: {error.Message}");
+        return 1;
+    }
+
+    static IReadOnlyDictionary<int, int> ReadRigMapCsv(string path)
+    {
+        var mappings = new Dictionary<int, int>();
+        using IEnumerator<string> lines = File.ReadLines(path).GetEnumerator();
+        if (!lines.MoveNext()) throw new InvalidDataException("Rig map CSV is empty.");
+        string[] header = lines.Current.Split(',');
+        int sourceColumn = Array.IndexOf(header, "source_index");
+        int targetColumn = Array.IndexOf(header, "target_index");
+        if (sourceColumn < 0 || targetColumn < 0) throw new InvalidDataException("Rig map CSV needs source_index and target_index columns.");
+        while (lines.MoveNext())
+        {
+            string line = lines.Current;
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            string[] fields = line.Split(',');
+            if (fields.Length <= Math.Max(sourceColumn, targetColumn) || !int.TryParse(fields[sourceColumn], out int source) || !int.TryParse(fields[targetColumn], out int target))
+                throw new InvalidDataException($"Invalid rig map CSV row: {line}");
+            if (!mappings.TryAdd(source, target)) throw new InvalidDataException($"Duplicate source bone {source} in rig map CSV.");
+        }
+        return mappings;
+    }
+
+    static string Csv(string value) => $"\"{value.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
 }
 
 // Names are printed inside double quotes everywhere, so a leading or trailing space is
@@ -1135,7 +1432,7 @@ int ExportCommand(string[] args)
     string? outDirectory = null, category = null, entry = null, search = null;
     var requested = new List<string> { "raw" };
     bool formatsSeen = false;
-    bool noManifest = false, dryRun = false;
+    bool writeManifest = false, dryRun = false, fbxAnimations = false;
     double fbxScale = 10.0;
     string fbxAxis = "zup";
     string fbxV = "flip";
@@ -1199,7 +1496,9 @@ int ExportCommand(string[] args)
                         requested.Add(part);
                 }
                 break;
-            case "--no-manifest": noManifest = true; break;
+            case "--manifest": writeManifest = true; break;
+            case "--no-manifest": writeManifest = false; break; // Retained as a compatibility alias.
+            case "--fbx-animations": fbxAnimations = true; break;
             case "--fbx-scale":
                 if (!TryTakeValue(ref i, out string scaleText)) return 2;
                 if (!double.TryParse(scaleText, System.Globalization.NumberStyles.Float,
@@ -1220,7 +1519,7 @@ int ExportCommand(string[] args)
             case "--dry-run": dryRun = true; break;
             default:
                 Console.Error.WriteLine($"Unknown argument '{args[i]}'.");
-                Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds,jpeg,fbx] [--no-manifest] [--dry-run] [--search <text>]");
+                Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds,jpeg,fbx] [--fbx-animations] [--manifest] [--dry-run] [--search <text>]");
                 return 2;
         }
     }
@@ -1284,13 +1583,14 @@ int ExportCommand(string[] args)
         var options = new ExportOptions(
             WritePng: requested.Contains("png"),
             WriteDds: requested.Contains("dds"),
-            WriteManifest: !noManifest,
+            WriteManifest: writeManifest,
             WriteRaw: requested.Contains("raw"),
             WriteJpeg: requested.Contains("jpeg"),
             WriteFbx: requested.Contains("fbx"),
             FbxScale: fbxScale,
             FbxYupToZup: fbxAxis == "zup",
-            FbxFlipTextureV: fbxV != "keep");
+            FbxFlipTextureV: fbxV != "keep",
+            FbxIncludeAnimations: fbxAnimations);
         // The exporter's note stream is unbounded by contract: one note per entry it could not
         // decode, so `--category Scripts --formats raw,png` produces 3,584 of them. Capped like
         // every other listing in this file, with the omitted count stated, because a run that

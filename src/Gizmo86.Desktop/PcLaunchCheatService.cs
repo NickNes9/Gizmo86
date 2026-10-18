@@ -1,10 +1,13 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
+using Gizmo86.Core.Archives;
 using Gizmo86.Core.GameSettings;
+using Gizmo86.Core.Models;
 
 namespace Gizmo86.Desktop.ViewModels;
 
@@ -53,7 +56,7 @@ internal static class PcLaunchCheatService
 
     private static readonly CheatFlag[] Flags =
     [
-        new("Nicole", 0x0050DA18, selection => selection.Character == "Nicole"),
+        new("Nicole", 0x0050DA18, IsNicoleSelection),
         new("Native Outfit", 0x0050DA19, selection => selection.Character == "Native Athlete"),
         new("Global Slow Motion", 0x0050DA1C, selection => selection.Speed == "Global Slow Motion"),
         new("Global Super Slow Motion", 0x0050DA1D, selection => selection.Speed == "Global Super Slow Motion"),
@@ -71,11 +74,107 @@ internal static class PcLaunchCheatService
         [0xC9252A08] = "Pitfall Harry",
         [0x7BBEDDE3] = "Nicole",
         [0x182A7689] = "Native Athlete",
-        [0xBF8D2C68] = "Old School Harry"
+        [0xBF8D2C68] = "Old School Harry",
+        [0xC51DB329] = "Harry Super (invisible; resource issue)",
+        [0x94DB2F98] = "Harry Snow Gear",
+        [0xC140A75E] = "Nicole Stage 1 (retarget test)",
+        [0xFD2D7939] = "Nicole Stage 2 (retarget test)",
+        [0x8A2A49AF] = "Nicole Stage 3 (retarget test)",
+        [0x83C118D3] = "Nicole Stage 5 (retarget test)",
+        [0xFA40BD20] = "Nicole Stage 6 (retarget test)",
+        [0x68706640] = "Nicole Snow Gear (retarget test)",
+        [0xE27FA508] = "Leech (retarget test)",
+        [0x712CB2E9] = "Mole (retarget test)",
+        [0xEA2B4CFC] = "Native Chief (retarget test)",
+        [0xB6973A6F] = "Pusca (retarget test)",
+        [0x46E863CA] = "Renegade Native (retarget test)",
+        [0x4D0ADF40] = "Shaman (retarget test)",
+        [0xBF755D88] = "Spinja (retarget test)",
+        [0x57966E68] = "Henchman (retarget test)",
+        [0xCE27FEF9] = "Explorer 1 (retarget test)",
+        [0x7DA47CF2] = "Explorer 2 (retarget test)",
+        [0x0AA34C64] = "Explorer 3 (retarget test)",
+        [0x8A0B3E7A] = "Bush Ninja (retarget test)",
+        [0xF849ACBA] = "Renegade Bush Ninja (retarget test)",
+        [0x035980CA] = "StClaire (retarget test)",
+        [0x05C04BDC] = "Generic Native (retarget test)",
+        [0x8874E1AE] = "Bittenbinder (retarget test)",
+        [0x7A4A9DE2] = "Graham (retarget test)",
+        [0x0954D8DF] = "Micah (Nicole player path; retarget test)",
+        [0xBA009D9A] = "Kevin McCallister - Dead Model (static; no rig)"
     };
+
+    private static readonly HashSet<string> ExperimentalCharacterChoices = new(StringComparer.Ordinal)
+    {
+        "Nicole Stage 1 (retarget test)", "Nicole Stage 2 (retarget test)",
+        "Nicole Stage 3 (retarget test)", "Nicole Stage 5 (retarget test)", "Nicole Stage 6 (retarget test)",
+        "Nicole Snow Gear (retarget test)", "Leech (retarget test)", "Mole (retarget test)",
+        "Native Chief (retarget test)", "Pusca (retarget test)", "Renegade Native (retarget test)",
+        "Shaman (retarget test)", "Spinja (retarget test)", "Henchman (retarget test)",
+        "Explorer 1 (retarget test)", "Explorer 2 (retarget test)", "Explorer 3 (retarget test)",
+        "Bush Ninja (retarget test)", "Renegade Bush Ninja (retarget test)", "StClaire (retarget test)",
+        "Generic Native (retarget test)", "Bittenbinder (retarget test)", "Graham (retarget test)",
+        "Micah (Nicole player path; retarget test)"
+    };
+
+    private static readonly HashSet<string> CharacterChoicesAwaitingModelImport = new(StringComparer.Ordinal)
+    {
+        "SnowBowler (model import needed)"
+    };
+
+    private static readonly HashSet<string> CharacterChoicesBlockedForKnownIssue = new(StringComparer.Ordinal)
+    {
+        "Harry Super (invisible; resource issue)"
+    };
+
+    private static readonly HashSet<string> CharacterChoicesBlockedAsStaticMesh = new(StringComparer.Ordinal)
+    {
+        "Kevin McCallister - Dead Model (static; no rig)"
+    };
+
+    // These hashes are for the reversible, fixed-size payload edits staged in the disposable
+    // install. A choice is enabled only when the selected installation's matching models.arc
+    // entry has the exact retargeted bytes.
+    private static readonly IReadOnlyDictionary<uint, (string ModelName, string Sha256)> RetargetedModelEntries =
+        new Dictionary<uint, (string, string)>
+        {
+            [0xC140A75E] = ("nichole", "B119F343FE31B68CD7B8474E6927D73F45F4D252029F4059568BD916A3637BCD"),
+            [0xFD2D7939] = ("nichole_stage2", "DA85EEF8D578B16F16CC40D2B8B736CA864B71B91B8F6BE6BB9FB4AC6999728F"),
+            [0x8A2A49AF] = ("nichole_stage3", "2B7B3240BA91BF671C542D1CB7B1B92A3B3C6A41D5BF545E94B7D1763786F5FF"),
+            [0x83C118D3] = ("nicole_stage5", "8ACE14CD9F95E9A5DED640D603E496E2463C4162102D1DF7B716B2E917F15E2F"),
+            [0xFA40BD20] = ("nichole_stage6", "D33375A223C4531D5F0040A3EB55F58269DD6509DB8E54769E5D388B3A1D9231"),
+            [0x68706640] = ("nichole_snowgear", "A48BBF720C4FA2FC8558B27F0FCA557147D91F7A34772755F20AFD868626DA78"),
+            [0xE27FA508] = ("leechmodel", "30097E9EB43C01578DD479D2B3B851B71D4A776CB657FA3B35B060B1CD6DC2DC"),
+            [0x712CB2E9] = ("themole", "916396449032B15079E15724EF08A6206A4B7E04DF01F957CC24FA2FED8C45EE"),
+            [0xEA2B4CFC] = ("chief", "B07B77F6B518FAA0CD24C16F769DECF596290A0916950E05CEE49D7ABD61C206"),
+            [0xB6973A6F] = ("pusca", "7035D81CA8DC825E7D7CEDC1655BDAC47C1F071E2DC8939FC4F19260D8B9B2C9"),
+            [0x46E863CA] = ("renegadenative", "7207007C9EA053D396B50F01290879DE6BA7A4144F8F0B30539BC87A2B8D1CD4"),
+            [0x4D0ADF40] = ("ShamanModel", "E5504FB6EEB47CC599A8F7EA722CBF6D3730FEBC0F4513B0D8341B6D85A5B8E0"),
+            [0xBF755D88] = ("spinjamodel", "CC62E868DA4431F1181919A60ACB04811E286C8735DE1E0DDE2632FF2BACBFED"),
+            [0x57966E68] = ("henchmanmodel", "8979A36DB31EF014B7585364FB9BFAD2397D1AC21FB61BC6613BFF760CE627BC"),
+            [0xCE27FEF9] = ("ExplorerModel", "043FAAF0769C25998F2F4FDCB52ACB770D9882AB03C7CFD5B30C95B83BA63048"),
+            [0x7DA47CF2] = ("explorermodel_type2", "F2140E4B944E4851F172CEFF69CDA4BB8411B35FFA3654F65DED2E47AC9E88D8"),
+            [0x0AA34C64] = ("explorermodel_type3", "125EEDCAFCBDE4A9A70090EA71C7FA48E7D05A4F21552EF88879E702AF784D13"),
+            [0x8A0B3E7A] = ("bushninja", "6C43F58B6D6A4B2C2339337F4C77688B9E9602F81317F9BA8AAE72ED0A94A879"),
+            [0xF849ACBA] = ("renegadebushninja", "79F630F08AB7711F9CF910FBF96CC5FEDC3C72B42E0EE8F23BD66E4742D0C23E"),
+            [0x035980CA] = ("stClair", "320E31C114935BAB281C0907AC4AFBD61EEA20DAA1542D2799D1763540BDAD0D"),
+            [0x05C04BDC] = ("genericnative", "50794FF55FBF389F752FBA8C6B481426C5395BC8B728FB7BC35DF9D648FA6080"),
+            [0x8874E1AE] = ("bernardmodel", "E4BF0C530EAFE74586020E35FEB815EDA47524A7070D327FB5269D44D9ECE399"),
+            [0x0954D8DF] = ("micay", "623E2E6A83B0D8A09AECD3476CC937ED846B1A8AA2167F1980490F95B6538849"),
+            [0x7A4A9DE2] = ("Pilot", "4BD86D0C6671D051985528EB6B0CAA80FD3A5F3F334BA89F3935EB103F0FC5D3")
+        };
 
     private static readonly IReadOnlyDictionary<string, uint> CharacterResourceKeys =
         CharacterResourceNames.ToDictionary(pair => pair.Value, pair => pair.Key, StringComparer.Ordinal);
+    private static readonly HashSet<uint> NicoleResourceKeys =
+    [
+        0x7BBEDDE3, 0xC140A75E, 0xFD2D7939, 0x8A2A49AF, 0x83C118D3, 0xFA40BD20, 0x68706640,
+        0x0954D8DF // Micah looked good in the user's test and should recreate through Nicole's player path.
+    ];
+    private static readonly ConcurrentDictionary<string, CachedExecutableHash> ExecutableHashCache = new(StringComparer.OrdinalIgnoreCase);
+
+    internal static Task<PcActiveCharacterSnapshot?> ReadActiveCharacterAsync(int processId,
+        string expectedExecutablePath) => Task.Run(() => ReadActiveCharacter(processId, expectedExecutablePath));
 
     public static Task<string> ApplyAfterLaunchAsync(Process process, string expectedExecutablePath,
         PcLaunchCheatSelection selection) =>
@@ -85,13 +184,68 @@ internal static class PcLaunchCheatService
         string expectedShimPath, PcLaunchCheatSelection selection) =>
         Task.Run(() => ApplyLiveCheats(processId, expectedExecutablePath, expectedShimPath, selection));
 
+    private static PcActiveCharacterSnapshot? ReadActiveCharacter(int processId, string expectedExecutablePath)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            using Process process = Process.GetProcessById(processId);
+            if (process.HasExited) return null;
+            process.Refresh();
+            ProcessModule? module = process.MainModule;
+            if (module is null || !string.Equals(Path.GetFullPath(module.FileName),
+                    Path.GetFullPath(expectedExecutablePath), StringComparison.OrdinalIgnoreCase) ||
+                !HasConfirmedExecutableFile(module.FileName) ||
+                module.ModuleMemorySize <= Math.Max(PlayerActorPointerRva, RequestedLifecycleStateRva))
+                return null;
+
+            using SafeProcessHandle handle = OpenProcess(ProcessQueryInformation | ProcessVmRead,
+                false, checked((uint)processId));
+            if (handle.IsInvalid) return null;
+
+            IntPtr moduleBase = module.BaseAddress;
+            if (!TryReadUInt32(handle, AddRva(moduleBase, CurrentLifecycleStateRva), out uint currentState) ||
+                !TryReadUInt32(handle, AddRva(moduleBase, RequestedLifecycleStateRva), out uint requestedState) ||
+                currentState != InitializedLifecycleState || requestedState != InitializedLifecycleState ||
+                !TryReadActiveCharacter(handle, moduleBase, out ActiveCharacter? active, out _) || active is null)
+                return null;
+
+            return new PcActiveCharacterSnapshot(processId, active.ActorAddress, active.ResourceAddress,
+                active.ResourceKey, active.Name);
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception or
+                                      IOException or UnauthorizedAccessException or System.Security.SecurityException or
+                                      NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private static bool HasConfirmedExecutableFile(string path)
+    {
+        FileInfo file = new(path);
+        file.Refresh();
+        if (!file.Exists) return false;
+        string fullPath = Path.GetFullPath(path);
+        long length = file.Length;
+        long lastWriteTicks = file.LastWriteTimeUtc.Ticks;
+        if (ExecutableHashCache.TryGetValue(fullPath, out CachedExecutableHash? cached) &&
+            cached.Length == length && cached.LastWriteTicks == lastWriteTicks)
+            return cached.IsConfirmed;
+
+        using FileStream executable = new(fullPath, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        string hash = Convert.ToHexString(SHA256.HashData(executable));
+        bool confirmed = IsConfirmedExecutableHash(hash);
+        ExecutableHashCache[fullPath] = new CachedExecutableHash(length, lastWriteTicks, confirmed);
+        return confirmed;
+    }
+
     private static string ApplyLiveCheats(int processId, string expectedExecutablePath,
         string expectedShimPath, PcLaunchCheatSelection selection)
     {
         if (!OperatingSystem.IsWindows())
             return "Live cheat changes are supported only on Windows.";
-        if (selection.Character is not ("Pitfall Harry" or "Nicole" or "Old School Harry" or "Native Athlete"))
-            return "Choose one of the verified character options.";
         if (selection.Speed is not ("None" or "Global Slow Motion" or "Global Super Slow Motion" or "Global Fast Motion"))
             return "Choose one of the verified speed options.";
 
@@ -126,6 +280,9 @@ internal static class PcLaunchCheatService
 
         if (!IsConfirmedExecutableHash(hash))
             return "No cheat flags were changed because this executable build has not been verified.";
+
+        string? characterChoiceError = ValidateCharacterChoice(selection.Character, expectedExecutablePath);
+        if (characterChoiceError is not null) return characterChoiceError;
 
         uint largestRva = Math.Max(PlayerActorPointerRva, RequestedLifecycleStateRva);
         if (module.ModuleMemorySize <= largestRva)
@@ -173,23 +330,40 @@ internal static class PcLaunchCheatService
 
         string character = selection.Character;
         int selectedCount = selection.SelectedCount;
-        if (before?.Name == character)
-            return $"Live cheat flags applied and verified ({selectedCount} selected). {character} is already active.";
+        if (!CharacterResourceKeys.TryGetValue(character, out uint requestedCharacterKey))
+            return $"Live cheat flags applied and verified ({selectedCount} selected), but choose a supported character before sending a live model request.";
 
         if (!TryVerifyLiveCharacterHelper(process, expectedExecutablePath, expectedShimPath, out string? helperError))
-            return $"Live cheat flags applied and verified ({selectedCount} selected). Immediate character refresh is unavailable: {helperError} The character choice will apply when the game creates the player again.";
+            return before?.Name == character
+                ? $"Live cheat flags applied and verified ({selectedCount} selected). {character} is already active, but its animation retarget helper is unavailable: {helperError}"
+                : $"Live cheat flags applied and verified ({selectedCount} selected). Immediate character refresh is unavailable: {helperError} The character choice will apply when the game creates the player again.";
+
+        byte[] retargetPacket;
+        try
+        {
+            retargetPacket = BuildRuntimeRetargetPacket(expectedExecutablePath, requestedCharacterKey);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
+                                      ArcFormatException or ArgumentException or OverflowException)
+        {
+            return $"Live cheat flags applied and verified ({selectedCount} selected), but no character refresh was sent: Gizmo could not build a safe animation profile for {character}. {error.Message}";
+        }
 
         Guid requestId = Guid.NewGuid();
         string gameDirectory = Path.GetDirectoryName(expectedExecutablePath)!;
         string requestStem = $"gizmo86-live-character-{processId}-{requestId:N}";
         string requestPath = Path.Combine(gameDirectory, requestStem + ".request");
         string temporaryPath = requestPath + ".tmp";
+        string profilePath = Path.Combine(gameDirectory, requestStem + ".profile");
+        string profileTemporaryPath = profilePath + ".tmp";
         string resultPath = Path.Combine(gameDirectory, requestStem + ".result");
         string resultTemporaryPath = resultPath + ".tmp";
         try
         {
             OwnedDisplayPreparation.EnsureOrdinaryPath(requestPath);
             OwnedDisplayPreparation.EnsureOrdinaryPath(temporaryPath);
+            OwnedDisplayPreparation.EnsureOrdinaryPath(profilePath);
+            OwnedDisplayPreparation.EnsureOrdinaryPath(profileTemporaryPath);
             OwnedDisplayPreparation.EnsureOrdinaryPath(resultPath);
             OwnedDisplayPreparation.EnsureOrdinaryPath(resultTemporaryPath);
             byte[] request = System.Text.Encoding.ASCII.GetBytes(
@@ -199,6 +373,12 @@ internal static class PcLaunchCheatService
                 output.Write(request);
                 output.Flush(flushToDisk: true);
             }
+            using (FileStream output = new(profileTemporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                output.Write(retargetPacket);
+                output.Flush(flushToDisk: true);
+            }
+            File.Move(profileTemporaryPath, profilePath);
             File.Move(temporaryPath, requestPath);
 
             string? helperResult = null;
@@ -220,6 +400,10 @@ internal static class PcLaunchCheatService
 
             if (helperResult == "DEFERRED")
                 return $"Live cheat flags applied and verified ({selectedCount} selected). No gameplay actor is active, so {character} will apply when one is created.";
+            if (helperResult == "PROFILE_REJECTED")
+                return $"Live cheat flags applied and verified ({selectedCount} selected), but the game helper rejected the animation profile. The character was not refreshed.";
+            if (helperResult == "PROFILE_PENDING")
+                return $"Live cheat flags applied and verified ({selectedCount} selected). The animation profile was accepted for {character}; the helper is waiting for the matching live rig. Check the Gizmo game log for an “animation retarget attached to player” entry.";
             if (helperResult != "APPLIED")
                 return helperResult is null
                     ? $"Live cheat flags applied and verified ({selectedCount} selected), but the character refresh did not answer in time. The character choice will apply when the game creates the player again."
@@ -248,11 +432,136 @@ internal static class PcLaunchCheatService
         finally
         {
             TryDeleteFile(temporaryPath);
+            TryDeleteFile(profileTemporaryPath);
+            TryDeleteFile(profilePath);
             TryDeleteFile(requestPath);
             TryDeleteFile(resultPath);
             TryDeleteFile(resultTemporaryPath);
         }
     }
+
+    private static string? ValidateCharacterChoice(string character, string expectedExecutablePath)
+    {
+        if (CharacterChoicesBlockedForKnownIssue.Contains(character))
+            return "Harry Super remains disabled: its joint indices already match Harry, so rig remapping cannot fix the invisible model.";
+        if (CharacterChoicesBlockedAsStaticMesh.Contains(character))
+            return "Kevin McCallister's dead model has no skin-joint references, so it cannot be retargeted as a playable character.";
+        if (CharacterChoicesAwaitingModelImport.Contains(character))
+            return $"{character.Replace(" (model import needed)", "", StringComparison.Ordinal)} is listed as a humanoid candidate, but its model is not packaged in the PC game data yet.";
+        if (!CharacterResourceKeys.TryGetValue(character, out uint resourceKey))
+            return "Choose one of the supported character models.";
+
+        if (!RetargetedModelEntries.TryGetValue(resourceKey, out (string ModelName, string Sha256) expected))
+            return null;
+
+        string? mismatch = VerifyRetargetedModel(expectedExecutablePath, resourceKey, expected.ModelName, expected.Sha256);
+        return mismatch is null ? null : $"No character model change was sent. {mismatch}";
+    }
+
+    private static string? VerifyRetargetedModel(string expectedExecutablePath, uint resourceKey, string expectedName, string expectedSha256)
+    {
+        try
+        {
+            string gameDirectory = Path.GetDirectoryName(Path.GetFullPath(expectedExecutablePath))!;
+            string archivePath = Path.Combine(gameDirectory, "data", "models.arc");
+            if (!File.Exists(archivePath)) return "The selected install has no data\\models.arc archive.";
+
+            using FileStream archiveFile = new(archivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var reader = new ArcArchiveReader(archiveFile);
+            ArcArchive archive = reader.Read("models.arc");
+            ArcEntry? entry = archive.Entries.FirstOrDefault(candidate => candidate.StoredCrc == resourceKey);
+            if (entry is null || !string.Equals(entry.Name, expectedName, StringComparison.OrdinalIgnoreCase))
+                return $"The selected install does not contain the expected {expectedName} model entry.";
+
+            using Stream payload = reader.OpenEntry(entry);
+            string actualSha256 = Convert.ToHexString(SHA256.HashData(payload));
+            if (!string.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                return $"The selected install's {expectedName} model has not been rig-retargeted. Apply the reversible profile in data\\_Gizmo86-Humanoid-Retargeting first.";
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or OverflowException or ArcFormatException)
+        {
+            return $"Gizmo could not verify the {expectedName} rig-retargeted model in the selected install: {error.Message}";
+        }
+    }
+
+    private static byte[] BuildRuntimeRetargetPacket(string expectedExecutablePath, uint resourceKey)
+    {
+        if (!ExperimentalCharacterChoices.Contains(CharacterResourceNames.GetValueOrDefault(resourceKey, "")))
+            return AnimationRuntimeRetargetPacketBuilder.CreateDisabled(resourceKey);
+
+        string dataDirectory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(expectedExecutablePath))!, "data");
+        string modelArchivePath = Path.Combine(dataDirectory, "models.arc");
+        string characterArchivePath = Path.Combine(dataDirectory, "characte.arc");
+        if (!File.Exists(modelArchivePath) || !File.Exists(characterArchivePath))
+            throw new FileNotFoundException("The selected install needs both models.arc and characte.arc to build an in-game rig profile.");
+
+        if (!RetargetedModelEntries.TryGetValue(resourceKey, out (string ModelName, string Sha256) expectedModel))
+            throw new InvalidDataException("This experimental character has no verified model-entry association.");
+
+        using FileStream modelStream = new(modelArchivePath, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        var modelReader = new ArcArchiveReader(modelStream);
+        ArcArchive modelArchive = modelReader.Read("models.arc");
+        ArcEntry[] modelEntries = modelArchive.Entries
+            .Where(entry => entry.StoredCrc == resourceKey &&
+                string.Equals(entry.Name, expectedModel.ModelName, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (modelEntries.Length != 1)
+            throw new InvalidDataException($"The selected install does not contain one unique {expectedModel.ModelName} model entry for this character.");
+
+        List<CharacterRig> rigs = ReadCharacterRigs(characterArchivePath);
+        string sourceName = NicoleResourceKeys.Contains(resourceKey) ? "nichole_AS_HARRY" : "Harry";
+        CharacterRig? sourceRig = FindUniqueRig(rigs, sourceName);
+        if (sourceRig is null)
+            throw new InvalidDataException($"The selected install does not contain one unique {sourceName} animation rig.");
+
+        CharacterRigAssociation? targetAssociation = CharacterRigAssociationResolver.Resolve(modelEntries[0].Name, rigs);
+        if (targetAssociation is null)
+            throw new InvalidDataException($"No unique character rig is associated with model entry '{modelEntries[0].Name}'.");
+
+        return AnimationRuntimeRetargetPacketBuilder.Build(resourceKey, sourceRig, targetAssociation.Rig);
+    }
+
+    private static List<CharacterRig> ReadCharacterRigs(string archivePath)
+    {
+        using FileStream stream = new(archivePath, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        var reader = new ArcArchiveReader(stream);
+        ArcArchive archive = reader.Read("characte.arc");
+        var rigs = new List<CharacterRig>(archive.Entries.Count);
+        foreach (ArcEntry entry in archive.Entries)
+        {
+            if (entry.Size > int.MaxValue) continue;
+            try
+            {
+                using Stream payload = reader.OpenEntry(entry);
+                using var bytes = new MemoryStream(checked((int)entry.Size));
+                payload.CopyTo(bytes);
+                rigs.Add(CharacterRigReader.Read(bytes.ToArray()));
+            }
+            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or OverflowException)
+            {
+                // The character archive contains non-rig records; keep the valid rigs only.
+            }
+        }
+        return rigs;
+    }
+
+    private static CharacterRig? FindUniqueRig(IReadOnlyList<CharacterRig> rigs, string name)
+    {
+        string key = NormalizeRigName(name);
+        CharacterRig[] matches = rigs.Where(rig => NormalizeRigName(rig.Name) == key).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
+    private static string NormalizeRigName(string name) =>
+        new string(name.Where(char.IsLetterOrDigit).ToArray())
+            .ToLowerInvariant()
+            .Replace("model", "", StringComparison.Ordinal);
+
+    private static bool IsNicoleSelection(PcLaunchCheatSelection selection) =>
+        CharacterResourceKeys.TryGetValue(selection.Character, out uint key) && NicoleResourceKeys.Contains(key);
 
     internal static bool TryVerifyLiveCharacterHelper(Process process, string expectedExecutablePath,
         string expectedShimPath, out string? error)
@@ -350,7 +659,7 @@ internal static class PcLaunchCheatService
         string name = CharacterResourceNames.TryGetValue(resourceKey, out string? knownName)
             ? knownName
             : $"unknown resource 0x{resourceKey:X8}";
-        character = new ActiveCharacter(name, resourceKey);
+        character = new ActiveCharacter(name, resourceKey, actorAddress, resourceAddress);
         return true;
     }
 
@@ -439,6 +748,9 @@ internal static class PcLaunchCheatService
             if (!IsConfirmedExecutableHash(hash))
                 return "Pitfall launched, but cheats were not applied because this executable build has not been verified.";
 
+            string? characterChoiceError = ValidateCharacterChoice(selection.Character, expectedExecutablePath);
+            if (characterChoiceError is not null) return $"Pitfall launched, but {characterChoiceError}";
+
             uint largestRva = Flags.Max(flag => flag.ModuleRva);
             if (module.ModuleMemorySize <= Math.Max(largestRva, RequestedLifecycleStateRva))
                 return "Pitfall launched, but cheats were not applied because its memory layout did not match the verified build.";
@@ -489,6 +801,12 @@ internal static class PcLaunchCheatService
                     return "Pitfall launched, but cheat state did not verify. Gizmo restored the flags it had changed.";
                 }
             }
+
+            if (ExperimentalCharacterChoices.Contains(selection.Character))
+                return $"Startup cheat flags are applied to the verified PC build. Gizmo will switch to {selection.Character} after the player is created.";
+
+            if (CharacterChoicesAwaitingModelImport.Contains(selection.Character))
+                return $"Pitfall launched. {selection.Character.Replace(" (model import needed)", "", StringComparison.Ordinal)} is listed as a humanoid candidate, but its model is not packaged in the PC game data, so Gizmo cannot switch to it yet.";
 
             return $"Applied {selection.SelectedCount} selected cheat{(selection.SelectedCount == 1 ? "" : "s")} to the verified PC build after startup initialization.";
         }
@@ -541,7 +859,8 @@ internal static class PcLaunchCheatService
     }
 
     private sealed record CheatFlag(string Name, uint ModuleRva, Func<PcLaunchCheatSelection, bool> IsSelected);
-    private sealed record ActiveCharacter(string Name, uint ResourceKey);
+    private sealed record ActiveCharacter(string Name, uint ResourceKey, uint ActorAddress, uint ResourceAddress);
+    private sealed record CachedExecutableHash(long Length, long LastWriteTicks, bool IsConfirmed);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern SafeProcessHandle OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
@@ -556,3 +875,6 @@ internal static class PcLaunchCheatService
     private static extern bool WriteProcessMemory(SafeProcessHandle process, IntPtr address,
         byte[] buffer, UIntPtr size, out UIntPtr bytesWritten);
 }
+
+internal sealed record PcActiveCharacterSnapshot(int ProcessId, uint ActorAddress, uint ResourceAddress,
+    uint ResourceKey, string Name);

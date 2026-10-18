@@ -116,10 +116,20 @@ nothing else was selected. [formats/external-media.md](formats/external-media.md
 established the RIFF/WAVE finding by a different route in September; this is the Core-side reader
 for it, not a new claim.
 
-**Video is not the easy case, and is the open work here.** The 68 `.dee` and six `.smo` files are
-Bink 1 (`BIKi`), carrying both video and audio, and this project has no Bink decoder. Note that
-`movies.arc` is zero bytes on this disc-1 install, so the only Bink content present is in these
-loose files.
+**Cinematic export is implemented; video preview remains open.** The six loose `.smo` files are
+Bink 1 (`BIKi`) movies with video and audio; the 68 `.dee` files carry 4x4 video and are excluded
+from cinematic export. `Files & Assets > Extract Bink cinematics…` uses a locally installed FFmpeg
+to write FFV1/32-bit-float-PCM MKVs, validates each output by decoding it, and records source/output
+hashes and dimensions in a manifest. No FFmpeg binary is bundled and the source game data is
+read-only. This creates editing/upscaling masters, not replacement Bink files. `movies.arc` is zero
+bytes on this disc-1 install, so these six loose movies are the only cinematic Bink files present.
+
+2026-10-17: The Gizmo desktop action and transactional Core exporter are implemented. The first
+test showed that 24-bit FLAC changed decoded float audio samples, so the exporter uses 32-bit float
+PCM instead. In-app extraction against the disposable game produced all six MKVs; FFprobe confirmed
+FFV1 video, float PCM audio and the expected dimensions, and all six decoded video-frame hashes
+matched their Bink sources exactly. Recheck audio sample parity with the PCM build before closing
+this gate. Playback in Gizmo and game replacement remain open.
 
 Gate: every claimed decoder has representative pixel/audio/video parity checks and a working Windows preview/export path. Stop and report.
 
@@ -133,9 +143,17 @@ Prove mesh boundaries, positions, normals, UVs, topology, transforms and materia
 
 Gate: representative assets match reference geometry/material appearance and retain relationships on export. Stop and report.
 
-## V1 Stage 5 — Skeletons, animation, scripts and structured data — awaiting approval
+## V1 Stage 5 — Skeletons, animation, scripts and structured data — started 2026-10-16
 
 Decode native skeletons, weights, bind poses and animation tracks; preview clips on the correct rig and export timing/events where understood. Parse dataset sections, character/sound definitions, levels, shaders and particle data as evidence permits. Distinguish actual text from binary bytecode; label disassembly and unknown instructions. No asset modification is required for V1.
+
+2026-10-17 text-view work: the Text tab now has structured readers for scripts, shaders, particle parameters, character rigs, animation channels, sound cues and audio-stream references. Corpus checks covered every entry in those seven archives. Particle fields remain unnamed; no direct particle-word-to-sound/sample `StoredCrc` matches were found. The `quickdat` schema, general dataset-section parsing, levels and remaining stage requirements are still open. See [text and structured asset views](formats/text-views.md) and [particle definitions](formats/particles.md). Stage remains incomplete.
+
+2026-10-16 U15: partial skin-weight/reference-pose binding and Nicole Player palette inference are implemented. Runtime tracing confirms quaternion component order, model-space pivot deformation, fixed unanimated roots, parent propagation, key timing, and auxiliary-controlled quaternion interpolation. Gizmo offers a base clip plus weighted Override/Additive overlays, with an enabled-by-default **Only animated bones** toggle per overlay. Sparse mode preserves the accumulated pose on untouched joints; full Override blends untouched joints toward neutral, while Additive leaves them unchanged. Focused sampler and PreviewPane regressions cover these paths. Nonuniform-scale handling, cross-rig validation, and live visual acceptance of combined clips remain open. See [RUNTIME-U15-SKIN-BINDING-ANIMATION-PREVIEW.md](RUNTIME-U15-SKIN-BINDING-ANIMATION-PREVIEW.md). Stage remains incomplete.
+
+2026-10-17 U16 foundation: Gizmo now caches one Harry-to-target bone map and segment-length translation profile per rig pair, applies Harry rotation motion at the target rig's rest pivots, and scales only translations on direct, parent-compatible matches. Focused fixtures cover a 12-to-15-unit segment and a mismatched parent chain. This currently affects preview and FBX animation sampling. The live game bridge still only refreshes appearance resources; identifying the animation-pose buffer and safe hook remains the next runtime task. No game archive or live process was changed.
+
+2026-10-16 E04: FBX character exports now add matched rigs and skin weights automatically; matching animation sets are optional in Export As and `gizmo86 export --fbx-animations`. Structural tests pass. An external FBX import and visual rig/animation check remain open; details and known limits are in [FBX-RIG-ANIMATION-EXPORT.md](FBX-RIG-ANIMATION-EXPORT.md).
 
 Gate: each claimed family has structural fixtures and visual/acoustic/reference validation; unknown variants remain clearly labelled and raw-exportable. Stop and report.
 
@@ -204,7 +222,7 @@ macOS/Linux publishing resumes only after Windows workflows are proven and appro
 
 ## 2026-10-14 live cheats and inventory research
 
-The user confirmed that all four known player appearances switch live. Gizmo's live apply control now targets all eleven documented cheat flags, with exact-build checks, readback, and rollback on partial failure. Validate each non-character effect in a running game before marking its runtime behavior accepted. The inventory values in the user's Cheat Engine screenshots are recorded as leads in RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md; verify ownership fields separately from object-pointer slots before implementing inventory toggles. Research for arbitrary character resources is in RUNTIME-U07-CHEATS-CHARACTER-SWAP.md; only the four built-in player resources are currently supported.
+The user confirmed that all four built-in player appearances switch live. Gizmo's live apply control now targets all eleven documented cheat flags, with exact-build checks, readback, and rollback on partial failure. Validate each non-character effect in a running game before marking its runtime behavior accepted. The inventory values in the user's Cheat Engine screenshots are recorded as leads in RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md; verify ownership fields separately from object-pointer slots before implementing inventory toggles. Two additional exact-Harry-rig models are staged as experimental live choices; broader NPC retargeting remains pending. See RUNTIME-U09-HUMANOID-RIG-COMPATIBILITY.md.
 
 
 ### Cheats page health and canteen amounts (implemented 2026-10-14)
@@ -213,6 +231,12 @@ The exact supported PC executable accepted health `9/10` and canteen `4/10` writ
 
 Widescreen HUD corner placement is now the default for new and legacy Gizmo settings, with a versioned Original/Modern choice so an explicit Original selection persists. The hook translates the health/canteen row and item wheel while preserving their size and spacing, and leaves 4:3 coordinates unchanged. The user confirmed the placement remains stable through HUD updates and confirmed that the cached-transform fast path restores gameplay FPS, with occasional brief lag. Details are in [RUNTIME-HUD-TRACE.md](RUNTIME-HUD-TRACE.md).
 
+### 2026-10-17 animation-set preview and experimental player retarget helper
+
+The model preview now chooses an animation set separately from the model's target rig, so a Harry clip can be previewed on a selected humanoid model with its own skeleton. For experimental live character selections, Gizmo builds a per-resource runtime profile from the selected install's character and model archives and sends it with the live request. The helper attaches a guarded matrix-build callback to the verified player component only, maps direct-name/parent-compatible pose joints, scales animated translations by the recorded segment ratios, and restores the shared source pose after the player's matrices are built. Invalid or unresolvable profiles are rejected before the model refresh.
+
+The helper compiled and the focused preview/retarget tests passed. **In-game behavior is not yet validated.** The first disposable-game check should use StClaire and verify the helper log contains `animation retarget attached to player`, then inspect idle, movement, jump, and area transition. Runtime packet format, captured addresses, guards, test results, and remaining assumptions are recorded in [RUNTIME-U17-PLAYER-ANIMATION-RETARGET.md](RUNTIME-U17-PLAYER-ANIMATION-RETARGET.md). This supersedes U14's earlier statement that no runtime pose transfer had been implemented, while leaving U14's offline candidate data and U15's animation analysis as provenance.
+
 ### Live FPS overlay (runtime crash; disabled by default 2026-10-15)
 
 Game Settings → Video has a `Show FPS counter in Pitfall` checkbox. The first runtime attempt crashed immediately after the helper logged that the FPS hooks were installed. Keep the setting off by default while the hook is investigated. When enabled, the D3D9 helper counts frame presentations and draws a compact counter once per frame, updating its value once per second; this path is not runtime-verified and must not be treated as stable.
@@ -220,3 +244,10 @@ Game Settings → Video has a `Show FPS counter in Pitfall` checkbox. The first 
 Next: reproduce with the disposable copy under a debugger or crash dump, isolate whether the EndScene draw or device-vtable hook causes the crash, then verify the counter through menu/gameplay transitions and confirm its performance cost. Keep Memory Watch off during that comparison.
 
 The 2026-10-15 Windows publish includes the 32-bit helper and desktop launcher. The focused configuration round-trip is covered by the full suite: 1,053 passed, 12 skipped, 0 failed. In-game visibility and its measurement overhead still need the user's run-time check.
+
+### U14 humanoid translation profiles (2026-10-16)
+
+The core builder and CLI now generate Harry-to-character candidate bone translations for 32 rig profiles. The export includes per-bone local-position deltas only where both the joint name and parent chain match, and separately records fallback mappings, missing models, and unsupported rigs. This is research data; no mesh, runtime, or game-memory translations are applied yet because bind transforms and skin palettes remain undecoded. See [RUNTIME-U14-HUMANOID-BONE-TRANSLATIONS.md](RUNTIME-U14-HUMANOID-BONE-TRANSLATIONS.md).
+### Playable humanoid roster (2026-10-15)
+
+The user tested the additional direct swaps: Harry Super was invisible, Nicole clothing variants had broken meshes, and the other exposed NPC swaps were reported broken. Gizmo now labels and blocks those selections until rig retargeting is implemented. The PC archive contains additional untested resources for StClaire, Generic Native, Bittenbinder, Micah, Graham, and Kevin McCallister's dead model; these appear as untested options. Quickclaw remains excluded as quadrupedal. Resource presence alone does not establish a playable rig. The next milestone is decoding model skin palettes and remapping verified humanoid rigs onto the Harry or Nicole player skeleton, then testing the remaps in the disposable copy. See [RUNTIME-U10-PLAYABLE-CHARACTER-ROSTER.md](RUNTIME-U10-PLAYABLE-CHARACTER-ROSTER.md).

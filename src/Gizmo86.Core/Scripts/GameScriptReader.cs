@@ -2,23 +2,11 @@ using System.Buffers.Binary;
 
 namespace Gizmo86.Core.Scripts;
 
-// What a scripts.arc entry is, as far as it has been established.
-//
-// These are the game's event scripts. The installed scripts.arc holds 3,584 of them, named in
-// plain English by whoever wrote the level design - "a01-nicole movie", "b03-cave droplets stop",
-// "harry_shut_up" - and the names are the most useful thing about the archive.
-//
-// The payload is binary and is NOT text. Every entry begins with a dword whose value is an event
-// type tag, and the bytes after it do not decode as ASCII or UTF-16. The five recurring dwords
-// immediately after the tag are the same in every entry examined (0x52C91BCF, 1, 0x0000CF1B,
-// 0xF76B628F, 0x1AFA_C8D1), which is what a fixed preamble followed by a tag-specific body looks
-// like. Nothing here interprets the body.
-//
-// So this type reports what is proven - a tag, and whether the payload is text - and deliberately
-// publishes no opcode table. Stage 5 is where the body gets decoded, and a reader that guessed
-// at it now would only have to be undone.
-/// <param name="Length">Payload length, excluding the leading tag.</param>
-/// <param name="TypeTag">The event type. 1..64 covers 3,270 of the installed 3,584 entries.</param>
+// Compatibility probe retained for earlier callers and its existing tests. It is superseded by
+// GameScriptDisassembler: the leading dword is the serialized object count, not an event type tag.
+// The rest of the payload is not a fixed preamble; it contains a type table and packed objects.
+/// <param name="Length">Payload length after the first four-byte field.</param>
+/// <param name="TypeTag">Legacy property name for the first dword; on scripts.arc it is an object count.</param>
 /// <param name="PayloadLooksTextual">Whether the body passes a printable-byte test. Almost never true.</param>
 public sealed record GameScriptEntry(
     string EntryName,
@@ -28,8 +16,8 @@ public sealed record GameScriptEntry(
     string FormatName)
 {
     /// <summary>
-    /// True when the tag is in the range the installed archive actually uses. Measured across all
-    /// 3,584 entries on 2026-10-02: the bulk sit in 1..64, with a long thin tail to 462.
+    /// Compatibility heuristic only: true when the first dword lies in 1..64. This does not
+    /// identify the script type; scripts.arc's object count ranges up to 462.
     /// </summary>
     public bool TagInCommonRange => TypeTag is >= 1 and <= 64;
 }
@@ -57,9 +45,9 @@ public static class GameScriptReader
     }
 
     /// <summary>
-    /// A cheap check for whether the body is readable text. The archive's own detector calls
-    /// these "script entries" on the strength of the tag alone, so this is a separate question:
-    /// Stage 5 exists precisely because the answer is usually no.
+    /// A cheap legacy check for whether the bytes after the first dword are mostly printable.
+    /// The current scripts.arc decoder validates the serialized object table instead; this ratio
+    /// is not a format detector.
     ///
     /// The test is a ratio of printable bytes over the bytes after the tag, and it is deliberately
     /// conservative. A body that is mostly zeros fails it, which is right - a mostly-zero body is

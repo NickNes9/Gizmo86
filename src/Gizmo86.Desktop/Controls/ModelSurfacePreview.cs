@@ -15,6 +15,9 @@ public sealed class ModelSurfacePreview : Control
     public static readonly StyledProperty<ModelSurface?> SurfaceProperty =
         AvaloniaProperty.Register<ModelSurfacePreview, ModelSurface?>(nameof(Surface));
     public ModelSurface? Surface { get => GetValue(SurfaceProperty); set => SetValue(SurfaceProperty, value); }
+    public static readonly StyledProperty<bool> IsAnimationPlayingProperty =
+        AvaloniaProperty.Register<ModelSurfacePreview, bool>(nameof(IsAnimationPlaying));
+    public bool IsAnimationPlaying { get => GetValue(IsAnimationPlayingProperty); set => SetValue(IsAnimationPlayingProperty, value); }
     private WriteableBitmap? _bitmap;
     private float _yaw, _pitch;
     private float _offsetX, _offsetY;
@@ -25,13 +28,13 @@ public sealed class ModelSurfacePreview : Control
     private int _version;
     private CancellationTokenSource _cancellation = new();
     private const int Edge = 512;
+    private const int AnimationEdge = 320;
 
 
 
     private void ResetCamera()
     {
-        _version++;
-        _cancellation.Cancel(); _cancellation.Dispose(); _cancellation = new();
+        CancelPendingFrame();
         _yaw = -.25f; _pitch = .12f;
         _offsetX = 0; _offsetY = 0;
         _zoom = 1.0f;
@@ -55,6 +58,14 @@ public sealed class ModelSurfacePreview : Control
         }
     }
 
+    private void CancelPendingFrame()
+    {
+        _version++;
+        _cancellation.Cancel();
+        _cancellation.Dispose();
+        _cancellation = new();
+    }
+
     public void FitCamera()
     {
         ResetCamera();
@@ -67,6 +78,10 @@ public sealed class ModelSurfacePreview : Control
 
     public PreviewRenderMode RenderMode { get => GetValue(RenderModeProperty); set => SetValue(RenderModeProperty, value); }
 
+    public static readonly StyledProperty<bool> TexturedLightingEnabledProperty =
+        AvaloniaProperty.Register<ModelSurfacePreview, bool>(nameof(TexturedLightingEnabled), true);
+    public bool TexturedLightingEnabled { get => GetValue(TexturedLightingEnabledProperty); set => SetValue(TexturedLightingEnabledProperty, value); }
+
     public static readonly StyledProperty<bool> ShowHelpersProperty =
         AvaloniaProperty.Register<ModelSurfacePreview, bool>(nameof(ShowHelpers), false);
     public bool ShowHelpers { get => GetValue(ShowHelpersProperty); set => SetValue(ShowHelpersProperty, value); }
@@ -75,18 +90,32 @@ public sealed class ModelSurfacePreview : Control
         AvaloniaProperty.Register<ModelSurfacePreview, bool>(nameof(HelpersOnly), false);
     public bool HelpersOnly { get => GetValue(HelpersOnlyProperty); set => SetValue(HelpersOnlyProperty, value); }
 
+    public static readonly StyledProperty<bool> ShowSkeletonProperty =
+        AvaloniaProperty.Register<ModelSurfacePreview, bool>(nameof(ShowSkeleton), false);
+    public bool ShowSkeleton { get => GetValue(ShowSkeletonProperty); set => SetValue(ShowSkeletonProperty, value); }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property == SurfaceProperty)
         {
-            ResetCamera();
-            _bitmap?.Dispose(); _bitmap = null;
+            bool sameGeometry = change.OldValue is ModelSurface previous && Surface is { } current &&
+                ReferenceEquals(previous.Parts, current.Parts);
+            if (sameGeometry) _version++;
+            else ResetCamera();
             _ = UpdateFrameAsync();
             InvalidateVisual();
             return;
         }
-        if (change.Property == RenderModeProperty || change.Property == ShowHelpersProperty || change.Property == HelpersOnlyProperty)
+        if (change.Property == IsAnimationPlayingProperty)
+        {
+            _version++;
+            _ = UpdateFrameAsync();
+            return;
+        }
+        if (change.Property == RenderModeProperty || change.Property == ShowHelpersProperty ||
+            change.Property == HelpersOnlyProperty || change.Property == ShowSkeletonProperty ||
+            change.Property == TexturedLightingEnabledProperty)
         {
             _version++;
             _ = UpdateFrameAsync();
@@ -105,14 +134,18 @@ public sealed class ModelSurfacePreview : Control
         PreviewRenderMode mode = RenderMode;
         bool showHelpers = ShowHelpers;
         bool helpersOnly = HelpersOnly;
+        bool showSkeleton = ShowSkeleton;
+        bool texturedLightingEnabled = TexturedLightingEnabled;
+        int edge = IsAnimationPlaying ? AnimationEdge : Edge;
         CancellationToken token = _cancellation.Token;
         try
         {
-            byte[] pixels = await Task.Run(() => ModelSurfaceRasterizer.Render(model, Edge, yaw, pitch, offsetX, offsetY, zoom, mode, showHelpers, helpersOnly, token), token);
-            if (version != _version || token.IsCancellationRequested) return;
-            var bitmap = new WriteableBitmap(new PixelSize(Edge, Edge), new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Unpremul);
+            byte[] pixels = await Task.Run(() => ModelSurfaceRasterizer.Render(model, edge, yaw, pitch,
+                offsetX, offsetY, zoom, mode, showHelpers, helpersOnly, showSkeleton, texturedLightingEnabled, token), token);
+            if (token.IsCancellationRequested || !ReferenceEquals(model.Parts, Surface?.Parts)) return;
+            var bitmap = new WriteableBitmap(new PixelSize(edge, edge), new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Unpremul);
             using (ILockedFramebuffer buffer = bitmap.Lock())
-                for (int row = 0; row < Edge; row++) Marshal.Copy(pixels, row * Edge * 4, buffer.Address + row * buffer.RowBytes, Edge * 4);
+                for (int row = 0; row < edge; row++) Marshal.Copy(pixels, row * edge * 4, buffer.Address + row * buffer.RowBytes, edge * 4);
             _bitmap?.Dispose(); _bitmap = bitmap;
             InvalidateVisual();
         }

@@ -35,7 +35,9 @@ Representative metadata: `Dee/0009ab59.dee` has 45.4 seconds, 4x4 video at 15 fp
 
 The Bink frame-rate display calculates numerator ÷ denominator and formats it with a dot decimal separator (`29.97 fps` for `2997/100`), rather than showing the numerator as if it were a frame rate. The media remains unconverted.
 
-The app now recognizes plausible Bink 1 headers, including frame count, dimensions, rational frame rate and audio-track count. It does not ship FFmpeg or implement Bink playback. Preserve the original extensions in raw exports; usable movie/audio conversion and playback belong to Stage 3.
+The app recognizes plausible Bink 1 headers, including frame count, dimensions, rational frame rate and audio-track count. It does not ship FFmpeg or implement in-app Bink playback. In Files & Assets, **Extract Bink cinematics…** finds the six installed `.smo` films and writes Matroska `.mkv` files with FFV1 level 3 video and 32-bit float PCM audio, using a locally installed FFmpeg. The exporter verifies that every output can be decoded before publishing the new folder, records source/output SHA-256 hashes and frame dimensions in `video-manifest.json`, and removes an incomplete staging folder if conversion fails or is cancelled. It never writes to the selected game's data folder; `.dee` audio-focused files are not included.
+
+The export is a lossless master of FFmpeg's decoded Bink frames and audio samples, suitable for viewing, editing and upscaling. The 32-bit float audio choice preserves the Bink decoder's floating-point samples; the first test with FLAC reduced those to 24-bit and was discarded. Bink is already lossy, so this cannot restore information discarded by the game's source encode. These MKVs are not drop-in Bink replacements: repacking or replacing the game's movies still needs separate format and runtime validation. The feature was added 2026-10-17; installed-source inventory and dimensions above were measured at `D:/Games/Pitfall - TLE/Game/data/smo`.
 
 ### What the Core header reader claims, and what it deliberately does not
 

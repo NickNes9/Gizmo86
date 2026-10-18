@@ -17,7 +17,8 @@ public sealed class ExportAsWindow : Window
     private readonly CheckBox _png = new() { Content = "PNG decode (textures)", IsChecked = true };
     private readonly CheckBox _dds = new() { Content = "DDS (single-mip DXT1/DXT3 textures)" };
     private readonly CheckBox _jpeg = new() { Content = "JPEG (textures; alpha flattened, lossy)" };
-    private readonly CheckBox _fbx = new() { Content = "FBX (models, ASCII, sidecar PNG textures)" };
+    private readonly CheckBox _fbx = new() { Content = "FBX (models, rig and weights where available, unlit source-texture PNGs)" };
+    private readonly CheckBox _fbxAnimations = new() { Content = "Include matching character animations (very large files)" };
     private readonly NumericUpDown _fbxScale = new()
     {
         Minimum = 0.1M, Maximum = 1000M, Increment = 1M, Value = 10M, Width = 110, FormatString = "0.##"
@@ -65,12 +66,14 @@ public sealed class ExportAsWindow : Window
         _fbxZup.IsCheckedChanged += (_, _) => Update();
         options.Children.Add(new Border { Margin = new Thickness(22, 0, 0, 0), Child = _fbxFlipV });
         _fbxFlipV.IsCheckedChanged += (_, _) => Update();
+        options.Children.Add(new Border { Margin = new Thickness(22, 0, 0, 0), Child = _fbxAnimations });
+        _fbxAnimations.IsCheckedChanged += (_, _) => Update();
 
         var notes = new StackPanel { Spacing = 4, Margin = new Thickness(0, 8, 0, 0) };
         notes.Children.Add(_outputs);
         notes.Children.Add(new TextBlock
         {
-            Text = "FBX applies to model entries (Models, Characters, Levels). Every other entry keeps the choices above.",
+            Text = "FBX includes the matching character rig and skin weights when available. Sidecar PNGs use the game's decoded texture pixels, without viewport lighting. Animations are optional; Harry's complete set adds about 243 MB, and bulk exports repeat matching clips per model. FBX applies to model entries (Models, Characters, Levels).",
             Foreground = Avalonia.Media.Brushes.Gray,
             FontSize = 11,
             TextWrapping = Avalonia.Media.TextWrapping.Wrap
@@ -106,7 +109,7 @@ public sealed class ExportAsWindow : Window
     public ExportOptions Options => new(
         WritePng: _png.IsChecked == true,
         WriteDds: _dds.IsChecked == true,
-        WriteManifest: true,
+        WriteManifest: false,
         WriteRaw: _original.IsChecked == true,
         WriteJpeg: _jpeg.IsChecked == true,
         JpegQuality: (int)_jpegQuality.Value,
@@ -114,7 +117,8 @@ public sealed class ExportAsWindow : Window
         WriteFbx: _fbx.IsChecked == true,
         FbxScale: (double)(_fbxScale.Value ?? 10),
         FbxYupToZup: _fbxZup.IsChecked == true,
-        FbxFlipTextureV: _fbxFlipV.IsChecked == true);
+        FbxFlipTextureV: _fbxFlipV.IsChecked == true,
+        FbxIncludeAnimations: _fbxAnimations.IsChecked == true);
 
     private void Update()
     {
@@ -123,7 +127,7 @@ public sealed class ExportAsWindow : Window
         if (_png.IsChecked == true) parts.Add("PNG for decodable textures");
         if (_dds.IsChecked == true) parts.Add("DDS for compatible textures");
         if (_jpeg.IsChecked == true) parts.Add($"JPEG quality {_jpegQuality.Value:0} flattened onto {(_jpegBlack.IsChecked == true ? "black" : "white")}");
-        if (_fbx.IsChecked == true) parts.Add($"FBX (model entries only, {(_fbxScale.Value ?? 10):0.##}x size, sidecar PNG textures)");
+        if (_fbx.IsChecked == true) parts.Add($"FBX (model entries only, rig/weights where available, {(_fbxScale.Value ?? 10):0.##}x size, sidecar PNG textures{(_fbxAnimations.IsChecked == true ? ", matching animations" : "")})");
         _outputs.Text = parts.Count == 0
             ? "Nothing selected: an export with no outputs is refused."
             : "Writes: " + string.Join(", ", parts) + ". Anything that cannot be converted is reported rather than skipped silently.";
@@ -136,5 +140,6 @@ public sealed class ExportAsWindow : Window
         _fbxScale.IsEnabled = _fbx.IsChecked == true;
         _fbxZup.IsEnabled = _fbx.IsChecked == true;
         _fbxFlipV.IsEnabled = _fbx.IsChecked == true;
+        _fbxAnimations.IsEnabled = _fbx.IsChecked == true;
     }
 }

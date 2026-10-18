@@ -11,8 +11,8 @@ One item per authorized implementation session; report and stop. These refine ex
 - [x] 04A PCM playback backend and lifecycle - implemented 2026-10-05 (infrastructure)
 - [ ] 04B Playback controls and WAV export - Play/Pause/Stop/seek/time UI wired 2026-10-05; audible acceptance and WAV format-choice export remain pending.
 - [x] 05 PC audio references/names and codecs: soundsÃ¢â€ â€™samplesÃ¢â€ â€™Geb/archive ADPCM, audiostrÃ¢â€ â€™Dee; normalized display aliases, clip selection, all25 fallbacks and68 streams decoded. See docs/formats/pc-audio-links.md. Audible UI acceptance pending; engine cue effects not simulated.
-- [ ] 06 Script container/record research - QuickBMS research corroborates ARC/index containers, not script opcodes. Native script records remain unproven; Text shows bounded printable strings, not disassembly.
-- [ ] 07 Partial readable script disassembly/export.
+- [x] 06 Script container/record research - installed scripts.arc corpus matched to the independently published Pitfall ERScript layout and function tables; zero-count type rows handled explicitly. See docs/formats/scripts.md.
+- [x] 07 Partial readable script disassembly - Text view now shows a bounded ERScript disassembly, named function calls, typed stack values and strings; raw Hex/export remain intact. Unsupported types/opcodes are explicitly marked. See docs/formats/scripts.md. Textual re-encoding is not implemented.
 - [ ] REA-P0–P3 Optional external-tool evaluation (planning only, 2026-10-09): verify packaged Windows x86 support, compare one known function, investigate one unresolved question, then propose separate validation. Requires later authorization; see docs/REA-ASSESSMENT.md. No installation or pilot performed.
 - [ ] 08A Native skeleton and association research.
 - [ ] 08B Rig overlay and bone list.
@@ -21,6 +21,7 @@ One item per authorized implementation session; report and stop. These refine ex
 - [ ] 11 Clip playback/scrub/overlay.
 - [ ] 12A Static glTF export with textures/provenance.
 - [ ] 12B Rig/skin/animation export.
+- [ ] 16 Runtime cross-rig animation retargeting: apply the cached Harry-to-target profile at the proven game pose/skeleton boundary, then validate StClair and Bittenbinder in the disposable game. Preview/FBX profile math is implemented; live pose-hook ABI remains unknown. See docs/RUNTIME-U15-SKIN-BINDING-ANIMATION-PREVIEW.md.
 - [ ] 13A Level graph/resource/transform research.
 - [ ] 13B Placed level preview/export.
 - [ ] 14 Split video/remaining inspection into individual tasks.

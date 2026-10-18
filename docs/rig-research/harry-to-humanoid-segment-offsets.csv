@@ -1,0 +1,648 @@
+﻿candidate,model,rig_file,bone,harry_parent,target_parent,harry_vector_x,harry_vector_y,harry_vector_z,target_vector_x,target_vector_y,target_vector_z,target_minus_harry_x,target_minus_harry_y,target_minus_harry_z,target_over_harry_length
+"Harry baseline","harrymodel","Harry","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000503,0.426574,2.637026,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000245,0.272845,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.192891,-0.000245,-0.272845,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.165419,-0.1105,-1.101311,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.163259,-0.013696,-1.096503,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.192891,-0.000246,-0.272845,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.165418,-0.1105,-1.101311,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.163259,-0.013696,-1.096503,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0,0.308433,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,0,-0.000001,0.308412,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 Spine3","?Bip01 Spine2","?Bip01 Spine2",-0,0.026882,0.30726,-0,0.026882,0.30726,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine3",-0,0.02694,0.307264,-0,0.02694,0.307264,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.08304,-0.000303,0.000017,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.455382,0.046316,-0.019775,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.735109,0.032246,-0.08081,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.743599,-0.084733,-0.081474,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.098335,0.332328,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.08304,-0.000304,0.000017,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.455382,0.046315,-0.019775,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.735109,0.032243,-0.08081,0,0,0,1
+"Harry baseline","harrymodel","Harry","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.743598,-0.084735,-0.081474,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000503,0.426574,2.637026,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000245,0.272845,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.192891,-0.000245,-0.272845,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.165419,-0.1105,-1.101311,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.163259,-0.013696,-1.096503,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.192891,-0.000246,-0.272845,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.165418,-0.1105,-1.101311,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.163259,-0.013696,-1.096503,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0,0.308433,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,0,-0.000001,0.308412,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 Spine3","?Bip01 Spine2","?Bip01 Spine2",-0,0.026882,0.30726,-0,0.026882,0.30726,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine3",-0,0.02694,0.307264,-0,0.02694,0.307264,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.08304,-0.000303,0.000017,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.455382,0.046316,-0.019775,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.735109,0.032246,-0.08081,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.743599,-0.084733,-0.081474,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.098335,0.332328,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.08304,-0.000304,0.000017,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.455382,0.046315,-0.019775,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.735109,0.032243,-0.08081,0,0,0,1
+"Harry Snow Gear","harrymodel_snowgear","Harry","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.743598,-0.084735,-0.081474,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000503,0.426574,2.637026,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000245,0.272845,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.192891,-0.000245,-0.272845,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.165419,-0.1105,-1.101311,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.163259,-0.013696,-1.096503,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.192891,-0.000246,-0.272845,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.165418,-0.1105,-1.101311,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.163259,-0.013696,-1.096503,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0,0.308433,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,0,-0.000001,0.308412,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 Spine3","?Bip01 Spine2","?Bip01 Spine2",-0,0.026882,0.30726,-0,0.026882,0.30726,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine3",-0,0.02694,0.307264,-0,0.02694,0.307264,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.08304,-0.000303,0.000017,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.455382,0.046316,-0.019775,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.735109,0.032246,-0.08081,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.743599,-0.084733,-0.081474,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.098335,0.332328,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.08304,-0.000304,0.000017,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.455382,0.046315,-0.019775,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.735109,0.032243,-0.08081,0,0,0,1
+"Nicole Player","nichole_as_harry","nichole_AS_HARRY","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.743598,-0.084735,-0.081474,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000503,0.426574,2.637026,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000245,0.272845,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.192891,-0.000245,-0.272845,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.165419,-0.1105,-1.101311,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.163259,-0.013696,-1.096503,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.192891,-0.000246,-0.272845,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.165418,-0.1105,-1.101311,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.163259,-0.013696,-1.096503,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0,0.308433,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,0,-0.000001,0.308412,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 Spine3","?Bip01 Spine2","?Bip01 Spine2",-0,0.026882,0.30726,-0,0.026882,0.30726,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine3",-0,0.02694,0.307264,-0,0.02694,0.307264,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.08304,-0.000303,0.000017,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.455382,0.046316,-0.019775,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.735109,0.032246,-0.08081,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.743599,-0.084733,-0.081474,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.098335,0.332328,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.08304,-0.000304,0.000017,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.455382,0.046315,-0.019775,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.735109,0.032243,-0.08081,0,0,0,1
+"Native Athlete","nativeathletemodel","nativeathletemodel","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.743598,-0.084735,-0.081474,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000503,0.426574,2.637026,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000245,0.272845,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.192891,-0.000245,-0.272845,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.165419,-0.1105,-1.101311,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.163259,-0.013696,-1.096503,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.192891,-0.000246,-0.272845,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.165418,-0.1105,-1.101311,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.163259,-0.013696,-1.096503,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,-0.000001,0,1.000001
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0,0.308433,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,0,-0.000001,0.308412,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 Spine3","?Bip01 Spine2","?Bip01 Spine2",-0,0.026882,0.30726,-0,0.026882,0.30726,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine3",-0,0.02694,0.307264,-0,0.02694,0.307264,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.08304,-0.000303,0.000017,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.455382,0.046316,-0.019775,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.735109,0.032246,-0.08081,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.743599,-0.084733,-0.081474,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.098335,0.332328,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.08304,-0.000304,0.000017,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.455382,0.046315,-0.019775,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.735109,0.032243,-0.08081,0,0,0,1
+"Harry Original","harrymodel_original","HARRYMODEL_ORIGINAL","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.743598,-0.084735,-0.081474,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000503,0.426574,2.637026,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000245,0.272845,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.192891,-0.000245,-0.272845,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.165419,-0.1105,-1.101311,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.163259,-0.013696,-1.096503,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.192891,-0.000246,-0.272845,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.165418,-0.1105,-1.101311,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.163259,-0.013696,-1.096503,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.541421,-0.331253,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0,0.308433,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,0,-0.000001,0.308412,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 Spine3","?Bip01 Spine2","?Bip01 Spine2",-0,0.026882,0.30726,-0,0.026882,0.30726,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine3",-0,0.02694,0.307264,-0,0.02694,0.307264,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.08304,-0.000303,0.000017,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.455382,0.046316,-0.019775,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.735109,0.032246,-0.08081,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.743599,-0.084733,-0.081474,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.098335,0.332328,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.08304,-0.000304,0.000017,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.455382,0.046315,-0.019775,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.735109,0.032243,-0.08081,0,0,0,1
+"Harry Super","harrymodel_super","Harrysuper","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.743598,-0.084735,-0.081474,0,0,0,1
+"Nicole Stage 1","nichole","Nichole","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000166,0.049124,2.847377,-0.000337,-0.37745,0.210351,1.066071
+"Nicole Stage 1","nichole","Nichole","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,-0.08062,0.346467,-0,-0.080866,0.073622,1.303755
+"Nicole Stage 1","nichole","Nichole","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.309325,0.080621,-0.346467,0.116434,0.080866,-0.073622,1.410784
+"Nicole Stage 1","nichole","Nichole","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.051125,0.008099,-1.128405,-0.114293,0.118599,-0.027094,1.009345
+"Nicole Stage 1","nichole","Nichole","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.054404,0.236783,-1.191877,-0.108855,0.250479,-0.095374,1.097154
+"Nicole Stage 1","nichole","Nichole","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Stage 1","nichole","Nichole","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.309325,0.08062,-0.346467,-0.116434,0.080866,-0.073622,1.410783
+"Nicole Stage 1","nichole","Nichole","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.051125,0.008099,-1.128405,0.114293,0.118599,-0.027094,1.009345
+"Nicole Stage 1","nichole","Nichole","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.054404,0.236783,-1.191877,0.108855,0.250479,-0.095374,1.097154
+"Nicole Stage 1","nichole","Nichole","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Stage 1","nichole","Nichole","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0.027218,0.403207,0,-0.027218,0.094774,1.31025
+"Nicole Stage 1","nichole","Nichole","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,-0,0.10844,0.365125,-0,0.108441,0.056713,1.234996
+"Nicole Stage 1","nichole","Nichole","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine2",-0,0.02694,0.307264,-0,0.168329,0.451918,-0,0.141389,0.144654,1.563498
+"Nicole Stage 1","nichole","Nichole","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.189428,0.00429,-0.086218,0.106388,0.004594,-0.086236,2.506859
+"Nicole Stage 1","nichole","Nichole","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.282929,0.012828,-0.142729,-0.172453,-0.033488,-0.122954,0.692231
+"Nicole Stage 1","nichole","Nichole","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.655442,0.046409,-0.027657,-0.079666,0.014163,0.053153,0.888449
+"Nicole Stage 1","nichole","Nichole","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.783378,-0.045949,-0.032983,0.039779,0.038784,0.048491,1.043283
+"Nicole Stage 1","nichole","Nichole","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.049963,0.318034,-0,0.048373,-0.014294,0.928913
+"Nicole Stage 1","nichole","Nichole","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.188396,0.00429,-0.084095,-0.105356,0.004594,-0.084112,2.485026
+"Nicole Stage 1","nichole","Nichole","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.282929,0.012827,-0.142729,0.172453,-0.033488,-0.122954,0.692231
+"Nicole Stage 1","nichole","Nichole","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.655442,0.046407,-0.027657,0.079667,0.014163,0.053153,0.888449
+"Nicole Stage 1","nichole","Nichole","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.783378,-0.045951,-0.032983,-0.03978,0.038784,0.048491,1.043283
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000166,0.049124,2.847377,-0.000337,-0.37745,0.210351,1.066071
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,-0.08062,0.346467,-0,-0.080866,0.073622,1.303755
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.309325,0.080621,-0.346467,0.116434,0.080866,-0.073622,1.410784
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.051125,0.008099,-1.128405,-0.114293,0.118599,-0.027094,1.009345
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.054404,0.236783,-1.191877,-0.108855,0.250479,-0.095374,1.097154
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.309325,0.08062,-0.346467,-0.116434,0.080866,-0.073622,1.410783
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.051125,0.008099,-1.128405,0.114293,0.118599,-0.027094,1.009345
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.054404,0.236783,-1.191877,0.108855,0.250479,-0.095374,1.097154
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0.027218,0.403207,0,-0.027218,0.094774,1.31025
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,-0,0.10844,0.365125,-0,0.108441,0.056713,1.234996
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine2",-0,0.02694,0.307264,-0,0.168329,0.451918,-0,0.141389,0.144654,1.563498
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.189428,0.00429,-0.086218,0.106388,0.004594,-0.086236,2.506859
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.282929,0.012828,-0.142729,-0.172453,-0.033488,-0.122954,0.692231
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.655442,0.046409,-0.027657,-0.079666,0.014163,0.053153,0.888449
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.783378,-0.045949,-0.032983,0.039779,0.038784,0.048491,1.043283
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.049963,0.318034,-0,0.048373,-0.014294,0.928913
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.188396,0.00429,-0.084095,-0.105356,0.004594,-0.084112,2.485026
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.282929,0.012827,-0.142729,0.172453,-0.033488,-0.122954,0.692231
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.655442,0.046407,-0.027657,0.079667,0.014163,0.053153,0.888449
+"Nicole Stage 2","nichole_stage2","nichole_stage2","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.783378,-0.045951,-0.032983,-0.03978,0.038784,0.048491,1.043283
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000166,0.049124,2.847377,-0.000337,-0.37745,0.210351,1.066071
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,-0.08062,0.346467,-0,-0.080866,0.073622,1.303755
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.309325,0.080621,-0.346467,0.116434,0.080866,-0.073622,1.410784
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.051125,0.008099,-1.128405,-0.114293,0.118599,-0.027094,1.009345
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.054404,0.236783,-1.191877,-0.108855,0.250479,-0.095374,1.097154
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.309325,0.08062,-0.346467,-0.116434,0.080866,-0.073622,1.410783
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.051125,0.008099,-1.128405,0.114293,0.118599,-0.027094,1.009345
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.054404,0.236783,-1.191877,0.108855,0.250479,-0.095374,1.097154
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0.027218,0.403207,0,-0.027218,0.094774,1.31025
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,-0,0.10844,0.365125,-0,0.108441,0.056713,1.234996
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine2",-0,0.02694,0.307264,-0,0.168329,0.451918,-0,0.141389,0.144654,1.563498
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.189428,0.00429,-0.086218,0.106388,0.004594,-0.086236,2.506859
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.282929,0.012828,-0.142729,-0.172453,-0.033488,-0.122954,0.692231
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.655442,0.046409,-0.027657,-0.079666,0.014163,0.053153,0.888449
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.783378,-0.045949,-0.032983,0.039779,0.038784,0.048491,1.043283
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.049963,0.318034,-0,0.048373,-0.014294,0.928913
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.188396,0.00429,-0.084095,-0.105356,0.004594,-0.084112,2.485026
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.282929,0.012827,-0.142729,0.172453,-0.033488,-0.122954,0.692231
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.655442,0.046407,-0.027657,0.079667,0.014163,0.053153,0.888449
+"Nicole Stage 3","nichole_stage3","Nichole","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.783378,-0.045951,-0.032983,-0.03978,0.038784,0.048491,1.043283
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000166,0.049124,2.847377,-0.000337,-0.37745,0.210351,1.066071
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,-0.08062,0.346467,-0,-0.080866,0.073622,1.303755
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.309325,0.080621,-0.346467,0.116434,0.080866,-0.073622,1.410784
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.051125,0.008099,-1.128405,-0.114293,0.118599,-0.027094,1.009345
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.054404,0.236783,-1.191877,-0.108855,0.250479,-0.095374,1.097154
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.309325,0.08062,-0.346467,-0.116434,0.080866,-0.073622,1.410783
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.051125,0.008099,-1.128405,0.114293,0.118599,-0.027094,1.009345
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.054404,0.236783,-1.191877,0.108855,0.250479,-0.095374,1.097154
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0.027218,0.403207,0,-0.027218,0.094774,1.31025
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,-0,0.10844,0.365125,-0,0.108441,0.056713,1.234996
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine2",-0,0.02694,0.307264,-0,0.168329,0.451918,-0,0.141389,0.144654,1.563498
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.189428,0.00429,-0.086218,0.106388,0.004594,-0.086236,2.506859
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.282929,0.012828,-0.142729,-0.172453,-0.033488,-0.122954,0.692231
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.655442,0.046409,-0.027657,-0.079666,0.014163,0.053153,0.888449
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.783378,-0.045949,-0.032983,0.039779,0.038784,0.048491,1.043283
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.049963,0.318034,-0,0.048373,-0.014294,0.928913
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.188396,0.00429,-0.084095,-0.105356,0.004594,-0.084112,2.485026
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.282929,0.012827,-0.142729,0.172453,-0.033488,-0.122954,0.692231
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.655442,0.046407,-0.027657,0.079667,0.014163,0.053153,0.888449
+"Nicole Stage 5","nicole_stage5","Nichole","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.783378,-0.045951,-0.032983,-0.03978,0.038784,0.048491,1.043283
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000166,0.049124,2.847377,-0.000337,-0.37745,0.210351,1.066071
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,-0.08062,0.346467,-0,-0.080866,0.073622,1.303755
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.309325,0.080621,-0.346467,0.116434,0.080866,-0.073622,1.410784
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.051125,0.008099,-1.128405,-0.114293,0.118599,-0.027094,1.009345
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.054404,0.236783,-1.191877,-0.108855,0.250479,-0.095374,1.097154
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.309325,0.08062,-0.346467,-0.116434,0.080866,-0.073622,1.410783
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.051125,0.008099,-1.128405,0.114293,0.118599,-0.027094,1.009345
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.054404,0.236783,-1.191877,0.108855,0.250479,-0.095374,1.097154
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0.027218,0.403207,0,-0.027218,0.094774,1.31025
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,-0,0.10844,0.365125,-0,0.108441,0.056713,1.234996
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine2",-0,0.02694,0.307264,-0,0.168329,0.451918,-0,0.141389,0.144654,1.563498
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.189428,0.00429,-0.086218,0.106388,0.004594,-0.086236,2.506859
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.282929,0.012828,-0.142729,-0.172453,-0.033488,-0.122954,0.692231
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.655442,0.046409,-0.027657,-0.079666,0.014163,0.053153,0.888449
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.783378,-0.045949,-0.032983,0.039779,0.038784,0.048491,1.043283
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.049963,0.318034,-0,0.048373,-0.014294,0.928913
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.188396,0.00429,-0.084095,-0.105356,0.004594,-0.084112,2.485026
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.282929,0.012827,-0.142729,0.172453,-0.033488,-0.122954,0.692231
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.655442,0.046407,-0.027657,0.079667,0.014163,0.053153,0.888449
+"Nicole Stage 6","nichole_stage6","Nichole","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.783378,-0.045951,-0.032983,-0.03978,0.038784,0.048491,1.043283
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000166,0.049124,2.847377,-0.000337,-0.37745,0.210351,1.066071
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,-0.08062,0.346467,-0,-0.080866,0.073622,1.303755
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.309325,0.080621,-0.346467,0.116434,0.080866,-0.073622,1.410784
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.051125,0.008099,-1.128405,-0.114293,0.118599,-0.027094,1.009345
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.054404,0.236783,-1.191877,-0.108855,0.250479,-0.095374,1.097154
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.309325,0.08062,-0.346467,-0.116434,0.080866,-0.073622,1.410783
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.051125,0.008099,-1.128405,0.114293,0.118599,-0.027094,1.009345
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.054404,0.236783,-1.191877,0.108855,0.250479,-0.095374,1.097154
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.381373,-0.520449,-0,0.160047,-0.189196,1.016553
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0.027218,0.403207,0,-0.027218,0.094774,1.31025
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,-0,0.10844,0.365125,-0,0.108441,0.056713,1.234996
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine2",-0,0.02694,0.307264,-0,0.168329,0.451918,-0,0.141389,0.144654,1.563498
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.189428,0.00429,-0.086218,0.106388,0.004594,-0.086236,2.506859
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.282929,0.012828,-0.142729,-0.172453,-0.033488,-0.122954,0.692231
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.655442,0.046409,-0.027657,-0.079666,0.014163,0.053153,0.888449
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.783378,-0.045949,-0.032983,0.039779,0.038784,0.048491,1.043283
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.049963,0.318034,-0,0.048373,-0.014294,0.928913
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.188396,0.00429,-0.084095,-0.105356,0.004594,-0.084112,2.485026
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.282929,0.012827,-0.142729,0.172453,-0.033488,-0.122954,0.692231
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.655442,0.046407,-0.027657,0.079667,0.014163,0.053153,0.888449
+"Nicole Snow Gear","nichole_snowgear","Nichole","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.783378,-0.045951,-0.032983,-0.03978,0.038784,0.048491,1.043283
+"StClaire","stClair","StClair","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,-0.000024,0.16942,2.965008,-0.000527,-0.257154,0.327982,1.111758
+"StClaire","stClair","StClair","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000583,0.35955,-0,0.000337,0.086705,1.317784
+"StClaire","stClair","StClair","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.312652,-0.000583,-0.35955,0.119761,-0.000337,-0.086705,1.425961
+"StClaire","stClair","StClair","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.213929,-0.173387,-1.213727,0.04851,-0.062887,-0.112416,1.112086
+"StClaire","stClair","StClair","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.215395,0.194421,-1.265546,0.052136,0.208116,-0.169043,1.171114
+"StClaire","stClair","StClair","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.533024,-0.485906,0,0.008396,-0.154652,1.136353
+"StClaire","stClair","StClair","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.312652,-0.000583,-0.35955,-0.119761,-0.000338,-0.086705,1.425961
+"StClaire","stClair","StClair","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.213929,-0.173387,-1.213727,-0.04851,-0.062887,-0.112416,1.112086
+"StClaire","stClair","StClair","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.215395,0.19442,-1.265546,-0.052136,0.208116,-0.169043,1.171114
+"StClaire","stClair","StClair","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.533024,-0.485906,0,0.008396,-0.154652,1.136353
+"StClaire","stClair","StClair","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.000116,0.732199,-0,0.000116,0.423766,2.373933
+"StClaire","stClair","StClair","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,0,-0.000448,0.877445,0,-0.027389,0.570181,2.844759
+"StClaire","stClair","StClair","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.16071,-0.00025,-0.088473,0.07767,0.000053,-0.08849,2.20921
+"StClaire","stClair","StClair","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.609696,0.000001,-0.299996,0.154314,-0.046315,-0.280221,1.483123
+"StClaire","stClair","StClair","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.752725,0.018446,-0.011538,0.017616,-0.0138,0.069272,1.017291
+"StClaire","stClair","StClair","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.989227,-0.030791,-0.015157,0.245628,0.053942,0.066317,1.314797
+"StClaire","stClair","StClair","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.097522,0.314242,-0,0.000813,-0.018086,0.949376
+"StClaire","stClair","StClair","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.16071,-0.00025,-0.088473,-0.07767,0.000053,-0.08849,2.20921
+"StClaire","stClair","StClair","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.609696,-0.000001,-0.299996,-0.154314,-0.046316,-0.280221,1.483123
+"StClaire","stClair","StClair","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.752725,0.018444,-0.011538,-0.017616,-0.0138,0.069272,1.017291
+"StClaire","stClair","StClair","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.989227,-0.030794,-0.015157,-0.245628,0.053942,0.066317,1.314797
+"Micah","micay","micay","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000166,0.049124,2.893418,-0.000337,-0.37745,0.256392,1.083304
+"Micah","micay","micay","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,-0.060316,0.318743,-0,-0.060562,0.045898,1.188953
+"Micah","micay","micay","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.277156,0.060317,-0.318743,0.084265,0.060562,-0.045898,1.27692
+"Micah","micay","micay","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0,0.004243,-1.184228,-0.165419,0.114743,-0.082917,1.058172
+"Micah","micay","micay","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,-0,0.282611,-1.171891,-0.163259,0.296307,-0.075388,1.087322
+"Micah","micay","micay","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.433091,-0.519613,-0,0.10833,-0.18836,1.065729
+"Micah","micay","micay","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.277156,0.060316,-0.318743,-0.084265,0.060562,-0.045898,1.27692
+"Micah","micay","micay","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,0,0.004243,-1.184228,0.165418,0.114743,-0.082917,1.058172
+"Micah","micay","micay","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0,0.282611,-1.171891,0.163259,0.296307,-0.075388,1.087322
+"Micah","micay","micay","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.433091,-0.519613,-0,0.10833,-0.18836,1.065729
+"Micah","micay","micay","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0.017297,0.493452,0,-0.017297,0.185019,1.600849
+"Micah","micay","micay","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.270154,0.666111,-0,0.243213,0.358848,2.330449
+"Micah","micay","micay","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.116093,-0.00022,-0.131776,0.033053,0.000083,-0.131793,2.114884
+"Micah","micay","micay","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.353121,-0.026937,-0.066319,-0.102261,-0.073253,-0.046544,0.786415
+"Micah","micay","micay","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.655691,0.046411,-0.020933,-0.079417,0.014165,0.059876,0.888449
+"Micah","micay","micay","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.812337,-0.047627,-0.025936,0.068738,0.037106,0.055538,1.081443
+"Micah","micay","micay","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.035279,0.276538,-0,0.063056,-0.05579,0.804393
+"Micah","micay","micay","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.116093,-0.00022,-0.131776,-0.033053,0.000083,-0.131793,2.114884
+"Micah","micay","micay","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.353121,-0.026938,-0.066319,0.102261,-0.073253,-0.046544,0.786416
+"Micah","micay","micay","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.655691,0.046409,-0.020933,0.079418,0.014165,0.059876,0.888449
+"Micah","micay","micay","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.812337,-0.047629,-0.025936,-0.068739,0.037106,0.055538,1.081443
+"Leech","leechmodel","LeechModel","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000503,0.426574,3.111262,0,0,0.474236,1.175593
+"Leech","leechmodel","LeechModel","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000308,0.383017,-0,0.000063,0.110172,1.40379
+"Leech","leechmodel","LeechModel","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.180139,-0.000308,-0.383017,-0.012752,-0.000063,-0.110172,1.266715
+"Leech","leechmodel","LeechModel","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.170921,-0.13546,-1.350081,0.005503,-0.02496,-0.24877,1.222002
+"Leech","leechmodel","LeechModel","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.14372,0.062284,-1.152905,-0.019539,0.07598,-0.056402,1.049449
+"Leech","leechmodel","LeechModel","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.570372,-0.564921,0,-0.028952,-0.233668,1.26479
+"Leech","leechmodel","LeechModel","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.180139,-0.000309,-0.383017,0.012752,-0.000063,-0.110172,1.266715
+"Leech","leechmodel","LeechModel","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.170921,-0.13546,-1.350081,-0.005503,-0.02496,-0.24877,1.222002
+"Leech","leechmodel","LeechModel","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.143721,0.062284,-1.152905,0.019538,0.075981,-0.056402,1.049449
+"Leech","leechmodel","LeechModel","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.570372,-0.564921,0,-0.028952,-0.233668,1.26479
+"Leech","leechmodel","LeechModel","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.000094,0.387267,-0,0.000094,0.078834,1.255594
+"Leech","leechmodel","LeechModel","?Bip01 Spine2","?Bip01 Spine1","?Bip01 Spine1",0,-0.000001,0.308412,0,-0.000001,0.504754,0,-0,0.196342,1.636622
+"Leech","leechmodel","LeechModel","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine2",-0,0.02694,0.307264,0,-0.000204,0.503201,0,-0.027144,0.195937,1.631423
+"Leech","leechmodel","LeechModel","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.077074,-0.000197,0.000009,-0.005966,0.000106,-0.000009,0.928157
+"Leech","leechmodel","LeechModel","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.354126,0.037221,-0.105797,-0.101256,-0.009095,-0.086022,0.810771
+"Leech","leechmodel","LeechModel","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.951309,0.072032,-0.080602,0.2162,0.039786,0.000208,1.293407
+"Leech","leechmodel","LeechModel","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.831156,-0.067763,-0.07248,0.087557,0.016971,0.008994,1.111878
+"Leech","leechmodel","LeechModel","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.108263,0.41371,0,-0.009928,0.081381,1.233917
+"Leech","leechmodel","LeechModel","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.077074,-0.000197,0.000009,0.005966,0.000106,-0.000009,0.928157
+"Leech","leechmodel","LeechModel","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.354126,0.03722,-0.105797,0.101256,-0.009095,-0.086022,0.810771
+"Leech","leechmodel","LeechModel","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.95131,0.072029,-0.080602,-0.216201,0.039786,0.000208,1.293407
+"Leech","leechmodel","LeechModel","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.831156,-0.067765,-0.07248,-0.087558,0.01697,0.008994,1.111878
+"Mole","themole","themole","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0,0,3.134335,-0.000503,-0.426574,0.497309,1.173335
+"Mole","themole","themole","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000421,0.358492,-0,0.000175,0.085647,1.313903
+"Mole","themole","themole","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.32411,-0.00042,-0.358492,0.131218,-0.000175,-0.085647,1.44634
+"Mole","themole","themole","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.158175,0.202382,-1.542269,-0.007244,0.312882,-0.440958,1.397074
+"Mole","themole","themole","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.103757,0.139916,-1.011563,-0.059502,0.153612,0.084939,0.925836
+"Mole","themole","themole","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.586185,-0.483232,0,-0.044765,-0.151979,1.196894
+"Mole","themole","themole","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.32411,-0.000421,-0.358492,-0.131218,-0.000175,-0.085647,1.44634
+"Mole","themole","themole","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.158176,0.202382,-1.542269,0.007243,0.312882,-0.440958,1.397074
+"Mole","themole","themole","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.103757,0.139916,-1.011563,0.059502,0.153612,0.084939,0.925836
+"Mole","themole","themole","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.586185,-0.483232,0,-0.044765,-0.151979,1.196894
+"Mole","themole","themole","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.100596,0.52829,-0,0.100596,0.219857,1.743595
+"Mole","themole","themole","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.044654,1.11132,-0,0.017713,0.804057,3.605913
+"Mole","themole","themole","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.200063,0.048114,-0.355056,0.117023,0.048417,-0.355073,4.941841
+"Mole","themole","themole","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.650933,-0.005368,-0.131841,0.195552,-0.051684,-0.112066,1.449658
+"Mole","themole","themole","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.814729,0.048803,-0.086321,0.07962,0.016557,-0.005512,1.10875
+"Mole","themole","themole","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.894351,-0.062452,-0.094741,0.150752,0.022282,-0.013267,1.197505
+"Mole","themole","themole","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.139833,0.361769,0,-0.041498,0.029441,1.119115
+"Mole","themole","themole","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.200063,0.048113,-0.355056,-0.117023,0.048417,-0.355073,4.941842
+"Mole","themole","themole","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.650933,-0.00537,-0.131841,-0.195551,-0.051685,-0.112066,1.449658
+"Mole","themole","themole","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.814729,0.0488,-0.086321,-0.07962,0.016557,-0.005512,1.10875
+"Mole","themole","themole","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.894351,-0.062454,-0.094741,-0.150752,0.022281,-0.013267,1.197505
+"Native Chief","chief","chief","?Bip01 Pelvis","?Bip01","?Bip02",0.000503,0.426574,2.637026,0,-0.061616,2.216455,-0.000503,-0.48819,-0.42057,0.830048
+"Native Chief","chief","chief","?Bip01 Spine","?Bip01 Pelvis","?Bip02 Pelvis",-0,0.000245,0.272845,-0,0.00058,0.50638,-0,0.000335,0.233535,1.855925
+"Native Chief","chief","chief","?Bip01 L Thigh","?Bip01 Spine","?Bip02 Spine",0.192891,-0.000245,-0.272845,0.60937,-0.00058,-0.50638,0.416479,-0.000334,-0.233535,2.371166
+"Native Chief","chief","chief","?Bip01 L Calf","?Bip01 L Thigh","?Bip02 L Thigh",0.165419,-0.1105,-1.101311,0.151899,-0.119211,-0.878818,-0.013519,-0.008711,0.222493,0.803998
+"Native Chief","chief","chief","?Bip01 L Foot","?Bip01 L Calf","?Bip02 L Calf",0.163259,-0.013696,-1.096503,0.147197,0.289667,-0.886706,-0.016062,0.303363,0.209797,0.851795
+"Native Chief","chief","chief","?Bip01 L Toe0","?Bip01 L Foot","?Bip02 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.691448,-0.455092,0,-0.150028,-0.123839,1.304163
+"Native Chief","chief","chief","?Bip01 R Thigh","?Bip01 Spine","?Bip02 Spine",-0.192891,-0.000246,-0.272845,-0.60937,-0.000581,-0.50638,-0.416479,-0.000335,-0.233535,2.371166
+"Native Chief","chief","chief","?Bip01 R Calf","?Bip01 R Thigh","?Bip02 R Thigh",-0.165418,-0.1105,-1.101311,-0.151899,-0.119211,-0.878818,0.013519,-0.008711,0.222493,0.803998
+"Native Chief","chief","chief","?Bip01 R Foot","?Bip01 R Calf","?Bip02 R Calf",-0.163259,-0.013696,-1.096503,-0.147198,0.289667,-0.886706,0.016061,0.303363,0.209797,0.851795
+"Native Chief","chief","chief","?Bip01 R Toe0","?Bip01 R Foot","?Bip02 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.691448,-0.455092,0,-0.150028,-0.123839,1.304163
+"Native Chief","chief","chief","?Bip01 Spine1","?Bip01 Spine","?Bip02 Spine",0,-0,0.308433,0,-0.040214,0.729152,0,-0.040214,0.420719,2.367647
+"Native Chief","chief","chief","?Bip01 Neck","?Bip01 Spine3","?Bip02 Spine1",-0,0.02694,0.307264,0,-0.102398,0.723008,0,-0.129339,0.415744,2.367451
+"Native Chief","chief","chief","?Bip01 L Clavicle","?Bip01 Neck","?Bip02 Neck",0.08304,-0.000303,0.000017,0.192768,0.216255,-0.165731,0.109728,0.216558,-0.165749,4.019194
+"Native Chief","chief","chief","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip02 L Clavicle",0.455382,0.046316,-0.019775,0.711415,0.016667,-0.118041,0.256034,-0.029649,-0.098266,1.574423
+"Native Chief","chief","chief","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip02 L UpperArm",0.735109,0.032246,-0.08081,0.948414,0.000001,-0.064475,0.213305,-0.032244,0.016335,1.284182
+"Native Chief","chief","chief","?Bip01 L Hand","?Bip01 L Forearm","?Bip02 L Forearm",0.743599,-0.084733,-0.081474,1.045571,-0.037285,-0.071079,0.301972,0.047448,0.010394,1.392935
+"Native Chief","chief","chief","?Bip01 Head","?Bip01 Neck1","?Bip02 Neck",0,-0.098335,0.332328,0,-0.061869,0.328269,-0,0.036466,-0.004059,0.963865
+"Native Chief","chief","chief","?Bip01 R Clavicle","?Bip01 Neck","?Bip02 Neck",-0.08304,-0.000304,0.000017,-0.192768,0.216254,-0.165731,-0.109728,0.216558,-0.165749,4.019191
+"Native Chief","chief","chief","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip02 R Clavicle",-0.455382,0.046315,-0.019775,-0.711416,0.016665,-0.118041,-0.256034,-0.02965,-0.098266,1.574423
+"Native Chief","chief","chief","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip02 R UpperArm",-0.735109,0.032243,-0.08081,-0.948414,-0.000001,-0.064475,-0.213305,-0.032245,0.016335,1.284182
+"Native Chief","chief","chief","?Bip01 R Hand","?Bip01 R Forearm","?Bip02 R Forearm",-0.743598,-0.084735,-0.081474,-1.045571,-0.037288,-0.071079,-0.301972,0.047447,0.010394,1.392935
+"Pusca","pusca","Pusca","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000066,0.062052,2.35384,-0.000437,-0.364522,-0.283185,0.881464
+"Pusca","pusca","Pusca","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000488,0.271034,-0,0.000242,-0.001811,0.993365
+"Pusca","pusca","Pusca","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.235687,-0.000488,-0.271034,0.042796,-0.000242,0.001811,1.074922
+"Pusca","pusca","Pusca","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.151743,-0.101745,-1.051098,-0.013675,0.008754,0.050214,0.953289
+"Pusca","pusca","Pusca","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.139594,0.079466,-0.966658,-0.023665,0.093162,0.129845,0.88386
+"Pusca","pusca","Pusca","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.695344,-0.317011,0,-0.153924,0.014242,1.204
+"Pusca","pusca","Pusca","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.235687,-0.000488,-0.271034,-0.042796,-0.000242,0.001811,1.074922
+"Pusca","pusca","Pusca","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.151743,-0.101746,-1.051098,0.013675,0.008754,0.050214,0.953289
+"Pusca","pusca","Pusca","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.139594,0.079465,-0.966658,0.023665,0.093162,0.129845,0.88386
+"Pusca","pusca","Pusca","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.695344,-0.317011,0,-0.153924,0.014242,1.204
+"Pusca","pusca","Pusca","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.007966,0.612703,-0,0.007966,0.30427,1.986669
+"Pusca","pusca","Pusca","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.050525,0.726761,-0,0.023585,0.419497,2.361913
+"Pusca","pusca","Pusca","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.096617,0.035326,-0.250084,0.013577,0.035629,-0.250101,3.256439
+"Pusca","pusca","Pusca","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.360032,-0.005104,-0.072803,-0.095349,-0.05142,-0.053029,0.801808
+"Pusca","pusca","Pusca","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.61498,0.000001,-0.060708,-0.120129,-0.032245,0.020102,0.834823
+"Pusca","pusca","Pusca","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.924181,-0.035041,-0.09123,0.180583,0.049692,-0.009757,1.23445
+"Pusca","pusca","Pusca","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.065198,0.198363,-0,0.033138,-0.133965,0.602482
+"Pusca","pusca","Pusca","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.096617,0.035326,-0.250084,-0.013577,0.035629,-0.250101,3.256439
+"Pusca","pusca","Pusca","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.360032,-0.005105,-0.072803,0.09535,-0.051419,-0.053029,0.801808
+"Pusca","pusca","Pusca","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.61498,-0.000001,-0.060708,0.120129,-0.032244,0.020102,0.834823
+"Pusca","pusca","Pusca","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.924181,-0.035044,-0.09123,-0.180583,0.049692,-0.009757,1.23445
+"Renegade Native","renegadenative","renegadenative","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000608,0.270991,2.386648,0.000105,-0.155583,-0.250377,0.89918
+"Renegade Native","renegadenative","renegadenative","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.00781,0.306113,-0,0.007564,0.033268,1.122294
+"Renegade Native","renegadenative","renegadenative","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.218021,-0.00781,-0.306113,0.025129,-0.007564,-0.033268,1.12496
+"Renegade Native","renegadenative","renegadenative","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.135325,-0.106942,-1.065856,-0.030094,0.003557,0.035456,0.964783
+"Renegade Native","renegadenative","renegadenative","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.113983,0.093355,-0.916168,-0.049276,0.107051,0.180335,0.83698
+"Renegade Native","renegadenative","renegadenative","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.585357,-0.368564,0,-0.043936,-0.03731,1.089815
+"Renegade Native","renegadenative","renegadenative","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.218021,-0.00781,-0.306113,-0.025129,-0.007564,-0.033268,1.12496
+"Renegade Native","renegadenative","renegadenative","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.127843,-0.107034,-1.06677,0.037575,0.003466,0.034541,0.964783
+"Renegade Native","renegadenative","renegadenative","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.107682,0.093278,-0.916938,0.055577,0.106974,0.179565,0.836981
+"Renegade Native","renegadenative","renegadenative","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.585357,-0.368564,0,-0.043936,-0.03731,1.089815
+"Renegade Native","renegadenative","renegadenative","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.026184,0.626262,-0,0.026184,0.317829,2.032237
+"Renegade Native","renegadenative","renegadenative","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.0227,0.546487,0,-0.004241,0.239223,1.77329
+"Renegade Native","renegadenative","renegadenative","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.080886,-0.000232,-0.000012,-0.002154,0.000072,-0.000029,0.974057
+"Renegade Native","renegadenative","renegadenative","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.38053,-0.001674,-0.03996,-0.074852,-0.04799,-0.020185,0.83514
+"Renegade Native","renegadenative","renegadenative","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.717995,0.065965,-0.099252,-0.017114,0.033719,-0.018443,0.983219
+"Renegade Native","renegadenative","renegadenative","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.970466,-0.052357,-0.134152,0.226867,0.032377,-0.052679,1.303201
+"Renegade Native","renegadenative","renegadenative","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.108354,0.252254,0,-0.010019,-0.080074,0.792162
+"Renegade Native","renegadenative","renegadenative","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.080886,-0.000232,-0.000012,0.002154,0.000072,-0.000029,0.974057
+"Renegade Native","renegadenative","renegadenative","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.38053,-0.001675,-0.03996,0.074852,-0.04799,-0.020185,0.83514
+"Renegade Native","renegadenative","renegadenative","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.717995,0.065963,-0.099252,0.017114,0.033719,-0.018443,0.983219
+"Renegade Native","renegadenative","renegadenative","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.970466,-0.052359,-0.134152,-0.226867,0.032376,-0.052679,1.303201
+"Generic Native","genericnative","native_gen","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000608,0.270991,2.386648,0.000105,-0.155583,-0.250377,0.89918
+"Generic Native","genericnative","native_gen","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.00781,0.306113,-0,0.007564,0.033268,1.122294
+"Generic Native","genericnative","native_gen","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.218021,-0.00781,-0.306113,0.025129,-0.007564,-0.033268,1.12496
+"Generic Native","genericnative","native_gen","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.135325,-0.106942,-1.065856,-0.030094,0.003557,0.035456,0.964783
+"Generic Native","genericnative","native_gen","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.113983,0.093355,-0.916168,-0.049276,0.107051,0.180335,0.83698
+"Generic Native","genericnative","native_gen","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.585357,-0.368564,0,-0.043936,-0.03731,1.089815
+"Generic Native","genericnative","native_gen","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.218021,-0.00781,-0.306113,-0.025129,-0.007564,-0.033268,1.12496
+"Generic Native","genericnative","native_gen","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.127843,-0.107034,-1.06677,0.037575,0.003466,0.034541,0.964783
+"Generic Native","genericnative","native_gen","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.107682,0.093278,-0.916938,0.055577,0.106974,0.179565,0.836981
+"Generic Native","genericnative","native_gen","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.585357,-0.368564,0,-0.043936,-0.03731,1.089815
+"Generic Native","genericnative","native_gen","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.026184,0.626262,-0,0.026184,0.317829,2.032237
+"Generic Native","genericnative","native_gen","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.0227,0.546487,0,-0.004241,0.239223,1.77329
+"Generic Native","genericnative","native_gen","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.080886,-0.000232,-0.000012,-0.002154,0.000072,-0.000029,0.974057
+"Generic Native","genericnative","native_gen","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.38053,-0.001674,-0.03996,-0.074852,-0.04799,-0.020185,0.83514
+"Generic Native","genericnative","native_gen","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.717995,0.065965,-0.099252,-0.017114,0.033719,-0.018443,0.983219
+"Generic Native","genericnative","native_gen","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.970466,-0.052357,-0.134152,0.226867,0.032377,-0.052679,1.303201
+"Generic Native","genericnative","native_gen","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.108354,0.252254,0,-0.010019,-0.080074,0.792162
+"Generic Native","genericnative","native_gen","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.080886,-0.000232,-0.000012,0.002154,0.000072,-0.000029,0.974057
+"Generic Native","genericnative","native_gen","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.38053,-0.001675,-0.03996,0.074852,-0.04799,-0.020185,0.83514
+"Generic Native","genericnative","native_gen","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.717995,0.065963,-0.099252,0.017114,0.033719,-0.018443,0.983219
+"Generic Native","genericnative","native_gen","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.970466,-0.052359,-0.134152,-0.226867,0.032376,-0.052679,1.303201
+"Explorer 1","ExplorerModel","Explorer","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0,-0,2.405787,-0.000503,-0.426574,-0.231238,0.900604
+"Explorer 1","ExplorerModel","Explorer","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,0,-0.002613,0.395558,0,-0.002859,0.122713,1.449784
+"Explorer 1","ExplorerModel","Explorer","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.465729,0.002614,-0.395558,0.272838,0.002859,-0.122713,1.828694
+"Explorer 1","ExplorerModel","Explorer","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.105713,-0.025718,-0.90734,-0.059706,0.084782,0.193972,0.81656
+"Explorer 1","ExplorerModel","Explorer","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.111345,0.170399,-0.975499,-0.051914,0.184095,0.121003,0.89883
+"Explorer 1","ExplorerModel","Explorer","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.451352,-0.51441,-0,0.090068,-0.183157,1.0782
+"Explorer 1","ExplorerModel","Explorer","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.465729,0.002612,-0.395558,-0.272838,0.002858,-0.122713,1.828695
+"Explorer 1","ExplorerModel","Explorer","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.105713,-0.025718,-0.90734,0.059706,0.084782,0.193972,0.816559
+"Explorer 1","ExplorerModel","Explorer","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.111345,0.170399,-0.975499,0.051914,0.184095,0.121003,0.89883
+"Explorer 1","ExplorerModel","Explorer","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.451352,-0.51441,-0,0.090068,-0.183157,1.0782
+"Explorer 1","ExplorerModel","Explorer","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.035134,0.576523,-0,0.035134,0.26809,1.872666
+"Explorer 1","ExplorerModel","Explorer","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.075453,0.913512,-0,0.048513,0.606248,2.971777
+"Explorer 1","ExplorerModel","Explorer","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.151326,-0.009061,-0.088092,0.068287,-0.008758,-0.088109,2.111432
+"Explorer 1","ExplorerModel","Explorer","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.607068,0.057571,-0.363376,0.151686,0.011255,-0.343601,1.549357
+"Explorer 1","ExplorerModel","Explorer","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.73155,0.018867,-0.042709,-0.003559,-0.013379,0.038101,0.990272
+"Explorer 1","ExplorerModel","Explorer","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.889877,-0.067611,-0.051837,0.146278,0.017122,0.029637,1.187444
+"Explorer 1","ExplorerModel","Explorer","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.043677,0.295252,-0,0.054658,-0.037076,0.861193
+"Explorer 1","ExplorerModel","Explorer","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.151326,-0.009061,-0.088092,-0.068287,-0.008758,-0.088109,2.111432
+"Explorer 1","ExplorerModel","Explorer","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.607068,0.057569,-0.363376,-0.151686,0.011255,-0.343601,1.549357
+"Explorer 1","ExplorerModel","Explorer","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.73155,0.018864,-0.042709,0.003559,-0.013379,0.038101,0.990272
+"Explorer 1","ExplorerModel","Explorer","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.888153,-0.070141,-0.051733,-0.144555,0.014595,0.029741,1.185415
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0,-0,2.405787,-0.000503,-0.426574,-0.231238,0.900604
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,0,-0.002613,0.395558,0,-0.002859,0.122713,1.449784
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.465729,0.002614,-0.395558,0.272838,0.002859,-0.122713,1.828694
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.105713,-0.025718,-0.90734,-0.059706,0.084782,0.193972,0.81656
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.111345,0.170399,-0.975499,-0.051914,0.184095,0.121003,0.89883
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.451352,-0.51441,-0,0.090068,-0.183157,1.0782
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.465729,0.002612,-0.395558,-0.272838,0.002858,-0.122713,1.828695
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.105713,-0.025718,-0.90734,0.059706,0.084782,0.193972,0.816559
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.111345,0.170399,-0.975499,0.051914,0.184095,0.121003,0.89883
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.451352,-0.51441,-0,0.090068,-0.183157,1.0782
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.035134,0.576523,-0,0.035134,0.26809,1.872666
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.075453,0.913512,-0,0.048513,0.606248,2.971777
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.151326,-0.009061,-0.088092,0.068287,-0.008758,-0.088109,2.111432
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.607068,0.057571,-0.363376,0.151686,0.011255,-0.343601,1.549357
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.73155,0.018867,-0.042709,-0.003559,-0.013379,0.038101,0.990272
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.889877,-0.067611,-0.051837,0.146278,0.017122,0.029637,1.187444
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.043677,0.295252,-0,0.054658,-0.037076,0.861193
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.151326,-0.009061,-0.088092,-0.068287,-0.008758,-0.088109,2.111432
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.607068,0.057569,-0.363376,-0.151686,0.011255,-0.343601,1.549357
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.73155,0.018864,-0.042709,0.003559,-0.013379,0.038101,0.990272
+"Explorer 2","explorermodel_type2","explorer2","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.888153,-0.070141,-0.051733,-0.144555,0.014595,0.029741,1.185415
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0,-0,2.405787,-0.000503,-0.426574,-0.231238,0.900604
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,0,-0.002613,0.395558,0,-0.002859,0.122713,1.449784
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.465729,0.002614,-0.395558,0.272838,0.002859,-0.122713,1.828694
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.105713,-0.025718,-0.90734,-0.059706,0.084782,0.193972,0.81656
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.111345,0.170399,-0.975499,-0.051914,0.184095,0.121003,0.89883
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.451352,-0.51441,-0,0.090068,-0.183157,1.0782
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.465729,0.002612,-0.395558,-0.272838,0.002858,-0.122713,1.828695
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.105713,-0.025718,-0.90734,0.059706,0.084782,0.193972,0.816559
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.111345,0.170399,-0.975499,0.051914,0.184095,0.121003,0.89883
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.451352,-0.51441,-0,0.090068,-0.183157,1.0782
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.035134,0.576523,-0,0.035134,0.26809,1.872666
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.075453,0.913512,-0,0.048513,0.606248,2.971777
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.151326,-0.009061,-0.088092,0.068287,-0.008758,-0.088109,2.111432
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.607068,0.057571,-0.363376,0.151686,0.011255,-0.343601,1.549357
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.73155,0.018867,-0.042709,-0.003559,-0.013379,0.038101,0.990272
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.889877,-0.067611,-0.051837,0.146278,0.017122,0.029637,1.187444
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.043677,0.295252,-0,0.054658,-0.037076,0.861193
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.151326,-0.009061,-0.088092,-0.068287,-0.008758,-0.088109,2.111432
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.607068,0.057569,-0.363376,-0.151686,0.011255,-0.343601,1.549357
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.73155,0.018864,-0.042709,0.003559,-0.013379,0.038101,0.990272
+"Explorer 3","explorermodel_type3","explorer3","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.888153,-0.070141,-0.051733,-0.144555,0.014595,0.029741,1.185415
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,-0.002501,0.117555,2.696885,-0.003004,-0.309019,0.05986,1.010535
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000681,0.34029,-0,0.000435,0.067445,1.247193
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.295904,-0.00068,-0.34029,0.103013,-0.000435,-0.067445,1.349575
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.113561,-0.221184,-1.034151,-0.051857,-0.110684,0.06716,0.950396
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.111324,0.132489,-1.044792,-0.051935,0.146185,0.05171,0.955219
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.571271,-0.550997,0,-0.029851,-0.219743,1.250468
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.295904,-0.000681,-0.34029,-0.103013,-0.000435,-0.067445,1.349575
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.113561,-0.221184,-1.034151,0.051858,-0.110684,0.06716,0.950396
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.111325,0.132489,-1.044792,0.051934,0.146186,0.05171,0.955219
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.571271,-0.550997,0,-0.029851,-0.219743,1.250468
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,0,-0.000039,0.854742,0,-0.000039,0.546309,2.77124
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.098489,0.806082,-0,0.071548,0.498818,2.632828
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.103566,-0.000148,-0.000046,0.020527,0.000155,-0.000063,1.247184
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.543946,-0.054621,-0.444751,0.088564,-0.100937,-0.424976,1.538211
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.761612,0.117808,-0.05326,0.026503,0.085563,0.027549,1.043591
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.879396,-0.124229,-0.061497,0.135797,-0.039496,0.019977,1.182539
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.058609,0.186346,-0,0.039726,-0.145983,0.56365
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.103566,-0.000149,-0.000046,-0.020527,0.000155,-0.000063,1.247184
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.543946,-0.054622,-0.444751,-0.088564,-0.100937,-0.424976,1.538211
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.761612,0.117806,-0.05326,-0.026503,0.085563,0.027549,1.043591
+"Henchman","henchmanmodel","henchmanmodel","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.879395,-0.124232,-0.061497,-0.135797,-0.039497,0.019977,1.182539
+"Shaman","ShamanModel","Shaman","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000608,0.270991,2.386648,0.000105,-0.155583,-0.250377,0.89918
+"Shaman","ShamanModel","Shaman","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.00781,0.306113,-0,0.007564,0.033268,1.122294
+"Shaman","ShamanModel","Shaman","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.218021,-0.00781,-0.306113,0.025129,-0.007564,-0.033268,1.12496
+"Shaman","ShamanModel","Shaman","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.453454,-0.997482,0.21339,0.288035,-0.886982,1.314701,0.997468
+"Shaman","ShamanModel","Shaman","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,-0.90066,0.14232,-0.321635,-1.063919,0.156016,0.774868,0.872122
+"Shaman","ShamanModel","Shaman","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,-0.566824,-0.318012,-0.236771,-0.566825,0.223409,0.094482,1.089816
+"Shaman","ShamanModel","Shaman","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.218021,-0.00781,-0.306113,-0.025129,-0.007564,-0.033268,1.12496
+"Shaman","ShamanModel","Shaman","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.562731,-0.803578,0.230275,-0.397313,-0.693078,1.331587,0.900416
+"Shaman","ShamanModel","Shaman","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,0.85582,0.108704,-0.343789,1.019079,0.1224,0.752714,0.837643
+"Shaman","ShamanModel","Shaman","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.504767,-0.410054,-0.25279,0.504766,0.131367,0.078464,1.099289
+"Shaman","ShamanModel","Shaman","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.026184,0.626262,-0,0.026184,0.317829,2.032237
+"Shaman","ShamanModel","Shaman","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.0227,0.546487,0,-0.004241,0.239223,1.77329
+"Shaman","ShamanModel","Shaman","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.080886,-0.000232,-0.000012,-0.002154,0.000072,-0.000029,0.974057
+"Shaman","ShamanModel","Shaman","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.38053,-0.001674,-0.03996,-0.074852,-0.04799,-0.020185,0.83514
+"Shaman","ShamanModel","Shaman","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.717995,0.065965,-0.099252,-0.017114,0.033719,-0.018443,0.983219
+"Shaman","ShamanModel","Shaman","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.970466,-0.052357,-0.134152,0.226867,0.032377,-0.052679,1.303201
+"Shaman","ShamanModel","Shaman","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.136539,0.317871,0,-0.038204,-0.014458,0.99822
+"Shaman","ShamanModel","Shaman","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.080886,-0.000232,-0.000012,0.002154,0.000072,-0.000029,0.974057
+"Shaman","ShamanModel","Shaman","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.38053,-0.001675,-0.03996,0.074852,-0.04799,-0.020185,0.83514
+"Shaman","ShamanModel","Shaman","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.717995,0.065963,-0.099252,0.017114,0.033719,-0.018443,0.983219
+"Shaman","ShamanModel","Shaman","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.970466,-0.052359,-0.134152,-0.226867,0.032376,-0.052679,1.303201
+"Spinja","spinjamodel","SpinjaModel","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000608,0.270991,2.386648,0.000105,-0.155583,-0.250377,0.89918
+"Spinja","spinjamodel","SpinjaModel","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.00781,0.306113,-0,0.007564,0.033268,1.122294
+"Spinja","spinjamodel","SpinjaModel","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.218021,-0.00781,-0.306113,0.025129,-0.007564,-0.033268,1.12496
+"Spinja","spinjamodel","SpinjaModel","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.135325,-0.106942,-1.065856,-0.030094,0.003557,0.035456,0.964783
+"Spinja","spinjamodel","SpinjaModel","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.113983,0.093355,-0.916168,-0.049276,0.107051,0.180335,0.83698
+"Spinja","spinjamodel","SpinjaModel","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.585357,-0.368564,0,-0.043936,-0.03731,1.089815
+"Spinja","spinjamodel","SpinjaModel","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.218021,-0.00781,-0.306113,-0.025129,-0.007564,-0.033268,1.12496
+"Spinja","spinjamodel","SpinjaModel","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.127843,-0.107034,-1.06677,0.037575,0.003466,0.034541,0.964783
+"Spinja","spinjamodel","SpinjaModel","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.107682,0.093278,-0.916938,0.055577,0.106974,0.179565,0.836981
+"Spinja","spinjamodel","SpinjaModel","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.585357,-0.368564,0,-0.043936,-0.03731,1.089815
+"Spinja","spinjamodel","SpinjaModel","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.026184,0.626262,-0,0.026184,0.317829,2.032237
+"Spinja","spinjamodel","SpinjaModel","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.0227,0.546487,0,-0.004241,0.239223,1.77329
+"Spinja","spinjamodel","SpinjaModel","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.080886,-0.000232,-0.000012,-0.002154,0.000072,-0.000029,0.974057
+"Spinja","spinjamodel","SpinjaModel","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.38053,-0.001674,-0.03996,-0.074852,-0.04799,-0.020185,0.83514
+"Spinja","spinjamodel","SpinjaModel","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.717995,0.065965,-0.099252,-0.017114,0.033719,-0.018443,0.983219
+"Spinja","spinjamodel","SpinjaModel","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.970466,-0.052357,-0.134152,0.226867,0.032377,-0.052679,1.303201
+"Spinja","spinjamodel","SpinjaModel","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.108354,0.252254,0,-0.010019,-0.080074,0.792162
+"Spinja","spinjamodel","SpinjaModel","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.080886,-0.000232,-0.000012,0.002154,0.000072,-0.000029,0.974057
+"Spinja","spinjamodel","SpinjaModel","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.38053,-0.001675,-0.03996,0.074852,-0.04799,-0.020185,0.83514
+"Spinja","spinjamodel","SpinjaModel","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.717995,0.065963,-0.099252,0.017114,0.033719,-0.018443,0.983219
+"Spinja","spinjamodel","SpinjaModel","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.970466,-0.052359,-0.134152,-0.226867,0.032376,-0.052679,1.303201
+"Bush Ninja","bushninja","bushninja","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000608,0.270991,2.386648,0.000105,-0.155583,-0.250377,0.89918
+"Bush Ninja","bushninja","bushninja","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.00781,0.306113,-0,0.007564,0.033268,1.122294
+"Bush Ninja","bushninja","bushninja","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.218021,-0.00781,-0.306113,0.025129,-0.007564,-0.033268,1.12496
+"Bush Ninja","bushninja","bushninja","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.135325,-0.106942,-1.065856,-0.030094,0.003557,0.035456,0.964783
+"Bush Ninja","bushninja","bushninja","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.113983,0.093355,-0.916168,-0.049276,0.107051,0.180335,0.83698
+"Bush Ninja","bushninja","bushninja","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.585357,-0.368564,0,-0.043936,-0.03731,1.089815
+"Bush Ninja","bushninja","bushninja","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.218021,-0.00781,-0.306113,-0.025129,-0.007564,-0.033268,1.12496
+"Bush Ninja","bushninja","bushninja","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.127843,-0.107034,-1.06677,0.037575,0.003466,0.034541,0.964783
+"Bush Ninja","bushninja","bushninja","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.107682,0.093278,-0.916938,0.055577,0.106974,0.179565,0.836981
+"Bush Ninja","bushninja","bushninja","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.585357,-0.368564,0,-0.043936,-0.03731,1.089815
+"Bush Ninja","bushninja","bushninja","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.026184,0.626262,-0,0.026184,0.317829,2.032237
+"Bush Ninja","bushninja","bushninja","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.0227,0.546487,0,-0.004241,0.239223,1.77329
+"Bush Ninja","bushninja","bushninja","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.080886,-0.000232,-0.000012,-0.002154,0.000072,-0.000029,0.974057
+"Bush Ninja","bushninja","bushninja","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.38053,-0.001674,-0.03996,-0.074852,-0.04799,-0.020185,0.83514
+"Bush Ninja","bushninja","bushninja","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.717995,0.065965,-0.099252,-0.017114,0.033719,-0.018443,0.983219
+"Bush Ninja","bushninja","bushninja","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.970466,-0.052357,-0.134152,0.226867,0.032377,-0.052679,1.303201
+"Bush Ninja","bushninja","bushninja","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.108354,0.252254,0,-0.010019,-0.080074,0.792162
+"Bush Ninja","bushninja","bushninja","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.080886,-0.000232,-0.000012,0.002154,0.000072,-0.000029,0.974057
+"Bush Ninja","bushninja","bushninja","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.38053,-0.001675,-0.03996,0.074852,-0.04799,-0.020185,0.83514
+"Bush Ninja","bushninja","bushninja","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.717995,0.065963,-0.099252,0.017114,0.033719,-0.018443,0.983219
+"Bush Ninja","bushninja","bushninja","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.970466,-0.052359,-0.134152,-0.226867,0.032376,-0.052679,1.303201
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0.000608,0.270991,2.386648,0.000105,-0.155583,-0.250377,0.89918
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.00781,0.306113,-0,0.007564,0.033268,1.122294
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.218021,-0.00781,-0.306113,0.025129,-0.007564,-0.033268,1.12496
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.135325,-0.106942,-1.065856,-0.030094,0.003557,0.035456,0.964783
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.113983,0.093355,-0.916168,-0.049276,0.107051,0.180335,0.83698
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.585357,-0.368564,0,-0.043936,-0.03731,1.089815
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.218021,-0.00781,-0.306113,-0.025129,-0.007564,-0.033268,1.12496
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.127843,-0.107034,-1.06677,0.037575,0.003466,0.034541,0.964783
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.107682,0.093278,-0.916938,0.055577,0.106974,0.179565,0.836981
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.585357,-0.368564,0,-0.043936,-0.03731,1.089815
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.026184,0.626262,-0,0.026184,0.317829,2.032237
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,-0,0.0227,0.546487,0,-0.004241,0.239223,1.77329
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.080886,-0.000232,-0.000012,-0.002154,0.000072,-0.000029,0.974057
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.38053,-0.001674,-0.03996,-0.074852,-0.04799,-0.020185,0.83514
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.717995,0.065965,-0.099252,-0.017114,0.033719,-0.018443,0.983219
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.970466,-0.052357,-0.134152,0.226867,0.032377,-0.052679,1.303201
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck1",0,-0.098335,0.332328,0,-0.108354,0.252254,0,-0.010019,-0.080074,0.792162
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.080886,-0.000232,-0.000012,0.002154,0.000072,-0.000029,0.974057
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.38053,-0.001675,-0.03996,0.074852,-0.04799,-0.020185,0.83514
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.717995,0.065963,-0.099252,0.017114,0.033719,-0.018443,0.983219
+"Renegade Bush Ninja","renegadebushninja","renegadebushninja","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.970466,-0.052359,-0.134152,-0.226867,0.032376,-0.052679,1.303201
+"Bittenbinder","bernardmodel","bernard","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0,-0,2.405787,-0.000503,-0.426574,-0.231238,0.900604
+"Bittenbinder","bernardmodel","bernard","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000512,0.598429,-0,0.000267,0.325584,2.193293
+"Bittenbinder","bernardmodel","bernard","?Bip01 L Thigh","?Bip01 Spine","?Bip01 Spine",0.192891,-0.000245,-0.272845,0.623437,-0.000511,-0.598429,0.430545,-0.000266,-0.325584,2.58623
+"Bittenbinder","bernardmodel","bernard","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.105713,-0.025718,-0.90734,-0.059706,0.084782,0.193972,0.816559
+"Bittenbinder","bernardmodel","bernard","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.111345,0.170399,-0.975499,-0.051914,0.184095,0.121003,0.89883
+"Bittenbinder","bernardmodel","bernard","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.451352,-0.51441,-0,0.090068,-0.183157,1.0782
+"Bittenbinder","bernardmodel","bernard","?Bip01 R Thigh","?Bip01 Spine","?Bip01 Spine",-0.192891,-0.000246,-0.272845,-0.623437,-0.000513,-0.598429,-0.430545,-0.000267,-0.325584,2.586231
+"Bittenbinder","bernardmodel","bernard","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.105713,-0.025718,-0.90734,0.059706,0.084782,0.193972,0.816559
+"Bittenbinder","bernardmodel","bernard","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.111345,0.170399,-0.975499,0.051914,0.184095,0.121003,0.89883
+"Bittenbinder","bernardmodel","bernard","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.451352,-0.51441,-0,0.090068,-0.183157,1.0782
+"Bittenbinder","bernardmodel","bernard","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.032741,0.643188,-0,0.032741,0.334754,2.088039
+"Bittenbinder","bernardmodel","bernard","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,0,-0.011182,0.643914,0,-0.038123,0.33665,2.087945
+"Bittenbinder","bernardmodel","bernard","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.206962,-0.000242,-0.121065,0.123922,0.000061,-0.121082,2.887399
+"Bittenbinder","bernardmodel","bernard","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.75207,0.110719,-0.137241,0.296688,0.064403,-0.117466,1.686023
+"Bittenbinder","bernardmodel","bernard","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.730155,-0.020611,-0.061599,-0.004954,-0.052856,0.019211,0.990272
+"Bittenbinder","bernardmodel","bernard","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.916069,-0.088867,-0.077249,0.17247,-0.004134,0.004225,1.226841
+"Bittenbinder","bernardmodel","bernard","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.037881,0.304757,-0,0.060454,-0.027572,0.886114
+"Bittenbinder","bernardmodel","bernard","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.206962,-0.000243,-0.121065,-0.123922,0.000061,-0.121082,2.887399
+"Bittenbinder","bernardmodel","bernard","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.75207,0.110717,-0.137241,-0.296688,0.064402,-0.117466,1.686023
+"Bittenbinder","bernardmodel","bernard","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.730155,-0.020613,-0.061599,0.004954,-0.052856,0.019211,0.990272
+"Bittenbinder","bernardmodel","bernard","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.914238,-0.091444,-0.077093,-0.170639,-0.006708,0.004381,1.224745
+"Graham / Pilot","Pilot","Pilot","?Bip01 Pelvis","?Bip01","?Bip01",0.000503,0.426574,2.637026,0,-0,2.534793,-0.000503,-0.426574,-0.102233,0.948897
+"Graham / Pilot","Pilot","Pilot","?Bip01 Spine","?Bip01 Pelvis","?Bip01 Pelvis",-0,0.000245,0.272845,-0,0.000512,0.446799,-0,0.000267,0.173954,1.637557
+"Graham / Pilot","Pilot","Pilot","?Bip01 L Calf","?Bip01 L Thigh","?Bip01 L Thigh",0.165419,-0.1105,-1.101311,0.1226,-0.029826,-1.052284,-0.042819,0.080673,0.049027,0.947002
+"Graham / Pilot","Pilot","Pilot","?Bip01 L Foot","?Bip01 L Calf","?Bip01 L Calf",0.163259,-0.013696,-1.096503,0.112486,0.172146,-0.985501,-0.050773,0.185842,0.111002,0.908046
+"Graham / Pilot","Pilot","Pilot","?Bip01 L Toe0","?Bip01 L Foot","?Bip01 L Foot",0.000001,-0.541421,-0.331253,0.000001,-0.496131,-0.421826,-0,0.04529,-0.090573,1.025996
+"Graham / Pilot","Pilot","Pilot","?Bip01 R Calf","?Bip01 R Thigh","?Bip01 R Thigh",-0.165418,-0.1105,-1.101311,-0.1226,-0.029826,-1.052284,0.042818,0.080674,0.049027,0.947002
+"Graham / Pilot","Pilot","Pilot","?Bip01 R Foot","?Bip01 R Calf","?Bip01 R Calf",-0.163259,-0.013696,-1.096503,-0.112487,0.172146,-0.985501,0.050772,0.185842,0.111002,0.908046
+"Graham / Pilot","Pilot","Pilot","?Bip01 R Toe0","?Bip01 R Foot","?Bip01 R Foot",0.000001,-0.541421,-0.331253,0.000001,-0.496131,-0.421826,-0,0.04529,-0.090573,1.025996
+"Graham / Pilot","Pilot","Pilot","?Bip01 Spine1","?Bip01 Spine","?Bip01 Spine",0,-0,0.308433,-0,0.032741,0.643187,-0,0.032741,0.334754,2.088038
+"Graham / Pilot","Pilot","Pilot","?Bip01 Neck","?Bip01 Spine3","?Bip01 Spine1",-0,0.02694,0.307264,0,-0.011182,0.643914,0,-0.038123,0.33665,2.087945
+"Graham / Pilot","Pilot","Pilot","?Bip01 L Clavicle","?Bip01 Neck","?Bip01 Neck",0.08304,-0.000303,0.000017,0.206962,-0.000242,-0.088261,0.123922,0.000061,-0.088278,2.709478
+"Graham / Pilot","Pilot","Pilot","?Bip01 L UpperArm","?Bip01 L Clavicle","?Bip01 L Clavicle",0.455382,0.046316,-0.019775,0.75207,0.110719,-0.137241,0.296688,0.064403,-0.117466,1.686023
+"Graham / Pilot","Pilot","Pilot","?Bip01 L Forearm","?Bip01 L UpperArm","?Bip01 L UpperArm",0.735109,0.032246,-0.08081,0.728831,-0.020614,-0.075675,-0.006278,-0.05286,0.005135,0.990272
+"Graham / Pilot","Pilot","Pilot","?Bip01 L Hand","?Bip01 L Forearm","?Bip01 L Forearm",0.743599,-0.084733,-0.081474,0.864236,-0.083996,-0.089734,0.120637,0.000737,-0.00826,1.15953
+"Graham / Pilot","Pilot","Pilot","?Bip01 Head","?Bip01 Neck1","?Bip01 Neck",0,-0.098335,0.332328,0,-0.037881,0.304757,-0,0.060454,-0.027572,0.886114
+"Graham / Pilot","Pilot","Pilot","?Bip01 R Clavicle","?Bip01 Neck","?Bip01 Neck",-0.08304,-0.000304,0.000017,-0.206962,-0.000243,-0.088261,-0.123922,0.000061,-0.088278,2.709478
+"Graham / Pilot","Pilot","Pilot","?Bip01 R UpperArm","?Bip01 R Clavicle","?Bip01 R Clavicle",-0.455382,0.046315,-0.019775,-0.75207,0.110717,-0.137241,-0.296688,0.064402,-0.117466,1.686023
+"Graham / Pilot","Pilot","Pilot","?Bip01 R Forearm","?Bip01 R UpperArm","?Bip01 R UpperArm",-0.735109,0.032243,-0.08081,-0.728831,-0.020617,-0.075675,0.006278,-0.05286,0.005135,0.990272
+"Graham / Pilot","Pilot","Pilot","?Bip01 R Hand","?Bip01 R Forearm","?Bip01 R Forearm",-0.743598,-0.084735,-0.081474,-0.862507,-0.086431,-0.089555,-0.118909,-0.001696,-0.008081,1.15755

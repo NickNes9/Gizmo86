@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Gizmo86.Core.Media;
 
 namespace Gizmo86.Desktop.Audio;
 
@@ -13,7 +14,7 @@ internal static class BinkAudioDecoder
     public static async Task<byte[]> DecodeAsync(ReadOnlyMemory<byte> input, CancellationToken cancellationToken)
     {
         if (input.Length > MaxInputBytes) throw new InvalidDataException("Audio file exceeds the 128 MiB preview limit.");
-        string ffmpeg = FindFfmpeg() ?? throw new FileNotFoundException("FFmpeg was not found. Install FFmpeg or place ffmpeg.exe in the application's tools folder.");
+        string ffmpeg = FfmpegExecutableLocator.Find() ?? throw new FileNotFoundException("FFmpeg was not found. Install FFmpeg or place ffmpeg.exe in the application's tools folder.");
         string tempDirectory = Path.Combine(Path.GetTempPath(), "Gizmo86-Bink-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDirectory);
         string inputPath = Path.Combine(tempDirectory, "source.bik");
@@ -74,35 +75,4 @@ internal static class BinkAudioDecoder
         return result.ToString();
     }
 
-    private static string? FindFfmpeg()
-    {
-        string appPath = Path.Combine(AppContext.BaseDirectory, "tools", "ffmpeg.exe");
-        if (File.Exists(appPath)) return appPath;
-        string? path = Environment.GetEnvironmentVariable("PATH");
-        if (!string.IsNullOrWhiteSpace(path))
-            foreach (string dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                try { string candidate = Path.Combine(dir, "ffmpeg.exe"); if (File.Exists(candidate)) return candidate; } catch { }
-            }
-        string? local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(local)) return null;
-        string packages = Path.Combine(local, "Microsoft", "WinGet", "Packages");
-        try
-        {
-            foreach (string package in Directory.EnumerateDirectories(packages, "Gyan.FFmpeg*"))
-                foreach (string install in Directory.EnumerateDirectories(package, "ffmpeg*"))
-                {
-                    string candidate = Path.Combine(install, "bin", "ffmpeg.exe");
-                    if (File.Exists(candidate)) return candidate;
-                    foreach (string nested in Directory.EnumerateDirectories(install, "ffmpeg*"))
-                    {
-                        candidate = Path.Combine(nested, "bin", "ffmpeg.exe");
-                        if (File.Exists(candidate)) return candidate;
-                    }
-                }
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-        return null;
-    }
 }

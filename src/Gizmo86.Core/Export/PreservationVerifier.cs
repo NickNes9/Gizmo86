@@ -332,7 +332,7 @@ public static class PreservationVerifier
         if (!File.Exists(path))
         {
             throw new FileNotFoundException(
-                $"{path} does not exist, so there is nothing to verify. verify compares an export that has already been written, and the manifest is what says which file answers for which game asset; export into {exportDirectory} without --no-manifest first.",
+                $"{path} does not exist, so there is nothing to verify. verify compares an export that has already been written, and the manifest is what says which file answers for which game asset; export into {exportDirectory} with --manifest first.",
                 path);
         }
 

@@ -1,0 +1,5239 @@
+[
+    [
+        {
+            "name": "Print",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "ss",
+            "returnType": 32
+        },
+        {
+            "name": "Add",
+            "args": "ss",
+            "returnType": 115
+        },
+        {
+            "name": "+",
+            "args": "ss",
+            "returnType": 115
+        },
+        {
+            "name": "==",
+            "args": "ss",
+            "returnType": 105
+        },
+        {
+            "name": "+=",
+            "args": "ss",
+            "returnType": 32
+        },
+        {
+            "name": "Sleep",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "Sleep",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "Random",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "Random",
+            "args": "i",
+            "returnType": 105
+        },
+        {
+            "name": "Print",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "ii",
+            "returnType": 32
+        },
+        {
+            "name": "+",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "-",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "*",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "/",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "%",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "+=",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "*=",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "-=",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "/=",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "%=",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "==",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": ">",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "<",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": ">=",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "<=",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "!=",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "PreIncrement",
+            "args": "i",
+            "returnType": 105
+        },
+        {
+            "name": "PostIncrement",
+            "args": "i",
+            "returnType": 105
+        },
+        {
+            "name": "PreDecrement",
+            "args": "i",
+            "returnType": 105
+        },
+        {
+            "name": "PostDecrement",
+            "args": "i",
+            "returnType": 105
+        },
+        {
+            "name": "-",
+            "args": "i",
+            "returnType": 105
+        },
+        {
+            "name": "!",
+            "args": "i",
+            "returnType": 105
+        },
+        {
+            "name": "Print",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "ff",
+            "returnType": 32
+        },
+        {
+            "name": "+",
+            "args": "ff",
+            "returnType": 102
+        },
+        {
+            "name": "-",
+            "args": "ff",
+            "returnType": 102
+        },
+        {
+            "name": "*",
+            "args": "ff",
+            "returnType": 102
+        },
+        {
+            "name": "/",
+            "args": "ff",
+            "returnType": 102
+        },
+        {
+            "name": "+=",
+            "args": "ff",
+            "returnType": 102
+        },
+        {
+            "name": "*=",
+            "args": "ff",
+            "returnType": 102
+        },
+        {
+            "name": "-=",
+            "args": "ff",
+            "returnType": 102
+        },
+        {
+            "name": "/=",
+            "args": "ff",
+            "returnType": 102
+        },
+        {
+            "name": "==",
+            "args": "ff",
+            "returnType": 105
+        },
+        {
+            "name": ">",
+            "args": "ff",
+            "returnType": 105
+        },
+        {
+            "name": "<",
+            "args": "ff",
+            "returnType": 105
+        },
+        {
+            "name": ">=",
+            "args": "ff",
+            "returnType": 105
+        },
+        {
+            "name": "<=",
+            "args": "ff",
+            "returnType": 105
+        },
+        {
+            "name": "!=",
+            "args": "ff",
+            "returnType": 105
+        },
+        {
+            "name": "PreIncrement",
+            "args": "f",
+            "returnType": 102
+        },
+        {
+            "name": "PostIncrement",
+            "args": "f",
+            "returnType": 102
+        },
+        {
+            "name": "PreDecrement",
+            "args": "f",
+            "returnType": 102
+        },
+        {
+            "name": "PostDecrement",
+            "args": "f",
+            "returnType": 102
+        },
+        {
+            "name": "-",
+            "args": "f",
+            "returnType": 102
+        },
+        {
+            "name": "!",
+            "args": "f",
+            "returnType": 105
+        },
+        {
+            "name": "Print",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "vv",
+            "returnType": 32
+        },
+        {
+            "name": "==",
+            "args": "vv",
+            "returnType": 105
+        },
+        {
+            "name": "SetXYZ",
+            "args": "fff",
+            "returnType": 118
+        },
+        {
+            "name": "SetX",
+            "args": "vf",
+            "returnType": 32
+        },
+        {
+            "name": "SetY",
+            "args": "vf",
+            "returnType": 32
+        },
+        {
+            "name": "SetZ",
+            "args": "vf",
+            "returnType": 32
+        },
+        {
+            "name": "GetX",
+            "args": "v",
+            "returnType": 102
+        },
+        {
+            "name": "GetY",
+            "args": "v",
+            "returnType": 102
+        },
+        {
+            "name": "GetZ",
+            "args": "v",
+            "returnType": 102
+        },
+        {
+            "name": "*",
+            "args": "vf",
+            "returnType": 118
+        },
+        {
+            "name": "*",
+            "args": "fv",
+            "returnType": 118
+        },
+        {
+            "name": "/",
+            "args": "vf",
+            "returnType": 118
+        },
+        {
+            "name": "Dot",
+            "args": "vv",
+            "returnType": 102
+        },
+        {
+            "name": "Cross",
+            "args": "vv",
+            "returnType": 118
+        },
+        {
+            "name": "+",
+            "args": "vv",
+            "returnType": 118
+        },
+        {
+            "name": "-",
+            "args": "vv",
+            "returnType": 118
+        },
+        {
+            "name": "+",
+            "args": "fv",
+            "returnType": 118
+        },
+        {
+            "name": "+",
+            "args": "vf",
+            "returnType": 118
+        },
+        {
+            "name": "-",
+            "args": "fv",
+            "returnType": 118
+        },
+        {
+            "name": "-",
+            "args": "vf",
+            "returnType": 118
+        },
+        {
+            "name": "Mag",
+            "args": "v",
+            "returnType": 102
+        },
+        {
+            "name": "MagSq",
+            "args": "v",
+            "returnType": 102
+        },
+        {
+            "name": "Normalize",
+            "args": "v",
+            "returnType": 118
+        },
+        {
+            "name": "Blend",
+            "args": "vvf",
+            "returnType": 118
+        },
+        {
+            "name": "BlendDt",
+            "args": "vvf",
+            "returnType": 118
+        },
+        {
+            "name": "Print",
+            "args": "m",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "mm",
+            "returnType": 32
+        },
+        {
+            "name": "Zero",
+            "args": "m",
+            "returnType": 32
+        },
+        {
+            "name": "Identity",
+            "args": "m",
+            "returnType": 32
+        },
+        {
+            "name": "*",
+            "args": "mm",
+            "returnType": 109
+        },
+        {
+            "name": "Normalize",
+            "args": "m",
+            "returnType": 32
+        },
+        {
+            "name": "Transpose",
+            "args": "m",
+            "returnType": 32
+        },
+        {
+            "name": "Scale",
+            "args": "mf",
+            "returnType": 32
+        },
+        {
+            "name": "ScaleX",
+            "args": "mf",
+            "returnType": 32
+        },
+        {
+            "name": "ScaleY",
+            "args": "mf",
+            "returnType": 32
+        },
+        {
+            "name": "ScaleZ",
+            "args": "mf",
+            "returnType": 32
+        },
+        {
+            "name": "TranslateX",
+            "args": "mf",
+            "returnType": 32
+        },
+        {
+            "name": "TranslateY",
+            "args": "mf",
+            "returnType": 32
+        },
+        {
+            "name": "TranslateZ",
+            "args": "mf",
+            "returnType": 32
+        },
+        {
+            "name": "Invert",
+            "args": "m",
+            "returnType": 105
+        },
+        {
+            "name": "Print",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "==",
+            "args": "rr",
+            "returnType": 105
+        },
+        {
+            "name": "Print",
+            "args": "p",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "pp",
+            "returnType": 32
+        },
+        {
+            "name": "==",
+            "args": "if",
+            "returnType": 105
+        },
+        {
+            "name": "==",
+            "args": "fi",
+            "returnType": 105
+        },
+        {
+            "name": ">",
+            "args": "if",
+            "returnType": 105
+        },
+        {
+            "name": ">",
+            "args": "fi",
+            "returnType": 105
+        },
+        {
+            "name": "<",
+            "args": "if",
+            "returnType": 105
+        },
+        {
+            "name": "<",
+            "args": "fi",
+            "returnType": 105
+        },
+        {
+            "name": "<=",
+            "args": "if",
+            "returnType": 105
+        },
+        {
+            "name": "<=",
+            "args": "fi",
+            "returnType": 105
+        },
+        {
+            "name": ">=",
+            "args": "if",
+            "returnType": 105
+        },
+        {
+            "name": ">=",
+            "args": "fi",
+            "returnType": 105
+        },
+        {
+            "name": "!=",
+            "args": "if",
+            "returnType": 105
+        },
+        {
+            "name": "!=",
+            "args": "fi",
+            "returnType": 105
+        },
+        {
+            "name": "&&",
+            "args": "ff",
+            "returnType": 105
+        },
+        {
+            "name": "&&",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "&&",
+            "args": "if",
+            "returnType": 105
+        },
+        {
+            "name": "&&",
+            "args": "fi",
+            "returnType": 105
+        },
+        {
+            "name": "||",
+            "args": "ff",
+            "returnType": 105
+        },
+        {
+            "name": "||",
+            "args": "ii",
+            "returnType": 105
+        },
+        {
+            "name": "||",
+            "args": "if",
+            "returnType": 105
+        },
+        {
+            "name": "||",
+            "args": "fi",
+            "returnType": 105
+        },
+        {
+            "name": "ViewLevel",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "SetResourceGlobal",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "ClearResourceGlobal",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "Name",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "StringToResource",
+            "args": "s",
+            "returnType": 114
+        },
+        {
+            "name": "IntToString",
+            "args": "i",
+            "returnType": 115
+        },
+        {
+            "name": "FloatToString",
+            "args": "f",
+            "returnType": 115
+        },
+        {
+            "name": "Floor",
+            "args": "f",
+            "returnType": 105
+        },
+        {
+            "name": "Ceiling",
+            "args": "f",
+            "returnType": 105
+        },
+        {
+            "name": "GetContextId",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "RandomFloat",
+            "args": "f",
+            "returnType": 102
+        },
+        {
+            "name": "RunScript",
+            "args": "e",
+            "returnType": 32
+        },
+        {
+            "name": "RunScript",
+            "args": "er",
+            "returnType": 32
+        },
+        {
+            "name": "Print",
+            "args": "t",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "tr",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "tt",
+            "returnType": 32
+        },
+        {
+            "name": "IsParticleTypeLoaded",
+            "args": "t",
+            "returnType": 105
+        },
+        {
+            "name": "IsParticleTypeLoaded",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "Print",
+            "args": "e",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "er",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "ee",
+            "returnType": 32
+        },
+        {
+            "name": "IsScriptLoaded",
+            "args": "e",
+            "returnType": 105
+        },
+        {
+            "name": "IsScriptLoaded",
+            "args": "e",
+            "returnType": 105
+        },
+        {
+            "name": "Print",
+            "args": "a",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "ar",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "aa",
+            "returnType": 32
+        },
+        {
+            "name": "IsAnimationLoaded",
+            "args": "a",
+            "returnType": 105
+        },
+        {
+            "name": "IsAnimationLoaded",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "Print",
+            "args": "w",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "wr",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "ww",
+            "returnType": 32
+        },
+        {
+            "name": "IsModelLoaded",
+            "args": "w",
+            "returnType": 105
+        },
+        {
+            "name": "IsModelLoaded",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "Print",
+            "args": "h",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "hr",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "hh",
+            "returnType": 32
+        },
+        {
+            "name": "IsShaderLoaded",
+            "args": "h",
+            "returnType": 105
+        },
+        {
+            "name": "IsShaderLoaded",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "FloatToInt",
+            "args": "f",
+            "returnType": 105
+        },
+        {
+            "name": "IntToFloat",
+            "args": "i",
+            "returnType": 102
+        },
+        {
+            "name": "ComposeResource",
+            "args": "sii",
+            "returnType": 114
+        },
+        {
+            "name": "ComposeResource",
+            "args": "ss",
+            "returnType": 114
+        },
+        {
+            "name": "Print",
+            "args": "o",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "or",
+            "returnType": 32
+        },
+        {
+            "name": "=",
+            "args": "oo",
+            "returnType": 32
+        },
+        {
+            "name": "MatrixSet",
+            "args": "miif",
+            "returnType": 32
+        },
+        {
+            "name": "MatrixGet",
+            "args": "mii",
+            "returnType": 102
+        },
+        {
+            "name": "*=",
+            "args": "vf",
+            "returnType": 32
+        },
+        {
+            "name": "IsGameCube",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsPS2",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsXBox",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsPC",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "SetShaderScrollSpeed",
+            "args": "hffii",
+            "returnType": 32
+        },
+        {
+            "name": "SetShaderVelocity",
+            "args": "hvf",
+            "returnType": 32
+        },
+        {
+            "name": "MatrixSet",
+            "args": "mif",
+            "returnType": 32
+        },
+        {
+            "name": "MatrixGet",
+            "args": "mi",
+            "returnType": 102
+        },
+        {
+            "name": "!",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "GetParamMatrix",
+            "args": "0",
+            "returnType": 109
+        },
+        {
+            "name": "GetParamPos",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "CinemaViewerAdd",
+            "args": "rrr",
+            "returnType": 32
+        }
+    ],
+    [
+        {
+            "name": "SendEvent",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "SendSelfEvent",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "SendDelayedEvent",
+            "args": "rrf",
+            "returnType": 32
+        },
+        {
+            "name": "SendDelayedSelfEvent",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "AddListener",
+            "args": "rre",
+            "returnType": 32
+        },
+        {
+            "name": "AddListeningInstance",
+            "args": "rrre",
+            "returnType": 32
+        },
+        {
+            "name": "AddSelfToListeners",
+            "args": "rre",
+            "returnType": 32
+        },
+        {
+            "name": "RemoveListener",
+            "args": "rre",
+            "returnType": 32
+        },
+        {
+            "name": "RemoveListeningInstance",
+            "args": "rrre",
+            "returnType": 32
+        },
+        {
+            "name": "RemoveSelfFromListeners",
+            "args": "rre",
+            "returnType": 32
+        },
+        {
+            "name": "SuspendListener",
+            "args": "rref",
+            "returnType": 32
+        },
+        {
+            "name": "SuspendSelfListener",
+            "args": "rref",
+            "returnType": 32
+        },
+        {
+            "name": "SuspendListeningInstance",
+            "args": "rrref",
+            "returnType": 32
+        },
+        {
+            "name": "GetGameTime",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "GetSenderId",
+            "args": "0",
+            "returnType": 114
+        }
+    ],
+    [
+        {
+            "name": "Show",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "Hide",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "Show",
+            "args": "p",
+            "returnType": 32
+        },
+        {
+            "name": "Hide",
+            "args": "p",
+            "returnType": 32
+        },
+        {
+            "name": "ShowSelf",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "HideSelf",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "IsVisible",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsVisible",
+            "args": "p",
+            "returnType": 105
+        },
+        {
+            "name": "EffectorGetNormal",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "EffectorGetTriggeringInstance",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "SetWavePatchActive",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetWavePatchPos",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "ChangeWavePatchElevationRelative",
+            "args": "rffff",
+            "returnType": 32
+        },
+        {
+            "name": "ChangeWavePatchElevation",
+            "args": "rff",
+            "returnType": 32
+        },
+        {
+            "name": "GetWavePatchHeight",
+            "args": "r",
+            "returnType": 102
+        },
+        {
+            "name": "SetInstanceWaterPatch",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "GetInstancePos",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "ModifyInstanceFadeDistance",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceVisible",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceVisible",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceCollidable",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceCollidable",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceUpdate",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceUpdate",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceFlags",
+            "args": "riii",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceFlags",
+            "args": "iii",
+            "returnType": 32
+        },
+        {
+            "name": "BlendInstanceAlpha",
+            "args": "rff",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceAlpha",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceAlpha",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "GetInstanceAlpha",
+            "args": "r",
+            "returnType": 102
+        },
+        {
+            "name": "GetInstanceAlpha",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "EnableWireFrame",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceFadeDistance",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "PauseShaderScrolling",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "GetCurLevel",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "EnableLightModifier",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetAlternateShader",
+            "args": "hh",
+            "returnType": 32
+        },
+        {
+            "name": "ClearAlternateShader",
+            "args": "h",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraCollisionFlags",
+            "args": "rii",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraCollisionFlags",
+            "args": "ii",
+            "returnType": 32
+        }
+    ],
+    [
+        {
+            "name": "PlatformMoveTo",
+            "args": "vf",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformMoveToRelative",
+            "args": "vf",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformRotateTo",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformRotateToRelative",
+            "args": "vf",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformScaleTo",
+            "args": "vf",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformScaleToRelative",
+            "args": "vf",
+            "returnType": 32
+        },
+        {
+            "name": "StartPlatformAnimation",
+            "args": "afff",
+            "returnType": 32
+        },
+        {
+            "name": "StopPlatformAnimation",
+            "args": "a",
+            "returnType": 32
+        },
+        {
+            "name": "ChangePlatformAnimSpeed",
+            "args": "af",
+            "returnType": 32
+        },
+        {
+            "name": "ChangePlatformAnimIntensity",
+            "args": "af",
+            "returnType": 32
+        },
+        {
+            "name": "CheckPlatformId",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "AddInstanceToPlatform",
+            "args": "p",
+            "returnType": 32
+        },
+        {
+            "name": "GetPlatformPos",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "GetPlatformRot",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "GetPlatformScale",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "IsPlatformMoving",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsPlatformRotating",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsPlatformScaling",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsPlatformAnimPlaying",
+            "args": "a",
+            "returnType": 105
+        },
+        {
+            "name": "PlatformLastAnim",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "PlatformSetSpline",
+            "args": "pffi",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSpline",
+            "args": "p",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineSpeed",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineBlend",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineDir",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineLoop",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineNormal",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineTeleport",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformGetSpline",
+            "args": "0",
+            "returnType": 112
+        },
+        {
+            "name": "PlatformGetSplineDir",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "PlatformGetSplineSpeed",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "PlatformGetSplineBlend",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "PlatformGetSplineTime",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "IsPlatformSplineEnd",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsPlatformSplineEndTravel",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "PlatformSetSpline",
+            "args": "rffi",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSpline",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformGetAnimLength",
+            "args": "a",
+            "returnType": 102
+        },
+        {
+            "name": "PlatformSetSplineMode",
+            "args": "r",
+            "returnType": 32
+        }
+    ],
+    [
+        {
+            "name": "SpawnParticle",
+            "args": "t",
+            "returnType": 32
+        },
+        {
+            "name": "KillParticle",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SpawnEmitter",
+            "args": "tf",
+            "returnType": 32
+        },
+        {
+            "name": "SpawnEmitter",
+            "args": "tvf",
+            "returnType": 32
+        },
+        {
+            "name": "SpawnEmitter",
+            "args": "tvvf",
+            "returnType": 32
+        },
+        {
+            "name": "SpawnEmitterFromEvent",
+            "args": "tfi",
+            "returnType": 32
+        },
+        {
+            "name": "SpawnEmitterFromEvent",
+            "args": "tfii",
+            "returnType": 32
+        },
+        {
+            "name": "SpawnEmitterFromInstance",
+            "args": "tfr",
+            "returnType": 32
+        },
+        {
+            "name": "SpawnEmitterFromInstance",
+            "args": "tfri",
+            "returnType": 32
+        },
+        {
+            "name": "IsEmitterActive",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "SpawnLimpetEmitter",
+            "args": "stfrrii",
+            "returnType": 114
+        },
+        {
+            "name": "ActivateEmitter",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateEmitter",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateEmitter",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateEmitter",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateLimpetEmitter",
+            "args": "sr",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateLimpetEmitter",
+            "args": "sr",
+            "returnType": 32
+        },
+        {
+            "name": "KillLimpetEmitter",
+            "args": "sr",
+            "returnType": 32
+        },
+        {
+            "name": "SpawnLimpetEmitter",
+            "args": "stfrii",
+            "returnType": 114
+        },
+        {
+            "name": "ActivateEmitter",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateEmitter",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SpawnLimpetEmitterAnim",
+            "args": "stfrriiiv",
+            "returnType": 114
+        },
+        {
+            "name": "SpawnLimpetEmitterAnim",
+            "args": "stfriiiv",
+            "returnType": 114
+        },
+        {
+            "name": "SpawnLimpetEmitterAnim",
+            "args": "stfrriiivv",
+            "returnType": 114
+        },
+        {
+            "name": "SpawnLimpetEmitterAnim",
+            "args": "stfriiivv",
+            "returnType": 114
+        },
+        {
+            "name": "EmitSetSpline",
+            "args": "rrffi",
+            "returnType": 32
+        },
+        {
+            "name": "EmitSetSpline",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "EmitSetSplineSpeed",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "EmitSetSplineBlend",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "EmitSetSplineDir",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "EmitSetSplineLoop",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "EmitSetSplineNormal",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "EmitSetSplineMode",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "EmitSetSplineTeleport",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "EmitGetSplineDir",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "EmitGetSplineSpeed",
+            "args": "r",
+            "returnType": 102
+        },
+        {
+            "name": "EmitGetSplineBlend",
+            "args": "r",
+            "returnType": 102
+        },
+        {
+            "name": "EmitGetSplineTime",
+            "args": "r",
+            "returnType": 102
+        },
+        {
+            "name": "IsEmitSplineEnd",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "IsEmitSplineEndTravel",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "PauseEmitters",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "EnableWaterPatchWaves",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetWaveScale",
+            "args": "rf",
+            "returnType": 32
+        }
+    ],
+    [
+        {
+            "name": "PlaySfx",
+            "args": "o",
+            "returnType": 114
+        },
+        {
+            "name": "PlaySfx",
+            "args": "ov",
+            "returnType": 114
+        },
+        {
+            "name": "PlaySfx",
+            "args": "ovf",
+            "returnType": 114
+        },
+        {
+            "name": "PlaySfx",
+            "args": "or",
+            "returnType": 114
+        },
+        {
+            "name": "PlaySfx",
+            "args": "orf",
+            "returnType": 114
+        },
+        {
+            "name": "PlaySfxWithRef",
+            "args": "o",
+            "returnType": 114
+        },
+        {
+            "name": "PlaySfxWithRef",
+            "args": "of",
+            "returnType": 114
+        },
+        {
+            "name": "IsSfxPlaying",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "StopSfx",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "PlaySfxFromEventPos",
+            "args": "o",
+            "returnType": 114
+        },
+        {
+            "name": "StopAllSfx",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "StopSfxOnInstance",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "PrintAudioState",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "PlaySfx",
+            "args": "orff",
+            "returnType": 114
+        },
+        {
+            "name": "PlaySfx",
+            "args": "ovff",
+            "returnType": 114
+        }
+    ],
+    [
+        {
+            "name": "ResetCharacterPosition",
+            "args": "pv",
+            "returnType": 105
+        },
+        {
+            "name": "GetSpline",
+            "args": "0",
+            "returnType": 112
+        },
+        {
+            "name": "ShowBackground",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "HideBackground",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "AddBackground",
+            "args": "w",
+            "returnType": 32
+        },
+        {
+            "name": "SetFarPlane",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "GetHarryPointer",
+            "args": "0",
+            "returnType": 112
+        },
+        {
+            "name": "TurnOnLeaves",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "TurnOffLeaves",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "StartSnow",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "StartSnow",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "StopSnow",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "StartRain",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "StartRain",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "StopRain",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetSnowIntensity",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetRainIntensity",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetSnowFluffiness",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetWind",
+            "args": "fff",
+            "returnType": 32
+        },
+        {
+            "name": "ChangeFOV",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformMoveTo",
+            "args": "rvf",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformMoveToRelative",
+            "args": "rvf",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformRotateTo",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformRotateToRelative",
+            "args": "rvf",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformScaleTo",
+            "args": "rvf",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformScaleToRelative",
+            "args": "rvf",
+            "returnType": 32
+        },
+        {
+            "name": "StartPlatformAnimation",
+            "args": "rafff",
+            "returnType": 32
+        },
+        {
+            "name": "StopPlatformAnimation",
+            "args": "ra",
+            "returnType": 32
+        },
+        {
+            "name": "ChangePlatformAnimSpeed",
+            "args": "raf",
+            "returnType": 32
+        },
+        {
+            "name": "ChangePlatformAnimIntensity",
+            "args": "raf",
+            "returnType": 32
+        },
+        {
+            "name": "AddInstanceToPlatform",
+            "args": "rp",
+            "returnType": 32
+        },
+        {
+            "name": "GetPlatformPos",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "GetPlatformRot",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "GetPlatformScale",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "IsPlatformMoving",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "IsPlatformRotating",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "IsPlatformScaling",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "IsPlatformAnimPlaying",
+            "args": "ra",
+            "returnType": 105
+        },
+        {
+            "name": "PlatformLastAnim",
+            "args": "r",
+            "returnType": 114
+        },
+        {
+            "name": "IsHarryOnPlatform",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryOnPlatform",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "PlatformGetAnimLength",
+            "args": "ra",
+            "returnType": 102
+        },
+        {
+            "name": "PlatformSetSplineMode",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetEmitterActive",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetEmitterActive",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSpline",
+            "args": "rrffi",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSpline",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "AnimPlatformBoundBoxDraw",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "StartScriptAnim",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "IsHarryJumping",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarrySneaking",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryIdle",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryIdleAnim",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryWalkRun",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryClimbing",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryFalling",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryLanding",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryFlailing",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryReaching",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarrySlinging",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryHanging",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarrySwinging",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryRolling",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryHit",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "GetHarryPos",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "GetHarryHandPos",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "GetHarryHeading",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "GetHarrySpeed",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "HitHarry",
+            "args": "vf",
+            "returnType": 32
+        },
+        {
+            "name": "HarryQueueInventoryItem",
+            "args": "s",
+            "returnType": 105
+        },
+        {
+            "name": "MoveHarryToStartInstance",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "MoveHarryToLastStartInstance",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "HarryGetTorchPos",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "GetCurrentInventoryItemType",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "IsHarryRisingStrike",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryJumpStrike",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryCrouchStrike",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryHeroicStrike",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "HarryEnterQuickSand",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "HarryExitQuickSand",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "IsHarryDying",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryInTikiBall",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "HarryGetLastSafePos",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "HitHarry",
+            "args": "vff",
+            "returnType": 32
+        },
+        {
+            "name": "HarryLookAtTarget",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "HarryLookAtOff",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "IsHarryState",
+            "args": "s",
+            "returnType": 105
+        },
+        {
+            "name": "HarryIsInInventory",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "HarryAddInventoryItem",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "HarryRemoveInventoryItem",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "SetSuperRunMeterSpeed",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "LoadLevel",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "StartLevel",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "SetLevelUpdateRegion",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "HarryVisible",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "HarryHeading",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "AmbientLight",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "DirectionalLight",
+            "args": "vff",
+            "returnType": 32
+        },
+        {
+            "name": "CrocEatingHarry",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "PlatformSetSpline",
+            "args": "rpffi",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSpline",
+            "args": "rp",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineSpeed",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineBlend",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineDir",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineLoop",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineNormal",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetSplineTeleport",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformGetSpline",
+            "args": "r",
+            "returnType": 112
+        },
+        {
+            "name": "PlatformGetSplineDir",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "PlatformGetSplineSpeed",
+            "args": "r",
+            "returnType": 102
+        },
+        {
+            "name": "PlatformGetSplineBlend",
+            "args": "r",
+            "returnType": 102
+        },
+        {
+            "name": "IsPlatformSplineEnd",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "IsPlatformSplineEndTravel",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "SetTorchGlowRadius",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "IsHarryStriking",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "KillHarry",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "GetMarkerPos",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "TestMarkerRadius",
+            "args": "rv",
+            "returnType": 105
+        },
+        {
+            "name": "GetMarkerPos",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "TestMarkerRadius",
+            "args": "v",
+            "returnType": 105
+        },
+        {
+            "name": "FindInstance",
+            "args": "r",
+            "returnType": 112
+        },
+        {
+            "name": "SetHarryState",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "HarryEnterWater",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "HarryExitWater",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "HarryRemoveItem",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "GetCurrentTime",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "SetRainSplashiness",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetMarkerVis",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetSunPosition",
+            "args": "ff",
+            "returnType": 32
+        },
+        {
+            "name": "SetSunWashColor",
+            "args": "ffff",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateSunWashout",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateSunWashout",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateLensFlare",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateLensFlare",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "ActivatePlayerBreath",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivatePlayerBreath",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetPlayerRespiratoryRate",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetPlayerInRain",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetPlayerSplashIntensity",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "GetHarryHeadingVector",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "ActivateWaterfallSplash",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateWaterfallSplash",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetHarryWalkToTarget",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "LockControllers",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "ReleaseControllers",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetSaveLastPos",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "ObjectSetNoFade",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "SetWaterfallSplashIntensity",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetWaterfallSplashParticle",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateSwimEffects",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateSwimEffects",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "InitSwimEffects",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "InitSwimEffects",
+            "args": "ffffffff",
+            "returnType": 32
+        },
+        {
+            "name": "QueueDialog",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "QueueDialogOnce",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "SetMapIconState",
+            "args": "si",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateEffector",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateEffector",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateEffector",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateEffector",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateEffectorFront",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateEffectorFront",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateEffectorFront",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateEffectorFront",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateEffectorBack",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateEffectorBack",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateEffectorBack",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateEffectorBack",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "DrawDebugSphere",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "PreFetchLevel",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "GetHarryVertSpeed",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "StartCinematic",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "StartCinematic",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "IsCinematicPlaying",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "IsCinematicPlaying",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsCinematicActivated",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "IsCinematicActivated",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "SetCinematicActive",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetCinematicActive",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "HasCinematicPlayed",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "HasCinematicPlayed",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "SetDangerZoneActive",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetDangerZoneActive",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraPos",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraRadius",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraPitch",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraTilt",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraLeftRightLead",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraFrontBackLead",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "StartShakingCamera",
+            "args": "ff",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraToPath",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToLast",
+            "args": "fr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToFixed",
+            "args": "vvfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToFollow",
+            "args": "fr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToFollowTargetOnly",
+            "args": "vfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToPath",
+            "args": "rrfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToPathFollow",
+            "args": "rfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToLookAround",
+            "args": "fr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToTether",
+            "args": "rfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToWatch",
+            "args": "vrfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToPredefined",
+            "args": "rfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetModeDuration",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "CameraRecomputeFollowParameters",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraRecomputeFollowAzimuth",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetFade",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraToPath",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraToPath",
+            "args": "p",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraToFollow",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetCameraToDefault",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "LockCamera",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "UnlockCamera",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToLast",
+            "args": "frr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToFixed",
+            "args": "vvfrr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToFollow",
+            "args": "frr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToFollowTargetOnly",
+            "args": "vfrr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToPath",
+            "args": "rrfrr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToPathFollow",
+            "args": "rfrr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToTether",
+            "args": "rfrr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToWatch",
+            "args": "vrfrr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToPredefined",
+            "args": "rfrr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraMoveFollowToCurrent",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraMoveFollowToPredefined",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "CameraActivateOcclusionFade",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraDeactivateOcclusionFade",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "LockNamedCamera",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "UnlockNamedCamera",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetSpinRate",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetClimbCeiling",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetFollowFallFloor",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "CameraClearFollowFallFloor",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraResetDefaultFollowMode",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetDefaultCamera",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "CameraActivatePredefined",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "CameraMovePredefinedToPredefined",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetUpPredefined",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "CameraMovePredefinedToFollow",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "CameraFixOnInstance",
+            "args": "rvff",
+            "returnType": 105
+        },
+        {
+            "name": "CameraTransitionToFixed",
+            "args": "fr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraQueueTransitionToPredefined",
+            "args": "rfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraQueueTransitionToPathFollow",
+            "args": "rfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraQueueTransitionToPath",
+            "args": "rrfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraQueueTransitionToTether",
+            "args": "rfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraQueueTransitionToLookAround",
+            "args": "fr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraQueueTransitionToFollow",
+            "args": "fr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraQueueTransitionToWatch",
+            "args": "vrfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraQueueTransitionToFixed",
+            "args": "vvfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraQueueTransitionToFollowTargetOnly",
+            "args": "vfr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraBeginQueuedTransitions",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraTransitionToDefault",
+            "args": "fr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraQueueTransitionToDefault",
+            "args": "fr",
+            "returnType": 32
+        },
+        {
+            "name": "CameraGetEyePosition",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "CameraSetFollowWatchInstance",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetFollowWatchInstance",
+            "args": "p",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSkipCurrentQueuedTransition",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraLockFollowXY",
+            "args": "ff",
+            "returnType": 32
+        },
+        {
+            "name": "CameraUnlockFollowXY",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraLockFollowTargetXY",
+            "args": "ff",
+            "returnType": 32
+        },
+        {
+            "name": "CameraUnlockFollowTargetXY",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraGetTarget",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "CameraSetTarget",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "CameraLockSnapBehindPlayer",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "CameraQueueScript",
+            "args": "e",
+            "returnType": 32
+        },
+        {
+            "name": "CameraGetCurrentPosition",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "CameraActivateSwimAutoPitch",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraDeactivateSwimAutoPitch",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "GetGasRegionActive",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "SetGasRegionActive",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "GetLookAtPointActive",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "SetLookAtPointActive",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "PlayMusic",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "MusicTransition",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "MusicTransition",
+            "args": "rfo",
+            "returnType": 32
+        },
+        {
+            "name": "StopMusic",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "StopMusic",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "StopMusic",
+            "args": "fo",
+            "returnType": 32
+        },
+        {
+            "name": "HarryAddHeroic",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "HarryRemoveHeroic",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "HarryHasHeroic",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "HarryDamage",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "HarryDamage",
+            "args": "rvff",
+            "returnType": 32
+        },
+        {
+            "name": "DamageInstance",
+            "args": "rrf",
+            "returnType": 32
+        },
+        {
+            "name": "DamageInstance",
+            "args": "rrvff",
+            "returnType": 32
+        },
+        {
+            "name": "DamageInstance",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "DamageInstance",
+            "args": "rvff",
+            "returnType": 32
+        },
+        {
+            "name": "HarrySetQuickItem",
+            "args": "ir",
+            "returnType": 32
+        },
+        {
+            "name": "HarryRightHandInWater",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "HarryLeftHandInWater",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "PrintAnimPlatformNodes",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "HarrySinkDepth",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "ActivateAreaBox",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateAreaBox",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateAreaBox",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateAreaBox",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "GetHarryCurHealth",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "GetHarryMaxHealth",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "PlatformFadeTo",
+            "args": "rff",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformFadeTo",
+            "args": "ff",
+            "returnType": 32
+        },
+        {
+            "name": "SetMotionBlur",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "BreakableSetState",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "BreakableSetState",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "HarryShootFromWater",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "CameraStartWideScreen",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraEndWideScreen",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "OPMDemoQuit",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "OPMDemoGotAllTreasures",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetBestiaryState",
+            "args": "si",
+            "returnType": 32
+        },
+        {
+            "name": "SetJournalState",
+            "args": "si",
+            "returnType": 32
+        },
+        {
+            "name": "IsOPMBuild",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "PlayRumble",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateFog",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateFog",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "TriggerOlympicsMenu",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetBossMeterInstance",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "SetBossMeterVisibility",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetHarryCurHealth",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "HarrySetCollisionRadius",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "HarrySetMaxLife",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "StartSaveUi",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "HarrySetRaftAlwaysSlide",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "HarryGetState",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "QueueDialogAlways",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "CrowdRaiseTimed",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "CrowdRaise",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CrowdLower",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "UseBubbleLifeMeterShader",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "HarrySetHurtFromScriptOnly",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "CrowdSectionRaiseTimed",
+            "args": "fr",
+            "returnType": 32
+        },
+        {
+            "name": "CrowdSectionRaise",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "CrowdSectionLower",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "SetDisallowInvRemapping",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "BreakableGetState",
+            "args": "r",
+            "returnType": 114
+        },
+        {
+            "name": "BreakableGetState",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "HarryBlockAction",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "HarryUnBlockAction",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "RunEmulator",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "AreAnyCinematicsPlaying",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "TriggerCredits",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "QueueEmulatorDialog",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "GetCanPlayEmulator",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "GetNativeGameDifficulty",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "SetHarryIdolCount",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "CharacterPrintNodes",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "AnimPlatDrawCollision",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetSlopeTiltModifier",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetHarrySafePosition",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetCinematicControlLock",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "AnimPlatformSetOverrideBounds",
+            "args": "rvfff",
+            "returnType": 32
+        },
+        {
+            "name": "AnimPlatformSetOverrideBounds",
+            "args": "vfff",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetSpinRate",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetGameSpeed",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "CameraOverrideQueueInterrupt",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "CameraRestoreQueueInterrupt",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "QueueDialogHint",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "DismissDialogHint",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "EnablePrefetchMeter",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "GetDialogHintVisible",
+            "args": "s",
+            "returnType": 105
+        },
+        {
+            "name": "GetRumbleFloat",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "GetRumbleInt",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "GetRumbleClass",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "SetMapConnectionState",
+            "args": "si",
+            "returnType": 32
+        },
+        {
+            "name": "SetMiniBossCheckpoint",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "GetMiniBossCheckpoint",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "TriggerMapEvent",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "HarryTogglePowerGloves",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "ClearLevelVisited",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetFadeColor",
+            "args": "fff",
+            "returnType": 32
+        },
+        {
+            "name": "SetBackgroundFillColor",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "RestoreBackgroundFillColor",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "QueueDialogHint",
+            "args": "sf",
+            "returnType": 32
+        },
+        {
+            "name": "DismissDialogHint",
+            "args": "sf",
+            "returnType": 32
+        },
+        {
+            "name": "CameraStartWideScreen",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "IncHarryIdolCount",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "ActivateDoorTimer",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetDoorTimer",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "PauseDoorTimer",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "ShowDoorTimer",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "GetDoorTimer",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "ModifyMikayScore",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "ModifyButtScore",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetMikayScore",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "ShowButtScores",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "CameraForceTunnelMode",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "CameraForceTunnelMode",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetAllowFollowRotation",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "WebSensorGetState",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "CameraSetRaftLandElevation",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetBossZoomOn",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "CameraSetWatchOffset",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "HarrySetRaftCanSlide",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "HarryGetIsInWell",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "SetSplashEmitterActive",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetInstanceSparkLevel",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "WhatEmulatorJustPlayed",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "PlatformSetHitPlayer",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "PlatformSetHitPlayer",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "AnimPlatformOverrideLightingNode",
+            "args": "rs",
+            "returnType": 32
+        },
+        {
+            "name": "AnimPlatformOverrideLightingNode",
+            "args": "s",
+            "returnType": 32
+        },
+        {
+            "name": "EnablePlantLodAlpha",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "CinematicSetLightScalar",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetMusicVolumeScale",
+            "args": "f",
+            "returnType": 32
+        }
+    ],
+    [
+        {
+            "name": "SetMoveAnim",
+            "args": "ra",
+            "returnType": 32
+        },
+        {
+            "name": "SetMoveAnim",
+            "args": "a",
+            "returnType": 32
+        },
+        {
+            "name": "SetTurnAnim",
+            "args": "ra",
+            "returnType": 32
+        },
+        {
+            "name": "SetTurnAnim",
+            "args": "a",
+            "returnType": 32
+        },
+        {
+            "name": "SetTurnRAnim",
+            "args": "ra",
+            "returnType": 32
+        },
+        {
+            "name": "SetTurnRAnim",
+            "args": "a",
+            "returnType": 32
+        },
+        {
+            "name": "SetTurnLAnim",
+            "args": "ra",
+            "returnType": 32
+        },
+        {
+            "name": "SetTurnLAnim",
+            "args": "a",
+            "returnType": 32
+        },
+        {
+            "name": "SetIdleAnim",
+            "args": "ra",
+            "returnType": 32
+        },
+        {
+            "name": "SetIdleAnim",
+            "args": "a",
+            "returnType": 32
+        },
+        {
+            "name": "SetHitPoints",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetHitPoints",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetSlingDamage",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetSlingDamage",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetCollision",
+            "args": "rii",
+            "returnType": 32
+        },
+        {
+            "name": "SetCollision",
+            "args": "ii",
+            "returnType": 32
+        },
+        {
+            "name": "SetInvulnerable",
+            "args": "rii",
+            "returnType": 32
+        },
+        {
+            "name": "SetInvulnerable",
+            "args": "ii",
+            "returnType": 32
+        },
+        {
+            "name": "SetNoiseRun",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetNoiseRun",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetNoiseWalk",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetNoiseWalk",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetNoiseSneak",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetNoiseSneak",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetAttack2",
+            "args": "rfa",
+            "returnType": 32
+        },
+        {
+            "name": "SetAttack2",
+            "args": "fa",
+            "returnType": 32
+        },
+        {
+            "name": "SetAttack3",
+            "args": "rfa",
+            "returnType": 32
+        },
+        {
+            "name": "SetAttack3",
+            "args": "fa",
+            "returnType": 32
+        },
+        {
+            "name": "SetOverrunDistance",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetOverrunDistance",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetLOSDistance",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetLOSDistance",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetLOSAngle",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetLOSAngle",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "GetCurrentFrameNumber",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "GetCurrentFrameNumber",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "SetTurnAroundAnim",
+            "args": "ra",
+            "returnType": 32
+        },
+        {
+            "name": "SetTurnAroundAnim",
+            "args": "a",
+            "returnType": 32
+        },
+        {
+            "name": "SetCurrentSpline",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "SetCurrentSpline",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "GetCurrentState",
+            "args": "r",
+            "returnType": 115
+        },
+        {
+            "name": "GetCurrentState",
+            "args": "0",
+            "returnType": 115
+        },
+        {
+            "name": "SetCurrentState",
+            "args": "rs",
+            "returnType": 105
+        },
+        {
+            "name": "SetCurrentState",
+            "args": "s",
+            "returnType": 105
+        },
+        {
+            "name": "SetHarryAwareOfMe",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetHarryAwareOfMe",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastDead",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastDead",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastTarget",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastTarget",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "MoveBeastToTarget",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "MoveBeastToTarget",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "MoveBeastAlongSpline",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "MoveBeastAlongSpline",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "BeastMoveOnSplineEnter",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "BeastMoveOnSplineEnter",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastPosition",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastPosition",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "TurnBeastToFaceTarget",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "TurnBeastToFaceTarget",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "GetEndOfBeastsSpline",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "GetEndOfBeastsSpline",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "GetStartOfBeastsSpline",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "GetStartOfBeastsSpline",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "GetEndOfSpline",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "GetStartOfSpline",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "SetBeastSplineMode",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastSplineMode",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastSplineDirection",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastSplineDirection",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "PrintStateHistory",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "GetBeastPosition",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "GetBeastPositionI",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "DamageBeast",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "DamageBeast",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "RespawnBeast",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "RespawnBeast",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetCurrentStateImmediate",
+            "args": "rs",
+            "returnType": 105
+        },
+        {
+            "name": "SetCurrentStateImmediate",
+            "args": "s",
+            "returnType": 105
+        },
+        {
+            "name": "SetBeastMaxSplineTurnAngle",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastMaxSplineTurnAngle",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastSplineAnimTurnAngle",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastSplineAnimTurnAngle",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetCoverAvailable",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetCoverAvailable",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "DoesBeastHaveSpline",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "DoesBeastHaveSpline",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "SetBeastBehavior",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastBehavior",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastShotAccuracy",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastShotAccuracy",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastDrawRadius",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "ResetBeastDrawRadius",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastDying",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastDying",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetHarrySafeFromMe",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetHarrySafeFromMe",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateTurnAnim",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "DeactivateTurnAnim",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "BeastIsNotDeadOrDying",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "BeastIsNotDeadOrDying",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "SetBeastShadowRadius",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetBeastShadowRadius",
+            "args": "f",
+            "returnType": 32
+        }
+    ],
+    [
+        {
+            "name": "SetPinned",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetActive",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetMass",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetRestitution",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetFriction",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetVelocity",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "GetRigidPosition",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "ApplyImpulse",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "ApplyImpulseAt",
+            "args": "rvv",
+            "returnType": 32
+        },
+        {
+            "name": "ZeroForce",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "DisableCollision",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "EnableCollision",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "ShiftCenterOfMass",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "IsHarryOnHKPlatform",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "ApplyForce",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "ApplyForce",
+            "args": "rvv",
+            "returnType": 32
+        },
+        {
+            "name": "IsRBCloseToMarker",
+            "args": "rr",
+            "returnType": 105
+        },
+        {
+            "name": "GetRBSpeed",
+            "args": "r",
+            "returnType": 102
+        },
+        {
+            "name": "SetPhantom",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "GetPhantom",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "GetAngularSpeed",
+            "args": "r",
+            "returnType": 102
+        },
+        {
+            "name": "AddToDragAction",
+            "args": "rfff",
+            "returnType": 32
+        },
+        {
+            "name": "RemoveFromDragAction",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "SetPtPStrength",
+            "args": "ssf",
+            "returnType": 32
+        },
+        {
+            "name": "SetPtPTau",
+            "args": "ssf",
+            "returnType": 32
+        },
+        {
+            "name": "IsPinned",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "IsPinned",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "IsActive",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "IsActive",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "VineReleaseRightHand",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "VineReleaseLeftHand",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "VineGrabRightHandUp",
+            "args": "i",
+            "returnType": 105
+        },
+        {
+            "name": "VineGrabLeftHandUp",
+            "args": "i",
+            "returnType": 105
+        },
+        {
+            "name": "VineGrabRightHandDown",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "VineGrabLeftHandDown",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "SetRigidBodyPos",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "SetRigidBodyPos",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "SetPinned",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetActive",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetMass",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetRestitution",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetFriction",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetVelocity",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "GetRigidPosition",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "ApplyImpulse",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "ApplyImpulseAt",
+            "args": "vv",
+            "returnType": 32
+        },
+        {
+            "name": "ZeroForce",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "ShiftCenterOfMass",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "IsRBCloseToMarker",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "IsHarryOnHKPlatform",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "ApplyForce",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "ApplyForce",
+            "args": "vv",
+            "returnType": 32
+        },
+        {
+            "name": "GetRBSpeed",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "SetPhantom",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "GetPhantom",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "GetAngularSpeed",
+            "args": "0",
+            "returnType": 102
+        },
+        {
+            "name": "AddToDragAction",
+            "args": "fff",
+            "returnType": 32
+        },
+        {
+            "name": "RemoveFromDragAction",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterActive",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterActive",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "VineClimbAnimFinished",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "VineGrabBothHandsDown",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "AddRBToWindAction",
+            "args": "rvff",
+            "returnType": 32
+        },
+        {
+            "name": "AddRBToWindAction",
+            "args": "vff",
+            "returnType": 32
+        },
+        {
+            "name": "RemoveRBFromWindAction",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "RemoveRBFromWindAction",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "AddClothToWindAction",
+            "args": "rvff",
+            "returnType": 32
+        },
+        {
+            "name": "RemoveClothFromWindAction",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "BreakHavokBreakable",
+            "args": "rvfi",
+            "returnType": 32
+        },
+        {
+            "name": "BreakHavokBreakable",
+            "args": "vfi",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterInitialVelocity",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterInitialVelocity",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterDamageProperties",
+            "args": "rff",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterDamageProperties",
+            "args": "ff",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterPosSpread",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterPosSpread",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterDirSpread",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterDirSpread",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterActive",
+            "args": "rii",
+            "returnType": 32
+        },
+        {
+            "name": "SetRBEmitterActive",
+            "args": "ii",
+            "returnType": 32
+        },
+        {
+            "name": "SetRigidBodyHitPlayer",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetRigidBodyHitPlayer",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "EnableCollisionGroups",
+            "args": "ii",
+            "returnType": 32
+        },
+        {
+            "name": "DisableCollisionGroups",
+            "args": "ii",
+            "returnType": 32
+        },
+        {
+            "name": "SetClothActive",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetClothActive",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "GetHavokBreakableState",
+            "args": "r",
+            "returnType": 114
+        },
+        {
+            "name": "GetHavokBreakableState",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "PuscaRigidBodyDeactivate",
+            "args": "r",
+            "returnType": 114
+        },
+        {
+            "name": "PuscaRigidBodyDeactivate",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "PuscaRigidBodyActivate",
+            "args": "r",
+            "returnType": 114
+        },
+        {
+            "name": "PuscaRigidBodyActivate",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "SetRigidBodyDamping",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetRigidBodyDamping",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetHavokBreakableInvincible",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetHavokBreakableInvincible",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "StartClothFadeOut",
+            "args": "rf",
+            "returnType": 32
+        }
+    ],
+    [
+        {
+            "name": "SetFlockBeastDistanceFromTarget",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetFlockBeastDistanceFromTarget",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetFlockBeastAngleFromTarget",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetFlockBeastAngleFromTarget",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetMaxFlockBeastSpeed",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetMaxFlockBeastSpeed",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetMinFlockBeastSpeed",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetMinFlockBeastSpeed",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetFlockBeastAccleration",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetFlockBeastAccleration",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetFlockBeastTargetSpeed",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetFlockBeastTargetSpeed",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "SetFlockBeastCollisionSize",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetFlockBeastCollisionSize",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "TurnWallClimbingOff",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "TurnWallClimbingOff",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "TurnWallClimbingOn",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "TurnWallClimbingOn",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "MMGetChildInstance",
+            "args": "r",
+            "returnType": 114
+        },
+        {
+            "name": "MMGetChildInstance",
+            "args": "0",
+            "returnType": 114
+        },
+        {
+            "name": "EESetShockRadius",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "EESetShockRadius",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "PiranhaSetAttackTimer",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "PiranhaSetAttackTimer",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "MegaMonkeySetActive",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "MegaMonkeySetActive",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "SetHarrySafeFromWaterCrocs",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "PutHowlerToSleep",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "PutHowlerToSleep",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "SetHowlersActive",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "SetHowlersActive",
+            "args": "0",
+            "returnType": 32
+        },
+        {
+            "name": "PuscaCanSummonNow",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetSupaiFight",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "SetPuscaScale",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetButterflyChaseSpeed",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "SetButterflyChaseSpeed",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "PuscaMinionsToSummon",
+            "args": "r",
+            "returnType": 105
+        }
+    ],
+    [
+        {
+            "name": "UseableCheckState",
+            "args": "rr",
+            "returnType": 105
+        },
+        {
+            "name": "UseableSetState",
+            "args": "rri",
+            "returnType": 32
+        },
+        {
+            "name": "UseableCheckStateC",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "UseableSetStateC",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "PlantSetState",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "PlantSetStateC",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenGetAmmoType",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "ProjGenGetAmmoTypeC",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "ProjGenSetAmmoType",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetAmmoTypeC",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetActive",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetActiveC",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetPower",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetPowerC",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetShotDelta",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetShotDeltaC",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetvPosSpreadRad",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetvPosSpreadRadC",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetTurnSpreadAng",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetTurnSpreadAngC",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetPitchSpreadAng",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetPitchSpreadAngC",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetshotDeltaSpread",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetshotDeltaSpreadC",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetshotPowerSpread",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetshotPowerSpreadC",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetshotSpeedMin",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetshotSpeedMinC",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetshotSpeedMax",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetshotSpeedMaxC",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetPos",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetPosC",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetTrackPlayerXY",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetTrackPlayerXYC",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenGetPos",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "ProjGenGetPosC",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "ProjGenGetTrackPlayerActive",
+            "args": "r",
+            "returnType": 105
+        },
+        {
+            "name": "ProjGenGetTrackPlayerActiveC",
+            "args": "0",
+            "returnType": 105
+        },
+        {
+            "name": "PointLightSetRefInstance",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetRefInstance",
+            "args": "r",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetOn",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetOn",
+            "args": "i",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetPos",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetPos",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetPosOff",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetPosOff",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetPosSpread",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetPosSpread",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetColor",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetColor",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetColor1",
+            "args": "rv",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetColor1",
+            "args": "v",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetIntensity",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetIntensity",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetIntensity1",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetIntensity1",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetIntensityFreq",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetIntensityFreq",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetIntensityFreqSpread",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetIntensityFreqSpread",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetColorFreq",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetColorFreq",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetColorFreqSpread",
+            "args": "rf",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetColorFreqSpread",
+            "args": "f",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetAlwaysUpdate",
+            "args": "ri",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenSetTargetInstance",
+            "args": "rr",
+            "returnType": 32
+        },
+        {
+            "name": "ProjGenGetLastShotDirC",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "ProjGenGetLastShotPosC",
+            "args": "0",
+            "returnType": 118
+        },
+        {
+            "name": "ProjGenGetLastShotDir",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "ProjGenGetLastShotPos",
+            "args": "r",
+            "returnType": 118
+        },
+        {
+            "name": "PointLightSetRefInstance",
+            "args": "rri",
+            "returnType": 32
+        },
+        {
+            "name": "PointLightSetAlwaysUpdate",
+            "args": "ri",
+            "returnType": 32
+        }
+    ]
+]

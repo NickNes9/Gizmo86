@@ -83,7 +83,10 @@ static BOOL BridgeLiveSetCharacterFlags(BYTE *base, uint32_t key) {
     BYTE *oldSchool = base + 0x50DA1F;
     if (!BridgeRange(nicole, 1, TRUE) || !BridgeRange(nativeOutfit, 1, TRUE) ||
         !BridgeRange(oldSchool, 1, TRUE)) return FALSE;
-    *nicole = key == 0x7BBEDDE3u ? 1 : 0;
+    *nicole = (key == 0x7BBEDDE3u || key == 0xC140A75Eu ||
+               key == 0xFD2D7939u || key == 0x8A2A49AFu ||
+               key == 0x83C118D3u || key == 0xFA40BD20u ||
+               key == 0x68706640u || key == 0x0954D8DFu) ? 1 : 0;
     *nativeOutfit = key == 0x182A7689u ? 1 : 0;
     *oldSchool = key == 0xBF8D2C68u ? 1 : 0;
     return TRUE;
@@ -204,15 +207,40 @@ static void BridgeProcessLiveCharacterRequest(void) {
     }
 
     if (valid && !(key == 0xC9252A08u || key == 0x7BBEDDE3u ||
-                   key == 0x182A7689u || key == 0xBF8D2C68u)) valid = FALSE;
+                   key == 0x182A7689u || key == 0xBF8D2C68u ||
+                   key == 0x94DB2F98u ||
+                   key == 0xC140A75Eu || key == 0xFD2D7939u ||
+                   key == 0x8A2A49AFu || key == 0x83C118D3u ||
+                   key == 0xFA40BD20u || key == 0x68706640u ||
+                   key == 0xE27FA508u || key == 0x712CB2E9u ||
+                   key == 0xEA2B4CFCu || key == 0xB6973A6Fu ||
+                   key == 0x46E863CAu || key == 0x4D0ADF40u ||
+                   key == 0xBF755D88u || key == 0x57966E68u ||
+                   key == 0xCE27FEF9u || key == 0x7DA47CF2u ||
+                   key == 0x0AA34C64u || key == 0x8A0B3E7Au ||
+                   key == 0xF849ACBAu || key == 0x035980CAu ||
+                   key == 0x05C04BDCu || key == 0x8874E1AEu ||
+                   key == 0x0954D8DFu || key == 0x7A4A9DE2u)) valid = FALSE;
     if (valid && (!BridgeRange(base + 0x51062C, 8, FALSE) ||
                   *(DWORD *)(base + 0x51062C) != 0x2C ||
                   *(DWORD *)(base + 0x510630) != 0x2C)) valid = FALSE;
 
-    if (valid) {
+    if (valid && !BridgeAnimationRetargetReadProfile(directory, GetCurrentProcessId(), id, key)) {
+        status = "PROFILE_REJECTED";
+        Log("live character request rejected: missing or invalid retarget profile for key=%08lx",
+            (unsigned long)key);
+    } else if (valid) {
         DWORD *actorPointer = (DWORD *)(base + 0x517034);
         DWORD actorBefore = BridgeRange(actorPointer, sizeof(*actorPointer), FALSE) ? *actorPointer : 0;
-        if (BridgeLiveRefreshCharacter(base, key)) {
+        BYTE *actor = (BYTE *)(uintptr_t)actorBefore;
+        BOOL alreadySelected = actorBefore && BridgeRange(actor, 0x134, FALSE) &&
+                               *(DWORD *)(actor + 0x130) == key;
+        if (alreadySelected) {
+            BOOL attached = BridgeAnimationRetargetTrackPlayer();
+            status = BridgeAnimationRetargetIsActive() && !attached ? "PROFILE_PENDING" : "APPLIED";
+            Log("live character request: key=%08lx already active; profile=%s",
+                (unsigned long)key, status);
+        } else if (BridgeLiveRefreshCharacter(base, key)) {
             status = actorBefore ? "APPLIED" : "DEFERRED";
             Log("live character request: key=%08lx result=%s", (unsigned long)key, status);
         } else {

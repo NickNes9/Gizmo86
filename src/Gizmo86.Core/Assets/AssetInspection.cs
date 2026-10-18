@@ -37,7 +37,7 @@ public sealed record AssetInspection(string Sha256, string Hex, string Text)
             hex.AppendLine();
         }
         if (size > bytes.Length) hex.AppendLine($"Showing first {PrefixLimit:N0} of {size:N0} bytes.");
-        var strings = new StringBuilder("Binary data — script instructions are not decoded.\nPrintable ASCII strings from the inspection prefix (possible data, not source code):\n\n");
+        var strings = new StringBuilder("Binary data — no format-specific text view is registered.\nPrintable ASCII strings from the inspection prefix (possible data, not source code):\n\n");
         int stringCount = 0;
         for (int start = 0; start < bytes.Length;)
         {

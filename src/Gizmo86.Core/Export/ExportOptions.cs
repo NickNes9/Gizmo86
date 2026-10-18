@@ -11,11 +11,11 @@ namespace Gizmo86.Core.Export;
 // whether its axes are turned into Blender's, and whether texture V is mirrored to FBX's
 // bottom-left origin. All three are visible in the export dialog.
 //
-// WriteManifest stays defaulted so a caller wanting only previews can pass two positional flags.
+// The run manifest is opt-in: ordinary exports should contain only the requested game assets.
 public sealed record ExportOptions(
     bool WritePng,
     bool WriteDds,
-    bool WriteManifest = true,
+    bool WriteManifest = false,
     bool WriteRaw = true,
     bool WriteJpeg = false,
     int JpegQuality = 90,
@@ -23,7 +23,8 @@ public sealed record ExportOptions(
     bool WriteFbx = false,
     double FbxScale = 10.0,
     bool FbxYupToZup = true,
-    bool FbxFlipTextureV = true)
+    bool FbxFlipTextureV = true,
+    bool FbxIncludeAnimations = false)
 {
     public Models.FbxExportOptions FbxOptions => new(FbxScale,
         FbxYupToZup ? Models.FbxAxisMode.YupToZup : Models.FbxAxisMode.AsStored, FbxFlipTextureV);

@@ -308,7 +308,8 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.Contains("m01a_ambi_sound", vm.MetadataText);
         Assert.Contains("SHA-256:", vm.MetadataText);
         Assert.Contains("04 00 00 00", vm.HexText);
-        Assert.Contains("Binary data — script instructions are not decoded.", vm.TextPreview);
+        Assert.Contains("Pitfall event script · compiled data disassembly", vm.TextPreview);
+        Assert.Contains("Partial decode stopped", vm.TextPreview);
         Assert.True(vm.CanExportSelected);
         await vm.SelectNodeAsync(Leaf(vm, "textures.arc"));
         Assert.False(vm.CanExportSelected);

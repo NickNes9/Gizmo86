@@ -40,7 +40,7 @@ public sealed class FbxWriterTests
         return new ModelSurface("grid", [part], textures);
     }
 
-    private static string Write(FbxExportOptions options = null)
+    private static string Write(FbxExportOptions? options = null)
     {
         string directory = Path.Combine(Path.GetTempPath(), "gizmo86-fbx-" + Guid.NewGuid().ToString("N"));
         try
@@ -56,6 +56,29 @@ public sealed class FbxWriterTests
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         }
     }
+
+    private static string Write(ModelSurface surface, CharacterRig rig,
+        IReadOnlyList<FbxAnimationSource>? animations = null, Action<string>? note = null)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "gizmo86-fbx-rig-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(directory);
+            string fbx = Path.Combine(directory, "rig.fbx");
+            FbxWriter.Write(surface, fbx, Path.Combine(directory, "rig.fbm"), new FbxExportOptions(1, FbxAxisMode.AsStored), rig, animations, note);
+            return File.ReadAllText(fbx);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static CharacterRig TwoBoneRig() => new("TestRig",
+    [
+        new CharacterBone(0, "Root", -1, [1], Vector3.Zero, Quaternion.Identity),
+        new CharacterBone(1, "Hand", 0, [], new Vector3(0, 1, 0), Quaternion.Identity)
+    ], 0);
 
     private static string Compact(string text) =>
         text.Replace("\n", "").Replace("\r", "").Replace(" ", "");
@@ -171,6 +194,61 @@ public sealed class FbxWriterTests
         // The grid's first three UVs are (0,0), (0.1,0), (0.2,0); mirrored they start at V=1.
         Assert.Contains("a:0,1,0.1,1,0.2,1,", Compact(Write()));
         Assert.Contains("a:0,0,0.1,0,0.2,0,", Compact(Write(new FbxExportOptions(1, FbxAxisMode.AsStored, false))));
+    }
+
+    [Fact]
+    public void RigAndPerVertexSkinWeightsAreWrittenAsSkinClusters()
+    {
+        var rig = TwoBoneRig();
+        SurfacePart source = Grid().Parts[0];
+        var weights = new byte[source.Positions.Length * 4];
+        for (int vertex = 0; vertex < source.Positions.Length; vertex++)
+        {
+            weights[vertex * 4] = 192;
+            weights[vertex * 4 + 1] = 63;
+        }
+        SurfacePart skinned = source with { Skinning = new SurfaceSkinBinding([0, 1, -1, -1], weights) };
+        string text = Write(new ModelSurface("weighted", [skinned], Grid().Textures), rig);
+
+        Assert.Contains("Model::TestRig_skeleton", text);
+        Assert.Contains("Model::Root", text);
+        Assert.Contains("Model::Hand", text);
+        Assert.Contains("Deformer::Skin_0", text);
+        Assert.Contains("SubDeformer::Root", text);
+        Assert.Contains("SubDeformer::Hand", text);
+        Assert.Contains("Weights: *99", text);
+        Assert.Contains("0.7529412", text);
+        Assert.Contains("0.24705882", text);
+        Assert.Equal(text.Count(c => c == '{'), text.Count(c => c == '}'));
+    }
+
+    [Fact]
+    public void MatchingAnimationIsBakedOntoTheExportedRig()
+    {
+        var rig = TwoBoneRig();
+        var track = new AnimationQuaternionTrack(0, 2, 0, 0, 0, 0, 10,
+            [new AnimationQuaternionKey(0, 0, Quaternion.Identity),
+             new AnimationQuaternionKey(10, 0, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2))]);
+        var absentRotation = new AnimationChannelValue<Vector4>(AnimationChannelStorage.Absent, 0, null, null);
+        var absentVector = new AnimationChannelValue<Vector3>(AnimationChannelStorage.Absent, 0, null, null);
+        var rootRotation = new AnimationChannelValue<Vector4>(AnimationChannelStorage.CompressedBitstream,
+            -1, 0, null, track);
+        var channels = new AnimationClipChannelData(
+        [
+            new AnimationBoneChannelValues(rootRotation, absentVector, absentVector),
+            new AnimationBoneChannelValues(absentRotation, absentVector, absentVector)
+        ]);
+        var clip = new AnimationClip("TestRig_walk", 0, 1,
+            [new AnimationBoneChannels(1, 0, 0), new AnimationBoneChannels(0, 0, 0)],
+            1, [], 1, [], Vector3.Zero, false, Vector4.Zero, false, false, [], 0);
+        string text = Write(Grid(), rig, [new FbxAnimationSource(clip, channels, rig)]);
+
+        Assert.Contains("AnimationStack:", text);
+        Assert.Contains("AnimStack::TestRig_walk", text);
+        Assert.Contains("AnimationLayer:", text);
+        Assert.Contains("AnimationCurveNode:", text);
+        Assert.Contains("AnimationCurve:", text);
+        Assert.Contains("KeyValueFloat: *2", text);
     }
     private static IEnumerable<(string Label, string Values)> Arrays(string text)
     {

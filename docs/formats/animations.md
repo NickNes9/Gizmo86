@@ -1,0 +1,51 @@
+# PC animation clips
+
+**Status:** Gizmo's Text tab reads the PC `animatio.arc` envelope and decodes
+rotation, scale and translation channel references/tracks. It presents data for
+inspection; it does not claim the stored event IDs are understood or that a
+clip is valid for every rig. Hex and raw export preserve the original bytes.
+
+## Stored envelope
+
+Source: installed PC `D:\Games\Pitfall - TLE\Game\data\animatio.arc`, read-only.
+All **1,518** clips passed the bounded reader and channel decoder.
+
+```text
+char[]       clip name                  ASCII, NUL-terminated
+uint32       header value               meaning unresolved
+float32      header value               meaning unresolved
+int32        bone channel count
+repeat count times:
+  int32[3]   rotation, scale, translation channel references
+float32      duration candidate
+int32        float-table word count
+uint32[]     float table                interpreted as float32 per channel
+int32        compressed bit count
+uint32[]     compressed words           ceil(bitCount / 32)
+byte[31]     info fields                vector, flags and vector4
+int32        event count
+event[80]    matrix, bone, time, resource ID, type ID
+byte[]       any trailing bytes         counted, not consumed by known fields
+```
+
+Zero channel references mean absent. Positive references index the float table;
+negative references identify a bit offset in the packed channel stream. The
+decoder reconstructs quaternion tracks and quantized vector tracks. The Text
+view shows stored reference numbers, track headers and up to three sample keys
+per track; if a track has more, it reports how many keys were omitted. The
+channel row view is capped at 256, and the event view at 64. In this corpus the
+largest clip has 122 channel rows and 45 events, so all rows and events are
+shown.
+
+Each 80-byte event has a stored 4x4 matrix, bone index, time, resource ID and
+type ID. Text now prints the complete matrix and these values, while leaving the
+resource/type semantics unresolved. The duration is labelled a candidate; the
+header and info fields with unknown engine meanings remain so labelled.
+
+## Validation and limits
+
+A read-only corpus pass successfully rendered the channel view for all 1,518
+clips. That confirms this parser's supported PC record/channel shapes, not
+behavior in the game. Rig mapping, interpolation/runtime semantics, event
+effects and preview accuracy are separate questions documented with the
+animation-preview work.

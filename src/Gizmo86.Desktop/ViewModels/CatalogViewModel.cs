@@ -9,6 +9,10 @@ using Gizmo86.Core.Previews;
 using Gizmo86.Core.Models;
 using Gizmo86.Core.Audio;
 using Gizmo86.Core.Export;
+using Gizmo86.Core.Media;
+using Gizmo86.Core.Scripts;
+using Gizmo86.Core.Shaders;
+using Gizmo86.Core.Particles;
 using Gizmo86.Core.Textures.Encoding;
 
 namespace Gizmo86.Desktop.ViewModels;
@@ -121,6 +125,9 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     private int _maxEdge;
     private string _dataDirectory = "";
     private CancellationTokenSource _previewCts = new();
+    private readonly object _animationLoadGate = new();
+    private readonly Dictionary<string, (Guid RequestId, int SelectionGeneration)> _animationLoads =
+        new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource _listingCts = new();
     private CancellationTokenSource _thumbnailCts = new();
 
@@ -130,6 +137,16 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // not, which is why both are here.
     private int _selectionGeneration;
     private int _loadGeneration;
+    private readonly object _characterRigCacheGate = new();
+    private string? _characterRigCachePath;
+    private long _characterRigCacheLength = -1;
+    private DateTime _characterRigCacheLastWriteUtc;
+    private IReadOnlyList<CharacterRig>? _characterRigCache;
+    private readonly object _animationSummaryCacheGate = new();
+    private string? _animationSummaryCachePath;
+    private long _animationSummaryCacheLength = -1;
+    private DateTime _animationSummaryCacheLastWriteUtc;
+    private IReadOnlyList<AnimationClipSummary>? _animationSummaryCache;
 
     private CatalogEntryRow[] _entries = [];
     private CatalogEntryRow[] _allEntries = [];
@@ -218,12 +235,14 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     public bool CanExportAll => !IsExporting && ResolvedDataDirectory.Length > 0;
     public bool CanExportArchive => CanExportAll && SelectedNode?.Kind == CatalogNodeKind.Archive && SelectedNode.Discovery?.Category is not null;
     public bool CanExportSelected => CanExportAll && (_selectedEntry is not null || SelectedNode?.Kind == CatalogNodeKind.StandaloneImage);
+    public bool CanExportCinematics => !IsExporting && ResolvedDataDirectory.Length > 0;
 
     private void RefreshExportAvailability()
     {
         OnPropertyChanged(nameof(CanExportAll));
         OnPropertyChanged(nameof(CanExportArchive));
         OnPropertyChanged(nameof(CanExportSelected));
+        OnPropertyChanged(nameof(CanExportCinematics));
     }
 
     // The narrow filter, which still runs whenever the search box is empty: it is what keeps the
@@ -514,6 +533,30 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     public void CancelExport() => _exportCts?.Cancel();
 
+    public async Task ExportSmoVideosAsync(string outputDirectory)
+    {
+        if (!CanExportCinematics || IsExporting) return;
+        string source = ResolvedDataDirectory;
+        using var cancellation = new CancellationTokenSource();
+        _exportCts = cancellation;
+        IsExporting = true;
+        Status = "Preparing Bink cinematic export…";
+        var progress = new Progress<BinkVideoExportProgress>(update =>
+            Status = update.Completed >= update.Total
+                ? "Verifying and finishing cinematic export…"
+                : $"Extracting Bink cinematics {update.Completed + 1:N0}/{update.Total:N0}: {update.RelativePath}");
+        try
+        {
+            BinkVideoExportResult result = await Task.Run(() =>
+                BinkVideoExporter.ExportSmoVideosAsync(source, outputDirectory, cancellation.Token,
+                    update => ((IProgress<BinkVideoExportProgress>)progress).Report(update)), cancellation.Token);
+            Status = $"Extracted {result.Files.Count:N0} Bink cinematics to {result.OutputDirectory}.";
+        }
+        catch (OperationCanceledException) { Status = "Video export cancelled. No partial export was published."; }
+        catch (Exception error) { Status = $"Video export failed: {error.Message}"; }
+        finally { _exportCts = null; IsExporting = false; }
+    }
+
     private IReadOnlyList<ThumbnailBand> _thumbnailBands = [];
     private int _cardsPerRow = DefaultCardsPerRow;
     private CatalogTreeNode? _selectedNode;
@@ -540,6 +583,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         _mode = CatalogPaneMode.Details;
         _maxEdge = TexturePreviewProvider.FullSizeEdge;
         _provider = _providerFactory(_maxEdge);
+        Preview.AnimationSelectionRequested += LoadSelectedAnimationAsync;
     }
 
     // One node per category, then Images, then Unreadable. Built in one pass rather than lazily:
@@ -1094,7 +1138,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         TextPreview = "Reading…";
         try
         {
-            AssetInspection inspection = await Task.Run(() => InspectEither(row, token), token);
+            string dataDirectory = _dataDirectory;
+            AssetInspection inspection = await Task.Run(() => InspectEither(row, dataDirectory, token), token);
             if (generation != _selectionGeneration) return;
             MetadataText += $"\nSHA-256: {inspection.Sha256}";
             HexText = inspection.Hex;
@@ -1228,7 +1273,49 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                     if (generation != _selectionGeneration) return;
                     if (surface.TriangleCount > 0)
                     {
-                        Preview.ShowSurface(surface);
+                        IReadOnlyList<CharacterRig> rigs = [];
+                        IReadOnlyList<AnimationClipSummary> animations = [];
+                        string? skeletonLoadError = null;
+                        string? animationLoadError = null;
+                        try
+                        {
+                            rigs = await Task.Run(() => ReadCharacterRigs(sourceDirectory, token), token);
+                        }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException)
+                        {
+                            skeletonLoadError = error.Message;
+                            MetadataText += $"\nSkeleton reader: {error.Message}";
+                        }
+                        try
+                        {
+                            animations = await Task.Run(() => ReadAnimationSummaries(sourceDirectory, token), token);
+                        }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException)
+                        {
+                            animationLoadError = error.Message;
+                        }
+                        if (generation != _selectionGeneration) return;
+                        bool verifiedOriginalSkinPalette = false;
+                        byte[]? originalModelBytes = RetargetedSkinRigResolver.ResolveOriginalModelPayload(
+                            sourceDirectory, row.Name, bytes);
+                        if (originalModelBytes is not null)
+                        {
+                            try
+                            {
+                                ModelSurface originalSurface = ModelSurfaceReader.Read(originalModelBytes, token);
+                                surface = surface.WithSkinBindingsFrom(originalSurface);
+                                verifiedOriginalSkinPalette = true;
+                            }
+                            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or
+                                                          IOException or ArgumentException)
+                            {
+                                MetadataText += $"\nOriginal skin palette was not applied: {error.Message}";
+                            }
+                        }
+                        Preview.ShowSurface(surface, rigs, row.Name, skeletonLoadError, animations,
+                            animationLoadError, verifiedOriginalSkinPalette);
                         Status = $"{row.Name}: {surface.TriangleCount:N0} triangles, {surface.Textures.Count:N0} linked base textures.";
                         return;
                     }
@@ -1592,18 +1679,52 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             var probe = new byte[(int)Math.Min(AssetFormatDetector.ProbeLength, arc.Size)];
             using Stream payload = archive.Reader.OpenEntry(arc);
             payload.ReadExactly(probe);
-            // The entry's own name travels with the probe because one family of payloads leads with
-            // it and that is the only thing that identifies those entries.
-            rows[i] = new CatalogEntryRow(entry, AssetFormatDetector.Detect(probe, entry.EntryName));
+            // The entry's own name travels with the probe because some payload families lead with it.
+            AssetFormat format = entry.Archive.ToLowerInvariant() switch
+            {
+                "scripts.arc" => new AssetFormat(AssetKind.Script, "Pitfall event script",
+                    "Compiled ERScript data. Select Text for a readable partial disassembly; original bytes remain in Hex and raw export."),
+                "shaders.arc" => new AssetFormat(AssetKind.Data, "Pitfall shader definition",
+                    "Structured layer data. Select Text for decoded fields; unknown meanings and trailer bytes remain explicit."),
+                "particle.arc" => new AssetFormat(AssetKind.Data, "Pitfall particle definition",
+                    "Structured numeric record. Select Text for the measured word layout; field meanings are not yet confirmed."),
+                "characte.arc" => new AssetFormat(AssetKind.Data, "Pitfall character rig",
+                    "Skeleton and reference-pose data. Select Text for bones, hierarchy and known transforms."),
+                "animatio.arc" => new AssetFormat(AssetKind.Data, "Pitfall animation clip",
+                    "Compressed character animation. Select Text for decoded channel references, tracks and events."),
+                "sounds.arc" => new AssetFormat(AssetKind.Audio, "Pitfall sound cue",
+                    "Cue parameters and sample references. Select Text for linked sample names; cue playback effects remain unsimulated."),
+                "audiostr.arc" => new AssetFormat(AssetKind.Audio, "Pitfall audio-stream reference",
+                    "Four-byte stream metadata linked by StoredCrc to a Dee resource; this payload is not audio."),
+                "quickdat.arc" => new AssetFormat(AssetKind.Data, "Pitfall quick-data record",
+                    "Typed binary data with an identified leading tag; the remaining record schema is unresolved."),
+                _ => AssetFormatDetector.Detect(probe, entry.EntryName),
+            };
+            rows[i] = new CatalogEntryRow(entry, format);
         }
         return rows;
     }
 
-    private AssetInspection InspectEntry(AssetCatalogEntry entry, CancellationToken token)
+    private AssetInspection InspectEntry(AssetCatalogEntry entry, string dataDirectory, CancellationToken token)
     {
         OpenArchive archive = OpenArchiveFile(entry.Archive);
         using FileStream stream = archive.Stream;
-        using Stream payload = archive.Reader.OpenEntry(MatchEntry(archive.Cached, entry));
+        ArcEntry arcEntry = MatchEntry(archive.Cached, entry);
+        using Stream payload = archive.Reader.OpenEntry(arcEntry);
+        if (string.Equals(entry.Archive, "scripts.arc", StringComparison.OrdinalIgnoreCase))
+            return GameScriptDisassembler.Inspect(payload, entry.EntryName, token);
+        if (string.Equals(entry.Archive, "shaders.arc", StringComparison.OrdinalIgnoreCase))
+            return ShaderDefinitionReader.Inspect(payload, entry.EntryName, token);
+        if (string.Equals(entry.Archive, "particle.arc", StringComparison.OrdinalIgnoreCase))
+            return ParticleDefinitionReader.Inspect(payload, entry.EntryName, token);
+        if (string.Equals(entry.Archive, "characte.arc", StringComparison.OrdinalIgnoreCase))
+            return CharacterRigTextReader.Inspect(payload, entry.EntryName, token);
+        if (string.Equals(entry.Archive, "animatio.arc", StringComparison.OrdinalIgnoreCase))
+            return AnimationClipTextReader.Inspect(payload, entry.EntryName, token);
+        if (string.Equals(entry.Archive, "sounds.arc", StringComparison.OrdinalIgnoreCase))
+            return PcAudioDefinitionTextReader.InspectCue(payload, entry.EntryName, dataDirectory, token);
+        if (string.Equals(entry.Archive, "audiostr.arc", StringComparison.OrdinalIgnoreCase))
+            return PcAudioDefinitionTextReader.InspectStream(payload, entry.EntryName, arcEntry.StoredCrc, dataDirectory, token);
         return AssetInspection.Read(payload, token);
     }
 
@@ -1644,11 +1765,144 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         return BundleTextureReader.Read(stream, arc);
     }
 
-    private AssetInspection InspectEither(CatalogEntryRow row, CancellationToken token) =>
-        row.LoosePath is null ? InspectEntry(row.Entry, token) : InspectLooseFile(row.LoosePath, token);
+    private AssetInspection InspectEither(CatalogEntryRow row, string dataDirectory, CancellationToken token) =>
+        row.LoosePath is null ? InspectEntry(row.Entry, dataDirectory, token) : InspectLooseFile(row.LoosePath, token);
 
     private byte[] ReadEitherPayload(CatalogEntryRow row) =>
         row.LoosePath is null ? ReadEntryPayload(row.Entry) : ReadLoosePayload(row.LoosePath);
+
+    private IReadOnlyList<CharacterRig> ReadCharacterRigs(string dataDirectory, CancellationToken token)
+    {
+        string path = Path.Combine(dataDirectory, "characte.arc");
+        if (!File.Exists(path)) return [];
+        var file = new FileInfo(path);
+        lock (_characterRigCacheGate)
+        {
+            if (_characterRigCache is not null &&
+                string.Equals(_characterRigCachePath, path, StringComparison.OrdinalIgnoreCase) &&
+                _characterRigCacheLength == file.Length &&
+                _characterRigCacheLastWriteUtc == file.LastWriteTimeUtc)
+                return _characterRigCache;
+
+            token.ThrowIfCancellationRequested();
+            using var stream = File.OpenRead(path);
+            var reader = new ArcArchiveReader(stream);
+            ArcArchive archive = reader.Read("characte.arc");
+            var rigs = new List<CharacterRig>(archive.Entries.Count);
+            foreach (ArcEntry entry in archive.Entries)
+            {
+                token.ThrowIfCancellationRequested();
+                using Stream payload = reader.OpenEntry(entry);
+                byte[] bytes = new byte[checked((int)entry.Size)];
+                payload.ReadExactly(bytes);
+                rigs.Add(CharacterRigReader.Read(bytes));
+            }
+
+            _characterRigCachePath = path;
+            _characterRigCacheLength = file.Length;
+            _characterRigCacheLastWriteUtc = file.LastWriteTimeUtc;
+            _characterRigCache = rigs.OrderBy(rig => rig.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+            return _characterRigCache;
+        }
+    }
+
+    private IReadOnlyList<AnimationClipSummary> ReadAnimationSummaries(string dataDirectory, CancellationToken token)
+    {
+        string path = Path.Combine(dataDirectory, "animatio.arc");
+        if (!File.Exists(path)) return [];
+        var file = new FileInfo(path);
+        lock (_animationSummaryCacheGate)
+        {
+            if (_animationSummaryCache is not null &&
+                string.Equals(_animationSummaryCachePath, path, StringComparison.OrdinalIgnoreCase) &&
+                _animationSummaryCacheLength == file.Length &&
+                _animationSummaryCacheLastWriteUtc == file.LastWriteTimeUtc)
+                return _animationSummaryCache;
+
+            token.ThrowIfCancellationRequested();
+            using var stream = File.OpenRead(path);
+            var archiveReader = new ArcArchiveReader(stream);
+            ArcArchive archive = archiveReader.Read("animatio.arc");
+            var summaries = new List<AnimationClipSummary>();
+            foreach (ArcEntry entry in archive.Entries)
+            {
+                token.ThrowIfCancellationRequested();
+                using Stream payload = archiveReader.OpenEntry(entry);
+                byte[] bytes = new byte[checked((int)entry.Size)];
+                payload.ReadExactly(bytes);
+                summaries.Add(AnimationClipReader.ReadSummary(bytes));
+            }
+
+            _animationSummaryCachePath = path;
+            _animationSummaryCacheLength = file.Length;
+            _animationSummaryCacheLastWriteUtc = file.LastWriteTimeUtc;
+            _animationSummaryCache = summaries.OrderBy(summary => summary.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+            return _animationSummaryCache;
+        }
+    }
+
+    private async void LoadSelectedAnimationAsync(object? sender, string? clipName)
+    {
+        if (string.IsNullOrWhiteSpace(clipName)) return;
+        int selectionGeneration = _selectionGeneration;
+        Guid requestId = Guid.NewGuid();
+        lock (_animationLoadGate)
+        {
+            if (_animationLoads.TryGetValue(clipName, out var active) &&
+                active.SelectionGeneration == selectionGeneration)
+                return;
+            _animationLoads[clipName] = (requestId, selectionGeneration);
+        }
+
+        CancellationToken token = _previewCts.Token;
+        string directory = _dataDirectory;
+        try
+        {
+            (AnimationClip Clip, AnimationClipChannelData Channels) loaded = await Task.Run(
+                () => ReadAnimationClip(directory, clipName, token), token);
+            if (selectionGeneration != _selectionGeneration || token.IsCancellationRequested)
+                return;
+            Preview.SetDecodedAnimation(clipName, loaded.Clip, loaded.Channels);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException or OverflowException)
+        {
+            if (!token.IsCancellationRequested && selectionGeneration == _selectionGeneration)
+                Preview.SetAnimationLoadError(clipName, error.Message);
+        }
+        finally
+        {
+            lock (_animationLoadGate)
+            {
+                if (_animationLoads.TryGetValue(clipName, out var current) && current.RequestId == requestId)
+                    _animationLoads.Remove(clipName);
+            }
+        }
+    }
+
+    private static (AnimationClip Clip, AnimationClipChannelData Channels) ReadAnimationClip(
+        string dataDirectory, string clipName, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string path = Path.Combine(dataDirectory, "animatio.arc");
+        using var stream = File.OpenRead(path);
+        var archiveReader = new ArcArchiveReader(stream);
+        ArcArchive archive = archiveReader.Read("animatio.arc");
+        ArcEntry[] matches = archive.Entries.Where(entry =>
+            string.Equals(entry.Name, clipName, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (matches.Length != 1)
+            throw new InvalidDataException($"Expected one '{clipName}' entry in animatio.arc, found {matches.Length}.");
+        ArcEntry entry = matches[0];
+        if (entry.Size < 0 || entry.Size > int.MaxValue)
+            throw new InvalidDataException($"Animation '{clipName}' is too large to decode.");
+        using Stream payload = archiveReader.OpenEntry(entry);
+        byte[] bytes = new byte[(int)entry.Size];
+        payload.ReadExactly(bytes);
+        token.ThrowIfCancellationRequested();
+        AnimationClip clip = AnimationClipReader.Read(bytes);
+        AnimationClipChannelData channels = AnimationClipChannelDecoder.Decode(clip);
+        return (clip, channels);
+    }
 
     private static bool IsLevelEntry(CatalogEntryRow row) => row.LoosePath is null &&
         string.Equals(Path.GetFileName(row.Entry.Archive), "levels.arc", StringComparison.OrdinalIgnoreCase);
@@ -1840,6 +2094,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     public void Dispose()
     {
         Audio.Dispose();
+        Preview.Dispose();
         CancelExport();
         _previewCts.Cancel();
         _listingCts.Cancel();
