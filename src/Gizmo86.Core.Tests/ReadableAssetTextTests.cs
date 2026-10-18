@@ -38,7 +38,7 @@ public sealed class ReadableAssetTextTests
     [GameFact]
     public void EveryInstalledParticleEntryUsesTheMeasuredNameAndWordLayout()
     {
-        using FileStream file = GameFixture.Discover().OpenArchiveReadOnly("particle.arc");
+        using Stream file = GameFixture.Discover().OpenArchiveReadOnly("particle.arc");
         var reader = new ArcArchiveReader(file);
         ArcArchive archive = reader.Read("particle.arc");
 
@@ -58,7 +58,7 @@ public sealed class ReadableAssetTextTests
     [GameFact]
     public void EveryInstalledCharacterRigCanBeShownAsReadableBones()
     {
-        using FileStream file = GameFixture.Discover().OpenArchiveReadOnly("characte.arc");
+        using Stream file = GameFixture.Discover().OpenArchiveReadOnly("characte.arc");
         var reader = new ArcArchiveReader(file);
         ArcArchive archive = reader.Read("characte.arc");
 
@@ -77,7 +77,7 @@ public sealed class ReadableAssetTextTests
     [GameFact]
     public void RepresentativeAnimationClipShowsDecodedChannelText()
     {
-        using FileStream file = GameFixture.Discover().OpenArchiveReadOnly("animatio.arc");
+        using Stream file = GameFixture.Discover().OpenArchiveReadOnly("animatio.arc");
         var reader = new ArcArchiveReader(file);
         ArcArchive archive = reader.Read("animatio.arc");
         ArcEntry entry = archive.Entries.Single(item => item.Name == "45_final_harry");
@@ -102,7 +102,7 @@ public sealed class ReadableAssetTextTests
         var fixture = GameFixture.Discover();
         string dataDirectory = Path.Combine(fixture.RequireRoot(), "Game", "data");
 
-        using FileStream cueFile = fixture.OpenArchiveReadOnly("sounds.arc");
+        using Stream cueFile = fixture.OpenArchiveReadOnly("sounds.arc");
         var cueReader = new ArcArchiveReader(cueFile);
         ArcArchive cueArchive = cueReader.Read("sounds.arc");
         ArcEntry cue = cueArchive.Entries.Single(item => item.Name == "02_bodyfallGrassDirt");
@@ -113,7 +113,7 @@ public sealed class ReadableAssetTextTests
         Assert.Contains("Sample references:", cueText);
         Assert.DoesNotContain("Partial decode unavailable", cueText);
 
-        using FileStream streamFile = fixture.OpenArchiveReadOnly("audiostr.arc");
+        using Stream streamFile = fixture.OpenArchiveReadOnly("audiostr.arc");
         var streamReader = new ArcArchiveReader(streamFile);
         ArcArchive streamArchive = streamReader.Read("audiostr.arc");
         ArcEntry audioStream = streamArchive.Entries.Single(item => item.Name == "scene 66 mx");
