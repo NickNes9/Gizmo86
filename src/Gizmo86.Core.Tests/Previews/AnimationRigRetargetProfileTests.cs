@@ -100,6 +100,61 @@ public sealed class AnimationRigRetargetProfileTests
     }
 
     [Fact]
+    public void RuntimePlayerPacketKeepsPlayerBoneLayoutAndUsesAppearanceSegmentRatios()
+    {
+        CharacterRig player = new("Harry",
+        [
+            new CharacterBone(0, "Bip01", -1, [1], Vector3.Zero),
+            new CharacterBone(1, "Spine", 0, [], new Vector3(12, 0, 0))
+        ], 0);
+        CharacterRig appearance = new("StClair",
+        [
+            new CharacterBone(0, "Bip01", -1, [2], Vector3.Zero),
+            new CharacterBone(1, "Accessory", 0, [], new Vector3(0, 1, 0)),
+            new CharacterBone(2, "Spine", 0, [], new Vector3(15, 0, 0))
+        ], 0);
+
+        byte[] packet = AnimationRuntimeRetargetPacketBuilder.BuildForPlayerRig(0x035980CA, player, appearance);
+
+        Assert.Equal((ushort)2, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(12)));
+        Assert.Equal((ushort)2, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(14)));
+        Assert.Equal((ushort)2, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(16)));
+        Assert.Equal((ushort)0, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(20)));
+        Assert.Equal((ushort)0, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(22)));
+        Assert.Equal(1f, BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(24)));
+        Assert.Equal((ushort)1, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(28)));
+        Assert.Equal((ushort)1, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(30)));
+        Assert.Equal(1.25f, BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(32)));
+        Assert.Equal(36, packet.Length);
+    }
+
+    [Fact]
+    public void RuntimePlayerPacketKeepsHandAndFingerTranslationsAtPlayerScale()
+    {
+        CharacterRig player = new("Harry",
+        [
+            new CharacterBone(0, "Bip01", -1, [1], Vector3.Zero),
+            new CharacterBone(1, "Hand", 0, [2], new Vector3(12, 0, 0)),
+            new CharacterBone(2, "Finger0", 1, [], new Vector3(13, 0, 0))
+        ], 0);
+        CharacterRig appearance = new("StClair",
+        [
+            new CharacterBone(0, "Bip01", -1, [1], Vector3.Zero),
+            new CharacterBone(1, "Hand", 0, [2], new Vector3(15, 0, 0)),
+            new CharacterBone(2, "Finger0", 1, [], new Vector3(18, 0, 0))
+        ], 0);
+        byte[] packet = AnimationRuntimeRetargetPacketBuilder.BuildForPlayerRig(0x035980CA, player, appearance);
+
+        Assert.Equal((ushort)3, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(12)));
+        Assert.Equal((ushort)3, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(14)));
+        Assert.Equal((ushort)3, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(16)));
+        Assert.Equal(1f, BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(24)));
+        Assert.Equal(1f, BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(32)));
+        Assert.Equal(1f, BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(40)));
+        Assert.Equal(44, packet.Length);
+    }
+
+    [Fact]
     public void DisabledRuntimePacketClearsAnEarlierCharacterProfile()
     {
         byte[] packet = AnimationRuntimeRetargetPacketBuilder.CreateDisabled(0xC9252A08);

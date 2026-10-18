@@ -61,6 +61,53 @@ public static class AnimationRuntimeRetargetPacketBuilder
         return packet;
     }
 
+    /// <summary>
+    /// Builds a pose packet for the game's existing player skeleton. The selected model may have
+    /// a different original rig, but its skin references have already been reindexed to this player
+    /// rig. Preserve every player bone and scale its animated translation using the selected
+    /// model's matching rest-segment length.
+    /// </summary>
+    public static byte[] BuildForPlayerRig(uint targetResourceKey, CharacterRig playerRig,
+        CharacterRig appearanceRig)
+    {
+        ArgumentNullException.ThrowIfNull(playerRig);
+        ArgumentNullException.ThrowIfNull(appearanceRig);
+        if (playerRig.Bones.Count is 0 or > MaximumBones || appearanceRig.Bones.Count is 0 or > MaximumBones)
+            throw new InvalidDataException($"Retarget rigs must each contain 1 to {MaximumBones} bones.");
+
+        AnimationRigRetargetProfile profile = AnimationRigRetargetProfileBuilder.Build(playerRig, appearanceRig);
+        var translationScales = Enumerable.Repeat(1f, playerRig.Bones.Count).ToArray();
+        foreach (AnimationBoneRetargetMapping mapping in profile.Bones)
+        {
+            if (!mapping.ParentCompatible ||
+                mapping.Bone.Reason is not ("same bone name" or "same name and parent") ||
+                IsHandOrFingerBone(mapping.Bone.SourceName) ||
+                IsHandOrFingerBone(mapping.Bone.TargetName))
+                continue;
+
+            float scale = mapping.TranslationScale;
+            if (!float.IsFinite(scale) || scale <= 0 || scale > 10) scale = 1f;
+            translationScales[mapping.Bone.SourceIndex] = scale;
+        }
+
+        byte[] packet = new byte[checked(HeaderBytes + playerRig.Bones.Count * EntryBytes)];
+        WriteHeader(packet, targetResourceKey, playerRig.Bones.Count, playerRig.Bones.Count,
+            playerRig.Bones.Count);
+        int offset = HeaderBytes;
+        for (int index = 0; index < playerRig.Bones.Count; index++)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(offset, 2), checked((ushort)index));
+            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(offset + 2, 2), checked((ushort)index));
+            BinaryPrimitives.WriteSingleLittleEndian(packet.AsSpan(offset + 4, 4), translationScales[index]);
+            offset += EntryBytes;
+        }
+        return packet;
+    }
+
+    private static bool IsHandOrFingerBone(string name) =>
+        name.Contains("hand", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("finger", StringComparison.OrdinalIgnoreCase);
+
     private static void WriteHeader(Span<byte> packet, uint targetResourceKey,
         int sourceBoneCount, int targetBoneCount, int mappingCount)
     {

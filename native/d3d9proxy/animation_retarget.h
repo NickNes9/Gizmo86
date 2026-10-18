@@ -168,8 +168,9 @@ static BOOL BridgeAnimationRetargetProfileMatches(void *self, DWORD *actualRigKe
     DWORD boneCount = *(DWORD *)(rig + 0x18);
     if (actualRigKey) *actualRigKey = rigKey;
     if (actualBoneCount) *actualBoneCount = boneCount;
-    return rigKey == bridge_retarget_profile.targetResourceKey &&
-           boneCount == bridge_retarget_profile.targetBoneCount;
+    /* Reindexed character models keep the player's animation rig resource key. The actor's
+       resource key above identifies the selected model; bone count validates the live pose layout. */
+    return boneCount == bridge_retarget_profile.targetBoneCount;
 }
 
 static BOOL BridgeAnimationRetargetTrackPlayer(void) {
@@ -213,7 +214,7 @@ static BOOL BridgeAnimationRetargetTrackPlayer(void) {
     DWORD actualRigKey = 0, actualBoneCount = 0;
     if (!BridgeAnimationRetargetProfileMatches(component, &actualRigKey, &actualBoneCount)) {
         if (bridge_retarget_last_mismatch_key != bridge_retarget_profile.targetResourceKey) {
-            Log("animation retarget waiting for matching player rig: profile=%08lx runtime=%08lx bones=%lu wanted=%u",
+            Log("animation retarget waiting for player pose layout: model=%08lx runtimeRig=%08lx bones=%lu wanted=%u",
                 (unsigned long)bridge_retarget_profile.targetResourceKey,
                 (unsigned long)actualRigKey, (unsigned long)actualBoneCount,
                 (unsigned)bridge_retarget_profile.targetBoneCount);

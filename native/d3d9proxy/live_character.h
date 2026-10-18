@@ -7,6 +7,8 @@
 #define BRIDGE_LIVE_REQUEST_HEADER "GIZMO86LIVE1\n"
 
 static DWORD bridge_live_character_last_poll;
+static DWORD bridge_live_character_maintain_last_poll;
+static uint32_t bridge_live_character_target_key;
 
 static BOOL BridgeLiveJoinPath(const WCHAR *directory, const WCHAR *leaf,
                                WCHAR *output, SIZE_T capacity) {
@@ -127,6 +129,37 @@ static BOOL BridgeLiveRefreshCharacter(BYTE *base, uint32_t key) {
     return BridgeLiveSetCharacterFlags(base, key);
 }
 
+/* Retain experimental character choices across area transitions. Refresh only after
+ * the current actor resource is self-consistent, so half-built actors are ignored. */
+static BOOL BridgeLiveMaintainCharacterSelection(void) {
+    DWORD now = GetTickCount();
+    if (!bridge_live_character_target_key ||
+        (DWORD)(now - bridge_live_character_maintain_last_poll) < 250) return FALSE;
+    bridge_live_character_maintain_last_poll = now;
+
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    if ((uintptr_t)base != 0x400000) return FALSE;
+    DWORD *actorPointer = (DWORD *)(base + 0x517034);
+    if (!BridgeRange(actorPointer, sizeof(*actorPointer), FALSE) || !*actorPointer) return FALSE;
+    DWORD actorAddress = *actorPointer;
+    BYTE *actor = (BYTE *)(uintptr_t)actorAddress;
+    if (!BridgeRange(actor, 0x2F8, TRUE) || *(DWORD *)actor != 0x87D300u) return FALSE;
+
+    DWORD oldKey = *(DWORD *)(actor + 0x130);
+    DWORD resourceAddress = *(DWORD *)(actor + 0x1B4);
+    if (!resourceAddress) return FALSE;
+    BYTE *resource = (BYTE *)(uintptr_t)resourceAddress;
+    if (!BridgeRange(resource, 0x68, FALSE) || *(DWORD *)resource != 0x8A5B4Cu ||
+        *(DWORD *)(resource + 0x0C) != oldKey) return FALSE;
+    if (oldKey == bridge_live_character_target_key) return TRUE;
+
+    if (!BridgeLiveRefreshCharacter(base, bridge_live_character_target_key)) return FALSE;
+    Log("live character selection restored after actor recreation: old=%08lx new=%08lx actor=%08lx",
+        (unsigned long)oldKey, (unsigned long)bridge_live_character_target_key,
+        (unsigned long)actorAddress);
+    return TRUE;
+}
+
 static BOOL BridgeLivePlayerReady(BYTE *base) {
     BYTE *lifecycle = base + 0x51062C;
     if (!BridgeRange(lifecycle, 8, FALSE) ||
@@ -230,6 +263,7 @@ static void BridgeProcessLiveCharacterRequest(void) {
         Log("live character request rejected: missing or invalid retarget profile for key=%08lx",
             (unsigned long)key);
     } else if (valid) {
+        bridge_live_character_target_key = BridgeAnimationRetargetIsActive() ? key : 0;
         DWORD *actorPointer = (DWORD *)(base + 0x517034);
         DWORD actorBefore = BridgeRange(actorPointer, sizeof(*actorPointer), FALSE) ? *actorPointer : 0;
         BYTE *actor = (BYTE *)(uintptr_t)actorBefore;

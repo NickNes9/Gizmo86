@@ -18,6 +18,7 @@ static void BridgeProcessLiveHudRefreshRequest(void);
 static BOOL BridgeRange(const void *pointer, SIZE_T length, BOOL writable);
 static BOOL BridgeAnimationRetargetReadProfile(const WCHAR *directory, DWORD processId,
                                                const WCHAR *id, uint32_t requestedKey);
+static BOOL BridgeLiveMaintainCharacterSelection(void);
 static BOOL BridgeAnimationRetargetTrackPlayer(void);
 static BOOL BridgeAnimationRetargetIsActive(void);
 
@@ -189,6 +190,7 @@ static void BridgeClearKeyboard(void) {
 
 static void __cdecl BridgeKeyboardPoll(void) {
     BridgeProcessLiveCharacterRequest();
+    BridgeLiveMaintainCharacterSelection();
     BridgeAnimationRetargetTrackPlayer();
     BridgeProcessLiveHudRefreshRequest();
     BridgeRefreshCamera();

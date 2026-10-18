@@ -520,7 +520,8 @@ internal static class PcLaunchCheatService
         if (targetAssociation is null)
             throw new InvalidDataException($"No unique character rig is associated with model entry '{modelEntries[0].Name}'.");
 
-        return AnimationRuntimeRetargetPacketBuilder.Build(resourceKey, sourceRig, targetAssociation.Rig);
+        return AnimationRuntimeRetargetPacketBuilder.BuildForPlayerRig(resourceKey, sourceRig,
+            targetAssociation.Rig);
     }
 
     private static List<CharacterRig> ReadCharacterRigs(string archivePath)
