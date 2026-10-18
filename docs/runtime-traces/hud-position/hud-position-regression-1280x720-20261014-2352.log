@@ -1,0 +1,843 @@
+gizmo86 d3d9 proxy
+pid=48072 tick=40000843 configured=1
+
+config: windowed=1 width=1280 height=720 log=1 skip_intro=1 hud_position=modern
+Direct3DCreate9(sdkVersion=31)
+CreateDevice adapter=0 devType=1 hwnd=000D104C behaviour=0x00000044
+   requested 1600x1200 X8R8G8B8 Windowed=0 SwapEffect=1 BackBufferCount=2 MSAA=1/0
+   applying  1280x720 X8R8G8B8 Windowed=1 SwapEffect=1 BackBufferCount=2
+   -> hr=0x00000000 device=0CBBAEC0
+   resizing client area 1576x1136 -> 1280x720; outer size 1304x784 (dpi=168, dpi-aware=1)
+   client area after sizing: 1280x720 (target 1280x720)
+engine bridge: removed window topmost state
+engine bridge: synchronized selected display descriptor 0 from 1600x1200 to 1280x720
+engine bridge: applied 1280x720 engine dimensions and background focus guards
+engine bridge: released game global shortcut-blocking keyboard hook
+camera aspect: installed engine camera callback=6F3C7230; target 1.777778; FOV scale 1.000
+world viewport aspect: installed paired projection/viewport correction for backbuffer letterboxing
+startup still: dedicated startup splash draw fitted to a 4:3 frame
+screen-space UI fit: image and glyph producers installed; 2D quads use centered 640x480 fit
+book UI producer: installed two verified perspective calls; fit 0.750000,1.000000
+HUD UI producer: installed verified HudMain camera setup; fit 0.750000,1.000000
+HUD position: widescreen corner placement enabled; guarded HudMain, LifeMeter, and HudInventory matrices; aspect 1.777778, translation-only group factor 1.333333, persistent matrix ring=1024
+video crop: verified movie command and final quad installed
+video crop: verified BinkOpen slot mapped for per-clip profiles
+engine bridge: synchronized engine presentation parameters
+screen-space UI fit: installed DrawIndexedPrimitiveUP wrapper slot=84 protected=1
+engine bridge: keyboard input enabled (foreground)
+camera aspect: vertical FOV 50.000 -> 50.000 (scale 1.000); aspect 1.333333 -> 1.777778
+fullscreen image trace (startup producer): texture=13417C20 512x512 uv=0.0000,0.0000..1.0000,1.0000 source_aspect=1.000000 fit_aspect=1.333333 startup_splash=1 pause_snapshot=0 menu_background_fill=0 changed=1 output_uv=0.0000,0.0000..1.0000,1.0000 viewport_hr=0x00000000 viewport=0,0 1280x720 bounds=0.000,0.000..1280.000,720.000 -> 160.000,0.000..1120.000,720.000 tick=40001718
+intro skip: bypassing startup movie 001b.smo through the engine's null-open path
+intro skip: bypassing startup movie 001.smo through the engine's null-open path
+intro skip: bypassing startup movie 001c.smo through the engine's null-open path
+intro skip: bypassing startup movie 002.smo through the engine's null-open path
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; image quad 1120.000 592.800..1184.000 640.800
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 872.571 602.250..911.143 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 911.429 602.250..941.429 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 943.857 602.250..976.000 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 978.429 602.250..1014.857 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1017.286 602.250..1032.286 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1032.572 602.250..1064.714 648.000
+UI uniform scale: factors 0.750000 1.000000 offsets 160.000 0.000; glyph quad 1069.286 602.250..1103.572 648.000
+HUD position runtime: tick=40008968 thread=17140 kind=Matrix/unscoped owner=00000000 vtable=00000000 context=0A31A43C renders(main=0 life=0 inventory=0) matrices(total=1 scoped-adjusted=0 scoped-passthrough=0 unscoped=1) backbuffer=1280x720 aspect=1.777778
+intro skip: bypassing startup movie 003.smo through the engine's null-open path
+intro skip: leaving 004.smo active as the title-prompt candidate
+screen-space UI fit: source 640.000,612.840..640.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+video crop: opened 004.smo handle=02F52920
+video aspect (fit): clip=004 512x448 aspect=1.142857 anchor=0.500,0.500; active UV bounds retained
+screen-space UI fit: source 640.000,612.840..640.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 619.500,612.840..660.500,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 535.723,612.840..744.277,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 445.660,612.840..834.340,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+fullscreen image trace (startup producer): texture=1394D640 512x256 uv=0.0000,0.0000..1.0000,1.0000 source_aspect=2.000000 fit_aspect=2.000000 startup_splash=0 pause_snapshot=0 menu_background_fill=1 changed=1 output_uv=0.0556,0.0000..0.9444,1.0000 viewport_hr=0x00000000 viewport=0,0 1280x720 bounds=0.000,0.000..1280.000,720.000 -> 0.000,0.000..1280.000,720.000 tick=40010296
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 394.000,612.840..886.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 457.962,612.840..822.038,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 535.044,612.840..744.956,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 612.125,612.840..667.875,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 640.000,612.840..640.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 640.000,612.840..640.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+screen-space UI fit: source 640.000,612.840..640.000,669.840 factors 0.750000,1.000000 offsets 160.000,0.000
+book UI producer: camera=050AAC00 vtable=008A6E48 consumer=0064A3B0 fit=0.750000,1.000000 FOV=35.000->35.000 aspect=1.310000->1.746667
+book UI producer: camera=050AAC00 vtable=008A6E48 consumer=0064A3B0 fit=0.750000,1.000000 FOV=35.000->35.000 aspect=1.310000->1.746667
+book UI producer: camera=050AAC00 vtable=008A6E48 consumer=0064A3B0 fit=0.750000,1.000000 FOV=35.000->35.000 aspect=1.310000->1.746667
+book UI producer: camera=050AAC00 vtable=008A6E48 consumer=0064A3B0 fit=0.750000,1.000000 FOV=35.000->35.000 aspect=1.310000->1.746667
+book UI producer: camera=050AAC00 vtable=008A6E48 consumer=0064A3B0 fit=0.750000,1.000000 FOV=35.000->35.000 aspect=1.310000->1.746667
+book UI producer: camera=050AAC00 vtable=008A6E48 consumer=0064A3B0 fit=0.750000,1.000000 FOV=35.000->35.000 aspect=1.310000->1.746667
+Book underline geometry: asset=0 y_band=5 purchase=0 center=461.696,240.750 quad=361.214,192.750..443.643,288.750 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+Book underline geometry: asset=1 y_band=5 purchase=0 center=307.143,240.750 quad=196.357,192.750..196.357,288.750 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+Book underline geometry: asset=2 y_band=5 purchase=0 center=492.607,240.750 quad=443.643,192.750..443.643,288.750 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+Book underline geometry: asset=0 y_band=6 purchase=0 center=562.768,312.750 quad=492.595,264.750..581.786,360.750 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+Book underline geometry: asset=1 y_band=6 purchase=0 center=395.536,312.750 quad=314.214,264.750..314.214,360.750 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+Book underline geometry: asset=2 y_band=6 purchase=0 center=596.214,312.750 quad=581.786,264.750..581.786,360.750 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+engine bridge: keyboard input blocked (background); cleared current/previous state
+engine bridge: refused background keyboard focus acquisition
+engine bridge: refused background foreground acquisition
+engine bridge: refused background keyboard focus acquisition
+engine bridge: refused background foreground acquisition
+engine bridge: refused background keyboard focus acquisition
+engine bridge: refused background foreground acquisition
+engine bridge: refused background keyboard focus acquisition
+engine bridge: refused background foreground acquisition
+engine bridge: refused background keyboard focus acquisition
+engine bridge: refused background foreground acquisition
+engine bridge: refused background keyboard focus acquisition
+engine bridge: refused background foreground acquisition
+engine bridge: keyboard input enabled (foreground)
+HUD position runtime: tick=40024750 thread=17140 kind=Matrix/unscoped owner=00000000 vtable=00000000 context=0A2AB698 renders(main=0 life=0 inventory=0) matrices(total=573 scoped-adjusted=0 scoped-passthrough=0 unscoped=573) backbuffer=1280x720 aspect=1.777778
+camera aspect: vertical FOV 50.000 -> 50.000 (scale 1.000); aspect 1.333333 -> 1.777778
+camera aspect: vertical FOV 50.000 -> 50.000 (scale 1.000); aspect 1.333333 -> 1.777778
+HUD UI producer: camera=0586C650 vtable=008A6E48 consumer=0064A3B0 fit=0.750000,1.000000 FOV=45.000->45.000 aspect=1.428571->1.904762
+camera aspect: vertical FOV 50.000 -> 50.000 (scale 1.000); aspect 1.333333 -> 1.777778
+HUD position render: kind=HudMain thread=33632 owner=0586C540 context=09FAEBF4 mode=00000005
+camera aspect: vertical FOV 50.000 -> 50.000 (scale 1.000); aspect 1.310000 -> 1.777778
+screen-space UI fit: kept full-width letterbox mask at 0.000,0.000..1280.000,101.925; vertical fit 1.000000,0.000
+screen-space UI fit: kept full-width letterbox mask at 0.000,618.075..1280.000,720.000; vertical fit 1.000000,0.000
+camera aspect: vertical FOV 50.000 -> 50.000 (scale 1.000); aspect 1.310000 -> 1.777778
+HUD position render: kind=HudMain thread=33632 owner=0586C540 context=0A11EEEC mode=00000005
+camera aspect: vertical FOV 50.000 -> 50.000 (scale 1.000); aspect 1.310000 -> 1.777778
+screen-space UI fit: kept full-width letterbox mask at 0.000,0.000..1280.000,101.925; vertical fit 1.000000,0.000
+screen-space UI fit: kept full-width letterbox mask at 0.000,618.075..1280.000,720.000; vertical fit 1.000000,0.000
+camera aspect: vertical FOV 50.000 -> 50.000 (scale 1.000); aspect 1.310000 -> 1.777778
+HUD position render: kind=HudMain thread=33632 owner=0586C540 context=0A11EEEC mode=00000005
+screen-space UI fit: kept full-width letterbox mask at 0.000,0.000..1280.000,101.925; vertical fit 1.000000,0.000
+screen-space UI fit: kept full-width letterbox mask at 0.000,618.075..1280.000,720.000; vertical fit 1.000000,0.000
+HUD position render: kind=HudMain thread=33632 owner=0586C540 context=0A11EEEC mode=00000005
+screen-space UI fit: kept full-width letterbox mask at 0.000,0.000..1280.000,101.925; vertical fit 1.000000,0.000
+screen-space UI fit: kept full-width letterbox mask at 0.000,618.075..1280.000,720.000; vertical fit 1.000000,0.000
+HUD position render: kind=HudMain thread=33632 owner=0586C540 context=0A11EEEC mode=00000005
+screen-space UI fit: kept full-width letterbox mask at 0.000,0.000..1280.000,101.925; vertical fit 1.000000,0.000
+screen-space UI fit: kept full-width letterbox mask at 0.000,618.075..1280.000,720.000; vertical fit 1.000000,0.000
+HUD position render: kind=HudMain thread=33632 owner=0586C540 context=0A11EEEC mode=00000005
+screen-space UI fit: kept full-width letterbox mask at 0.000,0.000..1280.000,101.925; vertical fit 1.000000,0.000
+screen-space UI fit: kept full-width letterbox mask at 0.000,618.075..1280.000,720.000; vertical fit 1.000000,0.000
+HUD position render: kind=HudMain thread=33632 owner=0586C540 context=0A11EEEC mode=00000005
+screen-space UI fit: kept full-width letterbox mask at 0.000,0.000..1280.000,101.925; vertical fit 1.000000,0.000
+screen-space UI fit: kept full-width letterbox mask at 0.000,618.075..1280.000,720.000; vertical fit 1.000000,0.000
+HUD position render: kind=HudMain thread=33632 owner=0586C540 context=0A11EEEC mode=00000005
+screen-space UI fit: kept full-width letterbox mask at 0.000,0.000..1280.000,101.925; vertical fit 1.000000,0.000
+screen-space UI fit: kept full-width letterbox mask at 0.000,618.075..1280.000,720.000; vertical fit 1.000000,0.000
+HUD position runtime: tick=40026750 thread=33632 kind=Matrix/unscoped owner=00000000 vtable=00000000 context=09FAED68 renders(main=65 life=0 inventory=0) matrices(total=7354 scoped-adjusted=0 scoped-passthrough=0 unscoped=7354) backbuffer=1280x720 aspect=1.777778
+HUD position render: kind=LifeMeter thread=33632 owner=0586C880 context=09F3B2A8 mode=00000005
+HUD position: owner=LifeMeter aspect=1.777778 x=-425.780426->-553.373840 group_offset=-127.593437 size and spacing unchanged
+HUD position: owner=LifeMeter aspect=1.777778 x=-404.280426->-531.873840 group_offset=-127.593437 size and spacing unchanged
+HUD position: owner=LifeMeter aspect=1.777778 x=-382.780426->-510.373871 group_offset=-127.593437 size and spacing unchanged
+HUD position: owner=LifeMeter aspect=1.777778 x=-361.280396->-488.873840 group_offset=-127.593437 size and spacing unchanged
+HUD position: owner=LifeMeter aspect=1.777778 x=-339.780396->-467.373840 group_offset=-127.593437 size and spacing unchanged
+HUD diagnostic changed: valid=0x0F actor=050B2320 health(current=5 max=5) canteen=09FAE780 amount(current=0 max=5) LifeMeter=0586C880 display(current=0 max=1) provider=00000000 vtable=00000000 getters(+16C=00000000 +170=00000000)
+HUD position render: kind=HudInventory thread=33632 owner=0586F130 context=09F3B2A8 mode=00000005
+HUD position: owner=HudInventory aspect=1.777778 x=378.226776->504.302338 group_offset=126.075569 size and spacing unchanged
+HUD position: owner=HudInventory aspect=1.777778 x=410.226776->536.302368 group_offset=126.075569 size and spacing unchanged
+HUD position: owner=HudInventory aspect=1.777778 x=378.226776->504.302338 group_offset=126.075569 size and spacing unchanged
+HUD position: owner=HudInventory aspect=1.777778 x=348.226776->474.302338 group_offset=126.075569 size and spacing unchanged
+HUD position render: kind=LifeMeter thread=33632 owner=0586C880 context=09F3B2A8 mode=00000005
+HUD position: owner=LifeMeter aspect=1.777778 x=-425.780426->-553.373840 group_offset=-127.593437 size and spacing unchanged
+HUD position: owner=LifeMeter aspect=1.777778 x=-404.280426->-531.873840 group_offset=-127.593437 size and spacing unchanged
+HUD position: owner=LifeMeter aspect=1.777778 x=-382.780426->-510.373871 group_offset=-127.593437 size and spacing unchanged
+HUD position render: kind=HudInventory thread=33632 owner=0586F130 context=09F3B2A8 mode=00000005
+HUD position render: kind=LifeMeter thread=33632 owner=0586C880 context=09F3B2A8 mode=00000005
+HUD position render: kind=HudInventory thread=33632 owner=0586F130 context=09F3B2A8 mode=00000005
+HUD position render: kind=LifeMeter thread=33632 owner=0586C880 context=09F3B2A8 mode=00000005
+HUD position render: kind=HudInventory thread=33632 owner=0586F130 context=09F3B2A8 mode=00000005
+HUD position render: kind=LifeMeter thread=33632 owner=0586C880 context=09F3B2A8 mode=00000005
+HUD position render: kind=HudInventory thread=33632 owner=0586F130 context=09F3B2A8 mode=00000005
+HUD position render: kind=LifeMeter thread=33632 owner=0586C880 context=09F3B2A8 mode=00000005
+HUD position render: kind=HudInventory thread=33632 owner=0586F130 context=09F3B2A8 mode=00000005
+HUD position render: kind=LifeMeter thread=33632 owner=0586C880 context=09F3B2A8 mode=00000005
+HUD position render: kind=HudInventory thread=33632 owner=0586F130 context=09F3B2A8 mode=00000005
+HUD position runtime: tick=40028750 thread=33632 kind=Matrix/unscoped owner=00000000 vtable=00000000 context=09F3B2A8 renders(main=183 life=7 inventory=7) matrices(total=17136 scoped-adjusted=63 scoped-passthrough=14 unscoped=17059) backbuffer=1280x720 aspect=1.777778
+HUD position render: kind=LifeMeter thread=33632 owner=0586C880 context=09F3B2A8 mode=00000005
+HUD position render: kind=HudInventory thread=33632 owner=0586F130 context=09F3B2A8 mode=00000005
+HUD position runtime: tick=40030750 thread=33632 kind=Matrix/unscoped owner=00000000 vtable=00000000 context=09F3B448 renders(main=302 life=126 inventory=126) matrices(total=28103 scoped-adjusted=528 scoped-passthrough=116 unscoped=27459) backbuffer=1280x720 aspect=1.777778
+screen-space UI fit rejected: target differs from backbuffer (target hr=0x00000000 backbuffer hr=0x00000000 equal=0)
+screen-space UI fit rejected: target differs from backbuffer (target hr=0x00000000 backbuffer hr=0x00000000 equal=0)
+screen-space UI fit rejected: target differs from backbuffer (target hr=0x00000000 backbuffer hr=0x00000000 equal=0)
+screen-space UI fit rejected: target differs from backbuffer (target hr=0x00000000 backbuffer hr=0x00000000 equal=0)
+screen-space UI fit rejected: target differs from backbuffer (target hr=0x00000000 backbuffer hr=0x00000000 equal=0)
+screen-space UI fit rejected: target differs from backbuffer (target hr=0x00000000 backbuffer hr=0x00000000 equal=0)
+screen-space UI fit rejected: target differs from backbuffer (target hr=0x00000000 backbuffer hr=0x00000000 equal=0)
+screen-space UI fit rejected: target differs from backbuffer (target hr=0x00000000 backbuffer hr=0x00000000 equal=0)
+fullscreen image trace (startup producer): texture=15637220 256x256 uv=0.0000,0.0000..1.0000,1.0000 source_aspect=1.000000 fit_aspect=1.000000 startup_splash=0 pause_snapshot=1 menu_background_fill=0 changed=1 output_uv=0.0000,0.2188..1.0000,0.7812 viewport_hr=0x00000000 viewport=0,0 1280x720 bounds=0.000,0.000..1280.000,720.000 -> 0.000,0.000..1280.000,720.000 tick=40031859
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+pause-book text geometry: side=0 fold=0 row=100.31 x=382.38..495.96 height=37.88
+pause-book text geometry: side=0 fold=0 row=165.38 x=384.31..442.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=223.88 x=419.75..511.81 height=35.25
+pause-book text geometry: side=0 fold=0 row=276.38 x=462.31..589.62 height=35.25
+pause-book text geometry: side=0 fold=0 row=336.38 x=423.31..494.94 height=35.25
+pause-book text geometry: side=0 fold=0 row=393.38 x=466.25..535.06 height=35.25
+pause-book text geometry: side=0 fold=0 row=634.12 x=255.22..495.22 height=45.75
+pause-book text geometry: side=1 fold=0 row=634.12 x=687.22..910.06 height=45.75
+Book underline geometry: asset=0 y_band=4 purchase=0 center=432.662,224.100 quad=351.133,176.100..376.300,272.100 correction=0.000,7.200 nearest_text=1 centerY=223.875 x=419.750..511.812 height=35.250 gap=7.425
+Book underline geometry: asset=1 y_band=4 purchase=0 center=385.475,224.100 quad=300.800,176.100..300.800,272.100 correction=0.000,7.200 nearest_text=1 centerY=223.875 x=419.750..511.812 height=35.250 gap=7.425
+Book underline geometry: asset=2 y_band=4 purchase=0 center=442.100,224.100 quad=376.300,176.100..376.300,272.100 correction=0.000,7.200 nearest_text=1 centerY=223.875 x=419.750..511.812 height=35.250 gap=7.425
+engine bridge: keyboard input blocked (background); cleared current/previous state
+engine bridge: keyboard input enabled (foreground)
+Book underline geometry: asset=0 y_band=7 purchase=0 center=567.431,334.980 quad=515.367,286.980..571.450,382.980 correction=0.000,7.200 nearest_text=1 centerY=336.375 x=423.312..494.938 height=35.250 gap=5.805
+Book underline geometry: asset=1 y_band=7 purchase=0 center=462.275,334.980 quad=403.200,286.980..403.200,382.980 correction=0.000,7.200 nearest_text=1 centerY=336.375 x=423.312..494.938 height=35.250 gap=5.805
+Book underline geometry: asset=2 y_band=7 purchase=0 center=588.462,334.980 quad=571.450,286.980..571.450,382.980 correction=0.000,7.200 nearest_text=1 centerY=336.375 x=423.312..494.938 height=35.250 gap=5.805
+Book underline geometry: asset=0 y_band=8 purchase=0 center=478.520,394.740 quad=404.971,346.740..444.750,442.740 correction=0.000,7.200 nearest_text=1 centerY=393.375 x=466.250..535.062 height=35.250 gap=8.565
+Book underline geometry: asset=1 y_band=8 purchase=0 center=423.875,394.740 quad=352.000,346.740..352.000,442.740 correction=0.000,7.200 nearest_text=1 centerY=393.375 x=466.250..535.062 height=35.250 gap=8.565
+Book underline geometry: asset=2 y_band=8 purchase=0 center=493.438,394.740 quad=444.750,346.740..444.750,442.740 correction=0.000,7.200 nearest_text=1 centerY=393.375 x=466.250..535.062 height=35.250 gap=8.565
+Book underline geometry: asset=0 y_band=10 purchase=0 center=520.528,450.900 quad=460.672,402.900..501.070,498.900 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+Book underline geometry: asset=1 y_band=10 purchase=0 center=466.115,450.900 quad=408.320,402.900..408.320,498.900 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+Book underline geometry: asset=2 y_band=10 purchase=0 center=535.677,450.900 quad=501.070,402.900..501.070,498.900 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+pause-book text fit: scope=whole-book line=451.88,203.81..795.17 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,241.31..795.53 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.38,278.81..795.61 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=473.39,316.31..772.57 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,353.81..797.16 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=522.38,391.31..721.38 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=620.75,438.38..659.94 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=612.31,486.38..666.31 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=528.22,547.12..751.06 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.88,203.81..795.17 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,241.31..795.53 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.38,278.81..795.61 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=473.39,316.31..772.57 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,353.81..797.16 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=522.38,391.31..721.38 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=620.75,438.38..659.94 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=612.31,486.38..666.31 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=528.22,547.12..751.06 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.88,203.81..795.17 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,241.31..795.53 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.38,278.81..795.61 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=473.39,316.31..772.57 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,353.81..797.16 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=522.38,391.31..721.38 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=620.75,438.38..659.94 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=612.31,486.38..666.31 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=528.22,547.12..751.06 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.88,203.81..795.17 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,241.31..795.53 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.38,278.81..795.61 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=473.39,316.31..772.57 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,353.81..797.16 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=522.38,391.31..721.38 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=620.75,438.38..659.94 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=612.31,486.38..666.31 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=528.22,547.12..751.06 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.88,203.81..795.17 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,241.31..795.53 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.38,278.81..795.61 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=473.39,316.31..772.57 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,353.81..797.16 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=522.38,391.31..721.38 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=620.75,438.38..659.94 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=612.31,486.38..666.31 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=528.22,547.12..751.06 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.88,203.81..795.17 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,241.31..795.53 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.38,278.81..795.61 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=473.39,316.31..772.57 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,353.81..797.16 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=522.38,391.31..721.38 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=620.75,438.38..659.94 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=612.31,486.38..666.31 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=528.22,547.12..751.06 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.88,203.81..795.17 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,241.31..795.53 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.38,278.81..795.61 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=473.39,316.31..772.57 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,353.81..797.16 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=522.38,391.31..721.38 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=620.75,438.38..659.94 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=612.31,486.38..666.31 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=528.22,547.12..751.06 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.88,203.81..795.17 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,241.31..795.53 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.38,278.81..795.61 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=473.39,316.31..772.57 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,353.81..797.16 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=522.38,391.31..721.38 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=620.75,438.38..659.94 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=612.31,486.38..666.31 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=528.22,547.12..751.06 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.88,203.81..795.17 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,241.31..795.53 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.38,278.81..795.61 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=473.39,316.31..772.57 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,353.81..797.16 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=522.38,391.31..721.38 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=620.75,438.38..659.94 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=612.31,486.38..666.31 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=528.22,547.12..751.06 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.88,203.81..795.17 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,241.31..795.53 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.38,278.81..795.61 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=473.39,316.31..772.57 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,353.81..797.16 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=522.38,391.31..721.38 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=620.75,438.38..659.94 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=612.31,486.38..666.31 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=528.22,547.12..751.06 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.88,203.81..795.17 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,241.31..795.53 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=451.38,278.81..795.61 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=473.39,316.31..772.57 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=454.38,353.81..797.16 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+pause-book text fit: scope=whole-book line=522.38,391.31..721.38 safe=185.20..1094.80 translate_x=0.00 scale_x=1.00000
+Book underline geometry: asset=0 y_band=11 purchase=0 center=657.500,538.500 quad=651.750,490.500..675.250,586.500 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+Book underline geometry: asset=1 y_band=11 purchase=0 center=666.312,538.500 quad=675.250,490.500..675.250,586.500 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+Book underline geometry: asset=2 y_band=11 purchase=0 center=613.438,538.500 quad=604.750,490.500..604.750,586.500 correction=0.000,7.200 nearest_text=0 centerY=0.000 x=0.000..0.000 height=0.000 gap=0.000
+HUD position runtime: tick=40050156 thread=33632 kind=Matrix/unscoped owner=00000000 vtable=00000000 context=09F3B610 renders(main=386 life=181 inventory=181) matrices(total=35674 scoped-adjusted=537 scoped-passthrough=118 unscoped=35019) backbuffer=1280x720 aspect=1.777778
+video crop: opened 003.smo handle=120A0080
+video aspect (fit): clip=003 640x480 aspect=1.333333 anchor=0.500,0.500; active UV bounds retained
+engine bridge: keyboard input blocked (background); cleared current/previous state
+engine bridge: keyboard input enabled (foreground)
+video crop: opened 004.smo handle=02F52920
+fullscreen image trace (startup producer): texture=15638A60 512x256 uv=0.0000,0.0000..1.0000,1.0000 source_aspect=2.000000 fit_aspect=2.000000 startup_splash=0 pause_snapshot=0 menu_background_fill=1 changed=1 output_uv=0.0556,0.0000..0.9444,1.0000 viewport_hr=0x00000000 viewport=0,0 1280x720 bounds=0.000,0.000..1280.000,720.000 -> 0.000,0.000..1280.000,720.000 tick=40054000

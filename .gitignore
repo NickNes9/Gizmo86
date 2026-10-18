@@ -17,3 +17,8 @@ native/d3d9proxy/out/
 
 # Agent scratch space: superpowers plans, ledgers, and brainstorm sessions.
 .superpowers/
+
+# Local scratch and runtime capture staging; promote retained evidence to docs.
+.task-temp/
+TestResults/
+logs/
