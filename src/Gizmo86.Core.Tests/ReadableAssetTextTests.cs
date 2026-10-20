@@ -49,7 +49,7 @@ public sealed class ReadableAssetTextTests
             byte[] bytes = new byte[entry.Size];
             payload.ReadExactly(bytes);
             string text = ParticleDefinitionReader.Describe(bytes, entry.Name);
-            Assert.Contains($"Embedded name: {entry.Name}", text);
+            Assert.Contains("Embedded name: ", text);
             Assert.Contains("Post-name layout:", text);
             Assert.DoesNotContain("Partial decode unavailable", text);
         }

@@ -25,7 +25,8 @@ public enum FbxAxisMode
 /// treats a unit as one centimetre, so an unexported model arrives tiny. Ten is the default
 /// because that is what the importer needs to sit at a usable size.
 /// </param>
-public sealed record FbxExportOptions(double Scale = 10.0, FbxAxisMode Axis = FbxAxisMode.YupToZup, bool FlipTextureV = true)
+public sealed record FbxExportOptions(double Scale = 10.0, FbxAxisMode Axis = FbxAxisMode.YupToZup,
+    bool FlipTextureV = true, bool OrientBonesForBlender = false)
 {
     /// <summary>A texture coordinate as the importer expects it.</summary>
     /// <remarks>
@@ -82,9 +83,11 @@ public static class FbxWriter
         {
             note?.Invoke($"NOTE FBX mesh {surface.Name} has skin palettes but no matching character rig; exported as static geometry.");
         }
-        FbxAnimationExport[] animationExports = rig is null || animations is null
+        FbxAnimationExport[] animationExports = rig is null || animations is null || options.OrientBonesForBlender
             ? []
             : BuildAnimationExports(animations, rig, options, note);
+        if (options.OrientBonesForBlender && animations is { Count: > 0 })
+            note?.Invoke("NOTE Blender-oriented FBX skeleton is model-only; animation was omitted because its curves use the original bone orientation basis.");
         Directory.CreateDirectory(texturesDirectory);
 
         int texSeq = 0;
@@ -457,7 +460,6 @@ public static class FbxWriter
     {
         if (rig.Bones.Count == 0) throw new InvalidDataException($"Rig '{rig.Name}' has no bones.");
         var globalTransforms = new Matrix4x4[rig.Bones.Count];
-        var localTransforms = new Matrix4x4[rig.Bones.Count];
         var localBind = new BoneTransform[rig.Bones.Count];
         for (int i = 0; i < rig.Bones.Count; i++)
         {
@@ -468,24 +470,66 @@ public static class FbxWriter
             globalTransforms[i] = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(bone.RestPosition);
         }
         ValidateParentCycles(rig);
+
+        // Blender represents each bone along local +Y. The game's rest quaternions describe
+        // game frames, which need not point that axis at a child. This opt-in static mode aims
+        // the frames in FBX space and leaves all joint positions fixed.
+        Matrix4x4[] exportedGlobals = globalTransforms.Select(matrix => ConvertMatrix(matrix, options)).ToArray();
+        if (options.OrientBonesForBlender) AimBoneFramesAtChildren(rig, exportedGlobals);
         for (int i = 0; i < rig.Bones.Count; i++)
         {
             int parent = rig.Bones[i].ParentIndex;
-            localTransforms[i] = parent < 0
-                ? globalTransforms[i]
-                : Matrix4x4.Invert(globalTransforms[parent], out Matrix4x4 inverseParent)
-                    ? globalTransforms[i] * inverseParent
+            Matrix4x4 local = parent < 0
+                ? exportedGlobals[i]
+                : Matrix4x4.Invert(exportedGlobals[parent], out Matrix4x4 inverseParent)
+                    ? exportedGlobals[i] * inverseParent
                     : throw new InvalidDataException($"Rig '{rig.Name}' has a singular parent transform for '{rig.Bones[i].Name}'.");
-            localBind[i] = Decompose(ConvertMatrix(localTransforms[i], options), rig.Name, rig.Bones[i].Name);
+            localBind[i] = Decompose(local, rig.Name, rig.Bones[i].Name);
         }
 
         var bones = rig.Bones.Select((bone, index) => new FbxRigBone(index,
             RigBoneIdBase + index, RigAttributeIdBase + index, bone.ParentIndex,
-            ConvertMatrix(globalTransforms[index], options), localBind[index])).ToArray();
+            exportedGlobals[index], localBind[index])).ToArray();
         var partSkins = new FbxPartSkin?[surface.Parts.Length];
         for (int partIndex = 0; partIndex < surface.Parts.Length; partIndex++)
             partSkins[partIndex] = BuildPartSkin(surface.Parts[partIndex], partIndex, rig, bones);
         return new FbxRigData { Rig = rig, Bones = bones, PartSkins = partSkins };
+    }
+
+    internal static void AimBoneFramesAtChildren(CharacterRig rig, Matrix4x4[] globals)
+    {
+        for (int i = 0; i < rig.Bones.Count; i++)
+        {
+            CharacterBone bone = rig.Bones[i];
+            if (bone.Children.Count == 0) continue;
+            Vector3 direction = Vector3.Zero;
+            foreach (int childIndex in bone.Children)
+                direction += new Vector3(globals[childIndex].M41 - globals[i].M41,
+                    globals[childIndex].M42 - globals[i].M42, globals[childIndex].M43 - globals[i].M43);
+            if (direction.LengthSquared() < 1e-12f) continue;
+            direction = Vector3.Normalize(direction);
+            Quaternion current = Normalize(Quaternion.CreateFromRotationMatrix(globals[i]));
+            Vector3 currentY = Vector3.Transform(Vector3.UnitY, current);
+            Quaternion correction = RotationBetween(currentY, direction);
+            Quaternion aimed = Normalize(correction * current);
+            globals[i] = Matrix4x4.CreateFromQuaternion(aimed) *
+                         Matrix4x4.CreateTranslation(globals[i].M41, globals[i].M42, globals[i].M43);
+        }
+    }
+
+    private static Quaternion RotationBetween(Vector3 from, Vector3 to)
+    {
+        from = Vector3.Normalize(from);
+        to = Vector3.Normalize(to);
+        float dot = Math.Clamp(Vector3.Dot(from, to), -1f, 1f);
+        if (dot > 1f - 1e-6f) return Quaternion.Identity;
+        if (dot < -1f + 1e-6f)
+        {
+            Vector3 axis = Vector3.Cross(from, MathF.Abs(from.X) < 0.9f ? Vector3.UnitX : Vector3.UnitZ);
+            return Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), MathF.PI);
+        }
+        Vector3 cross = Vector3.Cross(from, to);
+        return Quaternion.Normalize(new Quaternion(cross, 1f + dot));
     }
 
     private static FbxPartSkin? BuildPartSkin(SurfacePart part, int partIndex, CharacterRig rig,

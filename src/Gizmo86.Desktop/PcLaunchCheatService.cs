@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
@@ -157,11 +158,18 @@ internal static class PcLaunchCheatService
             [0x0AA34C64] = ("explorermodel_type3", "125EEDCAFCBDE4A9A70090EA71C7FA48E7D05A4F21552EF88879E702AF784D13"),
             [0x8A0B3E7A] = ("bushninja", "6C43F58B6D6A4B2C2339337F4C77688B9E9602F81317F9BA8AAE72ED0A94A879"),
             [0xF849ACBA] = ("renegadebushninja", "79F630F08AB7711F9CF910FBF96CC5FEDC3C72B42E0EE8F23BD66E4742D0C23E"),
-            [0x035980CA] = ("stClair", "320E31C114935BAB281C0907AC4AFBD61EEA20DAA1542D2799D1763540BDAD0D"),
             [0x05C04BDC] = ("genericnative", "50794FF55FBF389F752FBA8C6B481426C5395BC8B728FB7BC35DF9D648FA6080"),
             [0x8874E1AE] = ("bernardmodel", "E4BF0C530EAFE74586020E35FEB815EDA47524A7070D327FB5269D44D9ECE399"),
             [0x0954D8DF] = ("micay", "623E2E6A83B0D8A09AECD3476CC937ED846B1A8AA2167F1980490F95B6538849"),
             [0x7A4A9DE2] = ("Pilot", "4BD86D0C6671D051985528EB6B0CAA80FD3A5F3F334BA89F3935EB103F0FC5D3")
+        };
+
+    // StClair keeps its original 61-joint skin palette. The runtime bridge binds its native
+    // ERCharacter rig and maps Harry's 76-joint animation pose onto it.
+    private static readonly IReadOnlyDictionary<uint, (string ModelName, string Sha256)> NativeRigModelEntries =
+        new Dictionary<uint, (string, string)>
+        {
+            [0x035980CA] = ("stClair", "1A16CEF435D7DE9A9768895B4F3650C75D6651A92A1F22261FA517418946A841")
         };
 
     private static readonly IReadOnlyDictionary<string, uint> CharacterResourceKeys =
@@ -181,8 +189,9 @@ internal static class PcLaunchCheatService
         Task.Run(() => ApplyAfterLaunch(process, expectedExecutablePath, selection));
 
     public static Task<string> ApplyLiveCheatsAsync(int processId, string expectedExecutablePath,
-        string expectedShimPath, PcLaunchCheatSelection selection) =>
-        Task.Run(() => ApplyLiveCheats(processId, expectedExecutablePath, expectedShimPath, selection));
+        string expectedShimPath, PcLaunchCheatSelection selection, int stClaireMotionPercent = 100) =>
+        Task.Run(() => ApplyLiveCheats(processId, expectedExecutablePath, expectedShimPath, selection,
+            stClaireMotionPercent));
 
     private static PcActiveCharacterSnapshot? ReadActiveCharacter(int processId, string expectedExecutablePath)
     {
@@ -242,7 +251,7 @@ internal static class PcLaunchCheatService
     }
 
     private static string ApplyLiveCheats(int processId, string expectedExecutablePath,
-        string expectedShimPath, PcLaunchCheatSelection selection)
+        string expectedShimPath, PcLaunchCheatSelection selection, int stClaireMotionPercent)
     {
         if (!OperatingSystem.IsWindows())
             return "Live cheat changes are supported only on Windows.";
@@ -341,7 +350,8 @@ internal static class PcLaunchCheatService
         byte[] retargetPacket;
         try
         {
-            retargetPacket = BuildRuntimeRetargetPacket(expectedExecutablePath, requestedCharacterKey);
+            retargetPacket = BuildRuntimeRetargetPacket(expectedExecutablePath, requestedCharacterKey,
+                stClaireMotionPercent);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
                                       ArcFormatException or ArgumentException or OverflowException)
@@ -451,14 +461,26 @@ internal static class PcLaunchCheatService
         if (!CharacterResourceKeys.TryGetValue(character, out uint resourceKey))
             return "Choose one of the supported character models.";
 
+        if (NativeRigModelEntries.TryGetValue(resourceKey,
+                out (string ModelName, string Sha256) nativeModel))
+        {
+            string? nativeMismatch = VerifyModelEntry(expectedExecutablePath, resourceKey,
+                nativeModel.ModelName, nativeModel.Sha256, "original StClair skin palette");
+            return nativeMismatch is null ? null :
+                $"No character model change was sent. StClaire's native skeleton needs the original skin palette. Apply the humanoid profile with data\\_Gizmo86-Humanoid-Retargeting\\Apply-Profile.ps1 -Action Apply. {nativeMismatch}";
+        }
+
         if (!RetargetedModelEntries.TryGetValue(resourceKey, out (string ModelName, string Sha256) expected))
             return null;
 
-        string? mismatch = VerifyRetargetedModel(expectedExecutablePath, resourceKey, expected.ModelName, expected.Sha256);
-        return mismatch is null ? null : $"No character model change was sent. {mismatch}";
+        string? mismatch = VerifyModelEntry(expectedExecutablePath, resourceKey, expected.ModelName,
+            expected.Sha256, "Harry-compatible skin palette");
+        return mismatch is null ? null :
+            $"No character model change was sent. Apply the reversible profile in data\\_Gizmo86-Humanoid-Retargeting first. {mismatch}";
     }
 
-    private static string? VerifyRetargetedModel(string expectedExecutablePath, uint resourceKey, string expectedName, string expectedSha256)
+    private static string? VerifyModelEntry(string expectedExecutablePath, uint resourceKey,
+        string expectedName, string expectedSha256, string expectedState)
     {
         try
         {
@@ -476,16 +498,17 @@ internal static class PcLaunchCheatService
             using Stream payload = reader.OpenEntry(entry);
             string actualSha256 = Convert.ToHexString(SHA256.HashData(payload));
             if (!string.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
-                return $"The selected install's {expectedName} model has not been rig-retargeted. Apply the reversible profile in data\\_Gizmo86-Humanoid-Retargeting first.";
+                return $"The selected install's {expectedName} model is not in the expected {expectedState} state.";
             return null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or OverflowException or ArcFormatException)
         {
-            return $"Gizmo could not verify the {expectedName} rig-retargeted model in the selected install: {error.Message}";
+            return $"Gizmo could not verify the {expectedName} model payload in the selected install: {error.Message}";
         }
     }
 
-    private static byte[] BuildRuntimeRetargetPacket(string expectedExecutablePath, uint resourceKey)
+    private static byte[] BuildRuntimeRetargetPacket(string expectedExecutablePath, uint resourceKey,
+        int stClaireMotionPercent)
     {
         if (!ExperimentalCharacterChoices.Contains(CharacterResourceNames.GetValueOrDefault(resourceKey, "")))
             return AnimationRuntimeRetargetPacketBuilder.CreateDisabled(resourceKey);
@@ -496,7 +519,9 @@ internal static class PcLaunchCheatService
         if (!File.Exists(modelArchivePath) || !File.Exists(characterArchivePath))
             throw new FileNotFoundException("The selected install needs both models.arc and characte.arc to build an in-game rig profile.");
 
-        if (!RetargetedModelEntries.TryGetValue(resourceKey, out (string ModelName, string Sha256) expectedModel))
+        bool useNativeRig = NativeRigModelEntries.TryGetValue(resourceKey,
+            out (string ModelName, string Sha256) expectedModel);
+        if (!useNativeRig && !RetargetedModelEntries.TryGetValue(resourceKey, out expectedModel))
             throw new InvalidDataException("This experimental character has no verified model-entry association.");
 
         using FileStream modelStream = new(modelArchivePath, FileMode.Open, FileAccess.Read,
@@ -520,9 +545,139 @@ internal static class PcLaunchCheatService
         if (targetAssociation is null)
             throw new InvalidDataException($"No unique character rig is associated with model entry '{modelEntries[0].Name}'.");
 
+        if (useNativeRig)
+        {
+            if (!string.Equals(sourceRig.Name, "Harry", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(targetAssociation.Rig.Name, "StClair", StringComparison.OrdinalIgnoreCase) ||
+                sourceRig.Bones.Count != 76 || targetAssociation.Rig.Bones.Count != 64)
+                throw new InvalidDataException("StClaire native-rig retarget needs the 76-bone Harry animation rig and the verified 64-bone StClair rig.");
+
+            ArcEntry[] sourceModelEntries = modelArchive.Entries.Where(entry =>
+                string.Equals(entry.Name, "harrymodel", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (sourceModelEntries.Length != 1)
+                throw new InvalidDataException("The selected install must contain one unique harrymodel mesh for the StClair ground-contact reference.");
+            ModelSurface sourceModel = ReadModelSurface(modelReader, sourceModelEntries[0]);
+            ModelSurface targetModel = ReadModelSurface(modelReader, modelEntries[0]);
+            float groundContactOffsetZ = AnimationRuntimeRetargetPacketBuilder.CalculateGroundContactOffsetZ(
+                sourceModel, sourceRig, targetModel, targetAssociation.Rig);
+
+            string animationArchivePath = Path.Combine(dataDirectory, "animatio.arc");
+            if (!File.Exists(animationArchivePath))
+                throw new FileNotFoundException("The selected install needs animatio.arc to derive Harry's neutral root-motion pose.", animationArchivePath);
+            AnimationRootMotionReference rootMotionReference = ReadRootMotionReference(animationArchivePath, sourceRig);
+            return AnimationRuntimeRetargetPacketBuilder.BuildForNativeRenderRig(resourceKey, sourceRig,
+                targetAssociation.Rig, stClaireMotionPercent, rootMotionReference, groundContactOffsetZ,
+                sourceModel, targetModel);
+        }
+
         return AnimationRuntimeRetargetPacketBuilder.BuildForPlayerRig(resourceKey, sourceRig,
             targetAssociation.Rig);
     }
+
+    private static ModelSurface ReadModelSurface(ArcArchiveReader reader, ArcEntry entry)
+    {
+        if (entry.Size <= 0 || entry.Size > int.MaxValue)
+            throw new InvalidDataException($"Model entry '{entry.Name}' has an invalid size for ground-contact measurement.");
+        using Stream entryStream = reader.OpenEntry(entry);
+        using var output = new MemoryStream(checked((int)entry.Size));
+        entryStream.CopyTo(output);
+        if (output.Length != entry.Size)
+            throw new InvalidDataException($"Model entry '{entry.Name}' was truncated during ground-contact measurement.");
+        return ModelSurfaceReader.Read(output.ToArray());
+    }
+
+    private static AnimationRootMotionReference ReadRootMotionReference(string archivePath, CharacterRig sourceRig)
+    {
+        using FileStream stream = new(archivePath, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        var reader = new ArcArchiveReader(stream);
+        ArcArchive archive = reader.Read("animatio.arc");
+        ArcEntry[] entries = archive.Entries.Where(entry =>
+            string.Equals(entry.Name, "HarryAnimIdle", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (entries.Length != 1 || entries[0].Size > int.MaxValue)
+            throw new InvalidDataException("animatio.arc must contain one bounded HarryAnimIdle clip to derive the root-motion reference.");
+
+        byte[] bytes;
+        using (Stream entryStream = reader.OpenEntry(entries[0]))
+        using (var output = new MemoryStream())
+        {
+            entryStream.CopyTo(output);
+            bytes = output.ToArray();
+        }
+
+        AnimationClip clip = AnimationClipReader.Read(bytes);
+        AnimationClipChannelData channels = AnimationClipChannelDecoder.Decode(clip);
+        CharacterBone[] roots = sourceRig.Bones.Where(bone => bone.ParentIndex < 0 &&
+            string.Equals(bone.Name.Trim().TrimStart('?'), "Bip01", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (roots.Length != 1 || roots[0].Index >= channels.Bones.Count)
+            throw new InvalidDataException($"Rig '{sourceRig.Name}' needs one Bip01 root channel in HarryAnimIdle.");
+
+        AnimationBoneChannelValues root = channels.Bones[roots[0].Index];
+        Quaternion neutralRotation;
+        if (root.Rotation.StaticValue is Vector4 staticRotation)
+            neutralRotation = new(staticRotation.X, staticRotation.Y, staticRotation.Z, staticRotation.W);
+        else if (root.Rotation.CompressedTrack is AnimationQuaternionTrack rotationTrack && rotationTrack.Keys.Count > 0)
+            neutralRotation = MeanRotation(rotationTrack);
+        else
+            throw new InvalidDataException("HarryAnimIdle has no usable root rotation reference.");
+
+        Vector3 neutralTranslation = root.Translation.StaticValue ??
+            (root.Translation.CompressedTrack is AnimationVectorTrack translationTrack
+                ? MeanTranslation(translationTrack)
+                : Vector3.Zero);
+        if (!IsFinite(neutralRotation) || neutralRotation.LengthSquared() <= 1e-12f ||
+            !IsFinite(neutralTranslation))
+            throw new InvalidDataException("HarryAnimIdle produced an invalid root-motion reference.");
+
+        return new(Quaternion.Normalize(neutralRotation), neutralTranslation);
+    }
+
+    private static Quaternion MeanRotation(AnimationQuaternionTrack track)
+    {
+        Quaternion reference = Quaternion.Normalize(track.Keys[0].Rotation);
+        Vector4 weighted = Vector4.Zero;
+        double totalWeight = 0;
+        for (int index = 0; index < track.Keys.Count; index++)
+        {
+            AnimationQuaternionKey key = track.Keys[index];
+            double weight = index + 1 < track.Keys.Count
+                ? Math.Max(0, track.Keys[index + 1].TimeTicks - key.TimeTicks)
+                : 0;
+            if (weight == 0 && track.Keys.Count == 1) weight = 1;
+            Quaternion value = Quaternion.Normalize(key.Rotation);
+            if (Quaternion.Dot(value, reference) < 0)
+                value = new(-value.X, -value.Y, -value.Z, -value.W);
+            weighted += new Vector4(value.X, value.Y, value.Z, value.W) * (float)weight;
+            totalWeight += weight;
+        }
+        if (totalWeight <= 0) return reference;
+        Vector4 average = weighted / (float)totalWeight;
+        return Quaternion.Normalize(new(average.X, average.Y, average.Z, average.W));
+    }
+
+    private static Vector3 MeanTranslation(AnimationVectorTrack track)
+    {
+        if (track.Keys.Count == 0) return Vector3.Zero;
+        if (track.Keys.Count == 1) return track.Keys[0].Value;
+        Vector3 weighted = Vector3.Zero;
+        double totalWeight = 0;
+        for (int index = 0; index + 1 < track.Keys.Count; index++)
+        {
+            AnimationVectorKey current = track.Keys[index];
+            AnimationVectorKey next = track.Keys[index + 1];
+            double weight = Math.Max(0, next.TimeTicks - current.TimeTicks);
+            weighted += (current.Value + next.Value) * (float)(weight * 0.5d);
+            totalWeight += weight;
+        }
+        return totalWeight > 0 ? weighted / (float)totalWeight : track.Keys[0].Value;
+    }
+
+    private static bool IsFinite(Quaternion value) =>
+        float.IsFinite(value.X) && float.IsFinite(value.Y) &&
+        float.IsFinite(value.Z) && float.IsFinite(value.W);
+
+    private static bool IsFinite(Vector3 value) =>
+        float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
 
     private static List<CharacterRig> ReadCharacterRigs(string archivePath)
     {

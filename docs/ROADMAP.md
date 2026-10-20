@@ -1,6 +1,19 @@
 # Gizmo 86 roadmap
 
-## Current requested stage — U08 read-only Memory Watch — opt-in lifecycle implemented
+## Current requested stage — StClair native-rig retarget quality
+
+The StClair render palette now uses the accepted Harry-animation-to-native-rig path, with a same-frame pelvis-anchor rebase applied to the complete StClair skinning palette. The rebase changes translation only and is enabled in the standard helper. The experimental dynamic sole correction is excluded for StClair because the user accepted the handoff-trace candidate, which bypassed that solver.
+
+The user tested the candidate in gameplay and reports the ledge snap is much better, with only a very small remaining jump and slight ground penetration. The pelvis gap measured 0.0000 at the climb-finish handoff, with 0.0190 units of residual root-relative change. The 108-assertion native harness and i386 helper build passed. This stage is accepted for release with those small contact imperfections recorded as follow-up work. See [U17 player animation retargeting](RUNTIME-U17-PLAYER-ANIMATION-RETARGET.md#2026-10-20-stclair-live-pelvis-anchor-rebase).
+### Next planned stage — selected-character player shadow
+
+After the current StClair retarget candidate is visually accepted, investigate replacing the default Pitfall player shadow with a silhouette derived from the selected character. The user suspects the game uses a second, flattened Pitfall model with a black texture; this implementation detail is unverified. First trace the shadow actor/resource, its render and material path, and how its pose and ground projection are updated. Then prototype a selected-character shadow mesh/material on a disposable game copy, preserving the game's shadow opacity, projection, and animation behavior, and compare it in gameplay across several playable characters. No shadow implementation has started.
+
+Latest StClair contact follow-up: the user tested the vertical-only helper and reports the ledge snap and slight standing penetration are unchanged. The trace shows a stale ground reference, so the sole heuristic is not reliable for idle grounding; lateral correction is not the snap's cause. A new i386 per-frame actor/root/pelvis handoff probe is built and staged in the candidate app, with sole correction bypassed in this diagnostic build. It has not been installed because Gizmo CLI returns `Access to the path is denied`; the disposable game remains on the prior helper. Next, restore a working CLI connection and capture one ledge finish before changing root or height math. See [StClair contact research](rig-research/STCLAIR-ATTACHMENT-AND-CONTACTS.md).
+
+The selected experimental character is checked independently at 250 ms intervals while the existing process/settings monitor remains at one second. A new actor or resource transition bypasses the retry delay; the same unresolved actor/resource is retried at most every ten seconds.
+
+The U08 Memory Watch remains opt-in and read-only, with launch/manual snapshots and live Start/Pause/Stop controls; its completed behavior remains documented below.
 
 The Memory Watch page has separate live Start/Pause/Stop scanning and launch/manual snapshot comparison systems. Monitoring now starts off and requires the page toggle; enabling it starts process detection and captures a baseline when one Pitfall process is found. Disabling it stops polling and detaches, while saved snapshots remain available. Desktop sessions now go beside the portable launcher under `logs`, and sessions from the older per-user folder remain readable. See [MEMORY-WATCH.md](MEMORY-WATCH.md).
 

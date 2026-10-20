@@ -58,14 +58,15 @@ public sealed class FbxWriterTests
     }
 
     private static string Write(ModelSurface surface, CharacterRig rig,
-        IReadOnlyList<FbxAnimationSource>? animations = null, Action<string>? note = null)
+        IReadOnlyList<FbxAnimationSource>? animations = null, Action<string>? note = null,
+        FbxExportOptions? options = null)
     {
         string directory = Path.Combine(Path.GetTempPath(), "gizmo86-fbx-rig-" + Guid.NewGuid().ToString("N"));
         try
         {
             Directory.CreateDirectory(directory);
             string fbx = Path.Combine(directory, "rig.fbx");
-            FbxWriter.Write(surface, fbx, Path.Combine(directory, "rig.fbm"), new FbxExportOptions(1, FbxAxisMode.AsStored), rig, animations, note);
+            FbxWriter.Write(surface, fbx, Path.Combine(directory, "rig.fbm"), options ?? new FbxExportOptions(1, FbxAxisMode.AsStored), rig, animations, note);
             return File.ReadAllText(fbx);
         }
         finally
@@ -220,6 +221,78 @@ public sealed class FbxWriterTests
         Assert.Contains("0.7529412", text);
         Assert.Contains("0.24705882", text);
         Assert.Equal(text.Count(c => c == '{'), text.Count(c => c == '}'));
+    }
+
+    [Fact]
+    public void BlenderBoneAimingPreservesJointPositionsAndPointsLocalYAtChildren()
+    {
+        var rig = new CharacterRig("AimRig",
+        [
+            new CharacterBone(0, "Root", -1, [1], Vector3.Zero, Quaternion.Identity),
+            new CharacterBone(1, "Elbow", 0, [2], new Vector3(2, 0, 0), Quaternion.Identity),
+            new CharacterBone(2, "Wrist", 1, [], new Vector3(2, 0, 3), Quaternion.Identity)
+        ], 0);
+        Matrix4x4[] globals =
+        [
+            Matrix4x4.CreateTranslation(0, 0, 0),
+            Matrix4x4.CreateTranslation(2, 0, 0),
+            Matrix4x4.CreateTranslation(2, 0, 3)
+        ];
+        Vector3[] positions = globals.Select(m => new Vector3(m.M41, m.M42, m.M43)).ToArray();
+
+        FbxWriter.AimBoneFramesAtChildren(rig, globals);
+
+        for (int i = 0; i < globals.Length; i++)
+            Assert.Equal(positions[i], new Vector3(globals[i].M41, globals[i].M42, globals[i].M43));
+        for (int i = 0; i < 2; i++)
+        {
+            Quaternion rotation = Quaternion.CreateFromRotationMatrix(globals[i]);
+            Vector3 boneY = Vector3.Transform(Vector3.UnitY, rotation);
+            Vector3 childDirection = Vector3.Normalize(positions[i + 1] - positions[i]);
+            Assert.True(Vector3.Dot(boneY, childDirection) > 0.9999f);
+        }
+    }
+
+    [Fact]
+    public void BlenderOrientedRigUsesAimedBindMatricesAndOmitsIncompatibleAnimation()
+    {
+        var rig = new CharacterRig("AimRig",
+        [
+            new CharacterBone(0, "Root", -1, [1], Vector3.Zero, Quaternion.Identity),
+            new CharacterBone(1, "Hand", 0, [], Vector3.UnitX, Quaternion.Identity)
+        ], 0);
+        SurfacePart source = Grid().Parts[0];
+        var weights = new byte[source.Positions.Length * 4];
+        for (int vertex = 0; vertex < source.Positions.Length; vertex++) weights[vertex * 4] = 255;
+        SurfacePart skinned = source with { Skinning = new SurfaceSkinBinding([0, 1, -1, -1], weights) };
+        var notes = new List<string>();
+        var clip = new AnimationClip("clip", 0, 1, [], 0, [], 0, [], Vector3.Zero,
+            false, Vector4.Zero, false, false, [], 0);
+        string text = Write(new ModelSurface("oriented", [skinned], Grid().Textures), rig,
+            animations: [new FbxAnimationSource(clip, new AnimationClipChannelData([]), rig)], note: notes.Add,
+            options: new FbxExportOptions(1, FbxAxisMode.AsStored, OrientBonesForBlender: true));
+
+        float[] link = FirstTransformLink(text);
+        Assert.Equal(16, link.Length);
+        // The bind link carries the aimed root frame (Y aimed toward +X), so the mesh is
+        // unchanged when the corrected skeleton is at its bind pose.
+        Assert.InRange(link[1], -1.0001f, -0.9999f);
+        Assert.InRange(link[4], 0.9999f, 1.0001f);
+        Assert.InRange(link[12], -1e-5f, 1e-5f);
+        Assert.InRange(link[13], -1e-5f, 1e-5f);
+        Assert.InRange(link[14], -1e-5f, 1e-5f);
+        Assert.DoesNotContain("AnimationStack:", text);
+        Assert.Contains("animation was omitted", string.Join("\n", notes));
+    }
+
+    private static float[] FirstTransformLink(string text)
+    {
+        int marker = text.IndexOf("TransformLink: *16 {", StringComparison.Ordinal);
+        Assert.True(marker >= 0);
+        int start = text.IndexOf("a: ", marker, StringComparison.Ordinal) + 3;
+        int end = text.IndexOf('}', start);
+        return text[start..end].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(value => float.Parse(value, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
     }
 
     [Fact]

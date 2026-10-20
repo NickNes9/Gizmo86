@@ -10,14 +10,19 @@ public sealed record CharacterBone(
     IReadOnlyList<int> Children,
     Vector3 RestPosition,
     Quaternion RestRotation = default,
-    byte TransformFlags = 0);
+    byte TransformFlags = 0)
+{
+    // Stored rotation-only reference matrix and its inverse; runtime use is separate.
+    public Matrix4x4 ReferenceMatrix { get; init; } = Matrix4x4.Identity;
+    public Matrix4x4 InverseReferenceMatrix { get; init; } = Matrix4x4.Identity;
+}
 
 public sealed record CharacterRig(string Name, IReadOnlyList<CharacterBone> Bones, int TrailingByteCount);
 
 /// <summary>Reads the character skeleton records stored in characte.arc.</summary>
 public static class CharacterRigReader
 {
-    private const int TransformRecordBytes = 156;
+    private const int TransformRecordBytes = 157;
     private const int MaximumBones = 1024;
 
     public static CharacterRig Read(ReadOnlySpan<byte> bytes)
@@ -37,7 +42,8 @@ public static class CharacterRigReader
             int[] children = new int[childCount];
             for (int child = 0; child < childCount; child++) children[child] = reader.ReadInt32();
             // PC character records begin with a reference-pose position and quaternion, then one
-            // byte of flags and 127 bytes of matrix data whose exact layout is still unresolved.
+            // byte of flags and two packed 64-byte matrices. There is no alignment padding.
+            // A 156-byte read stole the final 0x3F of matrix M44=1 as a '?' bone-name prefix.
             Vector3 restPosition = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
             if (!float.IsFinite(restPosition.X) || !float.IsFinite(restPosition.Y) || !float.IsFinite(restPosition.Z))
                 throw new InvalidDataException($"Character rig '{name}' has a non-finite position for bone {i}.");
@@ -50,9 +56,14 @@ public static class CharacterRigReader
                 ? Quaternion.Normalize(restRotation)
                 : Quaternion.Identity;
             byte transformFlags = reader.ReadByte();
-            stream.Position += TransformRecordBytes - sizeof(float) * 3 - sizeof(float) * 4 - sizeof(byte);
+            Matrix4x4 referenceMatrix = ReadMatrix(reader);
+            Matrix4x4 inverseReferenceMatrix = ReadMatrix(reader);
             string boneName = ReadString(reader, 256, $"bone {i} name");
-            bones.Add(new(i, boneName, parent, children, restPosition, restRotation, transformFlags));
+            bones.Add(new(i, boneName, parent, children, restPosition, restRotation, transformFlags)
+            {
+                ReferenceMatrix = referenceMatrix,
+                InverseReferenceMatrix = inverseReferenceMatrix
+            });
         }
 
         foreach (CharacterBone bone in bones)
@@ -66,6 +77,12 @@ public static class CharacterRigReader
 
         return new(name, bones, checked((int)(stream.Length - stream.Position)));
     }
+
+    private static Matrix4x4 ReadMatrix(BinaryReader reader) => new(
+        reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(),
+        reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(),
+        reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(),
+        reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
 
     private static int ReadCount(BinaryReader reader, int maximum, string label)
     {

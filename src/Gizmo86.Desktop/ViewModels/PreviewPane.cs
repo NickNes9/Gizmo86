@@ -163,7 +163,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
     private AnimationClip? _animationClip;
     private AnimationClipChannelData? _animationChannels;
     private string? _animationLoadError;
-    private readonly DispatcherTimer _animationTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private readonly System.Threading.Timer _animationTimer;
     private readonly Dictionary<string, DecodedAnimation> _decodedAnimations = new(StringComparer.OrdinalIgnoreCase);
     private ModelSurface? _baseSurface;
     private double _animationDurationSeconds;
@@ -175,10 +175,10 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
 
     public PreviewPane()
     {
+        _animationTimer = new System.Threading.Timer(_ => Avalonia.Threading.Dispatcher.UIThread.Post(AdvanceAnimation), null, Timeout.Infinite, Timeout.Infinite);
         AnimationPlayPauseCommand = new PreviewCommand(ToggleAnimationPlayback, () => CanPlayAnimation);
         AnimationStopCommand = new PreviewCommand(StopAnimationPlayback, () => CanStopAnimation);
         AnimationLayerAddCommand = new PreviewCommand(AddAnimationLayer, () => CanAddAnimationLayer);
-        _animationTimer.Tick += (_, _) => AdvanceAnimation();
     }
     public event EventHandler<string?>? AnimationSelectionRequested;
     public ICommand AnimationPlayPauseCommand { get; }
@@ -772,7 +772,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
     {
         if (IsAnimationPlaying)
         {
-            _animationTimer.Stop();
+            _animationTimer.Change(Timeout.Infinite, Timeout.Infinite);
             IsAnimationPlaying = false;
             RefreshAnimationStatus();
             return;
@@ -788,14 +788,14 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
             AnimationPositionSeconds = 0;
         _animationLastTimestamp = Stopwatch.GetTimestamp();
         IsAnimationPlaying = true;
-        _animationTimer.Start();
+        _animationTimer.Change(50, 50);
         RefreshAnimationStatus();
         ApplyAnimationPose();
     }
 
     private void StopAnimationPlayback()
     {
-        _animationTimer.Stop();
+        _animationTimer.Change(Timeout.Infinite, Timeout.Infinite);
         IsAnimationPlaying = false;
         AnimationPositionSeconds = 0;
         _animationElapsedSeconds = 0;
@@ -805,7 +805,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
 
     private void ResetAnimationPlayback(bool clearSurface)
     {
-        _animationTimer.Stop();
+        _animationTimer.Change(Timeout.Infinite, Timeout.Infinite);
         IsAnimationPlaying = false;
         AnimationPositionSeconds = 0;
         _animationElapsedSeconds = 0;
@@ -818,7 +818,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
 
     private void AdvanceAnimation()
     {
-        if (!IsAnimationPlaying || _animationDurationSeconds <= 0) return;
+        if (_disposed || !IsAnimationPlaying || _animationDurationSeconds <= 0) return;
         long now = Stopwatch.GetTimestamp();
         double elapsed = _animationLastTimestamp == 0
             ? 0
@@ -880,7 +880,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         catch (Exception ex) when (ex is InvalidDataException or ArgumentException or
                                    InvalidOperationException or OverflowException)
         {
-            _animationTimer.Stop();
+            _animationTimer.Change(Timeout.Infinite, Timeout.Infinite);
             IsAnimationPlaying = false;
             AnimationStatus = $"{SelectedAnimation?.Name}: preview pose could not be built. {ex.Message}";
         }
@@ -1231,8 +1231,9 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _animationTimer.Stop();
+        _animationTimer.Change(Timeout.Infinite, Timeout.Infinite);
         Clear();
+        _animationTimer.Dispose();
     }
     public event PropertyChangedEventHandler? PropertyChanged;
 

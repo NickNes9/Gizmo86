@@ -122,7 +122,7 @@ public sealed class ModelRigRetargeterTests
             writer.Write(parent);
             writer.Write(children.Length);
             foreach (int child in children) writer.Write(child);
-            writer.Write(new byte[156]);
+            writer.Write(new byte[157]);
             WriteString(writer, boneName);
         }
         writer.Write(new byte[20]);
@@ -143,7 +143,7 @@ public sealed class ModelRigRetargeterTests
             writer.Write(position.X);
             writer.Write(position.Y);
             writer.Write(position.Z);
-            writer.Write(new byte[144]);
+            writer.Write(new byte[145]);
             WriteString(writer, boneName);
         }
         writer.Write(new byte[20]);

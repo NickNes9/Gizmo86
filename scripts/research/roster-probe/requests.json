@@ -1,0 +1,182 @@
+[
+  {
+    "label": "Harry baseline",
+    "model": "harrymodel",
+    "rig": "Harry"
+  },
+  {
+    "label": "Harry Snow Gear",
+    "model": "harrymodel_snowgear",
+    "rig": "Harry"
+  },
+  {
+    "label": "Nicole Player",
+    "model": "nichole_as_harry",
+    "rig": "nichole_AS_HARRY"
+  },
+  {
+    "label": "Native Athlete",
+    "model": "nativeathletemodel",
+    "rig": "nativeathletemodel"
+  },
+  {
+    "label": "Harry Original",
+    "model": "harrymodel_original",
+    "rig": "HARRYMODEL_ORIGINAL"
+  },
+  {
+    "label": "Harry Super",
+    "model": "harrymodel_super",
+    "rig": "Harrysuper"
+  },
+  {
+    "label": "Nicole Stage 1",
+    "model": "nichole",
+    "rig": "Nichole"
+  },
+  {
+    "label": "Nicole Stage 2",
+    "model": "nichole_stage2",
+    "rig": "nichole_stage2"
+  },
+  {
+    "label": "Nicole Stage 3",
+    "model": "nichole_stage3",
+    "rig": "Nichole"
+  },
+  {
+    "label": "Nicole Stage 5",
+    "model": "nicole_stage5",
+    "rig": "Nichole"
+  },
+  {
+    "label": "Nicole Stage 6",
+    "model": "nichole_stage6",
+    "rig": "Nichole"
+  },
+  {
+    "label": "Nicole Snow Gear",
+    "model": "nichole_snowgear",
+    "rig": "Nichole"
+  },
+  {
+    "label": "StClaire",
+    "model": "stClair",
+    "rig": "StClair"
+  },
+  {
+    "label": "Micah",
+    "model": "micay",
+    "rig": "micay"
+  },
+  {
+    "label": "Leech",
+    "model": "leechmodel",
+    "rig": "LeechModel"
+  },
+  {
+    "label": "Mole",
+    "model": "themole",
+    "rig": "themole"
+  },
+  {
+    "label": "Native Chief",
+    "model": "chief",
+    "rig": "chief"
+  },
+  {
+    "label": "Pusca",
+    "model": "pusca",
+    "rig": "Pusca"
+  },
+  {
+    "label": "Renegade Native",
+    "model": "renegadenative",
+    "rig": "renegadenative"
+  },
+  {
+    "label": "Generic Native",
+    "model": "genericnative",
+    "rig": "native_gen"
+  },
+  {
+    "label": "Explorer 1",
+    "model": "ExplorerModel",
+    "rig": "Explorer"
+  },
+  {
+    "label": "Explorer 2",
+    "model": "explorermodel_type2",
+    "rig": "explorer2"
+  },
+  {
+    "label": "Explorer 3",
+    "model": "explorermodel_type3",
+    "rig": "explorer3"
+  },
+  {
+    "label": "Henchman",
+    "model": "henchmanmodel",
+    "rig": "henchmanmodel"
+  },
+  {
+    "label": "Shaman",
+    "model": "ShamanModel",
+    "rig": "Shaman"
+  },
+  {
+    "label": "Spinja",
+    "model": "spinjamodel",
+    "rig": "SpinjaModel"
+  },
+  {
+    "label": "Bush Ninja",
+    "model": "bushninja",
+    "rig": "bushninja"
+  },
+  {
+    "label": "Renegade Bush Ninja",
+    "model": "renegadebushninja",
+    "rig": "renegadebushninja"
+  },
+  {
+    "label": "Bittenbinder",
+    "model": "bernardmodel",
+    "rig": "bernard"
+  },
+  {
+    "label": "Graham / Pilot",
+    "model": "Pilot",
+    "rig": "Pilot"
+  },
+  {
+    "label": "SnowBowler",
+    "model": "snbowlermodel",
+    "rig": "snbowler"
+  },
+  {
+    "label": "McCallister dead",
+    "model": "mcallister_dead",
+    "rig": ""
+  },
+  {
+    "label": "McCallister live",
+    "model": "mcallister",
+    "rig": ""
+  },
+  {
+    "label": "Bush Native",
+    "model": "BushNative",
+    "rig": ""
+  },
+  {
+    "label": "Nichole parachute",
+    "model": "NicholeWchuteModel",
+    "rig": "NicholeWchuteModel"
+  },
+  {
+    "label": "Bernard with sling",
+    "model": "BernardWSlingModel",
+    "rig": "bernardwsling"
+  }
+]

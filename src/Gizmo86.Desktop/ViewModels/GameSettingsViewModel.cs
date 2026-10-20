@@ -74,6 +74,9 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private readonly Func<MemoryWatchGizmoAction, bool>? _recordGizmoAction;
     private readonly string _cheatPreferencesPath;
     private readonly DispatcherTimer _liveGameMonitor = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _characterMonitor = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private int? _characterMonitorProcessId;
+    private string? _characterMonitorExecutablePath;
     private GameSettingsDraft? _appliedDraft;
     private string? _verifiedHelperDirectory;
     private GameSettingsDraft? _baselineDraft;
@@ -94,12 +97,16 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private string _notice = "", _settingsStatus = "", _shimStatus = "", _memoryStatus = "";
     private string _bindingsText = "—", _undecodedText = "", _resolutionText = "—";
     private string _selectedCharacterCheat = "Pitfall Harry", _selectedSpeedCheat = "None";
+    private double _stClaireMotionPercent = 100;
     private bool _bottomlessCanteenCheat, _hyperpunchCheat, _stinkBombsCheat, _pitfall1Cheat, _pitfall2Cheat, _isApplyingLiveCheats;
     private bool _isApplyingLaunchCheats, _liveCheatApplyQueued, _batchingControlCheats;
     private bool _isCheckingSelectedCharacter;
     private int _characterMismatchSamples, _characterMismatchProcessId;
     private uint _characterMismatchActorAddress, _characterMismatchResourceAddress, _characterMismatchResourceKey;
     private string? _characterMismatchTarget;
+    private int _lastCharacterRestoreProcessId;
+    private uint _lastCharacterRestoreActorAddress, _lastCharacterRestoreResourceAddress, _lastCharacterRestoreResourceKey;
+    private string? _lastCharacterRestoreTarget;
     private DateTime _nextCharacterRestoreUtc;
     private int _healthCurrent = 10, _healthMaximum = 10, _canteenCurrent = 5, _canteenMaximum = 5;
     private bool _liveResourceAmountsLoaded, _isReadingLiveResourceAmounts, _isApplyingLiveResourceAmounts, _liveResourceApplyQueued;
@@ -128,9 +135,15 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         ReadLiveResourceAmountsCommand = new Relay(ReadLiveResourceAmounts, () => CanReadLiveResourceAmounts);
         ApplyCharacterModelCommand = new Relay(() => _ = ApplyLiveCheatsAsync(), () => CanApplyCharacterModel);
         _liveGameMonitor.Tick += (_, _) => RefreshLiveCheatAvailability();
+        _characterMonitor.Tick += (_, _) =>
+        {
+            if (_characterMonitorProcessId is int processId && _characterMonitorExecutablePath is string executablePath)
+                _ = MonitorSelectedCharacterAsync(processId, executablePath);
+        };
         Load();
         RefreshLiveCheatAvailability();
         _liveGameMonitor.Start();
+        _characterMonitor.Start();
     }
 
     public static GameSettingsViewModel CreateDefault(Func<MemoryWatchGizmoAction, bool>? recordGizmoAction = null)
@@ -470,6 +483,22 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             RecordGizmoAction("launch_cheat_selection", "changed", CheatSelectionOutcome(), Guid.NewGuid().ToString("N"),
                 CurrentExecutablePath(), null, new { field = "speed", previousValue = previous,
                     selectedValue = choice, selection = CreateLaunchCheatSelection() });
+            SaveCheatPreferences();
+            LaunchCheatSelectionChanged();
+        }
+    }
+    public double StClaireMotionPercent
+    {
+        get => _stClaireMotionPercent;
+        set
+        {
+            double choice = Math.Clamp(Math.Round(value / 5.0) * 5.0, 0.0, 100.0);
+            int previous = (int)_stClaireMotionPercent;
+            if (!Set(ref _stClaireMotionPercent, choice)) return;
+            RecordGizmoAction("launch_cheat_selection", "changed", CheatSelectionOutcome(),
+                Guid.NewGuid().ToString("N"), CurrentExecutablePath(), null,
+                new { field = "StClaireMotionPercent", previousValue = previous,
+                    selectedValue = (int)choice, selection = CreateLaunchCheatSelection() });
             SaveCheatPreferences();
             LaunchCheatSelectionChanged();
         }
@@ -1448,16 +1477,19 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         PcLaunchCheatSelection selection = CreateLaunchCheatSelection();
         string correlationId = Guid.NewGuid().ToString("N");
         RecordGizmoAction("live_cheats_apply", "started", "pending", correlationId,
-            executablePath, processId, new { requestedCheats = selection });
+            executablePath, processId, new { requestedCheats = selection,
+                stClaireMotionPercent = (int)StClaireMotionPercent });
         IsApplyingLiveCheats = true;
         LiveCheatStatus = "Applying the changed cheat selection automatically and checking the active player resource…";
         try
         {
             LiveCheatStatus = await PcLaunchCheatService.ApplyLiveCheatsAsync(
-                processId, executablePath, _shimSourcePath(), selection);
+                processId, executablePath, _shimSourcePath(), selection,
+                (int)StClaireMotionPercent);
             RecordGizmoAction("live_cheats_apply", "completed", ClassifyLiveCheatResult(LiveCheatStatus),
                 correlationId, executablePath, processId,
-                new { requestedCheats = selection, result = LiveCheatStatus });
+                new { requestedCheats = selection, stClaireMotionPercent = (int)StClaireMotionPercent,
+                    result = LiveCheatStatus });
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
                                       Win32Exception or ArgumentException or System.Security.SecurityException)
@@ -1728,6 +1760,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             string savedCharacter = migratedNativeLabel ? "Native Athlete" : migratedCharacterLabel ? migratedLabel! : saved.Character;
             _selectedCharacterCheat = savedCharacter == "None" ? "Pitfall Harry" : CharacterCheatOptions.Contains(savedCharacter) ? savedCharacter : "Pitfall Harry";
             _selectedSpeedCheat = SpeedCheatOptions.Contains(saved.Speed) ? saved.Speed : "None";
+            _stClaireMotionPercent = Math.Clamp(saved.StClaireMotionPercent, 0, 100);
             _bottomlessCanteenCheat = saved.BottomlessCanteen;
             _hyperpunchCheat = saved.Hyperpunch;
             _stinkBombsCheat = saved.StinkBombs;
@@ -1754,6 +1787,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             {
                 Character = _selectedCharacterCheat,
                 Speed = _selectedSpeedCheat,
+                StClaireMotionPercent = (int)_stClaireMotionPercent,
                 BottomlessCanteen = _bottomlessCanteenCheat,
                 Hyperpunch = _hyperpunchCheat,
                 StinkBombs = _stinkBombsCheat,
@@ -1773,6 +1807,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     {
         public string Character { get; init; } = "Pitfall Harry";
         public string Speed { get; init; } = "None";
+        public int StClaireMotionPercent { get; init; } = 100;
         public bool BottomlessCanteen { get; init; }
         public bool Hyperpunch { get; init; }
         public bool StinkBombs { get; init; }
@@ -1827,9 +1862,16 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         int? processId = executablePath is null ? null : FindRunningGameProcessId(executablePath);
         bool found = processId is not null;
         if (processId is int runningProcessId && executablePath is not null)
-            _ = MonitorSelectedCharacterAsync(runningProcessId, executablePath);
+        {
+            _characterMonitorProcessId = runningProcessId;
+            _characterMonitorExecutablePath = executablePath;
+        }
         else
+        {
+            _characterMonitorProcessId = null;
+            _characterMonitorExecutablePath = null;
             ResetCharacterMismatch();
+        }
         if (!Set(ref _hasMatchingRunningGame, found)) return;
         OnPropertyChanged(nameof(CanChangeGameInstall));
         OnPropertyChanged(nameof(CanRunLaunchAction));
@@ -1905,10 +1947,21 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 _characterMismatchSamples = 1;
             }
 
-            if (_characterMismatchSamples < 2 || DateTime.UtcNow < _nextCharacterRestoreUtc)
+            bool sameRestoreAttempt = _lastCharacterRestoreProcessId == processId &&
+                _lastCharacterRestoreTarget == target &&
+                _lastCharacterRestoreActorAddress == active.ActorAddress &&
+                _lastCharacterRestoreResourceAddress == active.ResourceAddress &&
+                _lastCharacterRestoreResourceKey == active.ResourceKey;
+            if (_characterMismatchSamples < 2 ||
+                (sameRestoreAttempt && DateTime.UtcNow < _nextCharacterRestoreUtc))
                 return;
 
             _characterMismatchSamples = 0;
+            _lastCharacterRestoreProcessId = processId;
+            _lastCharacterRestoreTarget = target;
+            _lastCharacterRestoreActorAddress = active.ActorAddress;
+            _lastCharacterRestoreResourceAddress = active.ResourceAddress;
+            _lastCharacterRestoreResourceKey = active.ResourceKey;
             _nextCharacterRestoreUtc = DateTime.UtcNow.AddSeconds(10);
             string correlationId = Guid.NewGuid().ToString("N");
             object details = new
@@ -1941,12 +1994,18 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         _characterMismatchActorAddress = 0;
         _characterMismatchResourceAddress = 0;
         _characterMismatchResourceKey = 0;
+        _lastCharacterRestoreProcessId = 0;
+        _lastCharacterRestoreTarget = null;
+        _lastCharacterRestoreActorAddress = 0;
+        _lastCharacterRestoreResourceAddress = 0;
+        _lastCharacterRestoreResourceKey = 0;
         _nextCharacterRestoreUtc = DateTime.MinValue;
     }
 
     public void Dispose()
     {
         _liveGameMonitor.Stop();
+        _characterMonitor.Stop();
         _liveResourceApplyDelay?.Cancel();
     }
     public void ToggleLargeAddressAware()

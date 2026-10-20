@@ -35,6 +35,11 @@ param(
     #   -DrawTraceIndexedUpOnly hooks only DrawIndexedPrimitiveUP for a narrow test.
     [switch]$DrawTraceIndexedUpOnly,
     [switch]$BinkDisplayTrace,
+    #   -RetargetTrace    bounded source/target root and pelvis pose samples
+    [switch]$RetargetTrace,
+    #   -RetargetHandoffTrace per-frame discontinuity capture; diagnostic-only and
+    #                         bypasses the experimental dynamic sole correction.
+    [switch]$RetargetHandoffTrace,
     # Output name for a traced build, so a diagnostic DLL can never be mistaken for
     # the shipping one sitting next to it.
     [string]$OutputName = 'd3d9.dll'
@@ -80,6 +85,11 @@ $common = @('--target=i686-w64-windows-gnu', '-DCINTERFACE', '-static', '-Wl,--k
 # one in exactly the scopes that were asked for and nothing else.
 $defines = @()
 if ($BinkDisplayTrace) { $defines += '-DGIZMO_BINK_DISPLAY_TRACE' }
+if ($RetargetTrace) { $defines += '-DGIZMO_RETARGET_TRACE' }
+if ($RetargetHandoffTrace) {
+    if (-not $RetargetTrace) { throw '-RetargetHandoffTrace requires -RetargetTrace.' }
+    $defines += '-DGIZMO_RETARGET_HANDOFF_TRACE'
+}
 if ($UiTrace)     { $defines += '-DGIZMO_UI_TRACE' }
 if ($RenderTrace) { $defines += '-DGIZMO_RENDER_TRACE' }
 if ($HudCacheTrace) {

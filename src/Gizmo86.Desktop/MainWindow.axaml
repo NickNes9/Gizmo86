@@ -619,6 +619,15 @@
                 <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding SpeedCheatOptions}"
                           SelectedItem="{Binding SelectedSpeedCheat, Mode=TwoWay}" />
               </Grid>
+              <Grid ColumnDefinitions="150,*,48" ColumnSpacing="10" Margin="0,2,0,4">
+                <TextBlock Grid.Column="0" Text="StClair motion" VerticalAlignment="Center" />
+                <Slider Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
+                        Value="{Binding StClaireMotionPercent, Mode=TwoWay}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{Binding StClaireMotionPercent, StringFormat={}{0}%}"
+                           VerticalAlignment="Center" HorizontalAlignment="Right" />
+              </Grid>
+              <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap"
+                         Text="Scales Harry's rotation and movement across every animated bone on StClair's own rig. Each linked rotation is also adjusted by the Harry-to-StClair bone-length ratio; a 2× longer StClair bone gets half the rotation. The root stays fixed, and the slider adds overall motion strength. Changes apply live." />
               <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap"
                          Text="Choices marked failed are blocked until their mesh is retargeted. Untested choices are direct PC resource swaps and may deform or fail; test only with a disposable game copy. A model file existing in the archive does not prove it is playable." />
               <Button Content="Apply character model now" Command="{Binding ApplyCharacterModelCommand}"
