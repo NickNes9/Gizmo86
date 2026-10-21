@@ -16,7 +16,7 @@ Catalog export covers 16,322 ARC entries plus four standalone images (16,326 sou
 
 ### Run the Windows release
 
-Open `artifacts/publish/Desktop/win-x64/Gizmo86.Desktop.exe`. It is a self-contained build; a separate .NET runtime is not required. It is generated output and is not committed to Git. The CLI is `artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe`. The CLI can also script the running app with `control status`, `control validate`, `control apply`, `control launch`, and `control stop`; see [Gizmo control CLI](docs/GIZMO-CONTROL-CLI.md) for the JSON format.
+Open artifacts/publish/Gizmo86/win-x64/Gizmo86.exe. This small launcher starts the current desktop app from Data/; portable preferences and user logs stay beside it. The previous Desktop/win-x64 package is retained under artifacts/archive/legacy-publish-20261020/ for history and rollback.
 
 Rebuild both from source with `./scripts/publish.ps1 -Target All -RuntimeIdentifier win-x64` using the SDK pinned in `global.json`. Only Windows x64 is currently verified. ARM64 publishing is available explicitly but untested; Linux/macOS release work is deferred.
 

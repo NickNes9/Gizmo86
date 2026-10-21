@@ -238,6 +238,67 @@ public sealed class AnimationRigRetargetProfileTests
     }
 
     [Fact]
+    public void StClaireNativeRigMapsHarryFacialJointsToTheirWeightedTargets()
+    {
+        CharacterRig source = new("Harry",
+        [
+            new CharacterBone(0, "?Bip01", -1, [], Vector3.Zero),
+            new CharacterBone(1, "?Bip01 Head", 0, [], new Vector3(0, 0, 8)),
+            new CharacterBone(2, "?EyeLidBone", 1, [], Vector3.Zero),
+            new CharacterBone(3, "?L_EyeBall", 1, [], Vector3.Zero),
+            new CharacterBone(4, "?R_EyeBall", 1, [], Vector3.Zero),
+            new CharacterBone(5, "?L_EyeBrowBone", 1, [], Vector3.Zero),
+            new CharacterBone(6, "?R_EyeBrowBone", 1, [], Vector3.Zero),
+            new CharacterBone(7, "?JawBone", 1, [], Vector3.Zero),
+            new CharacterBone(8, "?BottomLipBone", 7, [], Vector3.Zero),
+            new CharacterBone(9, "?L_LipBone", 1, [], Vector3.Zero),
+            new CharacterBone(10, "?R_LipBone", 1, [], Vector3.Zero),
+            new CharacterBone(11, "?UpperLipBone", 1, [], Vector3.Zero),
+            new CharacterBone(12, "?F_HairBone", 1, [], Vector3.Zero)
+        ], 0);
+        CharacterRig target = new("StClair",
+        [
+            new CharacterBone(0, "?_Scene Root", -1, [], Vector3.Zero),
+            new CharacterBone(1, "?Bip01", 0, [], Vector3.Zero),
+            new CharacterBone(2, "?Bip01 Head", 1, [], new Vector3(0, 0, 8)),
+            new CharacterBone(3, "?BONE_Eyelids_01", 2, [], Vector3.Zero),
+            new CharacterBone(4, "?BONE_Eye_Left_01", 2, [], Vector3.Zero),
+            new CharacterBone(5, "?BONE_Eye_Right_01", 2, [], Vector3.Zero),
+            new CharacterBone(6, "?BONE_Brow_Left_01", 2, [], Vector3.Zero),
+            new CharacterBone(7, "?BONE_Brow_Right_01", 2, [], Vector3.Zero),
+            new CharacterBone(8, "?BONE_Jaw_01", 2, [], Vector3.Zero),
+            new CharacterBone(9, "?BONE_Lip_Lower_01", 8, [], Vector3.Zero),
+            new CharacterBone(10, "?BONE_Lip_Left_01", 2, [], Vector3.Zero),
+            new CharacterBone(11, "?BONE_Lip_Right_01", 2, [], Vector3.Zero),
+            new CharacterBone(12, "?BONE_Lip_Upper_01", 2, [], Vector3.Zero)
+        ], 0);
+
+        byte[] packet = BuildTestNativePacket(0x035980CA, source, target);
+        int mappingCount = BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(16));
+        var links = Enumerable.Range(0, mappingCount).ToDictionary(
+            index => BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(20 + index * 8 + 2)),
+            index => BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(20 + index * 8)));
+        (int Source, int Target)[] facePairs =
+        [
+            (2, 3), (3, 4), (4, 5), (5, 6), (6, 7),
+            (7, 8), (8, 9), (9, 10), (10, 11), (11, 12)
+        ];
+
+        Assert.Equal(14, mappingCount); // Root, both feet, head, and ten facial joints.
+        foreach ((int sourceIndex, int targetIndex) in facePairs)
+            Assert.Equal((ushort)sourceIndex, links[(ushort)targetIndex]);
+        Assert.DoesNotContain((ushort)12, links.Values); // Harry's unmatched hair channel stays omitted.
+
+        int targetMetadataOffset = AnimationRuntimeRetargetPacketBuilder.HeaderBytes +
+            mappingCount * AnimationRuntimeRetargetPacketBuilder.EntryBytes +
+            (source.Bones.Count + 2) * AnimationRuntimeRetargetPacketBuilder.NativeRigBoneBytes;
+        foreach (var (_, targetIndex) in facePairs)
+            Assert.Equal(AnimationRuntimeRetargetPacketBuilder.NativeRigBoneDirectChannelFlag,
+                BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(targetMetadataOffset +
+                    targetIndex * AnimationRuntimeRetargetPacketBuilder.NativeRigBoneBytes + 2)));
+    }
+
+    [Fact]
     public void StClaireMappedChannelsStayTargetLocalAcrossDifferentParentChains()
     {
         CharacterRig source = new("Harry",

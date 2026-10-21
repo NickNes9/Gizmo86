@@ -243,3 +243,41 @@ The supported installed executable (`1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F70
 The later test used the supported executable SHA-256 `1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F` at module base `0x00400000`, superseding the earlier disposable-only read gate above. The user requested and confirmed health `9/10` and canteen `4/10`; after re-equipping, the visible canteen gauge showed `4/10`, then decreased by one when used. This establishes health current/max as 32-bit words at `+0x638/+0x634` and canteen current/max as 32-bit words at `+0x78/+0x7C` through the two listed module-root pointers. The user also observed health return to `10/10` during the equipment refresh, so the game can adjust health during normal gameplay/UI refresh.
 
 Gizmo now gates writes on the supported executable hash, exact process path, initialized engine state, player vtable, and plausible current/max ranges. It writes and reads back the four values, restoring the previous pair if verification fails. The in-game helper captures the rendered LifeMeter owner and, for an authorized one-shot request, checks vtable slot 67 (`0x5D03D0`), its code bytes, and the game's initialized state before calling the update method on the keyboard-poll thread. This call path is source-backed; direct visible-bar refresh with the new build remains to be confirmed in a live game session.
+
+## 2026-10-20 Session A4 — Stink Bombs and Hyperpunch live trace
+
+During the initial direct-toggle probe, the published Gizmo CLI applied Stink Bombs and Hyperpunch separately after the user loaded the usual gameplay save. Neither had an in-game effect. Both selections were restored off after their tests. No code or game files were changed during this capture.
+
+The read-only Memory Watch session is artifacts/verification/session-a4-cheat-diagnostic/20261020-164832-83640-ce6fb72aa3be4e169ba1b6274c287067/ (PID 83640; executable SHA-256 0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7). Its baseline covered 382,316,544 readable bytes across 574 regions. Forty scans were recorded; each scan stored no more than 5,000 individual change details, so the process-wide trace is truncated and noisy.
+
+The trace directly records the live flag changes:
+
+| Cheat | Flag byte | Recorded containing word | Enable (UTC) | Restore (UTC) |
+| --- | ---: | --- | --- | --- |
+| Stink Bombs | 0090DA22 | 0090DA20: 00000000 → 00000100 → 00000000 | 16:49:15 | 16:49:44 |
+| Hyperpunch | 0090DA24 | 0090DA24: 00000000 → 01000000 → 00000000 | 16:49:49 | 16:50:24 |
+
+This proves Gizmo changed the documented bytes and they remained enabled until the explicit restore. It does not prove the game's intended effect path ran, and the broad trace's detail cap means it cannot prove that no other relevant runtime state changed.
+
+The live writer in PcLaunchCheatService writes these flag bytes directly. Earlier static analysis found that the game’s cheat-hash dispatcher contains case blocks that write the same flags and jump to shared code; those interior blocks are not standalone callable functions. The direct writer therefore bypasses normal code dispatch, but whether the shared path performs any additional side effect for these two cheats remains unknown.
+
+Initial hypothesis: the direct writer may bypass the game normal cheat effect path. The manual-entry results below partially support this for Hyperpunch but do not prove the exact mechanism. Do not invoke interior case blocks remotely or write unverified inventory addresses.
+
+Provenance: user-reported in-game results; the read-only Memory Watch session and its events.jsonl; published CLI apply results; current source in src/Gizmo86.Desktop/PcLaunchCheatService.cs. Memory Watch requested query/read access only; no write access was requested.
+### Manual cheat entry and speed-mode follow-up — 2026-10-20
+
+In the same verified game process, normal in-game entry reached a seven-byte buffer and set the corresponding flag. Stink Bombs flag 0090DA22 became 1 at 17:01:41Z, but the user still observed no effect. Hyperpunch flag 0090DA24 became 1 at 17:03:24Z, and the user confirmed Hyperpunch worked. The raw byte-window trace is in artifacts/verification/session-a4-cheat-diagnostic/manual-entry-20261020-170110/events.jsonl; its session manifest confirms the watcher requested only PROCESS_QUERY_INFORMATION and PROCESS_VM_READ for 64 bytes at 0090DA00.
+
+The user tested each Gizmo speed choice through the CLI in the same gameplay session. Slow Motion, Super Slow Motion, and Fast Motion each took effect after a level reload. After selecting None and reloading, the user still observed Fast Motion. A one-value read found 1.5 at 008F1E98, the documented global speed multiplier. Resetting that field to 1.0 returned movement to normal, which the user confirmed.
+
+A temporary 4.0 value at 008F1E98 produced about 4× movement according to the user. It was restored to 1.0, and the user again confirmed normal speed. This verifies 4.0 on this executable only; it does not establish a safe general range or transition policy.
+
+The follow-up used PID 83640 and executable SHA-256 0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7 at module base 00400000. The in-game entry watcher was read-only; the two short multiplier restores were explicit single-field writes with exact preconditions and readback. No game files were changed.
+
+### Speed percentage control candidate — 2026-10-20
+
+The Cheats page and control CLI now accept integer speed percentages from 10% through 700%, with 33%, 50%, 100% (normal), and 150% presets. The verified process-memory writer converts percentage to a float multiplier at module RVA `0x004F1E98`, so 100% writes 1.0 and 400% writes 4.0. Normal selection therefore has an explicit reset path. The slider and numeric entry update the game after a short debounce; saved settings include both the selected mode and percentage.
+
+The basis is the prior user-confirmed 4.0× live observation at `0x008F1E98` on the verified disposable executable (module base `0x00400000`, SHA-256 `0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`) and the existing exact-hash write gate. The 400% effect is confirmed; The user reports values above 700% invert Harryâ€™s running; the exact first failing value above 700% is not isolated. The new UI/CLI candidate still needs runtime acceptance.
+
+Next: use the candidate to check Normal after a faster setting, one custom value, and the custom value after a level reload. Then continue with the unresolved Stink Bombs and direct Hyperpunch paths. Do not call interior dispatcher case blocks remotely or write unverified inventory fields.

@@ -7,7 +7,8 @@ public sealed record GameSettingsDraft(GameGraphicsOptions Graphics, int Distanc
     bool SkipIntro = false,
     IReadOnlyList<int>? KeyboardBindings = null,
     bool ModernHudCorners = true,
-    bool ShowFpsCounter = false);
+    bool ShowFpsCounter = false,
+    IReadOnlyList<int>? GamepadBindings = null);
 
 /// <summary>One explicit Apply with rollback scoped to the state captured for that Apply.</summary>
 public static class GameSettingsApplication
@@ -39,6 +40,11 @@ public static class GameSettingsApplication
                 return GameSettingsWriteResult.Failed(
                     $"{GameInputBindings.KeyboardKeyName(duplicate.Key)} is assigned to more than one action.");
         }
+        if (draft.GamepadBindings is { } gamepadBindings)
+        {
+            if (gamepadBindings.Count != GameSettingsVocabulary.BindingSlotCount)
+                return GameSettingsWriteResult.Failed("The gamepad binding list is incomplete.");
+        }
 
         OwnedDisplayPreparation? files = null;
         GameRegistryCapture? capture = null;
@@ -56,6 +62,8 @@ public static class GameSettingsApplication
             RequireSuccess(writer.SetDistance(draft.Distance));
             if (draft.KeyboardBindings is not null)
                 RequireSuccess(writer.SetKeyboardBindings(draft.KeyboardBindings));
+            if (draft.GamepadBindings is not null)
+                RequireSuccess(writer.SetGamepadBindings(draft.GamepadBindings));
             // A custom/display-size selection belongs to the helper, never to a made-up registry index.
             int index = Enumerable.Range(0, GameSettingsVocabulary.KnownResolutionCount)
                 .FirstOrDefault(i => GameSettingsVocabulary.Resolutions[i].Width == draft.Resolution.Width &&

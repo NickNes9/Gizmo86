@@ -10,6 +10,25 @@ Gizmo writes the profile beside the one-shot live-character request. The game he
 
 Applying the same character again can update or clear a profile without forcing a model reload. Ordinary characters send an empty profile to remove a prior experimental profile. A profile is disabled when Gizmo cannot uniquely resolve the source or target rig or cannot build any safe bone links.
 
+## 2026-10-21 StClair facial-channel aliases
+
+The native StClair render rig has weighted facial joints whose names differ from Harry's animation channels. The runtime profile now adds these explicit source aliases:
+
+| StClair target joint | Harry source channel |
+|---|---|
+| `BONE_Eyelids_01` | `EyeLidBone` |
+| `BONE_Eye_Left_01` | `L_EyeBall` |
+| `BONE_Eye_Right_01` | `R_EyeBall` |
+| `BONE_Brow_Left_01` | `L_EyeBrowBone` |
+| `BONE_Brow_Right_01` | `R_EyeBrowBone` |
+| `BONE_Jaw_01` | `JawBone` |
+| `BONE_Lip_Lower_01` | `BottomLipBone` |
+| `BONE_Lip_Left_01` | `L_LipBone` |
+| `BONE_Lip_Right_01` | `R_LipBone` |
+| `BONE_Lip_Upper_01` | `UpperLipBone` |
+
+`StClaireNativeRigMapsHarryFacialJointsToTheirWeightedTargets` verifies that the aliases resolve into the native StClair packet and that each selected facial target has skin influence in the fixture. The focused packet test passed 1/1. This is offline profile evidence only: a neutral pose and at least one facial expression still need visual confirmation in the disposable game. Unmatched hair joints remain unmapped.
+
 ## Evidence and limits
 
 The runtime layout comes from the saved disposable-game capture described in [U15](RUNTIME-U15-SKIN-BINDING-ANIMATION-PREVIEW.md): player pointer at `0x00917034`, player EIDYModel at actor `+0xB4`, target rig pointer at component `+0x18`, resource key at rig `+0x0C`, bone count at `+0x18`, pose buffer at `0x00917940`, and 48-byte pose records. The matrix builder is loaded-image address `0x0061B860`; its known callback table and entry signature are checked before the helper patches the player's component table. The supported executable fingerprint and existing engine bridge signature checks remain required.

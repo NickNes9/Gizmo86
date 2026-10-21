@@ -1,31 +1,19 @@
 # Gizmo 86 roadmap
 
-## Current requested stage — StClair native-rig retarget quality
+## Current user-selected stage — finish established runtime functions (2026-10-20)
 
-The StClair render palette now uses the accepted Harry-animation-to-native-rig path, with a same-frame pelvis-anchor rebase applied to the complete StClair skinning palette. The rebase changes translation only and is enabled in the standard helper. The experimental dynamic sole correction is excluded for StClair because the user accepted the handoff-trace candidate, which bypassed that solver.
+The active closeout queue remains the playable character roster, health/canteen display refresh, other cheats and controls, and the optional FPS counter. On 2026-10-20 the user also selected a bounded, read-only player-shadow resource trace before queue closeout; shadow replacement itself remains gated on identifying the live model and render path. See [Finish-first runtime feature queue](FINISH-FIRST-RUNTIME-FUNCTIONS.md) and [Player shadow resource and runtime trace](RUNTIME-SHADOW-TRACE.md).
 
-The user tested the candidate in gameplay and reports the ledge snap is much better, with only a very small remaining jump and slight ground penetration. The pelvis gap measured 0.0000 at the climb-finish handoff, with 0.0190 units of residual root-relative change. The 108-assertion native harness and i386 helper build passed. This stage is accepted for release with those small contact imperfections recorded as follow-up work. See [U17 player animation retargeting](RUNTIME-U17-PLAYER-ANIMATION-RETARGET.md#2026-10-20-stclair-live-pelvis-anchor-rebase).
-### Next planned stage — selected-character player shadow
+StClair's Harry-animation retarget with the same-frame pelvis-anchor rebase is the accepted baseline. The user reports it is much better, with a tiny remaining jump and slight ground penetration. Preserve its current movement, roll, crouch, and ledge behavior while closing the roster.
 
-After the current StClair retarget candidate is visually accepted, investigate replacing the default Pitfall player shadow with a silhouette derived from the selected character. The user suspects the game uses a second, flattened Pitfall model with a black texture; this implementation detail is unverified. First trace the shadow actor/resource, its render and material path, and how its pose and ground projection are updated. Then prototype a selected-character shadow mesh/material on a disposable game copy, preserving the game's shadow opacity, projection, and animation behavior, and compare it in gameplay across several playable characters. No shadow implementation has started.
+Already accepted and preserved: widescreen HUD corner placement; the HUD hook performance correction (the user reported normal gameplay FPS again); read-only opt-in Memory Watch; and the manually confirmed eleven keyboard cheat codes. The FPS overlay itself is distinct from the scene-performance fix and remains disabled by default pending its full stability check. An isolated candidate later displayed the counter in one run without crashing.
 
-Latest StClair contact follow-up: the user tested the vertical-only helper and reports the ledge snap and slight standing penetration are unchanged. The trace shows a stale ground reference, so the sole heuristic is not reliable for idle grounding; lateral correction is not the snap's cause. A new i386 per-frame actor/root/pelvis handoff probe is built and staged in the candidate app, with sole correction bypassed in this diagnostic build. It has not been installed because Gizmo CLI returns `Access to the path is denied`; the disposable game remains on the prior helper. Next, restore a working CLI connection and capture one ledge finish before changing root or height math. See [StClair contact research](rig-research/STCLAIR-ATTACHMENT-AND-CONTACTS.md).
+### User-selected early investigation — selected-character player shadow
 
-The selected experimental character is checked independently at 250 ms intervals while the existing process/settings monitor remains at one second. A new actor or resource transition bypasses the retry delay; the same unresolved actor/resource is retried at most every ten seconds.
+Static archive links are documented, and an isolated diagnostic candidate now records bounded model-draw samples on the next launch. No replacement has been made; identify the live shadow resource and projection path before a disposable-game prototype.
 
-The U08 Memory Watch remains opt-in and read-only, with launch/manual snapshots and live Start/Pause/Stop controls; its completed behavior remains documented below.
+> Older stage notes below retain prior project work and evidence. Where their “current” or “next” labels conflict, the finish-first queue above is authoritative.
 
-The Memory Watch page has separate live Start/Pause/Stop scanning and launch/manual snapshot comparison systems. Monitoring now starts off and requires the page toggle; enabling it starts process detection and captures a baseline when one Pitfall process is found. Disabling it stops polling and detaches, while saved snapshots remain available. Desktop sessions now go beside the portable launcher under `logs`, and sessions from the older per-user folder remain readable. See [MEMORY-WATCH.md](MEMORY-WATCH.md).
-
-A successful 2026-10-14 session captured one launch baseline and eleven full readable-memory snapshots after the user's eleven cheat entries. The user confirmed all eleven codes worked; each persistent PC cheat flag is identified and mapped to its exact executable RVA. See [RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md](RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md).
-
-Game Settings now has a Cheats page for saved character, speed and standalone cheat selections. On launch, Gizmo applies the eleven identified state bytes only when the executable matches the captured PC build fingerprint; the user confirmed Nicole at gameplay. Live apply now writes and verifies the eleven documented flags, and the user confirmed all four built-in character choices switch immediately through the fingerprinted in-game helper. The transient visual artifact reported during some switches settles after a moment; its cause is unknown. Memory Watch remains read-only. See [CHEAT-LAUNCH.md](CHEAT-LAUNCH.md).
-
-Static code inspection and snapshots now link the three character flags to resource lookup keys and the active gameplay actor/resource. The exact-build live switch calls the game's existing refresh routine for four built-in character choices, confirmed by the user. Arbitrary character replacement remains deferred because rig compatibility and resource lifetime are unresolved. Two exact PC fingerprints are supported after a full byte comparison showed the disposable copy differs only in its DOS stub. Memory Watch remains read-only; cheat controls remain limited to documented state bytes and the two exact fingerprints.
-
-### Latest runtime acceptance — 2026-10-15
-
-The user accepted the modern HUD corner placement as stable through item and health updates. Performance review found the cached opcode `0x0C` HUD hook still called `VirtualQuery` for ordinary world transforms when no HUD replay was active. It now forwards those commands before the validation checks. After applying the new helper, the user confirmed gameplay FPS returned to normal, with occasional brief lag. The helper is staged in the published Gizmo package and was verified in the disposable game (SHA-256 `BC46B945407DD1BA30E369650BAAD3AF4348C0B60FF85327CA65643BBBD6AFC5`). The earlier trace showed 98.8% unscoped direct matrix submissions, not a direct FPS measurement. See [RUNTIME-HUD-TRACE.md](RUNTIME-HUD-TRACE.md). The latest saved-Nicole run froze during the transition to gameplay; the helper log stopped after a live character-refresh request entered `.processing`. Launch was changed to wait for the stable post-initialization title-screen state and set cheat flags there, with no actor refresh during loading. Nicole launch remains unconfirmed. The disposable executable was byte-compared with the supported build and differs only in one DOS-stub byte; both exact hashes remain supported.
 ## Settings entry point and unchanged launch — implemented 2026-10-13
 
 Game Settings is now the initial workspace page. The global Launch Pitfall button
@@ -129,7 +117,7 @@ nothing else was selected. [formats/external-media.md](formats/external-media.md
 established the RIFF/WAVE finding by a different route in September; this is the Core-side reader
 for it, not a new claim.
 
-**Cinematic export is implemented; video preview remains open.** The six loose `.smo` files are
+**Cinematic export and sampled video preview are implemented and user-accepted.** The six loose `.smo` files are
 Bink 1 (`BIKi`) movies with video and audio; the 68 `.dee` files carry 4x4 video and are excluded
 from cinematic export. `Files & Assets > Extract Bink cinematics…` uses a locally installed FFmpeg
 to write FFV1/32-bit-float-PCM MKVs, validates each output by decoding it, and records source/output
@@ -142,7 +130,9 @@ test showed that 24-bit FLAC changed decoded float audio samples, so the exporte
 PCM instead. In-app extraction against the disposable game produced all six MKVs; FFprobe confirmed
 FFV1 video, float PCM audio and the expected dimensions, and all six decoded video-frame hashes
 matched their Bink sources exactly. Recheck audio sample parity with the PCM build before closing
-this gate. Playback in Gizmo and game replacement remain open.
+this gate. Playback in Gizmo was implemented on 2026-10-21 with FFmpeg sampled frames driven by the
+audio transport clock; the real-file decode probe and automated suite pass. The user confirmed that
+the Bink videos play in Gizmo. In-game replacement remains open. See [RUNTIME-BINK-TRACE.md](RUNTIME-BINK-TRACE.md).
 
 Gate: every claimed decoder has representative pixel/audio/video parity checks and a working Windows preview/export path. Stop and report.
 
@@ -250,13 +240,13 @@ The model preview now chooses an animation set separately from the model's targe
 
 The helper compiled and the focused preview/retarget tests passed. **In-game behavior is not yet validated.** The first disposable-game check should use StClaire and verify the helper log contains `animation retarget attached to player`, then inspect idle, movement, jump, and area transition. Runtime packet format, captured addresses, guards, test results, and remaining assumptions are recorded in [RUNTIME-U17-PLAYER-ANIMATION-RETARGET.md](RUNTIME-U17-PLAYER-ANIMATION-RETARGET.md). This supersedes U14's earlier statement that no runtime pose transfer had been implemented, while leaving U14's offline candidate data and U15's animation analysis as provenance.
 
-### Live FPS overlay (runtime crash; disabled by default 2026-10-15)
+### Live FPS overlay (partial runtime verification; default off pending acceptance 2026-10-21)
 
-Game Settings → Video has a `Show FPS counter in Pitfall` checkbox. The first runtime attempt crashed immediately after the helper logged that the FPS hooks were installed. Keep the setting off by default while the hook is investigated. When enabled, the D3D9 helper counts frame presentations and draws a compact counter once per frame, updating its value once per second; this path is not runtime-verified and must not be treated as stable.
+Game Settings → Video has a `Show FPS counter in Pitfall` checkbox. The first runtime attempt crashed immediately after the helper logged that the FPS hooks were installed. A later isolated candidate ran once without crashing and showed the counter at top-left, tracking 15 / 54 / 15 FPS across camera views. Keep the setting off by default until it passes a full stability check. The D3D9 helper counts frame presentations and draws a compact counter once per frame, updating its value once per second.
 
-Next: reproduce with the disposable copy under a debugger or crash dump, isolate whether the EndScene draw or device-vtable hook causes the crash, then verify the counter through menu/gameplay transitions and confirm its performance cost. Keep Memory Watch off during that comparison.
+Next: in one enabled disposable-game run, confirm stable operation through menu, gameplay, pause, and one area transition. If it crashes, capture the dump/log and stop; do not repeatedly relaunch. Keep Memory Watch off during that comparison. The separate view-dependent scene-FPS drop remains paused at the user’s request.
 
-The 2026-10-15 Windows publish includes the 32-bit helper and desktop launcher. The focused configuration round-trip is covered by the full suite: 1,053 passed, 12 skipped, 0 failed. In-game visibility and its measurement overhead still need the user's run-time check.
+The 2026-10-15 Windows publish includes the 32-bit helper and desktop launcher. The focused configuration round-trip is covered by the full suite: 1,053 passed, 12 skipped, 0 failed. Session B confirmed in-game visibility and one crash-free run; pause/transition stability remains pending. The separate view-dependent scene-FPS diagnosis is tracked independently.
 
 ### U14 humanoid translation profiles (2026-10-16)
 

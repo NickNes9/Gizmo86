@@ -22,3 +22,7 @@ native/d3d9proxy/out/
 .task-temp/
 TestResults/
 logs/
+
+# Local diagnostic build snapshots; source evidence is kept under docs/ and scripts/.
+/build/
+/.tmp-stclair-bind-check/

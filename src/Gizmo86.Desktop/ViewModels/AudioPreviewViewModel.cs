@@ -12,7 +12,7 @@ namespace Gizmo86.Desktop.ViewModels;
 public sealed class AudioPreviewViewModel : INotifyPropertyChanged, IDisposable
 {
     private readonly AudioPlayer _player = new();
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(1000d / 15) };
     private byte[]? _bytes;
     private string _name = string.Empty;
     private string _status = "Select an audio file to preview it.";

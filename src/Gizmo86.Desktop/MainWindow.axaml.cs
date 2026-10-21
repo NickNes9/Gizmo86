@@ -4,11 +4,15 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Avalonia.Media.Imaging;
 using Gizmo86.Desktop.ViewModels;
 using Gizmo86.Core.Export;
 
 using Gizmo86.Core.Catalog;
 using Gizmo86.Core.Control;
+using Gizmo86.Core.Archives;
+using Gizmo86.Core.Textures;
+using Gizmo86.Core.Textures.Encoding;
 
 namespace Gizmo86.Desktop;
 
@@ -40,6 +44,10 @@ public partial class MainWindow : Window
     // header flag under Game Settings > Memory.
     private readonly MemoryWatchViewModel _memoryWatch;
     private readonly GizmoControlPipeServer _controlPipe;
+    private readonly GameMessageOverlayController _gameMessageOverlay = new();
+    private CancellationTokenSource _uiTextureLoadCancellation = new();
+    private Bitmap? _uiStoneBitmap;
+    private Bitmap? _uiCarvingBitmap;
 
     // Named on the command line, or null. Loaded from Opened rather than from the constructor,
     // because the catalog reads archives off the disk and the constructor runs before there is a
@@ -63,6 +71,11 @@ public partial class MainWindow : Window
         DataContext = _model;
         _catalog.Browser = _model;
         GameSettingsRoot.DataContext = _gameSettings;
+        _gameSettings.PropertyChanged += async (_, args) =>
+        {
+            if (args.PropertyName == nameof(GameSettingsViewModel.GameDataDirectory))
+                await LoadGameTextureAccentAsync(_gameSettings.GameDataDirectory);
+        };
         GlobalLaunchButton.DataContext = _gameSettings;
         _controlPipe = new GizmoControlPipeServer(DispatchControlRequestAsync);
         _controlPipe.Start();
@@ -80,6 +93,13 @@ public partial class MainWindow : Window
         MemoryWatchChooseTableButton.Click += async (_, _) => await ChooseMemoryTableAsync();
         Closed += (_, _) =>
         {
+            _gameMessageOverlay.Dispose();
+            _uiTextureLoadCancellation.Cancel();
+            _uiTextureLoadCancellation.Dispose();
+            _uiStoneBitmap?.Dispose();
+            _uiStoneBitmap = null;
+            _uiCarvingBitmap?.Dispose();
+            _uiCarvingBitmap = null;
             _catalog.Dispose();
             _memoryWatch.Dispose();
             _gameSettings.Dispose();
@@ -122,6 +142,7 @@ public partial class MainWindow : Window
         // constructor is still executing.
         Opened += async (_, _) =>
         {
+            await LoadGameTextureAccentAsync(_gameSettings.GameDataDirectory);
             // The real display size, so the page can say which window sizes would hang off
             // the screen. Avalonia already makes the process per-monitor DPI aware, so
             // GetSystemMetrics answers in physical pixels here - which is the whole reason
@@ -192,6 +213,93 @@ public partial class MainWindow : Window
             if (_catalog.IsThumbnailsMode)
                 RequestThumbnailsOnceLaidOut();
         };
+    }
+
+    private async Task LoadGameTextureAccentAsync(string? dataDirectory)
+    {
+        _uiTextureLoadCancellation.Cancel();
+        _uiTextureLoadCancellation.Dispose();
+        _uiTextureLoadCancellation = new CancellationTokenSource();
+        CancellationToken token = _uiTextureLoadCancellation.Token;
+        if (string.IsNullOrWhiteSpace(dataDirectory))
+        {
+            ClearGameTextureAccents();
+            return;
+        }
+
+        string archivePath = Path.Combine(dataDirectory, "textures.arc");
+        if (!File.Exists(archivePath))
+        {
+            ClearGameTextureAccents();
+            return;
+        }
+
+        (byte[]? Stone, byte[]? Carving) textures;
+        try
+        {
+            textures = await Task.Run(() => ReadUiTextures(archivePath, token), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            textures = (null, null);
+        }
+
+        if (token.IsCancellationRequested || !IsVisible) return;
+        ClearGameTextureAccents();
+        _uiStoneBitmap = CreateBitmap(textures.Stone);
+        _uiCarvingBitmap = CreateBitmap(textures.Carving);
+        GameStoneTexture.Source = _uiStoneBitmap;
+        GameCarvingTexture.Source = _uiCarvingBitmap;
+    }
+
+    private void ClearGameTextureAccents()
+    {
+        GameStoneTexture.Source = null;
+        GameCarvingTexture.Source = null;
+        _uiStoneBitmap?.Dispose();
+        _uiStoneBitmap = null;
+        _uiCarvingBitmap?.Dispose();
+        _uiCarvingBitmap = null;
+    }
+
+    private static Bitmap? CreateBitmap(byte[]? png)
+    {
+        if (png is null) return null;
+        using var imageStream = new MemoryStream(png, writable: false);
+        return new Bitmap(imageStream);
+    }
+
+    private static (byte[]? Stone, byte[]? Carving) ReadUiTextures(string archivePath, CancellationToken cancellationToken)
+    {
+        // These are environmental stone textures, rather than the parchment book-page graphics.
+        // Fallbacks keep the interface useful across archive revisions without bundling extracted art.
+        string[] stoneChoices = ["kg_gstone", "kg_relief_stone01"];
+        string[] carvingChoices = ["kg_relief_stone01", "suntemple_alter_carving_kg"];
+        using var source = File.OpenRead(archivePath);
+        var reader = new ArcArchiveReader(source);
+        ArcArchive archive = reader.Read("textures.arc");
+        byte[]? DecodeFirst(IReadOnlyList<string> choices)
+        {
+            foreach (string choice in choices)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ArcEntry? entry = archive.Entries.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, choice, StringComparison.OrdinalIgnoreCase));
+                if (entry is null) continue;
+                using Stream payload = reader.OpenEntry(entry);
+                using var bytes = new MemoryStream();
+                payload.CopyTo(bytes);
+                TxflTexture texture = TxflCodec.Decode(bytes.ToArray());
+                return PngWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32);
+            }
+            return null;
+        }
+
+        return (DecodeFirst(stoneChoices), DecodeFirst(carvingChoices));
     }
 
     // Asked immediately and again on the grid's next size change, whichever of the two lands on a
@@ -333,9 +441,21 @@ public partial class MainWindow : Window
     {
         var completion = new TaskCompletionSource<GizmoControlResponse>(
             TaskCreationOptions.RunContinuationsAsynchronously);
-        Dispatcher.UIThread.Post(() =>
+        Dispatcher.UIThread.Post(async () =>
         {
-            try { completion.TrySetResult(_gameSettings.HandleControlRequest(request)); }
+            try
+            {
+                GizmoControlResponse response = request.Command.Trim().ToLowerInvariant() switch
+                {
+                    "message" => _gameMessageOverlay.Show(request.MessageText, request.DurationSeconds,
+                        _gameSettings.GameInstallExecutablePath),
+                    "clear-message" => _gameMessageOverlay.Clear(),
+                    "inventory" => await _gameSettings.HandleLiveInventoryControlRequestAsync(request),
+                    "telemetry" => await _gameSettings.HandleRuntimeTelemetryControlRequestAsync(),
+                    _ => _gameSettings.HandleControlRequest(request)
+                };
+                completion.TrySetResult(response);
+            }
             catch (Exception error) { completion.TrySetResult(new(false, error.Message)); }
         });
         return completion.Task;

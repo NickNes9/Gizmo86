@@ -119,8 +119,7 @@ static void BridgeFpsDraw(IDirect3DDevice9 *device) {
     if (scale > 6) scale = 6;
     textWidth = (length * 6 - 1) * scale;
     textHeight = 7 * scale;
-    x = bridge_fps_width > textWidth + 24 * scale
-        ? (bridge_fps_width - textWidth - 4 * scale) / 2 : 4 * scale;
+    x = 8 * scale;
     y = 8 * scale;
 
     IDirect3DDevice9_SetVertexShader(device, NULL);

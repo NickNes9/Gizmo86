@@ -104,7 +104,7 @@ typedef struct BridgeHudDiagnosticState {
     DWORD valid;
     DWORD actor, healthCurrent, healthMaximum;
     DWORD canteen, canteenCurrent, canteenMaximum;
-    DWORD lifeMeter, lifeCurrent, lifeMaximum;
+    DWORD lifeMeter, lifeField4D0, lifeChildCount4D4;
     DWORD provider, providerVtable, providerCurrentGetter, providerMaximumGetter;
 } BridgeHudDiagnosticState;
 
@@ -154,8 +154,8 @@ static void BridgeHudReadDiagnosticState(void *owner, BridgeHudDiagnosticState *
 
     if (owner && BridgeRange((BYTE *)owner + 0x4d0, 8, FALSE) &&
         BridgeRange(owner, sizeof(void *), FALSE) && *(DWORD *)owner == 0x8a04d8) {
-        state->lifeCurrent = *(DWORD *)((BYTE *)owner + 0x4d0);
-        state->lifeMaximum = *(DWORD *)((BYTE *)owner + 0x4d4);
+        state->lifeField4D0 = *(DWORD *)((BYTE *)owner + 0x4d0);
+        state->lifeChildCount4D4 = *(DWORD *)((BYTE *)owner + 0x4d4);
         state->valid |= BRIDGE_HUD_DIAG_LIFEMETER;
     }
 
@@ -177,12 +177,12 @@ static void BridgeHudReadDiagnosticState(void *owner, BridgeHudDiagnosticState *
 }
 
 static void BridgeHudLogDiagnosticSample(const char *reason, const BridgeHudDiagnosticState *state) {
-    Log("HUD diagnostic %s: valid=0x%02lX actor=%08lX health(current=%lu max=%lu) canteen=%08lX amount(current=%lu max=%lu) LifeMeter=%08lX display(current=%lu max=%lu) provider=%08lX vtable=%08lX getters(+16C=%08lX +170=%08lX)",
+    Log("HUD diagnostic %s: valid=0x%02lX actor=%08lX health(current=%lu max=%lu) canteen=%08lX amount(current=%lu max=%lu) LifeMeter=%08lX field+4D0=%lu childCount+4D4=%lu provider=%08lX vtable=%08lX getters(+16C=%08lX +170=%08lX)",
         reason, (unsigned long)state->valid, (unsigned long)state->actor,
         (unsigned long)state->healthCurrent, (unsigned long)state->healthMaximum,
         (unsigned long)state->canteen, (unsigned long)state->canteenCurrent,
         (unsigned long)state->canteenMaximum, (unsigned long)state->lifeMeter,
-        (unsigned long)state->lifeCurrent, (unsigned long)state->lifeMaximum,
+        (unsigned long)state->lifeField4D0, (unsigned long)state->lifeChildCount4D4,
         (unsigned long)state->provider, (unsigned long)state->providerVtable,
         (unsigned long)state->providerCurrentGetter, (unsigned long)state->providerMaximumGetter);
 }
@@ -947,11 +947,19 @@ static void BridgeProcessLiveHudRefreshRequest(void) {
                 BridgeRange(update, sizeof(updateCode), FALSE) && !memcmp(update, updateCode, sizeof(updateCode)) &&
                 BridgeRange((void *)(uintptr_t)0x5d124f, sizeof(returnCode), FALSE) &&
                 *(BYTE *)(uintptr_t)0x5d124f == returnCode) {
-                BridgeHudLogDiagnosticState("before_verified_refresh", owner);
-                ((BridgeHudRefreshFn)update)(owner);
-                BridgeHudLogDiagnosticState("after_verified_refresh", owner);
-                status = "REFRESHED";
-                Log("HUD amount refresh: invoked verified LifeMeter update slot 67 on the game thread");
+                DWORD *providerSlot = (DWORD *)(base + 0x512c98);
+                if (!BridgeRange(providerSlot, sizeof(*providerSlot), FALSE) || !*providerSlot ||
+                    !BridgeRange((void *)(uintptr_t)*providerSlot, sizeof(void *), FALSE)) {
+                    BridgeHudLogDiagnosticState("provider_missing", owner);
+                    status = "NO_PROVIDER";
+                    Log("HUD amount refresh: skipped LifeMeter slot 67 because its live provider is null or unreadable");
+                } else {
+                    BridgeHudLogDiagnosticState("before_verified_refresh", owner);
+                    ((BridgeHudRefreshFn)update)(owner);
+                    BridgeHudLogDiagnosticState("after_verified_refresh", owner);
+                    status = "REFRESHED";
+                    Log("HUD amount refresh: invoked verified LifeMeter update slot 67 on the game thread");
+                }
             }
         }
     }

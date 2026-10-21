@@ -15,6 +15,7 @@ namespace Gizmo86.Desktop.ViewModels;
 internal sealed record PcLaunchCheatSelection(
     string Character,
     string Speed,
+    int SpeedPercent,
     bool BottomlessCanteen,
     bool Hyperpunch,
     bool StinkBombs,
@@ -23,7 +24,7 @@ internal sealed record PcLaunchCheatSelection(
 {
     public int SelectedCount =>
         (Character is "None" or "Pitfall Harry" ? 0 : 1) +
-        (Speed == "None" ? 0 : 1) +
+        (SpeedPercent == 100 ? 0 : 1) +
         (BottomlessCanteen ? 1 : 0) +
         (Hyperpunch ? 1 : 0) +
         (StinkBombs ? 1 : 0) +
@@ -49,19 +50,25 @@ internal static class PcLaunchCheatService
     private const uint CurrentLifecycleStateRva = 0x0051062C;
     private const uint RequestedLifecycleStateRva = 0x00510630;
     private const uint InitializedLifecycleState = 0x2C;
+    private const uint SpeedMultiplierRva = 0x004F1E98;
     private const uint PlayerActorPointerRva = 0x00517034;
     private const uint PlayerActorVtableRva = 0x0047D300;
     private const uint PlayerResourceVtableRva = 0x004A5B4C;
     private const uint PlayerResourcePointerOffset = 0x1B4;
     private const uint PlayerResourceKeyOffset = 0x0C;
+    private const uint PlayerWorldPointerOffset = 0x0C;
+    private const uint PlayerPositionOffset = 0x320;
+    private const uint LevelResourceCrcOffset = 0x0C;
+    private const uint LevelVtableRva = 0x004A5D08;
+    private const uint MaxPlausibleWorldCoordinate = 1_000_000;
 
     private static readonly CheatFlag[] Flags =
     [
         new("Nicole", 0x0050DA18, IsNicoleSelection),
         new("Native Outfit", 0x0050DA19, selection => selection.Character == "Native Athlete"),
-        new("Global Slow Motion", 0x0050DA1C, selection => selection.Speed == "Global Slow Motion"),
-        new("Global Super Slow Motion", 0x0050DA1D, selection => selection.Speed == "Global Super Slow Motion"),
-        new("Global Fast Motion", 0x0050DA1E, selection => selection.Speed == "Global Fast Motion"),
+        new("Global Slow Motion", 0x0050DA1C, selection => selection.SpeedPercent == 50),
+        new("Global Super Slow Motion", 0x0050DA1D, selection => selection.SpeedPercent == 33),
+        new("Global Fast Motion", 0x0050DA1E, selection => selection.SpeedPercent == 150),
         new("Old School Harry", 0x0050DA1F, selection => selection.Character == "Old School Harry"),
         new("Pitfall 1 emulator", 0x0050DA20, selection => selection.Pitfall1),
         new("Pitfall 2 emulator", 0x0050DA21, selection => selection.Pitfall2),
@@ -174,6 +181,38 @@ internal static class PcLaunchCheatService
 
     private static readonly IReadOnlyDictionary<string, uint> CharacterResourceKeys =
         CharacterResourceNames.ToDictionary(pair => pair.Value, pair => pair.Key, StringComparer.Ordinal);
+
+    // The Cheats page preview reads the same resource-to-model choice used by live swaps. Keep
+    // this deliberately exact: an unknown choice must show as unavailable rather than previewing
+    // Harry and implying that the selected character resolved correctly.
+    internal static bool TryGetPreviewModelEntryName(string character, out string modelEntryName)
+    {
+        modelEntryName = string.Empty;
+        if (!CharacterResourceKeys.TryGetValue(character, out uint resourceKey)) return false;
+        if (RetargetedModelEntries.TryGetValue(resourceKey, out var retargeted))
+        {
+            modelEntryName = retargeted.ModelName;
+            return true;
+        }
+        if (NativeRigModelEntries.TryGetValue(resourceKey, out var native))
+        {
+            modelEntryName = native.ModelName;
+            return true;
+        }
+
+        modelEntryName = resourceKey switch
+        {
+            0xC9252A08 => "harrymodel",
+            0x7BBEDDE3 => "nichole",
+            0x182A7689 => "nativeathletemodel",
+            0xBF8D2C68 => "harrymodel_original",
+            0xC51DB329 => "harrymodel_super",
+            0x94DB2F98 => "harrymodel_snowgear",
+            _ => string.Empty
+        };
+        return modelEntryName.Length > 0;
+    }
+
     private static readonly HashSet<uint> NicoleResourceKeys =
     [
         0x7BBEDDE3, 0xC140A75E, 0xFD2D7939, 0x8A2A49AF, 0x83C118D3, 0xFA40BD20, 0x68706640,
@@ -184,14 +223,95 @@ internal static class PcLaunchCheatService
     internal static Task<PcActiveCharacterSnapshot?> ReadActiveCharacterAsync(int processId,
         string expectedExecutablePath) => Task.Run(() => ReadActiveCharacter(processId, expectedExecutablePath));
 
+    internal static Task<PcRuntimeTelemetryResult> ReadRuntimeTelemetryAsync(int processId,
+        string expectedExecutablePath) => Task.Run(() => ReadRuntimeTelemetry(processId, expectedExecutablePath));
+
+    private static PcRuntimeTelemetryResult ReadRuntimeTelemetry(int processId, string expectedExecutablePath)
+    {
+        if (!OperatingSystem.IsWindows())
+            return new(false, "Runtime telemetry is supported only on Windows.");
+
+        try
+        {
+            using Process process = Process.GetProcessById(processId);
+            if (process.HasExited) return new(false, "Pitfall has exited.");
+            process.Refresh();
+            ProcessModule? module = process.MainModule;
+            if (module is null || !string.Equals(Path.GetFullPath(module.FileName),
+                    Path.GetFullPath(expectedExecutablePath), StringComparison.OrdinalIgnoreCase) ||
+                !HasConfirmedExecutableFile(module.FileName))
+                return new(false, "Runtime telemetry was not read because the running process is not the selected, verified Pitfall build.");
+
+            if (module.ModuleMemorySize <= Math.Max(PlayerActorPointerRva,
+                    Math.Max(RequestedLifecycleStateRva, LevelVtableRva)))
+                return new(false, "Runtime telemetry was not read because the executable memory layout did not match the supported build.");
+
+            using SafeProcessHandle handle = OpenProcess(ProcessQueryInformation | ProcessVmRead,
+                false, checked((uint)processId));
+            if (handle.IsInvalid)
+                return new(false, $"Windows denied read-only Pitfall telemetry access (error {Marshal.GetLastWin32Error()}).");
+
+            IntPtr moduleBase = module.BaseAddress;
+            if (!TryReadUInt32(handle, AddRva(moduleBase, CurrentLifecycleStateRva), out uint currentState) ||
+                !TryReadUInt32(handle, AddRva(moduleBase, RequestedLifecycleStateRva), out uint requestedState) ||
+                currentState != InitializedLifecycleState || requestedState != InitializedLifecycleState)
+                return new(false, "Pitfall is not in initialized gameplay; no runtime telemetry was read.");
+
+            if (!TryReadActiveCharacter(handle, moduleBase, out ActiveCharacter? active, out string? actorError) ||
+                active is null)
+                return new(false, $"The guarded player actor is unavailable: {actorError ?? "no active player"}");
+
+            IntPtr actor = new(active.ActorAddress);
+            if (!TryReadUInt32(handle, AddAddress(actor, PlayerWorldPointerOffset), out uint worldAddress) ||
+                !IsPlausibleRuntimePointer(worldAddress))
+                return new(false, "The player actor's current-world pointer was not readable or plausible.");
+
+            IntPtr world = new(worldAddress);
+            uint expectedLevelVtable = unchecked((uint)(moduleBase.ToInt64() + LevelVtableRva));
+            if (!TryReadUInt32(handle, world, out uint worldVtable) || worldVtable != expectedLevelVtable ||
+                !TryReadUInt32(handle, AddAddress(world, LevelResourceCrcOffset), out uint levelCrc) || levelCrc == 0)
+                return new(false, "The player world pointer did not match the verified ERLevel resource layout.");
+
+            IntPtr position = AddAddress(actor, PlayerPositionOffset);
+            if (!TryReadSingle(handle, position, out float x) ||
+                !TryReadSingle(handle, AddAddress(position, sizeof(float)), out float y) ||
+                !TryReadSingle(handle, AddAddress(position, sizeof(float) * 2), out float z) ||
+                !TryReadSingle(handle, AddAddress(position, sizeof(float) * 3), out float w) ||
+                !IsPlausibleWorldVector(x, y, z, w))
+                return new(false, "The player-position field did not contain a finite, plausible Vector4f.");
+
+            if (!TryReadActiveCharacter(handle, moduleBase, out ActiveCharacter? after, out _) ||
+                after is null || after.ActorAddress != active.ActorAddress ||
+                !TryReadUInt32(handle, AddAddress(actor, PlayerWorldPointerOffset), out uint worldAfter) ||
+                worldAfter != worldAddress ||
+                !TryReadUInt32(handle, AddRva(moduleBase, CurrentLifecycleStateRva), out currentState) ||
+                !TryReadUInt32(handle, AddRva(moduleBase, RequestedLifecycleStateRva), out requestedState) ||
+                currentState != InitializedLifecycleState || requestedState != InitializedLifecycleState)
+                return new(false, "The player or level changed while telemetry was being read; retry after the transition settles.");
+
+            var telemetry = new PcRuntimeTelemetrySnapshot($"0x{levelCrc:X8}", levelCrc,
+                x, y, z, w, active.Name);
+            return new(true,
+                "Read-only runtime snapshot. CurrentLevel is the guarded ERLevel resource CRC; XYZ uses the preserved EIPlayer layout and still needs an in-game coordinate comparison.",
+                telemetry);
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception or
+                                      IOException or UnauthorizedAccessException or System.Security.SecurityException or
+                                      NotSupportedException)
+        {
+            return new(false, $"Could not read Pitfall runtime telemetry: {error.Message}");
+        }
+    }
+
     public static Task<string> ApplyAfterLaunchAsync(Process process, string expectedExecutablePath,
         PcLaunchCheatSelection selection) =>
         Task.Run(() => ApplyAfterLaunch(process, expectedExecutablePath, selection));
 
     public static Task<string> ApplyLiveCheatsAsync(int processId, string expectedExecutablePath,
-        string expectedShimPath, PcLaunchCheatSelection selection, int stClaireMotionPercent = 100) =>
+        string expectedShimPath, PcLaunchCheatSelection selection, int stClaireMotionPercent = 100,
+        bool speedOnly = false) =>
         Task.Run(() => ApplyLiveCheats(processId, expectedExecutablePath, expectedShimPath, selection,
-            stClaireMotionPercent));
+            stClaireMotionPercent, speedOnly));
 
     private static PcActiveCharacterSnapshot? ReadActiveCharacter(int processId, string expectedExecutablePath)
     {
@@ -251,12 +371,13 @@ internal static class PcLaunchCheatService
     }
 
     private static string ApplyLiveCheats(int processId, string expectedExecutablePath,
-        string expectedShimPath, PcLaunchCheatSelection selection, int stClaireMotionPercent)
+        string expectedShimPath, PcLaunchCheatSelection selection, int stClaireMotionPercent,
+        bool speedOnly = false)
     {
         if (!OperatingSystem.IsWindows())
             return "Live cheat changes are supported only on Windows.";
-        if (selection.Speed is not ("None" or "Global Slow Motion" or "Global Super Slow Motion" or "Global Fast Motion"))
-            return "Choose one of the verified speed options.";
+        if (selection.SpeedPercent is < 10 or > 700)
+            return "Speed must be between 10% and 700%.";
 
         using Process process = Process.GetProcessById(processId);
         if (process.HasExited)
@@ -290,10 +411,10 @@ internal static class PcLaunchCheatService
         if (!IsConfirmedExecutableHash(hash))
             return "No cheat flags were changed because this executable build has not been verified.";
 
-        string? characterChoiceError = ValidateCharacterChoice(selection.Character, expectedExecutablePath);
+        string? characterChoiceError = speedOnly ? null : ValidateCharacterChoice(selection.Character, expectedExecutablePath);
         if (characterChoiceError is not null) return characterChoiceError;
 
-        uint largestRva = Math.Max(PlayerActorPointerRva, RequestedLifecycleStateRva);
+        uint largestRva = Math.Max(Math.Max(PlayerActorPointerRva, RequestedLifecycleStateRva), SpeedMultiplierRva);
         if (module.ModuleMemorySize <= largestRva)
             return "No cheat flags were changed because the running game's memory layout did not match the verified build.";
 
@@ -308,7 +429,8 @@ internal static class PcLaunchCheatService
                 ? "Pitfall exited before the live cheats could be applied."
                 : "Pitfall did not reach a stable initialized state; no cheat flags were changed.";
 
-        if (!TryReadActiveCharacter(handle, moduleBase, out ActiveCharacter? before, out string? readError))
+        ActiveCharacter? before = null;
+        if (!speedOnly && !TryReadActiveCharacter(handle, moduleBase, out before, out string? readError))
             return $"Gizmo could not verify the active player safely: {readError} No cheat flags were changed.";
 
         byte[] original = new byte[Flags.Length];
@@ -321,6 +443,7 @@ internal static class PcLaunchCheatService
         bool[] changed = new bool[Flags.Length];
         for (int index = 0; index < Flags.Length; index++)
         {
+            if (speedOnly && !IsSpeedFlag(index)) continue;
             byte desired = Flags[index].IsSelected(selection) ? (byte)1 : (byte)0;
             if (original[index] == desired) continue;
             if (!TryWriteByte(handle, AddRva(moduleBase, Flags[index].ModuleRva), desired))
@@ -331,11 +454,20 @@ internal static class PcLaunchCheatService
             changed[index] = true;
         }
 
-        if (!TryVerifyLiveFlags(handle, moduleBase, selection, out string? flagError))
+        if (!TryVerifyLiveFlags(handle, moduleBase, selection, out string? flagError, speedOnly))
         {
             RollBackLiveFlags(handle, moduleBase, original, changed);
             return $"{flagError} Gizmo restored the flags it had changed.";
         }
+
+        if (!TryWriteSpeedMultiplier(handle, moduleBase, selection.SpeedPercent, out string? speedError))
+        {
+            RollBackLiveFlags(handle, moduleBase, original, changed);
+            return $"{speedError} Gizmo restored the speed flags it had changed.";
+        }
+
+        if (speedOnly)
+            return $"Applied and verified game speed at {selection.SpeedPercent}% ({selection.SpeedPercent / 100.0:0.##}×).";
 
         string character = selection.Character;
         int selectedCount = selection.SelectedCount;
@@ -830,11 +962,12 @@ internal static class PcLaunchCheatService
     }
 
     private static bool TryVerifyLiveFlags(SafeProcessHandle handle, IntPtr moduleBase,
-        PcLaunchCheatSelection selection, out string? error)
+        PcLaunchCheatSelection selection, out string? error, bool speedOnly = false)
     {
         error = null;
         for (int index = 0; index < Flags.Length; index++)
         {
+            if (speedOnly && !IsSpeedFlag(index)) continue;
             if (!TryReadByte(handle, AddRva(moduleBase, Flags[index].ModuleRva), out byte actual))
             {
                 error = $"Gizmo could not verify the {Flags[index].Name} flag.";
@@ -851,9 +984,18 @@ internal static class PcLaunchCheatService
         return true;
     }
 
+    private static bool IsSpeedFlag(int index) => index is 2 or 3 or 4;
+
     internal static bool IsConfirmedExecutableHash(string hash) => ConfirmedExecutableSha256s.Contains(hash);
 
     private static IntPtr AddAddress(IntPtr address, uint offset) => new(address.ToInt64() + offset);
+
+    private static bool IsPlausibleRuntimePointer(uint pointer) => pointer >= 0x10000 && (pointer & 0x3) == 0;
+
+    private static bool IsPlausibleWorldVector(float x, float y, float z, float w) =>
+        float.IsFinite(x) && float.IsFinite(y) && float.IsFinite(z) && float.IsFinite(w) &&
+        MathF.Abs(x) <= MaxPlausibleWorldCoordinate && MathF.Abs(y) <= MaxPlausibleWorldCoordinate &&
+        MathF.Abs(z) <= MaxPlausibleWorldCoordinate;
 
     private static string ApplyAfterLaunch(Process process, string expectedExecutablePath,
         PcLaunchCheatSelection selection)
@@ -907,7 +1049,7 @@ internal static class PcLaunchCheatService
             string? characterChoiceError = ValidateCharacterChoice(selection.Character, expectedExecutablePath);
             if (characterChoiceError is not null) return $"Pitfall launched, but {characterChoiceError}";
 
-            uint largestRva = Flags.Max(flag => flag.ModuleRva);
+            uint largestRva = Math.Max(Flags.Max(flag => flag.ModuleRva), SpeedMultiplierRva);
             if (module.ModuleMemorySize <= Math.Max(largestRva, RequestedLifecycleStateRva))
                 return "Pitfall launched, but cheats were not applied because its memory layout did not match the verified build.";
 
@@ -958,6 +1100,12 @@ internal static class PcLaunchCheatService
                 }
             }
 
+            if (!TryWriteSpeedMultiplier(handle, moduleBase, selection.SpeedPercent, out string? speedError))
+            {
+                RollBack(handle, moduleBase, original, writtenCount);
+                return $"Pitfall launched, but {speedError} Gizmo restored the flags it had changed.";
+            }
+
             if (ExperimentalCharacterChoices.Contains(selection.Character))
                 return $"Startup cheat flags are applied to the verified PC build. Gizmo will switch to {selection.Character} after the player is created.";
 
@@ -991,6 +1139,50 @@ internal static class PcLaunchCheatService
     }
 
     private static IntPtr AddRva(IntPtr moduleBase, uint rva) => new(moduleBase.ToInt64() + rva);
+
+    private static bool TryWriteSpeedMultiplier(SafeProcessHandle process, IntPtr moduleBase,
+        int speedPercent, out string? error)
+    {
+        error = null;
+        if (speedPercent is < 10 or > 700)
+        {
+            error = "Speed must be between 10% and 700%.";
+            return false;
+        }
+
+        IntPtr address = AddRva(moduleBase, SpeedMultiplierRva);
+        if (!TryReadSingle(process, address, out float previous) || !float.IsFinite(previous) || previous is < 0 or > 10)
+        {
+            error = "Gizmo could not read a plausible game speed multiplier.";
+            return false;
+        }
+
+        float desired = speedPercent == 33 ? 1.0f / 3.0f : speedPercent / 100.0f;
+        if (!TryWriteSingle(process, address, desired) ||
+            !TryReadSingle(process, address, out float actual) || MathF.Abs(actual - desired) > 0.0001f)
+        {
+            TryWriteSingle(process, address, previous);
+            error = "Gizmo could not set and verify the requested game speed.";
+            return false;
+        }
+        return true;
+    }
+
+    private static bool TryReadSingle(SafeProcessHandle process, IntPtr address, out float value)
+    {
+        byte[] buffer = new byte[sizeof(float)];
+        bool success = ReadProcessMemory(process, address, buffer, new UIntPtr((uint)buffer.Length), out UIntPtr read);
+        value = BinaryPrimitives.ReadSingleLittleEndian(buffer);
+        return success && read.ToUInt64() == (ulong)buffer.Length;
+    }
+
+    private static bool TryWriteSingle(SafeProcessHandle process, IntPtr address, float value)
+    {
+        byte[] buffer = new byte[sizeof(float)];
+        BinaryPrimitives.WriteSingleLittleEndian(buffer, value);
+        bool success = WriteProcessMemory(process, address, buffer, new UIntPtr((uint)buffer.Length), out UIntPtr written);
+        return success && written.ToUInt64() == (ulong)buffer.Length;
+    }
 
     private static bool TryReadUInt32(SafeProcessHandle process, IntPtr address, out uint value)
     {
@@ -1034,3 +1226,9 @@ internal static class PcLaunchCheatService
 
 internal sealed record PcActiveCharacterSnapshot(int ProcessId, uint ActorAddress, uint ResourceAddress,
     uint ResourceKey, string Name);
+
+internal sealed record PcRuntimeTelemetrySnapshot(string CurrentLevel, uint CurrentLevelCrc,
+    float HarryX, float HarryY, float HarryZ, float PositionW, string ActiveCharacter);
+
+internal sealed record PcRuntimeTelemetryResult(bool Success, string Message,
+    PcRuntimeTelemetrySnapshot? Telemetry = null);

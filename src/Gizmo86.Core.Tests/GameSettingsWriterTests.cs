@@ -224,6 +224,38 @@ public sealed class GameSettingsWriterTests : IDisposable
     }
 
     [Fact]
+    public void GamepadBindingsWriteAndVerifyButtonsAndUnbound()
+    {
+        SetValue("gp0_0", GameInputBindings.Unbound);
+        int[] bindings = new int[GameSettingsVocabulary.BindingSlotCount];
+        bindings[0] = 0; // DirectInput button 0 (A)
+        bindings[1] = 1; // DirectInput button 1 (B)
+        bindings[2] = GameInputBindings.Unbound;
+
+        GameSettingsWriteResult result = _writer.SetGamepadBindings(bindings);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(0, GetValue("gp0_0"));
+        Assert.Equal(1, GetValue("gp0_1"));
+        Assert.Equal(GameInputBindings.Unbound, GetValue("gp0_2"));
+        using var key = Registry.CurrentUser.OpenSubKey(TestKeyPath)!;
+        Assert.Null(key.GetValue("gp0_3")); // Unchanged missing values stay missing.
+    }
+
+    [Fact]
+    public void UnsupportedGamepadValueIsRefusedBeforeWriting()
+    {
+        SetValue("gp0_0", 1);
+        int[] bindings = new int[GameSettingsVocabulary.BindingSlotCount];
+        bindings[0] = 999;
+
+        GameSettingsWriteResult result = _writer.SetGamepadBindings(bindings);
+
+        Assert.False(result.Success);
+        Assert.Equal(1, GetValue("gp0_0"));
+    }
+
+    [Fact]
     public void CapturedRestoreReturnsBindingValuesAndMissingEntriesExactly()
     {
         GameRegistryCapture capture = _writer.Capture();

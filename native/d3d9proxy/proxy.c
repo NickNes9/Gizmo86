@@ -512,6 +512,20 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
 #ifdef GIZMO_PAUSE_SHOP_TRACE
     if (SUCCEEDED(hr) && ppDevice && *ppDevice) BridgeInstallD3DViewportTrace(*ppDevice);
 #endif
+#ifdef GIZMO_SHADOW_TRACE
+    if (SUCCEEDED(hr) && ppDevice && *ppDevice) {
+        BYTE *game = (BYTE *)GetModuleHandleW(NULL);
+        if ((uintptr_t)game == 0x400000 && BridgeFingerprint()) {
+            if (BridgeAnimationRetargetInstallModelDrawHook())
+                Log("shadow trace: installed bounded read-only EIDY model draw probe; first %u unique draw signatures will be logged",
+                    (unsigned)BRIDGE_SHADOW_TRACE_MAX_MODELS);
+            else
+                Log("shadow trace: EIDY model draw probe could not install; signature mismatch or memory unavailable");
+        } else {
+            Log("shadow trace: skipped because the game executable fingerprint did not match");
+        }
+    }
+#endif
     if (SUCCEEDED(hr) && ppDevice && *ppDevice) BridgeInstallUiQuadScale(*ppDevice);
     if (SUCCEEDED(hr) && ppDevice && *ppDevice)
         BridgeInstallFpsOverlay(*ppDevice, mod.BackBufferWidth, mod.BackBufferHeight);

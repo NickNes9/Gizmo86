@@ -146,15 +146,17 @@ can only mean unassigned.
 ### What this does and does not license
 
 `GameSettingsVocabulary.ControlBindings` returns the measured action labels. The Controls page
-now stages keyboard key choices and includes them in the same Apply transaction as graphics and
-display settings. Gamepad rows remain read-only because no physical controller has been checked.
-An Apply captures all forty `k0_i` and `gp0_i` registry values, including missing entries and
-registry kinds; on failure it restores and verifies the captured table. Keyboard writes accept
-only known DirectInput scan codes, `unbound` (-1), or `not assigned` (0), and read back every
-slot. The two unlabelled keyboard slots are displayed but disabled, so they travel through the
-transaction unchanged.
+stages keyboard key and gamepad button choices in the same Apply transaction as graphics and
+display settings. The user reports a controller connected, and Windows exposed an Xbox-compatible
+HID; no gamepad assignment has yet been checked for its in-game response. An Apply captures all
+forty `k0_i` and `gp0_i` registry values, including missing entries and registry kinds; on failure
+it restores and verifies the captured table. Keyboard writes accept known DirectInput scan codes,
+`unbound` (-1), or `not assigned` (0). Gamepad writes accept DirectInput button values 0–19 or
+`unbound` (-1), and read back every slot. Existing gamepad value 0 stays labelled as ambiguous
+between A and the launcher's empty marker. The two unlabelled rows remain disabled and travel
+through the transaction unchanged.
 
-### U04 implementation status — 2026-10-14
+### U04 implementation status — 2026-10-21
 
 The staged keyboard editor and transactional registry writer are implemented. Tests against a
 temporary HKCU key cover all-forty-value capture, key write/readback, unsupported values, and
@@ -163,12 +165,14 @@ game's runtime response. Acceptance remains pending: on the disposable game copy
 keyboard action, confirm the game uses it, open `Start.exe` to ensure it displays and preserves
 the assignment, then restore and read back the original Settings key. The earlier synthesized
 Start.exe probes did not trigger its custom-drawn fields; complete this acceptance with a human
-input path or a separately verified capture method. Gamepad editing remains deferred until a
-physical device mapping and the meaning of button value 0 are checked.
+input path or a separately verified capture method. Gamepad editing is now implemented, but
+the controller's in-game response and existing zero values remain unverified.
 
-## Current status and remaining acceptance — 2026-10-14
+## Current status and remaining acceptance — 2026-10-21
 
 Keyboard editing, registry readback, and full binding-table rollback are implemented as described
-above. The next acceptance check is to change one keyboard action on the disposable copy, confirm
-the game uses it and `Start.exe` retains it, then restore and verify the original HKCU values.
-Gamepad editing remains deferred until a physical device mapping is checked.
+above. The CLI now accepts sparse `keyboardBindings` and `gamepadBindings` maps, while `control status`
+returns the loaded values for labeled rows. Before a gameplay run, save that status, apply one harmless
+mapping on the disposable copy while Pitfall is closed, check its response in-game, then close Pitfall
+and restore the saved value. Confirm persistence in `Start.exe` where the changed keyboard action is
+visible. Gamepad editing still needs one response check on the connected controller.

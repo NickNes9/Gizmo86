@@ -50,7 +50,7 @@ public sealed class ModelPreviewPaneTests : IDisposable
         // array. IndexOutOfRangeException is not in IsPayloadFailure, so the exception escaped a
         // discarded task and the pane stayed cleared with the status line still reading "Reading…".
         Assert.Equal(PreviewResultKind.Ready, vm.Preview.Kind);
-        Assert.NotNull(vm.Preview.Png);
+        Assert.NotNull(vm.Preview.ImageBytes);
         Assert.True(vm.Preview.HasImage);
     }
 

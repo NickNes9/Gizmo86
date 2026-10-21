@@ -148,6 +148,7 @@ public static class AnimationRuntimeRetargetPacketBuilder
             string name = NormalizeBoneName(target.Name);
             string sourceName = name;
             bool collapsedSegment = false;
+            bool facialAlias = false;
             string collapsedSegmentRootName = string.Empty;
             if (collapseStClaireTorso)
             {
@@ -165,6 +166,12 @@ public static class AnimationRuntimeRetargetPacketBuilder
                 }
                 else if (string.Equals(name, "Bip01 Neck", StringComparison.OrdinalIgnoreCase))
                     sourceName = "Bip01 Neck1";
+            }
+            if (collapseStClaireTorso && string.Equals(sourceName, name, StringComparison.OrdinalIgnoreCase) &&
+                StClaireFacialSourceName(name) is { } facialSourceName)
+            {
+                sourceName = facialSourceName;
+                facialAlias = true;
             }
 
             if (!sourceByName.TryGetValue(sourceName, out CharacterBone? source) || source is null)
@@ -213,7 +220,11 @@ public static class AnimationRuntimeRetargetPacketBuilder
 
             string reason = collapsedSegment
                 ? "collapsed omitted Harry torso joints onto StClair chain"
-                : "same bone name; target-pivot channel";
+                : facialAlias
+                    ? "StClair facial alias; hierarchy-aware target-pivot channel"
+                : string.Equals(source.Name, target.Name, StringComparison.OrdinalIgnoreCase)
+                    ? "same bone name; target-pivot channel"
+                    : "name alias; hierarchy-aware target-pivot channel";
             var boneMap = new BoneIndexMapping(source.Index, source.Name, target.Index,
                 target.Name, reason);
             selected.Add(new(boneMap, false, sourceLength, targetLength, scale));
@@ -499,6 +510,21 @@ public static class AnimationRuntimeRetargetPacketBuilder
         };
         return sourceName.Length > 0;
     }
+
+    private static string? StClaireFacialSourceName(string targetName) => NormalizeBoneName(targetName) switch
+    {
+        "BONE_Eyelids_01" => "EyeLidBone",
+        "BONE_Eye_Left_01" => "L_EyeBall",
+        "BONE_Eye_Right_01" => "R_EyeBall",
+        "BONE_Brow_Left_01" => "L_EyeBrowBone",
+        "BONE_Brow_Right_01" => "R_EyeBrowBone",
+        "BONE_Jaw_01" => "JawBone",
+        "BONE_Lip_Lower_01" => "BottomLipBone",
+        "BONE_Lip_Left_01" => "L_LipBone",
+        "BONE_Lip_Right_01" => "R_LipBone",
+        "BONE_Lip_Upper_01" => "UpperLipBone",
+        _ => null
+    };
 
     private static void WriteRigMetadata(Span<byte> packet, ref int offset, CharacterRig rig,
         bool isSourceRig, HashSet<int>? directChannelTargets,

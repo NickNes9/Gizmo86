@@ -35,6 +35,8 @@ param(
     #   -DrawTraceIndexedUpOnly hooks only DrawIndexedPrimitiveUP for a narrow test.
     [switch]$DrawTraceIndexedUpOnly,
     [switch]$BinkDisplayTrace,
+    #   -ShadowTrace     bounded forwarding probe for all EIDY model draw submissions
+    [switch]$ShadowTrace,
     #   -RetargetTrace    bounded source/target root and pelvis pose samples
     [switch]$RetargetTrace,
     #   -RetargetHandoffTrace per-frame discontinuity capture; diagnostic-only and
@@ -85,6 +87,7 @@ $common = @('--target=i686-w64-windows-gnu', '-DCINTERFACE', '-static', '-Wl,--k
 # one in exactly the scopes that were asked for and nothing else.
 $defines = @()
 if ($BinkDisplayTrace) { $defines += '-DGIZMO_BINK_DISPLAY_TRACE' }
+if ($ShadowTrace) { $defines += '-DGIZMO_SHADOW_TRACE' }
 if ($RetargetTrace) { $defines += '-DGIZMO_RETARGET_TRACE' }
 if ($RetargetHandoffTrace) {
     if (-not $RetargetTrace) { throw '-RetargetHandoffTrace requires -RetargetTrace.' }

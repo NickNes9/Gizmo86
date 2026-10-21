@@ -48,6 +48,10 @@ public interface IGameSettingsWriter
     GameSettingsWriteResult SetKeyboardBindings(IReadOnlyList<int> bindings) =>
         GameSettingsWriteResult.Failed("This settings writer does not support keyboard binding changes.");
 
+    /// <summary>Applies the complete twenty-slot gamepad table.</summary>
+    GameSettingsWriteResult SetGamepadBindings(IReadOnlyList<int> bindings) =>
+        GameSettingsWriteResult.Failed("This settings writer does not support gamepad binding changes.");
+
     GameSettingsWriteResult Restore();
 }
 
@@ -271,6 +275,51 @@ if (next == current)
         return changed
             ? GameSettingsWriteResult.Ok("Keyboard bindings were written and verified.")
             : GameSettingsWriteResult.Unchanged("Keyboard bindings already match.");
+    }
+
+    /// <summary>
+    /// Writes the twenty gamepad slots. Existing unknown values are allowed when unchanged;
+    /// changed values must be a known DirectInput button or unbound.
+    /// </summary>
+    public GameSettingsWriteResult SetGamepadBindings(IReadOnlyList<int> bindings)
+    {
+        if (bindings.Count != GameSettingsVocabulary.BindingSlotCount)
+            return GameSettingsWriteResult.Failed("The gamepad binding list must contain twenty slots.");
+
+        using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
+        if (key is null) return failure!;
+
+        var currentValues = new int[bindings.Count];
+        for (int i = 0; i < bindings.Count; i++)
+        {
+            string name = $"gp0_{i}";
+            int current = ReadInt(key, name);
+            int wanted = bindings[i];
+            currentValues[i] = current;
+            if (current == wanted) continue;
+            if (!GameInputBindings.IsSupportedGamepadValue(wanted))
+                return GameSettingsWriteResult.Failed($"{GameInputBindings.GamepadButtonName(wanted)} is not a supported gamepad button.");
+        }
+
+        bool changed = false;
+        for (int i = 0; i < bindings.Count; i++)
+        {
+            if (currentValues[i] == bindings[i]) continue;
+            string name = $"gp0_{i}";
+            key.SetValue(name, bindings[i], RegistryValueKind.DWord);
+            changed = true;
+        }
+
+        for (int i = 0; i < bindings.Count; i++)
+        {
+            string name = $"gp0_{i}";
+            if (ReadInt(key, name) != bindings[i])
+                return GameSettingsWriteResult.Failed($"Wrote {name} = {bindings[i]} but it did not read back correctly.");
+        }
+
+        return changed
+            ? GameSettingsWriteResult.Ok("Gamepad bindings were written and verified.")
+            : GameSettingsWriteResult.Unchanged("Gamepad bindings already match.");
     }
 
     /// <summary>Puts every value back exactly as they were before this session wrote.</summary>

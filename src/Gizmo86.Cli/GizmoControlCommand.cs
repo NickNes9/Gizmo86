@@ -40,6 +40,39 @@ internal static class GizmoControlCommand
             if (launch) configuration = configuration with { LaunchAfterApply = true };
             return Send(new GizmoControlRequest("apply", configuration));
         }
+        if (command == "message" && args.Length is 2 or 3)
+        {
+            int durationSeconds = 6;
+            if (args.Length == 3 && (!int.TryParse(args[2], out durationSeconds) ||
+                                     durationSeconds is < 1 or > 30))
+            {
+                Console.Error.WriteLine("Message duration must be a whole number from 1 to 30 seconds.");
+                return 2;
+            }
+            return Send(new GizmoControlRequest("message", MessageText: args[1],
+                DurationSeconds: durationSeconds));
+        }
+        if (command == "clear-message" && args.Length == 1)
+            return Send(new GizmoControlRequest("clear-message"));
+        if (command == "inventory" && args.Length == 2 && args[1].Equals("read", StringComparison.OrdinalIgnoreCase))
+            return Send(new GizmoControlRequest("inventory", InventoryOperation: "read"));
+        if (command == "inventory" && args.Length == 3 &&
+            (args[1].Equals("add", StringComparison.OrdinalIgnoreCase) ||
+             args[1].Equals("remove", StringComparison.OrdinalIgnoreCase)))
+            return Send(new GizmoControlRequest("inventory",
+                InventoryOperation: args[1].ToLowerInvariant(), InventoryItemId: args[2]));
+        if (command == "telemetry" && args.Length == 2 && args[1].Equals("read", StringComparison.OrdinalIgnoreCase))
+            return Send(new GizmoControlRequest("telemetry"));
+        if (command == "timer" && args.Length == 2 && args[1].Equals("status", StringComparison.OrdinalIgnoreCase))
+            return Send(new GizmoControlRequest("timer", TimerTarget: "all", TimerOperation: "status"));
+        if (command == "timer" && args.Length == 3)
+        {
+            string target = args[1].ToLowerInvariant();
+            string operation = args[2].ToLowerInvariant();
+            if ((target is "global" or "splits" or "all") &&
+                (operation is "enable" or "disable" or "clear" or "status"))
+                return Send(new GizmoControlRequest("timer", TimerTarget: target, TimerOperation: operation));
+        }
         if ((command is "status" or "launch" or "stop") && args.Length == 1)
             return Send(new GizmoControlRequest(command));
         return UsageError();
@@ -115,5 +148,14 @@ internal static class GizmoControlCommand
         Console.WriteLine("  gizmo86 control apply <settings.json> [--launch]");
         Console.WriteLine("  gizmo86 control launch");
         Console.WriteLine("  gizmo86 control stop");
+        Console.WriteLine("  gizmo86 control message <text> [seconds]");
+        Console.WriteLine("  gizmo86 control clear-message");
+        Console.WriteLine("  gizmo86 control inventory read");
+        Console.WriteLine("  gizmo86 control inventory add <item-id>");
+        Console.WriteLine("  gizmo86 control inventory remove <item-id>");
+        Console.WriteLine("  gizmo86 control telemetry read");
+        Console.WriteLine("  gizmo86 control timer status");
+        Console.WriteLine("  gizmo86 control timer global <enable|disable|clear|status>");
+        Console.WriteLine("  gizmo86 control timer splits <enable|disable|clear|status>");
     }
 }

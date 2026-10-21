@@ -8,7 +8,7 @@ namespace Gizmo86.Desktop.Controls;
 
 // The one place an Avalonia image type appears in this app.
 //
-// CatalogViewModel holds PNG bytes and two dimensions and never a Bitmap, which is what lets the
+// PreviewPane holds encoded image bytes and two dimensions and never a Bitmap, which is what lets the
 // whole catalog browser be tested with no application running. Something has to turn those bytes
 // into something drawable, and this is it - and the reason it exists rather than the window setting
 // an <Image Source> directly is disposal. A Bitmap owns decoded pixels, so replacing one without
@@ -31,8 +31,8 @@ namespace Gizmo86.Desktop.Controls;
 // drawn, is not disposable - and what the default builds is a Bitmap, which is both.
 public sealed class PreviewImage : Control
 {
-    public static readonly StyledProperty<byte[]?> PngProperty =
-        AvaloniaProperty.Register<PreviewImage, byte[]?>(nameof(Png));
+    public static readonly StyledProperty<byte[]?> ImageBytesProperty =
+        AvaloniaProperty.Register<PreviewImage, byte[]?>(nameof(ImageBytes));
 
     private readonly Func<byte[], IDisposable?> _decode;
 
@@ -44,7 +44,7 @@ public sealed class PreviewImage : Control
     private byte[]? _ownedBytes;
 
     public PreviewImage()
-        : this(static png => new Bitmap(new MemoryStream(png, writable: false)))
+        : this(static bytes => new Bitmap(new MemoryStream(bytes, writable: false)))
     {
     }
 
@@ -54,10 +54,10 @@ public sealed class PreviewImage : Control
         _decode = decode;
     }
 
-    public byte[]? Png
+    public byte[]? ImageBytes
     {
-        get => GetValue(PngProperty);
-        set => SetValue(PngProperty, value);
+        get => GetValue(ImageBytesProperty);
+        set => SetValue(ImageBytesProperty, value);
     }
 
     // What would be drawn right now, or null when there is nothing. This control used to derive from
@@ -70,7 +70,7 @@ public sealed class PreviewImage : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property != PngProperty)
+        if (change.Property != ImageBytesProperty)
             return;
 
         byte[]? next = change.GetNewValue<byte[]?>();

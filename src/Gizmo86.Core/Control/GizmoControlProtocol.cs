@@ -7,7 +7,13 @@ public static class GizmoControlProtocol
 
 public sealed record GizmoControlRequest(
     string Command,
-    GizmoControlConfiguration? Configuration = null);
+    GizmoControlConfiguration? Configuration = null,
+    string? MessageText = null,
+    int? DurationSeconds = null,
+    string? InventoryOperation = null,
+    string? InventoryItemId = null,
+    string? TimerTarget = null,
+    string? TimerOperation = null);
 
 public sealed record GizmoControlResponse(
     bool Success,
@@ -29,7 +35,9 @@ public sealed record GizmoControlGameSettings(
     bool? SkipIntro = null,
     bool? ModernHudCorners = null,
     bool? ShowFpsCounter = null,
-    GizmoControlGraphics? Graphics = null);
+    GizmoControlGraphics? Graphics = null,
+    IReadOnlyDictionary<int, int>? KeyboardBindings = null,
+    IReadOnlyDictionary<int, int>? GamepadBindings = null);
 
 public sealed record GizmoControlGraphics(
     bool? FullScreenAntiAliasing = null,
@@ -47,4 +55,5 @@ public sealed record GizmoControlCheats(
     bool? Hyperpunch = null,
     bool? StinkBombs = null,
     bool? Pitfall1 = null,
-    bool? Pitfall2 = null);
+    bool? Pitfall2 = null,
+    int? SpeedPercent = null);

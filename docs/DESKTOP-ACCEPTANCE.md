@@ -14,7 +14,7 @@ reserved for layout, appearance and real UI interaction) and
 
 - Build: `dotnet build Gizmo86.sln -c Release` — **0 warnings, 0 errors**.
 - Publish: `scripts/publish.ps1 -Target Desktop` →
-  `artifacts/publish/Desktop/win-x64/Gizmo86.Desktop.exe`, **97.19 MB**,
+  `artifacts/archive/legacy-publish-20261020/Desktop/win-x64/Gizmo86.Desktop.exe`, **97.19 MB**,
   self-contained, win-x64, 2 symbol files pruned, 0 stray files.
 - Source read-only throughout: `D:\Games\Pitfall - TLE`, opened `FileAccess.Read`
   with `FileShare.Read` by the app; nothing under `Game\data` written. Harness

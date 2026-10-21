@@ -1,0 +1,11 @@
+{
+  "settings": {
+    "skipIntro": true,
+    "showFpsCounter": true
+  },
+  "cheats": {
+    "speed": "Normal (100%)",
+    "speedPercent": 100
+  },
+  "installRoot": "D:\\Games\\Pitfall - TLE - disposable"
+}

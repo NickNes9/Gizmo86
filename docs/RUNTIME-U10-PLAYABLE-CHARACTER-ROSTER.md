@@ -27,24 +27,24 @@ All hashes below were independently calculated as CRC-32 of the uppercase resour
 | Nicole Stage 5 | `nicole_stage5` | `83C118D3` | Nicole | User reports the retargeted Harry/Nicole choices looked good; Stage 4 is absent from the PC archive |
 | Nicole Stage 6 | `nichole_stage6` | `FA40BD20` | Nicole | User reports the retargeted Harry/Nicole choices looked good; Stage 4 is absent from the PC archive |
 | Nicole Snow Gear | `nichole_snowgear` | `68706640` | Nicole | User reports the retargeted Harry/Nicole choices looked good; Stage 4 is absent from the PC archive |
-| Leech | `leechmodel` | `E27FA508` | Harry | Retargeted test still has arm/hand deformation |
-| Mole | `themole` | `712CB2E9` | Harry | Retargeted test still has arm/hand deformation; user notes broader body proportions |
-| Native Chief | `chief` | `EA2B4CFC` | Harry | Retargeted test still has arm/hand deformation; user notes broader body proportions |
-| Pusca | `pusca` | `B6973A6F` | Harry | Retargeted test still has arm/hand deformation |
+| Leech | `leechmodel` | `E27FA508` | Harry | Session A: hands are misplaced and feet penetrate the ground |
+| Mole | `themole` | `712CB2E9` | Harry | Session A: hands are misplaced and feet penetrate the ground; user notes broader body proportions |
+| Native Chief | `chief` | `EA2B4CFC` | Harry | Session A: shoulder alignment is wrong; user notes broader body proportions |
+| Pusca | `pusca` | `B6973A6F` | Harry | Session A: shoulder alignment is wrong |
 | Renegade Native | `renegadenative` | `46E863CA` | Harry | Retargeted Native result pending the user's exact-variant retest |
-| Shaman | `ShamanModel` | `4D0ADF40` | Harry | Retargeted; result not individually identified in the current report |
-| Spinja | `spinjamodel` | `BF755D88` | Harry | Retargeted test leaves the legs in a seated pose |
+| Shaman | `ShamanModel` | `4D0ADF40` | Harry | Session A mesh/pose group reported broken; looked less broken after a level change, but not fixed |
+| Spinja | `spinjamodel` | `BF755D88` | Harry | Session A mesh/pose group reported broken; prior report noted legs in a seated pose |
 | Henchman | `henchmanmodel` | `57966E68` | Harry | Retargeted; result not individually identified in the current report |
-| Explorer 1 | `ExplorerModel` | `CE27FEF9` | Harry | Retargeted; result not individually identified in the current report |
-| Explorer 2 | `explorermodel_type2` | `7DA47CF2` | Harry | Retargeted; result not individually identified in the current report |
-| Explorer 3 | `explorermodel_type3` | `0AA34C64` | Harry | Retargeted; result not individually identified in the current report |
+| Explorer 1 | `ExplorerModel` | `CE27FEF9` | Harry | Session A: shoulder alignment is wrong |
+| Explorer 2 | `explorermodel_type2` | `7DA47CF2` | Harry | Session A: shoulder alignment is wrong |
+| Explorer 3 | `explorermodel_type3` | `0AA34C64` | Harry | Session A: shoulder alignment is wrong |
 | Bush Ninja | `bushninja` | `8A0B3E7A` | Harry | Retargeted Native result pending the user's exact-variant retest |
 | Renegade Bush Ninja | `renegadebushninja` | `F849ACBA` | Harry | Retargeted Native result pending the user's exact-variant retest |
 | StClaire | `stClair` | `035980CA` | Harry candidate | User reports it looked good in the retargeted test |
-| Generic Native | `genericnative` | `05C04BDC` | Harry candidate | Retargeted Native result pending the user's exact-variant retest |
-| Bittenbinder | `bernardmodel` | `8874E1AE` | Harry candidate | Retargeted test still has arm/hand deformation; user notes broader body proportions |
+| Generic Native | `genericnative` | `05C04BDC` | Harry candidate | Session A Native/mesh group reported broken; exact Native variant not identified |
+| Bittenbinder | `bernardmodel` | `8874E1AE` | Harry candidate | Session A: shoulder alignment is wrong; user notes broader body proportions |
 | Micah | `micay` | `0954D8DF` | Nicole player path | User reports it looked good; Gizmo now retains the Nicole player selector for this appearance |
-| Graham | `Pilot` | `7A4A9DE2` | Harry candidate | Retargeted test still has arm/hand deformation |
+| Graham | `Pilot` | `7A4A9DE2` | Harry candidate | Session A: model reported totally broken, but feet contact the ground |
 | Kevin McCallister - Dead Model (untested) | `mcallister_dead` | `BA009D9A` | Nicole candidate per prior mapping request | Full-quality resource exists; confirm rig and live test; this is the dead-model asset |
 
 Retargeted profile assets are staged in the disposable copy and Gizmo verifies their exact hashes before enabling them. Visual results are recorded per choice above where the user's report identifies the name; the exact native variants that looked good remain pending a retest. A model key by itself does not rewrite skin palettes or skeleton indices.
@@ -83,3 +83,17 @@ The current retargeter changes joint indices but does not transform the source r
 - Rig comparisons and counts: [U09 humanoid rig compatibility](RUNTIME-U09-HUMANOID-RIG-COMPATIBILITY.md).
 - External source collection: `Pitfall_Characters.blend` and adjacent character texture directories; inspected as read-only binary metadata. No Blender application was available during this pass, so object-to-armature links remain unverified.
 - No game archive or runtime process memory was changed during this pass.
+
+## 2026-10-20 current acceptance update
+
+The latest live StClair run confirms the StClair appearance is active and animated. The user confirmed the canteen now sits correctly in his hand. The latest pelvis-anchor retarget is accepted as much better, with a tiny residual jump and slight ground penetration; preserve this baseline and do not revert the rotation/root behavior that fixed roll, crouch, and ledge movement.
+
+The user later reported that the Harry and available Nicole models worked well, Micah looked good on Nicole's player path, and StClair looked good. Nicole Stage 4 remains absent from the PC archive. Harry Super's earlier invisible result remains a separate unresolved resource issue; the later broad acceptance does not establish that specific choice.
+
+Still reported for targeted retest/fix: Leech, Mole, Bittenbinder, Native Chief, Pusca, Graham/Pilot, and Explorers had arm/hand placement or proportion problems; Native Villager, Pilot, and Shaman showed broken meshes in the supplied screenshots; Spinja's legs remained in a seated pose; masked Native variants had larger issues. The exact Native variants that worked have not yet been identified. Nicole Stage 3's earlier broken-mesh report is superseded by the later user report that the available Harry/Nicole choices looked good.
+
+StClair's current item attachment is accepted, but finger pose and the small ground-contact residual should be checked without disturbing its accepted animation behavior. Kevin McCallister's dead model still has no skin-joint references; it is not playable unless a separate rigged model is found or imported. SnowBowler still needs a verified PC player model, and Quickclaw remains excluded as a quadruped.
+
+Session A follow-up: all tested Harry/Nicole/Micah/StClair reference choices passed. The selected character also remained selected after returning to the main menu and loading again. Leech and Mole have hand-placement and ground-contact faults; Bittenbinder, Native Chief, Pusca, and Explorer variants have shoulder-alignment faults; Graham is broken despite grounded feet. The Native/Shaman/Spinja mesh/pose group was reported broken; Shaman improved after a level change but still has no passing result. The exact Native variants and individual mesh/pose results were not named, so keep those outcomes at group level until identified.
+
+The helper retains the selected experimental resource across actor recreation by checking the active actor/resource every 250 ms and refreshing only a self-consistent actor. That source path is present in native/d3d9proxy/live_character.h; user acceptance across the current package and a level transition remains part of this closeout.

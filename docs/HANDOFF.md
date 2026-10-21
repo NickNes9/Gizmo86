@@ -39,7 +39,7 @@ U02 shipped 2026-10-07: Restore defaults stages proven values from the Revert-to
 
 Read [RUNTIME-DISPLAY-BRIDGE.md](RUNTIME-DISPLAY-BRIDGE.md) first. The first prototype fixed focus theft but failed the user's crop/topmost/background-input acceptance. The combined correction now also synchronizes the selected heap display descriptor (the later viewport source), removes/guards topmost requests, and gates the verified keyboard/controller poll calls. It is installed only in the disposable `gizmo-camera-r02a/Game` copy at 1280x720 windowed. Live readback confirmed descriptor/global agreement, topmost false, and execution of the keyboard background guard with cleared buffers while another program was foreground. See the report for DLL hash, captures and rollback. The research game is closed, ready for manual menu/gameplay/typing/return acceptance. Original installed game is untouched. Camera aspect, FOV, HUD scaling and settings integration remain pending.
 
-Desktop publish completed with fully see-through wireframe (front/back edges, no filled faces or face depth occlusion). Canonical output: `artifacts/publish/Desktop/win-x64/Gizmo86.Desktop.exe`; the former bin publish location also contains the updated EXE. No unit suite was run for this adjustment, as requested.
+Desktop publish completed with fully see-through wireframe (front/back edges, no filled faces or face depth occlusion). Canonical output: `artifacts/archive/legacy-publish-20261020/Desktop/win-x64/Gizmo86.Desktop.exe`; the former bin publish location also contains the updated EXE. No unit suite was run for this adjustment, as requested.
 
 ## The one question that matters most
 

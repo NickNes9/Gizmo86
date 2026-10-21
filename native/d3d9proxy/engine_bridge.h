@@ -24,6 +24,7 @@ static BOOL BridgeAnimationRetargetIsActive(void);
 
 #include "live_character.h"
 #include "animation_retarget.h"
+#include "live_inventory.h"
 
 static void BridgeReleaseWindowPriority(void) {
     /* A windowed research game must participate in normal desktop stacking. */
@@ -193,6 +194,7 @@ static void __cdecl BridgeKeyboardPoll(void) {
     BridgeLiveMaintainCharacterSelection();
     BridgeAnimationRetargetTrackPlayer();
     BridgeProcessLiveHudRefreshRequest();
+    BridgeProcessLiveInventoryRequest();
     BridgeRefreshCamera();
     BridgeRefreshVideoCrop();
     BOOL active = !BridgeBackground(bridge_window);

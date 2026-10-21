@@ -55,3 +55,8 @@ emit a note.
 - `AssetExporterTests`: 26/26 pass; the complete suite ran 1,111 tests with 12 environment-dependent skips and one unrelated failure in `CatalogViewModelTests.NoModelTypeDerivesFromAvaloniaOrExposesAnAvaloniaType` (`PreviewPane._animationTimer` exposes `DispatcherTimer`).
 - Desktop release published to `artifacts/publish/Gizmo86/win-x64`.
 - Game archives are read-only; this change writes only exported artifacts and application code.
+
+
+## User inspection — 2026-10-21
+
+The user reports that the exported rigs work and the models look okay overall, but some meshes appear broken into separate parts. Skeleton bones also display differently from the mesh/rig logic. Keep visual acceptance open until mesh assembly and bone display are corrected and checked in Blender.

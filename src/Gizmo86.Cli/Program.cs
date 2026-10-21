@@ -21,6 +21,15 @@ if (args.Length >= 2 && args[0].Equals("memory", StringComparison.OrdinalIgnoreC
 if (args.Length >= 2 && args[0].Equals("inventory", StringComparison.OrdinalIgnoreCase))
     return InventoryCommand(args.Skip(1).ToArray());
 
+if (args.Length == 5 && args[0].Equals("lookup", StringComparison.OrdinalIgnoreCase) &&
+    args[1].Equals("build", StringComparison.OrdinalIgnoreCase) &&
+    args[3].Equals("--out", StringComparison.OrdinalIgnoreCase))
+    return AssetFunctionLookupCommand.Run(args[2], args[4]);
+
+if ((args.Length == 4 || args.Length == 5) && args[0].Equals("lookup", StringComparison.OrdinalIgnoreCase) &&
+    args[1].Equals("search", StringComparison.OrdinalIgnoreCase))
+    return AssetFunctionLookupCommand.Search(args[2], args[3], args.Length == 5 ? args[4] : null);
+
 if (args.Length == 2 && string.Equals(args[0], "scan", StringComparison.OrdinalIgnoreCase))
     return Scan(args[1]);
 
@@ -169,6 +178,8 @@ Console.Error.WriteLine("  gizmo86 package inspect <file.TNT>");
 Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds,jpeg,fbx] [--fbx-animations] [--manifest] [--dry-run] [--search <text>]");
 Console.Error.WriteLine("  gizmo86 verify <game-dir> --out <dir>");
 Console.Error.WriteLine("  gizmo86 inventory <install> [--search text | --inspect exact-id | --out new-directory | --verify existing-export | --json output.json]");
+Console.Error.WriteLine("  gizmo86 lookup build <game-data-dir> --out <asset-function-lookup.json>");
+Console.Error.WriteLine("  gizmo86 lookup search <asset-function-lookup.json> <query> [scripts|shaders|models|textures]");
 return 2;
 
 int Scan(string path)

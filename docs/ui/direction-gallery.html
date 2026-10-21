@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gizmo86 · Direction 02</title>
+<style>
+:root{color-scheme:dark;--stone:#11150f;--stone2:#1b211a;--ink:#29271f;--paper:#d8c8a6;--paper2:#eee2c4;--line:#ad9c79;--gold:#c99a4c;--green:#72865b;--muted:#736b59;--text:#e9e3d4;--stoneimg:url("assets/kg_gstone.png");--relief:url("assets/kg_relief_stone01.png");--book:url("assets/book_page_inventory.png");--frame:url("assets/book_overlay_border_rune1a.png");font-family:"Segoe UI",Arial,sans-serif}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#10130f var(--stoneimg) center/520px fixed}button,input{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid #e1c377;outline-offset:2px}
+.top{height:56px;padding:0 22px;display:flex;align-items:center;justify-content:space-between;color:var(--text);background:#0b0e0bf2;border-bottom:1px solid #ffffff20}.brand{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:750}.brand img,.sidebrand img{width:29px;height:29px;object-fit:contain}.top small{color:#b4ac98;font-size:9px;letter-spacing:.12em;text-transform:uppercase}
+.wrap{max-width:1650px;margin:auto;padding:20px clamp(10px,2vw,26px) 35px}.intro{display:flex;justify-content:space-between;align-items:end;gap:16px;margin:0 2px 13px;color:var(--text)}.intro h1{margin:0;font-size:21px;font-weight:650}.intro p{margin:4px 0 0;color:#bbb39f;font-size:10px}.direction{text-align:right;color:#c7b99b;font-size:9px;letter-spacing:.1em;text-transform:uppercase}
+.app{min-height:730px;display:grid;grid-template-columns:218px minmax(0,1fr);grid-template-rows:48px auto;overflow:hidden;border:1px solid #766b52;border-radius:5px;background:var(--paper);box-shadow:0 24px 65px #0008}.appbar{grid-column:1/-1;display:flex;align-items:center;padding:0 12px;border-bottom:1px solid #4e5141;background:linear-gradient(90deg,#111610,#20251d);color:#e1dbc9}.workspace-select{display:flex;align-items:center;gap:9px}.workspace-select>span{color:#aaa38f;font-size:8px;letter-spacing:.12em;text-transform:uppercase}.workspace-select button{display:flex;align-items:center;gap:18px;min-width:175px;padding:7px 9px;border:1px solid #696b52;border-radius:3px;background:#1b2019;color:#eee2c4;text-align:left;font-size:9px}.workspace-select button .chevron{margin-left:auto;color:#d6b467}.workspace-nav{display:flex;flex-direction:column;gap:3px}
+.sidebar{padding:13px 10px;background:linear-gradient(#101410f2,#171c16f4),var(--stoneimg) center/cover;color:#e1dbc9;border-right:1px solid #4e5141}.sidebrand{display:flex;align-items:center;gap:8px;padding:0 6px 12px;border-bottom:1px solid #ffffff20}.sidebrand strong{font-size:12px}.sidebrand small{display:block;color:#aaa38f;font-size:8px;letter-spacing:.1em;text-transform:uppercase}
+.navtitle{margin:13px 7px 6px;color:#b6b09d;font-size:9px;letter-spacing:.14em;text-transform:uppercase}.navrow{width:100%;min-height:29px;display:flex;align-items:center;gap:8px;padding:5px 7px;border:1px solid transparent;border-radius:3px;background:none;color:#d4cebc;text-align:left;font-size:9.5px}.navrow .glyph{width:15px;text-align:center;color:#d6b467;font-size:12px}.navrow b{margin-left:auto;min-width:18px;padding:2px 4px;border:1px solid #696b52;border-radius:8px;color:#e4d8b0;text-align:center;font-size:8px}.navrow.active{border-color:#756b4e;background:#2b3026;box-shadow:inset 2px 0 var(--gold);color:#fff2d0}.navsub{margin:0 0 4px 29px;padding-left:7px;border-left:1px solid #545849;color:#aaa794;font-size:8px;line-height:1.8}.navsub .current{color:#e1c377}.sep{height:1px;margin:11px 5px;background:#ffffff20}.counts{margin-top:15px;padding:8px;border:1px solid #484d3d;background:#101510b8;color:#c2bba7;font-size:8px;line-height:1.6}.counts strong{color:#eee2c4}
+.main{min-width:0;background:linear-gradient(145deg,#e8dbbded,#d2c09bed),var(--book) center/cover}.mainhead{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:15px 18px 0}.crumb{color:#716852;font-size:8px;letter-spacing:.1em;text-transform:uppercase}.mainhead h2{margin:4px 0 0;font-size:19px;color:#2c2a22}.mainhead p{margin:2px 0 0;color:#776e5b;font-size:9px}.previewflag{padding:5px 7px;border:1px solid #a18f6d;color:#6e624c;font-size:7.5px;letter-spacing:.08em;text-transform:uppercase}
+.tabs{display:flex;align-items:center;gap:4px;margin:12px 18px 0;border-bottom:1px solid #ad9b79}.tab{min-width:86px;padding:8px 11px;border:1px solid transparent;border-bottom:0;background:transparent;color:#716854;font-size:9px;font-weight:700}.tab[aria-selected=true]{border-color:#ad9b79;background:#eee2c5;color:#312e24}.later{margin-left:auto;display:flex;gap:5px;padding-bottom:6px;color:#7c715b;font-size:7px}.later span{padding:4px 5px;border:1px dashed #a89672}
+.screen{padding:14px 18px 18px}.screen[hidden]{display:none}.screenfoot{margin:0 18px 12px;display:flex;justify-content:space-between;gap:10px;color:#786f5d;font-size:7.5px}
+.statgrid{display:grid;grid-template-columns:repeat(4,minmax(110px,1fr));gap:9px}.stat,.overviewbox{border:1px solid #b7a582;background:linear-gradient(140deg,#f0e4c8ef,#dac9a7ee),var(--frame) center/cover}.stat{padding:10px;min-height:90px}.statlabel{display:flex;align-items:center;gap:6px;color:#665e4b;font-size:8px;letter-spacing:.08em;text-transform:uppercase}.statlabel img{width:23px;height:23px;object-fit:contain}.statvalue{margin-top:7px;font:21px Georgia,serif;color:#312d23}.statnote{color:#7a715f;font-size:7px}.overviewgrid{display:grid;grid-template-columns:1.2fr .8fr;gap:9px;margin-top:9px}.overviewbox{min-height:175px;padding:12px}.boxhead{display:flex;justify-content:space-between;gap:8px;margin:0 0 11px;color:#484132;font-size:9px;letter-spacing:.08em;text-transform:uppercase}.boxhead small{color:#847962;font-size:7px}.progress{display:grid;grid-template-columns:98px 1fr 25px;align-items:center;gap:7px;margin:11px 0;color:#655c49;font-size:8px}.bar{height:7px;border:1px solid #a3906c;background:#c2b18c}.bar i{display:block;height:100%;background:#778751}.futureline{margin:7px 0;padding:8px;border-left:2px solid #99733e;background:#e9dcbd;color:#5f5747;font-size:8px;line-height:1.35}.futureline b{display:block;color:#302d23;font-size:9px}.mocknote{margin-top:8px;padding:6px 8px;border-left:2px solid #99733e;background:#e9dcbd;color:#6f654f;font-size:7px}
+.cheats{display:grid;grid-template-columns:218px minmax(275px,1fr) 245px;gap:10px;align-items:stretch}.panel{border:1px solid #b4a17d;background:linear-gradient(145deg,#eee2c6f2,#d9c8a8f1),var(--book) center/cover;padding:11px}.panelhead{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}.panelhead h3{margin:0;color:#484132;font-size:8.5px;letter-spacing:.1em;text-transform:uppercase}.panelhead span{color:#79705e;font-size:7px}
+.pipicon{width:25px;height:25px;object-fit:contain;image-rendering:pixelated}img[src*="icon_inv_"]{transform:scaleY(-1)}.resourcerow{display:flex;align-items:center;gap:6px;margin:5px 0;color:#393529;font-size:9px;font-weight:700}.resourcerow .value{margin-left:auto;color:#615844;font-size:8px;font-weight:500}.piprow{display:flex;gap:2px;flex-wrap:wrap}.pip{width:15px;height:15px;object-fit:contain;image-rendering:pixelated}.smallnote{margin:4px 0;color:#7b715d;font-size:7px;line-height:1.35}.canteenunits{display:flex;gap:3px;margin:5px 0 9px 30px}.cube{width:11px;height:11px;border:1px solid #82774f;background:linear-gradient(145deg,#c7ae61,#747e4e)}.cube.empty{background:transparent;border-color:#aa9c7c}
+.idolrow{display:flex;align-items:center;gap:6px}.idolrender{width:35px;height:40px;object-fit:contain}.number{width:48px;padding:4px 5px;border:1px solid #a08c67;background:#f0e4c8;color:#302d23;font-size:10px;font-weight:700}.apply{margin-left:auto;padding:5px 7px;border:1px solid #8f7c56;background:#d3c094;color:#463d2c;font-size:7px}
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:5px;min-height:28px;border-bottom:1px solid #c0ae8a;color:#403b30;font-size:8px}.toggle:last-child{border:0}.toggle small{display:block;margin-top:2px;color:#7d735f;font-size:6.5px}.switch{width:28px;height:15px;padding:2px;border:0;border-radius:12px;background:#817761}.switch:after{content:"";display:block;width:11px;height:11px;border-radius:50%;background:#f2e8d4;transition:transform .15s}.switch[aria-checked=true]{background:var(--green)}.switch[aria-checked=true]:after{transform:translateX(13px)}
+.speedline{display:flex;align-items:center;gap:6px;margin:7px 0 5px}.speedline input{width:100%;accent-color:#91703e}.speedvalue{min-width:34px;text-align:right;color:#665337;font-size:9px;font-weight:800}.presets{display:flex;flex-wrap:wrap;gap:3px}.preset{padding:3px 5px;border:1px solid #b09d77;background:#e8dbbc;color:#6a604b;font-size:6.5px}.preset.active{border-color:#87653b;color:#3d3021}
+.character{position:relative;min-height:530px;overflow:hidden;border:1px solid #827963;background:#23262c}.charhead{position:absolute;z-index:2;top:8px;left:9px;right:9px;display:flex;justify-content:space-between;color:#e0d8c7;font-size:7px;letter-spacing:.1em;text-transform:uppercase}.poseflag{padding:4px 5px;border:1px solid #777264;background:#23262c}.portrait{position:absolute;inset:28px 0 76px;overflow:hidden;background:#23262c}.portrait img{position:absolute;left:50%;top:50%;width:min(100%,500px);height:auto;transform:translate(-50%,-50%)}.chararrow{position:absolute;z-index:3;top:47%;width:35px;height:46px;border:1px solid #b8a576;background:#101510d9;color:#efdfb8;font:28px Georgia,serif;line-height:1}.chararrow.prev{left:8px}.chararrow.next{right:8px}.charfooter{position:absolute;bottom:0;left:0;right:0;padding:10px;border-top:1px solid #827963;background:linear-gradient(#1d221dee,#111510f7);color:#e9dfc9;text-align:center}.charfooter small{color:#b9ac8f;font-size:6.5px;letter-spacing:.16em;text-transform:uppercase}.charname{margin-top:3px;color:#e4ce98;font:700 16px Rockwell,Georgia,serif;letter-spacing:.15em;text-transform:uppercase}.charhint{margin-top:3px;color:#b6ae9b;font-size:6.5px}
+.wheel{position:relative;height:215px;display:grid;place-items:center;margin:2px 0}.wheel:before{content:"";position:absolute;width:145px;height:145px;transform:rotate(45deg);border:1px solid #98845f;border-radius:4px;background:linear-gradient(145deg,#2c2a23dc,#171a16e8),var(--frame) center/cover;box-shadow:inset 0 0 0 4px #ffffff0a}.wheelgrid{position:relative;width:190px;height:190px;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);align-items:center;justify-items:center}.slot{position:relative;width:49px;height:49px;display:grid;place-items:center;border:1px solid #a18f6b;border-radius:3px;background:linear-gradient(145deg,#282c25,#171a16),var(--frame) center/cover}.slot img{width:35px;height:35px;object-fit:contain;image-rendering:pixelated}.slot.active{outline:2px solid #e2c578;outline-offset:2px}.slot small{position:absolute;right:3px;bottom:2px;color:#eee5d3;font-size:6px;text-shadow:0 1px 3px #000}.up{grid-area:1/2}.left{grid-area:2/1}.right{grid-area:2/3}.down{grid-area:3/2}.wheelcenter{grid-area:2/2;width:25px;height:25px;display:grid;place-items:center;border:1px solid #9b875e;border-radius:50%;background:#171a16;color:#dec47f;font-size:6px}.selected{display:flex;justify-content:space-between;margin:0 2px 7px;color:#766d59;font-size:7px}.selected b{color:#393528;font-size:9px}.itemlist{display:grid;gap:4px}.itemrow{display:flex;align-items:center;gap:6px;min-height:29px;padding:3px 5px;border:1px solid #b3a07c;background:#e9ddc1;color:#4b4435;font-size:7px}.itemrow img{width:22px;height:22px;object-fit:contain}.itemrow span{flex:1}.itemrow small{color:#7d735e;font-size:6px}.itemnote{margin-top:8px;padding:6px;border-left:2px solid #a37c43;background:#e8dbbc;color:#726954;font-size:6.5px;line-height:1.4}
+@media(max-width:1150px){.cheats{grid-template-columns:200px minmax(250px,1fr)}.items{grid-column:1/-1}.wheel{max-width:270px;margin:auto}.itemlist{grid-template-columns:repeat(4,1fr)}.statgrid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:720px){.top{padding:0 11px}.wrap{padding:12px 8px}.intro{display:block}.direction{text-align:left;margin-top:7px}.app{display:flex;flex-direction:column}.appbar{min-height:46px;padding:0 9px}.sidebar{display:flex;flex-wrap:wrap;gap:0;padding:8px}.sidebrand{width:100%;margin-bottom:7px}.workspace-nav{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.navrow{width:100%;justify-content:center;gap:5px}.navrow b{margin-left:0}.mainhead{padding:12px 11px 0}.tabs{margin:10px 11px 0}.later{display:none}.screen{padding:11px}.cheats{display:flex;flex-direction:column}.character{min-height:470px;order:-1}.items,.controls{width:100%}.itemlist{grid-template-columns:repeat(2,1fr)}.overviewgrid{grid-template-columns:1fr}.screenfoot{margin:0 11px 10px;display:block}}
+</style>
+</head>
+<body>
+<header class="top"><div class="brand"><img src="assets/Gizmo86.ico" alt=""><span>Gizmo86</span></div><small>Direction 02 · Expedition field guide</small></header>
+<main class="wrap">
+<header class="intro"><div><h1>One workspace for the whole expedition.</h1><p>Dark stone navigation, restrained game textures, and clean field-guide panels.</p></div><div class="direction">02 · UI concept<br>Sample values · not connected</div></header>
+<section class="app" aria-label="Gizmo86 application UI, direction 02">
+<div class="appbar"><div class="workspace-select"><span>Workspace</span><button type="button" aria-label="Select workspace">Gizmo86 <span class="chevron">⌄</span></button></div></div>
+<aside class="sidebar" aria-label="Workspace sections">
+<div class="sidebrand"><img src="assets/Gizmo86.ico" alt=""><strong>Gizmo86</strong></div>
+<nav class="workspace-nav" aria-label="Workspace sections">
+<button class="navrow active" aria-current="page"><span class="glyph">⌂</span><span>Game</span><b>1</b></button>
+<button class="navrow"><span class="glyph">⚙</span><span>Settings</span><b>2</b></button>
+<button class="navrow"><span class="glyph">▣</span><span>Files</span><b>3</b></button>
+<button class="navrow"><span class="glyph">▤</span><span>Memory</span><b>4</b></button>
+</nav>
+</aside>
+<section class="main">
+<div class="mainhead"><div><div class="crumb">Workspace / Game</div><h2>Game</h2><p>Overview and player controls, in their own screens.</p></div><span class="previewflag">Design preview · not connected</span></div>
+<nav class="tabs" role="tablist" aria-label="Game screens">
+<button class="tab" role="tab" aria-selected="false" aria-controls="overview" data-screen="overview">Overview</button>
+<button class="tab" role="tab" aria-selected="true" aria-controls="cheats" data-screen="cheats">Cheats</button>
+<div class="later"><span>Later · Randomizer</span><span>Later · Challenges</span></div>
+</nav>
+<section class="screen" id="overview" role="tabpanel" hidden>
+<div class="statgrid">
+<article class="stat"><div class="statlabel"><img class="pipicon" src="assets/lifepiplevel1.png" alt="Game health heart">Health</div><div class="statvalue">9 / 10</div><div class="statnote">Preview value</div></article>
+<article class="stat"><div class="statlabel"><img class="pipicon" src="assets/icon_inv_canteen.png" alt="">Canteen</div><div class="statvalue">4 / 10</div><div class="statnote">Preview value</div></article>
+<article class="stat"><div class="statlabel"><img class="pipicon" src="assets/idol-model-render.png" alt="">Idols</div><div class="statvalue">18</div><div class="statnote">Preview value</div></article>
+<article class="stat"><div class="statlabel"><img class="pipicon" src="assets/Gizmo86.ico" alt="">Player</div><div class="statvalue">Harry</div><div class="statnote">Selected character</div></article>
+</div>
+<div class="overviewgrid">
+<section class="overviewbox"><h3 class="boxhead">Progress &amp; collections <small>Save summary</small></h3>
+<div class="progress"><span>Health upgrades</span><div class="bar"><i style="width:60%"></i></div><b>—</b></div>
+<div class="progress"><span>Moves unlocked</span><div class="bar"><i style="width:40%"></i></div><b>—</b></div>
+<div class="progress"><span>Inventory</span><div class="bar"><i style="width:30%"></i></div><b>—</b></div>
+<p class="smallnote">Progress graphics are placeholders until the active save’s completion data is connected.</p></section>
+<section class="overviewbox"><h3 class="boxhead">Planned next <small>Roadmap</small></h3>
+<div class="futureline"><b>Level and item randomizer</b>Choose shuffle rules and preview the resulting run.</div>
+<div class="futureline"><b>Challenges</b>Custom objectives, community hints, and clip links.</div></section>
+</div><div class="mocknote">Overview values are illustrative UI data, not a live save read.</div>
+</section>
+<section class="screen" id="cheats" role="tabpanel">
+<div class="cheats">
+<aside class="panel controls">
+<div class="panelhead"><h3>Player status</h3><span>Preview</span></div>
+<div class="resourcerow"><img class="pipicon" src="assets/lifepiplevel1.png" alt="Game health heart"><span>Health</span><span class="value">9 / 10</span></div>
+<div class="piprow" aria-label="9 of 10 health"><img class="pip" src="assets/lifepipon.png" alt=""><img class="pip" src="assets/lifepipon.png" alt=""><img class="pip" src="assets/lifepipon.png" alt=""><img class="pip" src="assets/lifepipon.png" alt=""><img class="pip" src="assets/lifepipon.png" alt=""><img class="pip" src="assets/lifepipon.png" alt=""><img class="pip" src="assets/lifepipon.png" alt=""><img class="pip" src="assets/lifepipon.png" alt=""><img class="pip" src="assets/lifepipon.png" alt=""><img class="pip" src="assets/lifepipoff.png" alt=""></div>
+<p class="smallnote">Uses the game’s LifeMeter pip art.</p>
+<div class="resourcerow" style="margin-top:10px"><img class="pipicon" src="assets/icon_inv_canteen.png" alt=""><span>Canteen</span><span class="value">4 / 10</span></div><div class="canteenunits"><i class="cube"></i><i class="cube"></i><i class="cube"></i><i class="cube"></i><i class="cube empty"></i><i class="cube empty"></i><i class="cube empty"></i><i class="cube empty"></i><i class="cube empty"></i><i class="cube empty"></i></div>
+<p class="smallnote">Canteen uses the game’s rendered inventory model icon.</p>
+<div class="sep"></div>
+<div class="panelhead"><h3>Idols</h3><span>Live counter</span></div><div class="idolrow"><img class="idolrender" src="assets/idol-model-render.png" alt="Golden idol 3D model render"><input class="number" type="number" value="18" aria-label="Idol count"><button class="apply" type="button">Set</button></div><p class="smallnote">Icon is a 2D render of the game’s golden idol model.</p>
+<div class="sep"></div>
+<div class="panelhead"><h3>Player abilities</h3><span>Toggle</span></div>
+<div class="toggle"><span>Rising Strike<small>Handbook move</small></span><button class="switch" role="switch" aria-label="Rising Strike" aria-checked="true"></button></div>
+<div class="toggle"><span>Smash Strike<small>Shaman move</small></span><button class="switch" role="switch" aria-label="Smash Strike" aria-checked="true"></button></div>
+<div class="toggle"><span>Super Harry<small>Power Gloves</small></span><button class="switch" role="switch" aria-label="Super Harry" aria-checked="false"></button></div>
+<div class="sep"></div>
+<div class="panelhead"><h3>Game speed</h3><span>10%–1000%</span></div><div class="speedline"><input type="range" min="10" max="1000" value="100" aria-label="Game speed"><span class="speedvalue">100%</span></div>
+<div class="presets"><button class="preset">10%</button><button class="preset">50%</button><button class="preset active">100%</button><button class="preset">200%</button><button class="preset">1000%</button></div>
+</aside>
+
+<section class="character" aria-label="Static character selection with an idle pose">
+<div class="charhead"><span>Character selection</span><span class="poseflag">Idle · still render</span></div>
+<div class="portrait"><img src="assets/harry-idle-render.png" alt="Pitfall Harry in a neutral standing idle pose"></div>
+<button class="chararrow prev" type="button" aria-label="Previous character">‹</button><button class="chararrow next" type="button" aria-label="Next character">›</button>
+<div class="charfooter"><small>Selected player</small><div class="charname">Pitfall Harry</div><div class="charhint">Static pose · no camera controls · adventure-style nameplate</div></div>
+</section>
+
+<aside class="panel items">
+<div class="panelhead"><h3>Item selector</h3><span>Game UI · 4 slots</span></div>
+<div class="wheel"><div class="wheelgrid">
+<button class="slot up" aria-label="Torch quick slot"><img src="assets/icon_inv_torch.png" alt=""><small>1</small></button>
+<button class="slot left active" aria-label="Canteen quick slot"><img src="assets/icon_inv_canteen.png" alt=""><small>2</small></button>
+<span class="wheelcenter">ITEM</span>
+<button class="slot right" aria-label="Sling quick slot"><img src="assets/icon_inv_sling.png" alt=""><small>3</small></button>
+<button class="slot down" aria-label="Shield quick slot"><img src="assets/icon_inv_shield.png" alt=""><small>4</small></button>
+</div></div>
+<div class="selected"><span>Selected slot</span><b>Canteen</b></div>
+<div class="itemlist">
+<div class="itemrow"><img src="assets/icon_inv_canteen.png" alt=""><span>Canteen</span><small>active</small></div>
+<div class="itemrow"><img src="assets/icon_inv_sling.png" alt=""><span>Sling</span><small>owned</small></div>
+<div class="itemrow"><img src="assets/icon_inv_torch.png" alt=""><span>Torch</span><small>locked</small></div>
+<div class="itemrow"><img src="assets/icon_inv_shield.png" alt=""><span>Shield</span><small>locked</small></div>
+</div>
+<div class="itemnote">Directional diamond follows the game’s four-slot selector and uses its inventory art. Ownership and equipped slots stay distinct.</div>
+</aside>
+</div>
+</section>
+<footer class="screenfoot"><span>Illustrative UI only · no live game connection</span><span>Gizmo86 · direction 02</span></footer>
+</section>
+</section>
+</main>
+<script>
+const tabs=[...document.querySelectorAll('.tab')];
+for(const tab of tabs)tab.addEventListener('click',()=>{const view=tab.dataset.screen;for(const other of tabs)other.setAttribute('aria-selected',String(other===tab));document.getElementById('overview').hidden=view!=='overview';document.getElementById('cheats').hidden=view!=='cheats'});
+for(const toggle of document.querySelectorAll('.switch'))toggle.addEventListener('click',()=>toggle.setAttribute('aria-checked',String(toggle.getAttribute('aria-checked')!=='true')));
+const slider=document.querySelector('input[type="range"]'),speed=document.querySelector('.speedvalue');slider.addEventListener('input',()=>speed.textContent=slider.value+'%');
+for(const preset of document.querySelectorAll('.preset'))preset.addEventListener('click',()=>{const n=Number(preset.textContent.replace('%',''));slider.value=n;speed.textContent=n+'%';for(const p of document.querySelectorAll('.preset'))p.classList.toggle('active',p===preset)});
+</script>
+</body></html>

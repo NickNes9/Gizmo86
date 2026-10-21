@@ -1,0 +1,83 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using Gizmo86.Core.Control;
+using Gizmo86.Core.GameSettings;
+
+namespace Gizmo86.Desktop.ViewModels;
+
+internal sealed record PcLiveInventoryGrantResult(bool Success, string Message, GizmoInventoryResult? State = null);
+
+/// <summary>Queues a game-owned inventory operation; it never writes ownership bytes itself.</summary>
+internal static class PcLiveInventoryGrantService
+{
+    public static Task<PcLiveInventoryGrantResult> ApplyAsync(int processId, string expectedExecutablePath,
+        string expectedShimPath, string itemId, bool grant, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Apply(processId, expectedExecutablePath, expectedShimPath, itemId, grant, cancellationToken), cancellationToken);
+
+    private static PcLiveInventoryGrantResult Apply(int processId, string expectedExecutablePath,
+        string expectedShimPath, string itemId, bool grant, CancellationToken cancellationToken)
+    {
+        GizmoInventoryItem? item = GizmoInventoryProtocol.FindItem(itemId);
+        if (item is null) return new(false, "Choose one of the eight source-mapped PC inventory items.");
+        if (!OperatingSystem.IsWindows()) return new(false, "Live item requests require Windows.");
+        string? requestPath = null, temporaryPath = null, resultPath = null;
+        try
+        {
+            using Process process = Process.GetProcessById(processId);
+            ProcessModule? module = process.MainModule;
+            if (module is null || !string.Equals(Path.GetFullPath(module.FileName),
+                    Path.GetFullPath(expectedExecutablePath), StringComparison.OrdinalIgnoreCase))
+                return new(false, "The running game does not match the selected installation.");
+            using (FileStream file = new(module.FileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                if (!PcLaunchCheatService.IsConfirmedExecutableHash(Convert.ToHexString(SHA256.HashData(file))))
+                    return new(false, "This Pitfall executable has not been verified for live item requests.");
+            if (!PcLaunchCheatService.TryVerifyLiveCharacterHelper(process, expectedExecutablePath, expectedShimPath, out string? error))
+                return new(false, $"The item request was not sent: {error}");
+
+            Guid id = Guid.NewGuid();
+            string directory = Path.GetDirectoryName(Path.GetFullPath(expectedExecutablePath))!;
+            string stem = $"gizmo86-live-inventory-{processId}-{id:N}";
+            requestPath = Path.Combine(directory, stem + ".request");
+            temporaryPath = requestPath + ".tmp";
+            resultPath = Path.Combine(directory, stem + ".result");
+            foreach (string path in new[] { requestPath, temporaryPath, resultPath, resultPath + ".tmp" })
+                OwnedDisplayPreparation.EnsureOrdinaryPath(path);
+            byte[] request = GizmoInventoryProtocol.EncodeRequest(id, process.StartTime.ToUniversalTime().ToFileTimeUtc(),
+                DateTime.UtcNow.AddSeconds(6).ToFileTimeUtc(), item.Id, grant);
+            cancellationToken.ThrowIfCancellationRequested();
+            using (FileStream output = new(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                output.Write(request);
+                output.Flush(flushToDisk: true);
+            }
+            File.Move(temporaryPath, requestPath);
+            DateTime deadline = DateTime.UtcNow.AddSeconds(8);
+            while (DateTime.UtcNow < deadline && !process.HasExited)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (File.Exists(resultPath) && GizmoInventoryProtocol.TryDecodeResult(File.ReadAllText(resultPath), id,
+                        item.Hash, out GizmoInventoryResult? state) && state is not null)
+                {
+                    bool desired = state.Owned == grant;
+                    if (state.Status == "APPLIED" && desired)
+                        return new(true, $"Pitfall's inventory routine {(grant ? "granted" : "removed")} {item.Name}; ownership and quick slots were read back. Gameplay use still needs acceptance.", state);
+                    if (state.Status == "OWNED_NO_SLOT" && grant && state.Owned)
+                        return new(true, $"Pitfall owns {item.Name}, but no quick slot is assigned. The four slots may be full, and item assignment may stay locked until Pitfall's item-switching progression is unlocked. Gameplay use still needs acceptance.", state);
+                    return new(false, $"Pitfall rejected the {item.Name} request ({state.Status}); no success was assumed.", state);
+                }
+                Thread.Sleep(100);
+            }
+            return new(false, "The item request did not answer before its expiry. It cannot apply after expiry; check that stable gameplay is active and the current helper is loaded.");
+        }
+        catch (OperationCanceledException) { return new(false, "Item request cancelled. Any queued request expires after six seconds; an operation already executed cannot be cancelled."); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception or
+                                      InvalidOperationException or ArgumentException or System.Security.SecurityException)
+        { return new(false, $"Item request failed safely: {error.Message}"); }
+        finally
+        {
+            foreach (string? path in new[] { requestPath, temporaryPath, resultPath, resultPath is null ? null : resultPath + ".tmp" })
+                if (path is not null) try { File.Delete(path); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+}

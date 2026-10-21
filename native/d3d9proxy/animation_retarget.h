@@ -2171,9 +2171,49 @@ static BOOL BridgeAnimationRetargetInstallModelDrawHook(void) {
     DWORD ignored;
     BOOL restored = VirtualProtect(call, sizeof(expected), protection, &ignored);
     bridge_eidy_model_draw_hook_ready = TRUE;
-    Log("StClaire model-draw hook installed at %08lx", (unsigned long)BRIDGE_EIDY_MODEL_DRAW_CALL);
+    Log("EIDY model-draw hook installed at %08lx", (unsigned long)BRIDGE_EIDY_MODEL_DRAW_CALL);
     return restored;
 }
+
+#ifdef GIZMO_SHADOW_TRACE
+#define BRIDGE_SHADOW_TRACE_MAX_MODELS 128u
+static volatile LONG bridge_shadow_trace_lock;
+static DWORD bridge_shadow_trace_keys[BRIDGE_SHADOW_TRACE_MAX_MODELS];
+static DWORD bridge_shadow_trace_flags[BRIDGE_SHADOW_TRACE_MAX_MODELS];
+static DWORD bridge_shadow_trace_bones[BRIDGE_SHADOW_TRACE_MAX_MODELS];
+static DWORD bridge_shadow_trace_vtables[BRIDGE_SHADOW_TRACE_MAX_MODELS];
+static DWORD bridge_shadow_trace_count;
+static BOOL bridge_shadow_trace_limit_logged;
+
+static BOOL BridgeShadowTraceClaim(DWORD key, DWORD flags, DWORD bones, DWORD vtable,
+                                  DWORD *sample) {
+    while (InterlockedCompareExchange(&bridge_shadow_trace_lock, 1, 0) != 0) Sleep(0);
+    for (DWORD i = 0; i < bridge_shadow_trace_count; ++i) {
+        if (bridge_shadow_trace_keys[i] == key && bridge_shadow_trace_flags[i] == flags &&
+            bridge_shadow_trace_bones[i] == bones && bridge_shadow_trace_vtables[i] == vtable) {
+            InterlockedExchange(&bridge_shadow_trace_lock, 0);
+            return FALSE;
+        }
+    }
+    if (bridge_shadow_trace_count >= BRIDGE_SHADOW_TRACE_MAX_MODELS) {
+        BOOL logLimit = !bridge_shadow_trace_limit_logged;
+        bridge_shadow_trace_limit_logged = TRUE;
+        InterlockedExchange(&bridge_shadow_trace_lock, 0);
+        if (logLimit)
+            Log("shadow trace: unique model sample limit reached (%u); further model draws omitted",
+                (unsigned)BRIDGE_SHADOW_TRACE_MAX_MODELS);
+        return FALSE;
+    }
+    *sample = ++bridge_shadow_trace_count;
+    DWORD slot = *sample - 1;
+    bridge_shadow_trace_keys[slot] = key;
+    bridge_shadow_trace_flags[slot] = flags;
+    bridge_shadow_trace_bones[slot] = bones;
+    bridge_shadow_trace_vtables[slot] = vtable;
+    InterlockedExchange(&bridge_shadow_trace_lock, 0);
+    return TRUE;
+}
+#endif
 
 static BOOL BridgeAnimationRetargetInstallPieceDrawHook(void) {
     BYTE *entry = (BYTE *)(uintptr_t)BRIDGE_EIDY_PIECE_DRAW;
@@ -2231,6 +2271,8 @@ static void __fastcall BridgeEidyModelDrawHook(void *model, void *edx, void *ren
     DWORD actorComponent = 0;
     DWORD actorModelField = 0;
     DWORD modelVtable = 0;
+    DWORD drawModelResourceKey = 0;
+    BOOL drawModelResourceKeyValid = FALSE;
     DWORD modelResourceKey = 0;
     DWORD componentRig = 0;
     DWORD componentRigKey = 0;
@@ -2242,6 +2284,10 @@ static void __fastcall BridgeEidyModelDrawHook(void *model, void *edx, void *ren
     BOOL paletteRouted = FALSE;
     DWORD routeRejectReason = 0;
     if (BridgeRange(model, sizeof(modelVtable), FALSE)) modelVtable = *(DWORD *)model;
+    if (BridgeRange((BYTE *)model + 0x0C, sizeof(drawModelResourceKey), FALSE)) {
+        drawModelResourceKey = *(DWORD *)((BYTE *)model + 0x0C);
+        drawModelResourceKeyValid = TRUE;
+    }
     if ((uintptr_t)base == 0x400000) {
         DWORD *actorCell = (DWORD *)(base + BRIDGE_PLAYER_ACTOR_RVA);
         if (BridgeRange(actorCell, sizeof(*actorCell), FALSE) && *actorCell) {
@@ -2299,6 +2345,21 @@ static void __fastcall BridgeEidyModelDrawHook(void *model, void *edx, void *ren
             }
         }
     }
+#ifdef GIZMO_SHADOW_TRACE
+    DWORD shadowSample = 0;
+    if (BridgeShadowTraceClaim(drawModelResourceKey, flags, boneCount, modelVtable, &shadowSample)) {
+        Log("shadow trace model draw: sample=%lu keyValid=%u resourceKey=%08lx model=%08lx vtable=%08lx playerActor=%08lx playerModel=%08lx playerKey=%08lx actorKeyField=%08lx rigKey=%08lx rigBones=%lu isPlayerModel=%u frame=%08lx context=%08lx matrices=%08lx bones=%lu flags=%08lx",
+            (unsigned long)shadowSample, (unsigned)drawModelResourceKeyValid,
+            (unsigned long)drawModelResourceKey, (unsigned long)(uintptr_t)model,
+            (unsigned long)modelVtable, (unsigned long)actorAddress,
+            (unsigned long)actorModel, (unsigned long)modelResourceKey,
+            (unsigned long)actorModelField, (unsigned long)componentRigKey,
+            (unsigned long)componentRigBones, (unsigned)isPlayerModel,
+            (unsigned long)currentFrame, (unsigned long)(uintptr_t)renderContext,
+            (unsigned long)(uintptr_t)matrices, (unsigned long)boneCount,
+            (unsigned long)flags);
+    }
+#endif
     typedef void (__thiscall *DrawModelFn)(void *, void *, void *, DWORD, DWORD);
     DrawModelFn drawModel = (DrawModelFn)(uintptr_t)BRIDGE_EIDY_MODEL_DRAW;
     drawModel(model, renderContext, matrices, boneCount, flags);

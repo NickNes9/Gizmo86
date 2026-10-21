@@ -4,7 +4,8 @@
         xmlns:vmv="using:Gizmo86.Desktop.ViewModels"
         xmlns:ctl="using:Gizmo86.Desktop.Controls"
         x:Class="Gizmo86.Desktop.MainWindow"
-        Width="1160" Height="700" MinWidth="1040" MinHeight="450"
+        Width="1320" Height="820" MinWidth="1080" MinHeight="520"
+        RequestedThemeVariant="Dark" Background="#090B0A"
         Title="Gizmo 86" Icon="/Assets/Gizmo86.ico">
   <!-- The card's size, written once. The card binds both of its numbers from here and so does the
        band that holds the cards, and MainWindow.axaml.cs reads the same two keys for the column
@@ -48,7 +49,13 @@
   </Window.DataTemplates>
 
   <!-- Shared launch action stays visible regardless of the selected workspace tab. -->
-  <DockPanel>
+  <Grid Background="#090B0A">
+    <Image x:Name="GameStoneTexture" Stretch="UniformToFill" Opacity="0.42"
+           IsHitTestVisible="False" />
+    <Image x:Name="GameCarvingTexture" Stretch="UniformToFill" Opacity="0.14"
+           IsHitTestVisible="False" />
+    <Border Background="#C9090B0A" IsHitTestVisible="False" />
+    <DockPanel>
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Right"
                 Spacing="8" Margin="8,6">
       <TextBlock Text="{Binding LaunchHint}" Foreground="Gray" VerticalAlignment="Center"
@@ -82,7 +89,7 @@
           </WrapPanel>
         </StackPanel>
 
-        <Grid Grid.Row="1" ColumnDefinitions="*,6,1.6*,6,1.6*">
+        <Grid Grid.Row="1" ColumnDefinitions="0.8*,6,1.15*,6,2.05*">
           <TreeView Grid.Column="0" x:Name="ArchiveTree" ItemsSource="{Binding Browser.TreeRoots}">
             <TreeView.Styles>
               <Style Selector="TreeViewItem">
@@ -185,7 +192,7 @@
                           <StackPanel Width="140" Margin="5">
                             <Border Height="108" Background="#2E2E2E">
                               <Panel>
-                                <ctl:PreviewImage Png="{Binding Thumbnail}" Margin="4" />
+                                <ctl:PreviewImage ImageBytes="{Binding Thumbnail}" Margin="4" />
                                 <TextBlock Text="{Binding ThumbnailPlaceholder}" Foreground="Gray"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="11" />
                               </Panel>
@@ -346,7 +353,7 @@
                         <!-- Two ways to draw one entry's picture. A model is turned by the mouse, so
                              it is drawn here from its own vertices; every other kind arrives as a
                              finished PNG from its provider and goes through PreviewImage. -->
-                        <ctl:PreviewImage Png="{Binding Preview.Png}"
+                        <ctl:PreviewImage ImageBytes="{Binding Preview.ImageBytes}"
                                           IsVisible="{Binding Preview.ShowsRenderedImage}" />
                          <ctl:ModelSurfacePreview x:Name="ModelPreviewControl" Surface="{Binding Preview.Surface}" IsAnimationPlaying="{Binding Preview.IsAnimationPlaying}" RenderMode="{Binding Preview.RenderMode}" TexturedLightingEnabled="{Binding Preview.TexturedLightingEnabled}" ShowHelpers="{Binding Preview.ShowHelpers}" HelpersOnly="{Binding Preview.HelpersOnly}" ShowSkeleton="{Binding Preview.ShowSkeleton}" IsVisible="{Binding Preview.HasSurface}" />
                         <ctl:ModelSpinPreview Rotation="{Binding Preview.Rotation}"
@@ -386,7 +393,7 @@
         <StackPanel MaxWidth="850" HorizontalAlignment="Left">
           <TextBlock Text="Display" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
           <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-            <StackPanel Spacing="7">
+          <StackPanel Spacing="7">
               <TextBlock Text="Game install" FontWeight="SemiBold" />
               <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap"
                          Text="Choose which Pitfall copy Gizmo launches and prepares its display helper for. By default, Gizmo uses the install recorded by Pitfall in Windows." />
@@ -501,7 +508,7 @@
                          Text="Fit shows the complete video with borders. Crop fills the window and trims the edges. Stretch fills the window without preserving the original proportions." />
               <CheckBox Content="Show FPS counter in Pitfall" IsChecked="{Binding ShowFpsCounter}" Margin="0,14,0,0" />
               <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap" Margin="24,0,0,0"
-                         Text="Displays a small live FPS overlay. Updates once per second and takes effect the next time Pitfall launches." />
+                         Text="Displays a small live FPS overlay in the top-left corner. Updates once per second and takes effect the next time Pitfall launches." />
               <CheckBox Content="Move health and item HUD toward widescreen corners" IsChecked="{Binding ModernHudCorners}" Margin="0,14,0,0" />
               <TextBlock Foreground="Gray" FontSize="11" Margin="24,0,0,0" TextWrapping="Wrap"
                          Text="Keeps the original HUD size and spacing, and moves the health/canteen row and item wheel outward on displays wider than 4:3. Takes effect after restarting Pitfall." />
@@ -524,7 +531,7 @@
             <StackPanel>
               <TextBlock Text="Keyboard and gamepad controls" FontWeight="SemiBold" Margin="0,0,0,6" />
               <TextBlock Foreground="Gray" Margin="0,0,0,8" TextWrapping="Wrap"
-                         Text="Choose a keyboard key for an action, then use Apply settings to save it with the other settings. The two unlabelled keyboard slots stay preserved. Gamepad bindings remain read-only until their physical mapping is checked." />
+                         Text="Choose a keyboard key or gamepad button for an action, then use Apply settings to save the changes. Unlabelled slots stay preserved. Gamepad buttons use DirectInput numbering; existing value 0 can mean A or unassigned, so verify any changed gamepad binding in Pitfall after restarting." />
               <TextBlock Text="Keyboard" FontWeight="SemiBold" Margin="0,4,0,6" />
               <ItemsControl ItemsSource="{Binding KeyboardBindingRows}">
                 <ItemsControl.ItemTemplate>
@@ -539,8 +546,20 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <TextBlock Text="Gamepad (read only)" FontWeight="SemiBold" Margin="0,12,0,6" />
-              <TextBlock Text="{Binding BindingsText}" Foreground="Gray" TextWrapping="Wrap" />
+              <TextBlock Text="Gamepad" FontWeight="SemiBold" Margin="0,12,0,6" />
+              <ItemsControl ItemsSource="{Binding GamepadBindingRows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="180,300,Auto" Margin="0,2,0,2">
+                      <TextBlock Grid.Column="0" Text="{Binding Label}" VerticalAlignment="Center" />
+                      <ComboBox Grid.Column="1" ItemsSource="{Binding Options}"
+                                SelectedItem="{Binding SelectedButton}" IsEnabled="{Binding IsEditable}" />
+                      <TextBlock Grid.Column="2" Text="{Binding SlotText}" Foreground="DimGray"
+                                 FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </StackPanel>
           </Border>
         </StackPanel>
@@ -579,9 +598,88 @@
       </ScrollViewer>
     </TabItem>
 
+    <TabItem Header="Speedrun timers">
+      <ScrollViewer Margin="12">
+        <StackPanel MaxWidth="1000" HorizontalAlignment="Stretch" Spacing="12">
+          <TextBlock Text="Speedrun timers" FontSize="16" FontWeight="SemiBold" />
+          <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap"
+                     Text="Both timers count only while a level is loaded. They pause during loading and resume when gameplay is ready. Timer data is saved by Gizmo, independently of the game save." />
+          <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+              <StackPanel Grid.Row="0" Grid.Column="0" Spacing="5">
+                <TextBlock Text="Global run timer" FontWeight="SemiBold" />
+                <TextBlock Text="Adds time across every loaded level. It persists until you clear it." Foreground="Gray"
+                           FontSize="11" TextWrapping="Wrap" />
+              </StackPanel>
+              <CheckBox Grid.Row="0" Grid.Column="1" Content="Enabled"
+                        IsChecked="{Binding GlobalTimerEnabled, Mode=TwoWay}" VerticalAlignment="Center" />
+              <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding GlobalElapsedText}"
+                         FontSize="28" FontFamily="Consolas" VerticalAlignment="Center" />
+              <Button Grid.Row="1" Grid.Column="1" Content="Clear global timer"
+                      Command="{Binding ClearGlobalTimerCommand}" VerticalAlignment="Center" />
+              <TextBlock Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2"
+                         Text="{Binding GlobalTimerStateText}" Foreground="Gray" FontSize="11" />
+            </Grid>
+          </Border>
+          <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="Per-level visits" FontWeight="SemiBold" />
+                  <TextBlock Text="Every level entry gets a new split. Returning to a level adds another visit and keeps earlier times unchanged."
+                             Foreground="Gray" FontSize="11" TextWrapping="Wrap" />
+                </StackPanel>
+                <CheckBox Grid.Column="1" Content="Enabled"
+                          IsChecked="{Binding LevelSplitsEnabled, Mode=TwoWay}" VerticalAlignment="Center" />
+                <Button Grid.Column="2" Content="Clear visit history"
+                        Command="{Binding ClearLevelSplitsCommand}" VerticalAlignment="Center" />
+              </Grid>
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <TextBlock Text="Current level" Foreground="Gray" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding CurrentLevelName}" FontWeight="SemiBold"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="2" Text="{Binding CurrentLevel}" Foreground="Gray"
+                           FontFamily="Consolas" VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Text="{Binding LevelSplitsStateText}" Foreground="Gray" FontSize="11" />
+              <Border BorderBrush="#303030" BorderThickness="1" CornerRadius="3" Padding="6"
+                      IsVisible="{Binding HasLevelSplits}">
+                <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl ItemsSource="{Binding LevelSplits}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Grid ColumnDefinitions="72,*,Auto,112" ColumnSpacing="10" Margin="2,4">
+                          <TextBlock Text="{Binding VisitLabel}" Foreground="Gray" FontSize="11"
+                                     VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{Binding LevelName}" VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis" />
+                          <TextBlock Grid.Column="2" Text="{Binding CrcLabel}" Foreground="Gray"
+                                     FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" />
+                          <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6"
+                                      HorizontalAlignment="Right">
+                            <TextBlock Text="{Binding ElapsedText}" FontFamily="Consolas"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding StateText}" Foreground="Gray" FontSize="10"
+                                       VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Border>
+              <TextBlock Text="No level visits recorded yet." Foreground="Gray" FontSize="11"
+                         IsVisible="{Binding NoLevelSplits}" />
+            </StackPanel>
+          </Border>
+          <TextBlock Text="{Binding SpeedrunTimerStatus}" Foreground="Gray" FontSize="11" TextWrapping="Wrap" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+
     <TabItem Header="Cheats">
       <ScrollViewer Margin="12">
-        <StackPanel MaxWidth="850" HorizontalAlignment="Left">
+        <StackPanel MaxWidth="1180" HorizontalAlignment="Stretch">
           <TextBlock Text="Cheats" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
           <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12">
             <StackPanel Spacing="7">
@@ -607,17 +705,106 @@
               <Button Content="Read current values from Pitfall" Command="{Binding ReadLiveResourceAmountsCommand}"
                       IsEnabled="{Binding CanReadLiveResourceAmounts}" HorizontalAlignment="Left" />
               <TextBlock Text="{Binding LiveResourceStatus}" Foreground="Gray" FontSize="11" TextWrapping="Wrap" />
+              <Separator Margin="0,8,0,3" />
+              <TextBlock Text="Idol count" FontWeight="SemiBold" />
+              <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap"
+                         Text="Read or set the PC idol value in stable gameplay. The HUD may stay stale until a purchase; Pitfall can also change the value during loading, death, or cinematics." />
+              <Grid ColumnDefinitions="160,120,Auto,Auto" ColumnSpacing="8" Margin="0,2">
+                <TextBlock Grid.Column="0" Text="Current idols" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Column="1" Minimum="0" Maximum="255" Increment="1" FormatString="0"
+                               Value="{Binding LiveIdolCount, Mode=TwoWay}" IsEnabled="{Binding CanEditLiveIdolCount}" />
+                <Button Grid.Column="2" Content="Read" Command="{Binding ReadLiveIdolCountCommand}"
+                        IsEnabled="{Binding CanReadLiveIdolCount}" />
+                <Button Grid.Column="3" Content="Set count" Command="{Binding SetLiveIdolCountCommand}"
+                        IsEnabled="{Binding CanSetLiveIdolCount}" />
+              </Grid>
+              <TextBlock Text="{Binding LiveIdolCountStatus}" Foreground="Gray" FontSize="11" TextWrapping="Wrap" />
+              <Separator Margin="0,8,0,3" />
+              <TextBlock Text="Live item inventory" FontWeight="SemiBold" />
+              <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap"
+                         Text="Add and Remove call Pitfall's own inventory routines. Enter stable gameplay and read the current inventory first. The matching Gizmo helper must be loaded." />
+              <Button Content="Read current inventory" Command="{Binding ReadLiveInventoryCommand}"
+                      IsEnabled="{Binding CanReadLiveInventory}" HorizontalAlignment="Left" />
+              <ItemsControl ItemsSource="{Binding LiveInventoryItems}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="*,100,Auto,Auto" ColumnSpacing="8" Margin="0,2">
+                      <TextBlock Grid.Column="0" Text="{Binding Name}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding StateText}" Foreground="Gray"
+                                 VerticalAlignment="Center" />
+                      <Button Grid.Column="2" Content="Add" Command="{Binding AddCommand}" Margin="0,0,4,0" />
+                      <Button Grid.Column="3" Content="Remove" Command="{Binding RemoveCommand}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{Binding LiveInventoryStatus}" Foreground="Gray" FontSize="11" TextWrapping="Wrap" />
+              <TextBlock Foreground="DimGray" FontSize="11" TextWrapping="Wrap"
+                         Text="Pitfall reports ownership and quick-slot readback. Verify each item's wheel selection, use, removal while equipped, save persistence, and level transitions in gameplay. Stink Bombs are a separate cheat and are not included here." />
+              <Separator Margin="0,8,0,3" />
+              <TextBlock Text="Player abilities" FontWeight="SemiBold" />
+              <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap"
+                         Text="Six handbook moves plus Super Harry (Power Gloves) are listed here. Rising Strike and Smash Strike passed your game test; the other five need a live test. Changing a flag does not spend or refund idols." />
+              <Button Content="Read player ability flags from Pitfall" Command="{Binding ReadLiveMoveUnlocksCommand}"
+                      IsEnabled="{Binding CanReadLiveMoveUnlocks}" HorizontalAlignment="Left" />
+              <ItemsControl ItemsSource="{Binding LiveMoveUnlocks}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="*,100" ColumnSpacing="8" Margin="0,2">
+                      <CheckBox Grid.Column="0" Content="{Binding Name}" IsChecked="{Binding Unlocked, Mode=TwoWay}"
+                                IsEnabled="{Binding CanToggle}" />
+                      <TextBlock Grid.Column="1" Text="{Binding StateText}" Foreground="Gray"
+                                 VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{Binding LiveMoveUnlockStatus}" Foreground="Gray" FontSize="11" TextWrapping="Wrap" />
               <Separator Margin="0,10,0,2" />
               <TextBlock Text="Choose cheats" FontWeight="SemiBold" />
               <TextBlock Foreground="Gray" TextWrapping="Wrap"
                          Text="Selections save automatically. Built-in cheats apply at launch; changes apply automatically while Pitfall is running." />
-              <Grid ColumnDefinitions="150,*" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="8" Margin="0,4,0,4">
-                <TextBlock Grid.Row="0" Grid.Column="0" Text="Player model" VerticalAlignment="Center" />
-                <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding CharacterCheatOptions}"
-                          SelectedItem="{Binding SelectedCharacterCheat, Mode=TwoWay}" />
-                <TextBlock Grid.Row="1" Grid.Column="0" Text="Speed mode" VerticalAlignment="Center" />
-                <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding SpeedCheatOptions}"
-                          SelectedItem="{Binding SelectedSpeedCheat, Mode=TwoWay}" />
+              <Grid ColumnDefinitions="*,380" ColumnSpacing="14" Margin="0,6,0,6">
+                <StackPanel Grid.Column="0" Spacing="7" VerticalAlignment="Top">
+                  <Grid ColumnDefinitions="120,*" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="8">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Player model" VerticalAlignment="Center" />
+                    <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding CharacterCheatOptions}"
+                              SelectedItem="{Binding SelectedCharacterCheat, Mode=TwoWay}" />
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Speed preset" VerticalAlignment="Center" />
+                    <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding SpeedCheatOptions}"
+                              SelectedItem="{Binding SelectedSpeedCheat, Mode=TwoWay}" />
+                  </Grid>
+                  <Grid ColumnDefinitions="120,*,75,18" ColumnSpacing="8" Margin="0,2,0,0">
+                    <TextBlock Grid.Column="0" Text="Game speed" VerticalAlignment="Center" />
+                    <Slider Grid.Column="1" Minimum="10" Maximum="700" TickFrequency="1"
+                            IsSnapToTickEnabled="True" Value="{Binding SpeedPercent, Mode=TwoWay}"
+                            VerticalAlignment="Center" />
+                    <NumericUpDown Grid.Column="2" Minimum="10" Maximum="700" Increment="1"
+                                   FormatString="0" Value="{Binding SpeedPercent, Mode=TwoWay}" />
+                    <TextBlock Grid.Column="3" Text="%" VerticalAlignment="Center" />
+                  </Grid>
+                  <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap"
+                             Text="Presets: 33% super slow, 50% slow, 100% normal, and 150% fast. Custom values range from 10% to 700%. Values above 700% made Harry run inverted in testing." />
+                  <TextBlock Text="Preview uses the selected game's exact mapped model in its reference pose. Drag to rotate; scroll to zoom." Foreground="Gray"
+                             FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0" />
+                </StackPanel>
+                <Border Grid.Column="1" BorderBrush="#675E42" BorderThickness="1" CornerRadius="4"
+                        Background="#A8121512" Padding="6">
+                  <StackPanel Spacing="5">
+                    <TextBlock Text="Character preview" FontWeight="SemiBold" />
+                    <Border Background="#B3060807" MinHeight="330">
+                      <Grid>
+                        <ctl:ModelSurfacePreview x:Name="CheatCharacterPreview"
+                          Surface="{Binding CharacterPreview.Surface}"
+                          RenderMode="Textured" TexturedLightingEnabled="False"
+                          IsVisible="{Binding CharacterPreview.HasSurface}" />
+                        <TextBlock Text="{Binding CharacterPreview.Status}" IsVisible="{Binding CharacterPreview.ShowStatus}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                   TextWrapping="Wrap" Margin="16" MaxWidth="320" Foreground="#D6D0BB" />
+                      </Grid>
+                    </Border>
+                  </StackPanel>
+                </Border>
               </Grid>
               <Grid ColumnDefinitions="150,*,48" ColumnSpacing="10" Margin="0,2,0,4">
                 <TextBlock Grid.Column="0" Text="StClair motion" VerticalAlignment="Center" />
@@ -807,5 +994,6 @@
     </TabItem>
 
     </TabControl>
-  </DockPanel>
+    </DockPanel>
+  </Grid>
 </Window>

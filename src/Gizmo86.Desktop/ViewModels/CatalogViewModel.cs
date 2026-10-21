@@ -14,6 +14,7 @@ using Gizmo86.Core.Scripts;
 using Gizmo86.Core.Shaders;
 using Gizmo86.Core.Particles;
 using Gizmo86.Core.Textures.Encoding;
+using Gizmo86.Desktop.Audio;
 
 namespace Gizmo86.Desktop.ViewModels;
 
@@ -30,7 +31,7 @@ public enum CatalogPaneMode
 // an archive's entries, and preview one.
 //
 // Free of Avalonia types, which is the whole reason the browser's logic can be tested with no
-// application running. What crosses into the view is PNG bytes and two dimensions, and PreviewImage
+// application running. What crosses into the view is encoded image bytes and two dimensions, and PreviewImage
 // in the window is what turns those into a drawable - which is also what gives that control one job
 // and one owner for disposing what it makes. Nothing here ever holds an image.
 //
@@ -125,6 +126,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     private int _maxEdge;
     private string _dataDirectory = "";
     private CancellationTokenSource _previewCts = new();
+    private BinkVideoFrames? _binkVideoFrames;
+    private int _binkVideoFrameIndex = -1;
     private readonly object _animationLoadGate = new();
     private readonly Dictionary<string, (Guid RequestId, int SelectionGeneration)> _animationLoads =
         new(StringComparer.OrdinalIgnoreCase);
@@ -584,6 +587,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         _maxEdge = TexturePreviewProvider.FullSizeEdge;
         _provider = _providerFactory(_maxEdge);
         Preview.AnimationSelectionRequested += LoadSelectedAnimationAsync;
+        Audio.PropertyChanged += AudioPreviewPropertyChanged;
     }
 
     // One node per category, then Images, then Unreadable. Built in one pass rather than lazily:
@@ -653,11 +657,79 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     private void ClearAudioPreview()
     {
+        _binkVideoFrames = null;
+        _binkVideoFrameIndex = -1;
         Audio.Clear();
         AudioClips.Clear();
         _selectedAudioClip = null;
         OnPropertyChanged(nameof(SelectedAudioClip));
         OnPropertyChanged(nameof(HasAudioClips));
+    }
+
+    private void AudioPreviewPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(AudioPreviewViewModel.PositionSeconds))
+            ShowBinkVideoFrameAt(Audio.PositionSeconds);
+    }
+
+    private void ShowBinkVideoFrameAt(double positionSeconds)
+    {
+        BinkVideoFrames? video = _binkVideoFrames;
+        if (video is null || video.Frames.Count == 0)
+            return;
+
+        double safePosition = double.IsFinite(positionSeconds) ? Math.Max(0, positionSeconds) : 0;
+        int frameIndex = Math.Clamp((int)Math.Floor(safePosition * video.FramesPerSecond), 0, video.Frames.Count - 1);
+        if (frameIndex == _binkVideoFrameIndex)
+            return;
+
+        _binkVideoFrameIndex = frameIndex;
+        Preview.SetVideoFrame(video.Frames[frameIndex]);
+    }
+
+    private async Task<bool> TryShowBinkVideoPreviewAsync(
+        byte[] bytes,
+        string name,
+        int generation,
+        CancellationToken token)
+    {
+        BinkHeader? header = BinkReader.Read(bytes);
+        // The game's .dee Bink streams use a 4x4 marker for audio. They have no meaningful picture
+        // to display, so leave them on the established audio-only transport path.
+        if (header is not { Width: > 4, Height: > 4 })
+            return false;
+
+        try
+        {
+            BinkVideoFrames video = await Task.Run(() => BinkVideoPreviewDecoder.DecodeAsync(bytes, token), token);
+            if (generation != _selectionGeneration)
+                return true;
+
+            _binkVideoFrames = video;
+            _binkVideoFrameIndex = -1;
+            Preview.ShowBinkVideo(name, video.Width, video.Height, video.FramesPerSecond, Audio.HasAudio, video.ReachedFrameLimit);
+            ShowBinkVideoFrameAt(Audio.PositionSeconds);
+            Status = Audio.HasAudio
+                ? Audio.Status
+                : $"Bink video preview ready for {name}; no audio track was decoded.";
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or InvalidDataException or TimeoutException or
+                InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            if (generation != _selectionGeneration)
+                return true;
+            _binkVideoFrames = null;
+            _binkVideoFrameIndex = -1;
+            Preview.ShowAudio(name, "Audio transport preview · video preview unavailable");
+            Status = $"Bink video preview unavailable: {error.Message}";
+        }
+
+        return true;
     }
 
     private async Task SelectAudioClipAsync(PcAudioResource clip, int generation)
@@ -1207,12 +1279,14 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                 if (generation != _selectionGeneration) return;
                 await Audio.LoadAsync(bytes, row.AudioAlias ?? row.Name, token);
                 if (generation != _selectionGeneration) return;
+                if (format.Name == "Bink media" && await TryShowBinkVideoPreviewAsync(bytes, row.AudioAlias ?? row.Name, generation, token))
+                    return;
                 PreviewResult audioResult = provider.CanPreview(format)
                     ? await provider.LoadAsync(new PreviewRequest(bytes, row.Name, format), token)
-                    : new PreviewResult(PreviewResultKind.Ready, null, null, null, "Audio preview uses the transport controls. Bink video preview is not implemented.");
+                    : new PreviewResult(PreviewResultKind.Ready, null, null, null, "Audio preview uses the transport controls.");
                 if (generation != _selectionGeneration) return;
                 Preview.Show(audioResult, format);
-                Preview.ShowAudio(row.AudioAlias ?? row.Name, "Audio transport preview");
+                Preview.ShowAudio(row.AudioAlias ?? row.Name, format.Name == "Bink media" ? "Bink audio stream" : "Audio transport preview");
                 Status = Audio.Status;
             }
             catch (OperationCanceledException) { }
@@ -1389,6 +1463,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                     await Audio.LoadAsync(bytes, PcAudioResources.DisplayAlias(path) ?? node.Name, token);
                     if (generation != _selectionGeneration) return;
                 }
+                if (format.Name == "Bink media" && await TryShowBinkVideoPreviewAsync(bytes, node.Name, generation, token))
+                    return;
                 if (format.Kind == AssetKind.Model)
                 {
                     string sourceDirectory = _dataDirectory;
@@ -1398,7 +1474,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                 }
                 result = provider.CanPreview(format)
                     ? await provider.LoadAsync(new PreviewRequest(bytes, node.Name, format), token)
-                    : new PreviewResult(PreviewResultKind.Ready, null, null, null, "Audio preview uses the transport controls. Bink video preview is not implemented.");
+                    : new PreviewResult(PreviewResultKind.Ready, null, null, null, "Audio preview uses the transport controls.");
             }
             catch (OperationCanceledException)
             {
@@ -1414,7 +1490,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             return;
 
         Preview.Show(result, format);
-        if (Audio.HasAudio) Preview.ShowAudio(PcAudioResources.DisplayAlias(Path.Combine(_dataDirectory, node.Name)) ?? node.Name, "Audio transport preview");
+        if (Audio.HasAudio) Preview.ShowAudio(PcAudioResources.DisplayAlias(Path.Combine(_dataDirectory, node.Name)) ?? node.Name,
+            format.Name == "Bink media" ? "Bink audio stream" : "Audio transport preview");
         Status = $"{node.Name}: {Describe(format, result)}";
     }
 
@@ -2093,6 +2170,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
+        Audio.PropertyChanged -= AudioPreviewPropertyChanged;
         Audio.Dispose();
         Preview.Dispose();
         CancelExport();

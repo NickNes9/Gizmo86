@@ -80,7 +80,8 @@ public static class BinkReader
     /// </summary>
     public static BinkHeader? Read(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length < 20) return null;
+        // Read accesses fields through byte 31, so a shorter magic-matching buffer is incomplete.
+        if (bytes.Length < 32) return null;
         if (!IsBink(bytes)) return null;
 
         // A local function cannot close over a ReadOnlySpan, so the slice is taken once and the

@@ -24,10 +24,9 @@ namespace Gizmo86.Core.GameSettings;
 /// <para>
 /// The gamepad table is the same shape, because the user describes the dialog as two pages -
 /// keyboard and gamepad - of the same two-column layout, one row per slot in the same order.
-/// That is the launcher's own row layout rather than an inference from the values, and no
-/// gamepad was attached to read back: the device combo is empty on this machine, so the
-/// gamepad button names come from the DirectInput constants and nothing here has been checked
-/// against a physical pad.
+/// That is the launcher's own row layout rather than an inference from the values. A controller
+/// has since been detected by Windows, but its assigned-button response has not been checked in
+/// Pitfall; gamepad names here come from the DirectInput enumeration.
 /// </para>
 /// </remarks>
 public static class GameInputBindings
@@ -122,22 +121,79 @@ public static class GameInputBindings
     /// <summary>
     /// Names a gamepad slot value. DirectInput numbers the buttons 0-19 on a single pad with
     /// up to four axes, and the layout below is that enumeration. The face-button names follow
-    /// the usual lettering; nothing here has been read off a physical controller.
+    /// the usual lettering; the connected pad has been detected, but an in-game response check
+    /// has not yet confirmed how this particular device is interpreted by Pitfall.
     /// </summary>
     /// <param name="value">The raw <c>gp0_i</c> value.</param>
     public static string GamepadButtonName(int value)
     {
         if (value == Unbound) return "unbound";
 
-        // Zero is genuinely ambiguous on this device, and the code says so rather than picking
-        // one reading. The keyboard table can call 0 "not assigned" because no DirectInput scan
-        // code is 0. A gamepad has no such gap: button 0 is A. So a 0 here is either the A button
-        // or the launcher's unassigned marker, and nothing measured so far tells the two apart -
-        // this install holds 0 in three gamepad slots, and no gamepad has been attached to see
-        // whether those rows are blank or A. Reporting either one alone would be a claim this
-        // design has not earned.
+        // A zero read from existing settings is ambiguous: it can name DirectInput button 0
+        // (A), or be the launcher's empty marker. Keep that ambiguity visible until the user
+        // changes the binding and confirms the resulting action in game.
         if (value == NeverAssigned) return "0 (A button, or unassigned)";
         return DirectInputButtons.GetValueOrDefault(value) ?? $"Unrecognised ({value})";
+    }
+
+    /// <summary>Whether a gamepad slot can be assigned one of the game's known DirectInput values.</summary>
+    public static bool IsSupportedGamepadValue(int value) =>
+        value == Unbound || DirectInputButtons.ContainsKey(value);
+
+    /// <summary>Returns the loaded values for labelled slots, keyed by zero-based slot number.</summary>
+    public static IReadOnlyDictionary<int, int> LabelledSlotValues(IReadOnlyList<int> values) =>
+        Enumerable.Range(0, Math.Min(values.Count, GameSettingsVocabulary.BindingSlotCount))
+            .Where(slot => ActionLabels[slot] is not null)
+            .ToDictionary(slot => slot, slot => values[slot]);
+
+    /// <summary>Validates sparse slot edits and merges them into a complete current binding table.</summary>
+    public static bool TryMergeSparseBindings(IReadOnlyList<int> current,
+        IReadOnlyDictionary<int, int> edits, bool gamepad, out int[] merged, out string? error)
+    {
+        merged = current.ToArray();
+        error = null;
+        if (current.Count != GameSettingsVocabulary.BindingSlotCount)
+        {
+            error = $"The current {(gamepad ? "gamepad" : "keyboard")} binding table must contain twenty slots.";
+            return false;
+        }
+
+        foreach ((int slot, int value) in edits)
+        {
+            if (slot < 0 || slot >= GameSettingsVocabulary.BindingSlotCount)
+            {
+                error = $"Binding slot {slot} is outside the supported range 0–19.";
+                return false;
+            }
+            if (ActionLabels[slot] is null)
+            {
+                error = $"Binding slot {slot} is unlabelled and cannot be changed.";
+                return false;
+            }
+            bool supported = gamepad ? IsSupportedGamepadValue(value) : IsSupportedKeyboardValue(value);
+            if (!supported)
+            {
+                string name = gamepad ? GamepadButtonName(value) : KeyboardKeyName(value);
+                error = $"{name} is not a supported {(gamepad ? "gamepad button" : "keyboard key")} for slot {slot}.";
+                return false;
+            }
+            merged[slot] = value;
+        }
+
+        if (!gamepad)
+        {
+            var duplicate = merged.Select((value, slot) => (value, slot))
+                .Where(x => ActionLabels[x.slot] is not null && x.value is not (Unbound or NeverAssigned))
+                .GroupBy(x => x.value)
+                .FirstOrDefault(group => group.Count() > 1);
+            if (duplicate is not null)
+            {
+                error = $"{KeyboardKeyName(duplicate.Key)} is assigned to more than one action.";
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

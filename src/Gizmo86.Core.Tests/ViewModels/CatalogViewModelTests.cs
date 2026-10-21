@@ -21,8 +21,8 @@ namespace Gizmo86.Core.Tests.ViewModels;
 
 // The catalog browser's model, exercised with no Avalonia application running. That is the whole
 // point of keeping it free of Avalonia types, so these facts are also the evidence for it: the
-// model hands out PNG bytes and two dimensions and never a Bitmap, which is why PreviewImage
-// exists and why the window is the only place an image type appears.
+// model hands out encoded image bytes and two dimensions and never a Bitmap. The rendering owners
+// are PreviewImage, ModelSurfacePreview, and MainWindow (which owns the game-textured UI backgrounds).
 //
 // Every fixture here is built from Core's own writers, so a payload is real rather than a plausible
 // pile of bytes: a DXT1 texture that decodes, the same texture with its last eight bytes removed so
@@ -454,14 +454,14 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.Equal(kind, vm.Preview.Kind);
         if (kind == PreviewResultKind.Ready)
         {
-            Assert.Same(png, vm.Preview.Png);
+            Assert.Same(png, vm.Preview.ImageBytes);
             Assert.Equal(2, vm.Preview.Width);
             Assert.Equal(2, vm.Preview.Height);
             Assert.Equal("2 × 2", vm.Preview.Title);
         }
         else
         {
-            Assert.Null(vm.Preview.Png);
+            Assert.Null(vm.Preview.ImageBytes);
             Assert.Null(vm.Preview.Width);
             Assert.Null(vm.Preview.Height);
         }
@@ -486,7 +486,7 @@ public sealed class CatalogViewModelTests : IDisposable
 
         Assert.True(vm.Preview.HasSelection);
         Assert.Equal(PreviewResultKind.Unsupported, vm.Preview.Kind);
-        Assert.Null(vm.Preview.Png);
+        Assert.Null(vm.Preview.ImageBytes);
         Assert.Null(vm.Preview.Detail);
         Assert.Contains(AssetKind.Script, provider.CanPreviewKinds);
         Assert.Empty(provider.Loaded);
@@ -507,9 +507,9 @@ public sealed class CatalogViewModelTests : IDisposable
 
         Assert.True(vm.Preview.HasSelection);
         Assert.Equal(PreviewResultKind.Ready, vm.Preview.Kind);
-        Assert.NotNull(vm.Preview.Png);
+        Assert.NotNull(vm.Preview.ImageBytes);
         Assert.Equal((8, 8), (vm.Preview.Width, vm.Preview.Height));
-        var (width, height, pixels) = PreviewPng.Read(vm.Preview.Png!);
+        var (width, height, pixels) = PreviewPng.Read(vm.Preview.ImageBytes!);
         Assert.Equal((8, 8), (width, height));
         // The preview's pixels are the decode's own, so this cannot pass by comparing a file to
         // itself.
@@ -532,7 +532,7 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.Equal(PreviewResultKind.Undecodable, vm.Preview.Kind);
         Assert.Equal(expected, vm.Preview.Detail);
         Assert.Equal(expected, vm.Preview.Message);
-        Assert.Null(vm.Preview.Png);
+        Assert.Null(vm.Preview.ImageBytes);
     }
 
     [Fact]
@@ -559,7 +559,7 @@ public sealed class CatalogViewModelTests : IDisposable
         await vm.SelectEntryAsync(row);
 
         Assert.Equal(PreviewResultKind.Undecodable, vm.Preview.Kind);
-        Assert.Null(vm.Preview.Png);
+        Assert.Null(vm.Preview.ImageBytes);
         Assert.Null(vm.Preview.Width);
         Assert.Null(vm.Preview.Height);
         // The title names this build rather than the file, and it is a different string from the one
@@ -627,7 +627,7 @@ public sealed class CatalogViewModelTests : IDisposable
         await vm.SelectEntryAsync(Assert.Single(vm.Entries, r => r.Name == "tex_ok"));
 
         Assert.Equal(PreviewResultKind.Failed, vm.Preview.Kind);
-        Assert.Null(vm.Preview.Png);
+        Assert.Null(vm.Preview.ImageBytes);
         Assert.NotNull(vm.Preview.Detail);
         Assert.Equal(vm.Preview.Detail, vm.Preview.Message);
         Assert.Contains("textures.arc", vm.Preview.Message!, StringComparison.OrdinalIgnoreCase);
@@ -1007,7 +1007,7 @@ public sealed class CatalogViewModelTests : IDisposable
         // name - the failure is a wrong answer, not a missing one. Matched on the name and the offset
         // the row is Failed, says which offset it looked for, and the listing survives.
         Assert.Equal(PreviewResultKind.Failed, vm.Preview.Kind);
-        Assert.Null(vm.Preview.Png);
+        Assert.Null(vm.Preview.ImageBytes);
         Assert.Equal($"textures.arc no longer holds an entry named 'tex_ok' at offset 0x{staleOffset:X}.", vm.Preview.Detail);
         Assert.Equal(3, vm.Entries.Count);
     }
@@ -1219,23 +1219,16 @@ public sealed class CatalogViewModelTests : IDisposable
         // vacuously. IImage is the wider net - it covers Bitmap, WriteableBitmap and anything else
         // drawable.
         //
-        // There is no exemption, and the reason there does not need to be one is asserted below
-        // rather than assumed: the net cannot reach PreviewImage, so excluding it would exclude
-        // nothing. If that assertion ever starts failing, the fix is to add the type back to the
-        // filter deliberately - the day PreviewImage names a drawable type of its own, that is the
-        // day this sweep has a real exemption to make.
-        //
-        // That day has come. PreviewImage no longer derives from Image - Image.Render is sealed in
-        // Avalonia 12, and a transparent picture needs its backdrop drawn in the same pass - and it
-        // draws the IImage itself rather than handing one to a base class. So it now names a
-        // drawable type, in a public read-only Drawable property the disposal tests assert against,
-        // and the sweep finds it. That is the sweep working: one place in the application may hold a
-        // decoded image, and it is named here rather than discovered later.
+        // The rendering owners are excluded from the data-model sweep, then asserted below. The main
+        // window owns stone/carving background bitmaps for the game-textured UI; PreviewImage owns the
+        // catalog image; and ModelSurfacePreview owns its writeable render surface. PreviewImage draws
+        // IImage itself through a public read-only Drawable property, so the sweep can see it directly.
         Assembly app = typeof(CatalogViewModel).Assembly;
         Type[] holders = [.. app.GetTypes()
             .Where(type => !type.IsNested)
             .Where(type => type != typeof(PreviewImage))
             .Where(type => type != typeof(ModelSurfacePreview))
+            .Where(type => type != typeof(MainWindow))
             .Where(DeclaresAnImage)];
 
         Assert.Empty(holders);
@@ -1246,20 +1239,20 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.True(IsImageType(typeof(IImage)));
         Assert.False(IsImageType(typeof(byte[])));
 
-        // The one exemption, asserted rather than assumed: the control does name a drawable, and
-        // everything else in the application still does not.
+        // The owners are asserted rather than assumed: the catalog image control, model surface,
+        // and window background each hold a drawable, and the data models do not.
         Assert.True(DeclaresAnImage(typeof(PreviewImage)));
+        Assert.True(DeclaresAnImage(typeof(ModelSurfacePreview)));
+        Assert.True(DeclaresAnImage(typeof(MainWindow)));
         Assert.False(DeclaresAnImage(typeof(CatalogViewModel)));
         Assert.False(DeclaresAnImage(typeof(CatalogEntryRow)));
         Assert.True(DeclaresAnImage(typeof(DrawableHolder)));
         Assert.False(DeclaresAnImage(typeof(SeamOnlyHolder)));
 
-        // The real invariant in one line, and it cannot pass vacuously because the assertion above
-        // has already established that the sweep does find PreviewImage: exactly one type in this
-        // application names a drawable, and it is the control that draws one. Before the checkerboard
-        // that was "nothing does, except a control that reached one only through its seam".
+        // The real invariant in one line, and it cannot pass vacuously because the assertions above
+        // have already established all three current rendering owners.
         Assert.Equal(
-            new[] { typeof(ModelSurfacePreview), typeof(PreviewImage) }.OrderBy(t => t.Name).ToArray(),
+            new[] { typeof(MainWindow), typeof(ModelSurfacePreview), typeof(PreviewImage) }.OrderBy(t => t.Name).ToArray(),
             app.GetTypes().Where(type => !type.IsNested && DeclaresAnImage(type))
                 .OrderBy(x => x.Name).ToArray());
 
@@ -1300,7 +1293,7 @@ public sealed class CatalogViewModelTests : IDisposable
         byte[] first = [1, 2, 3];
         byte[] second = [4, 5, 6];
 
-        control.Png = first;
+        control.ImageBytes = first;
 
         // Decoded once and shown, with nothing released: the state between two changes is not a place
         // anything has to be given up.
@@ -1309,7 +1302,7 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.Equal(0, made[0].Disposals);
 
         // A new value releases the one it held, and Source has already moved off it by then.
-        control.Png = second;
+        control.ImageBytes = second;
         Assert.Equal(2, made.Count);
         Assert.Equal(1, made[0].Disposals);
         Assert.Same(made[1], control.Drawable);
@@ -1317,13 +1310,13 @@ public sealed class CatalogViewModelTests : IDisposable
         // The same bytes again is the virtualized case: a recycled cell is handed what it is already
         // showing, and rebuilding there would churn an image per cell per scroll. So no third decode
         // and, because the image it is showing was never dropped, no disposal either.
-        control.Png = second;
+        control.ImageBytes = second;
         Assert.Equal(2, made.Count);
         Assert.Equal(0, made[1].Disposals);
 
         // A null replacement is a release as well - the scroll-away case for a row whose thumbnail was
         // never set - and without it the previous image would stay on the control for good.
-        control.Png = null;
+        control.ImageBytes = null;
         Assert.Equal(1, made[1].Disposals);
         Assert.Null(control.Drawable);
 
@@ -1345,7 +1338,7 @@ public sealed class CatalogViewModelTests : IDisposable
             made.Add(image);
             return image;
         });
-        control.Png = [7, 8, 9];
+        control.ImageBytes = [7, 8, 9];
         Assert.Single(made);
 
         // A virtualized list detaches a cell as it scrolls away, and a detached cell that kept its

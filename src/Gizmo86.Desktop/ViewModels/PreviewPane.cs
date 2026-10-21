@@ -108,7 +108,7 @@ public sealed class PreviewAnimationLayer : INotifyPropertyChanged
     }
 }
 
-// What the right-hand pane shows, in words and in PNG bytes.
+// What the right-hand pane shows, in words and in encoded image bytes.
 //
 // Four outcomes and an empty pane, and the rule that governs all five is that a state the tool is in
 // is not an error the user caused. Unsupported in particular is the majority of this catalog by entry
@@ -132,7 +132,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         AnimationClipChannelData? Channels, CharacterRig? Rig, string? Error);
 
     private PreviewResultKind _kind;
-    private byte[]? _png;
+    private byte[]? _imageBytes;
     private int? _width;
     private int? _height;
     private string? _detail;
@@ -367,6 +367,29 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         Title = name;
         Caption = detail;
         Message = "Use Play/Pause, Stop and the seek bar. Cues may offer several clips; engine mixing, random selection and effects are not simulated.";
+    }
+
+    public void ShowBinkVideo(string name, int width, int height, double framesPerSecond, bool hasAudio, bool reachedFrameLimit)
+    {
+        Clear();
+        HasSelection = true;
+        Kind = PreviewResultKind.Ready;
+        Title = name;
+        Width = width;
+        Height = height;
+        Caption = $"Bink video · {width} × {height} · {framesPerSecond:0} fps preview";
+        Hint = null;
+        Message = hasAudio
+            ? reachedFrameLimit
+                ? "Use Play/Pause and the seek bar to control the preview. Video is sampled at 15 fps and this preview is limited to the first 80 seconds."
+                : "Use Play/Pause and the seek bar to control the video and audio together. The video preview is sampled at 15 fps."
+            : "Showing the first video frame. No audio track was decoded for playback controls.";
+    }
+
+    public void SetVideoFrame(byte[] imageBytes)
+    {
+        ArgumentNullException.ThrowIfNull(imageBytes);
+        ImageBytes = imageBytes;
     }
 
     public void ShowSurface(ModelSurface surface, IReadOnlyList<CharacterRig>? rigs = null,
@@ -984,10 +1007,10 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         private set { if (_kind != value) { _kind = value; OnPropertyChanged(); } }
     }
 
-    public byte[]? Png
+    public byte[]? ImageBytes
     {
-        get => _png;
-        private set { if (!ReferenceEquals(_png, value)) { _png = value; RefreshHasImage(); OnPropertyChanged(); } }
+        get => _imageBytes;
+        private set { if (!ReferenceEquals(_imageBytes, value)) { _imageBytes = value; RefreshHasImage(); OnPropertyChanged(); } }
     }
 
     public int? Width
@@ -1080,7 +1103,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
 
     private void RefreshHasImage()
     {
-        bool next = _hasSelection && _png is not null;
+        bool next = _hasSelection && _imageBytes is not null;
         if (_hasImage == next)
             return;
         _hasImage = next;
@@ -1107,7 +1130,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         ClearSkeletonState();
         HasSelection = false;
         Kind = default;
-        Png = null;
+        ImageBytes = null;
         Width = null;
         Height = null;
         Detail = null;
@@ -1177,7 +1200,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
 
         HasSelection = true;
         Kind = result.Kind;
-        Png = result.Png;
+        ImageBytes = result.Png;
         Width = result.Width;
         Height = result.Height;
         Detail = result.Detail;

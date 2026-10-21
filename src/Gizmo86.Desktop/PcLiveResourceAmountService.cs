@@ -18,6 +18,14 @@ internal sealed record PcLiveResourceAmounts(int HealthCurrent, int HealthMaximu
 internal sealed record PcLiveResourceAmountResult(bool Success, string Message,
     PcLiveResourceAmounts? Amounts = null);
 
+internal sealed record PcLiveInventoryItem(string Id, string Name, uint ModuleOffset);
+internal sealed record PcLiveInventoryResult(bool Success, string Message,
+    IReadOnlyDictionary<string, bool>? OwnedItems = null);
+internal sealed record PcLiveIdolCountResult(bool Success, string Message, byte? Count = null);
+internal sealed record PcLiveMoveUnlock(string Id, string Name, uint PlayerOffset, bool IsByteFlag = false);
+internal sealed record PcLiveMoveUnlockResult(bool Success, string Message,
+    IReadOnlyDictionary<string, bool?>? UnlockedMoves = null, bool? Unlocked = null);
+
 /// <summary>Reads and changes the verified health/canteen values for the supported PC executable.</summary>
 internal static class PcLiveResourceAmountService
 {
@@ -35,6 +43,39 @@ internal static class PcLiveResourceAmountService
     private const uint CanteenObjectPointerRva = 0x004EEC58;
     private const uint CanteenCurrentOffset = 0x78;
     private const uint CanteenMaximumOffset = 0x7C;
+    private const uint IdolCountRootPointerRva = 0x005170A0;
+    private const uint IdolCountValueOffset = 0x39C;
+    private static readonly uint[] IdolCountPointerOffsets = [0x5C, 0x00, 0x18];
+    private const uint PlayerHotbarPointerOffset = 0x93C;
+
+    // Derived from the preserved PC EIHarry layout. Health at +0x634 and the
+    // item-hotbar pointer at +0x93C independently anchor the preceding EIPlayer size.
+    public static IReadOnlyList<PcLiveMoveUnlock> MoveUnlocks { get; } =
+    [
+        new("rising-strike", "Rising Strike", 0x1904),
+        new("super-sling", "Super Sling", 0x190C),
+        new("breakdance", "Breakdance", 0x1914),
+        new("heroic-dash", "Heroic Dash", 0x191C),
+        new("heroic-dive", "Heroic Dive", 0x1924),
+        new("smash-strike", "Smash Strike", 0x192C),
+        // EIHarry::m_powerGloves is an int in the preserved PC source. Read and write
+        // the complete DWORD; byte writes leave the remaining allocator-fill bytes behind.
+        new("super-harry", "Super Harry (Power Gloves)", 0x19B4),
+    ];
+
+    // PC-only ownership flags observed by the Pitfall TLE autosplitter. Keep this catalog
+    // separate from Dolphin/Wii addresses and from archive resource CRCs.
+    public static IReadOnlyList<PcLiveInventoryItem> InventoryItems { get; } =
+    [
+        new("canteen", "Canteen", 0x004EEC68),
+        new("sling", "Sling", 0x004EEBA4),
+        new("torch", "Torch", 0x004EEBC0),
+        new("shield", "Shield", 0x004EEC14),
+        new("gas-mask", "Gas Mask", 0x004EEC4C),
+        new("raft", "Raft", 0x004EEC30),
+        new("pickaxes", "Pickaxes", 0x004EEBDC),
+        new("tnt", "TNT", 0x004EEBF8),
+    ];
 
     public static Task<PcLiveResourceAmountResult> ReadAsync(int processId, string expectedExecutablePath) =>
         Task.Run(() => Read(processId, expectedExecutablePath));
@@ -42,6 +83,312 @@ internal static class PcLiveResourceAmountService
     public static Task<PcLiveResourceAmountResult> ApplyAsync(int processId, string expectedExecutablePath,
         string expectedShimPath, PcLiveResourceAmounts requested) =>
         Task.Run(() => Apply(processId, expectedExecutablePath, expectedShimPath, requested));
+
+    public static Task<PcLiveInventoryResult> ReadInventoryAsync(int processId, string expectedExecutablePath) =>
+        Task.Run(() => ReadInventory(processId, expectedExecutablePath));
+
+    public static Task<PcLiveIdolCountResult> ReadIdolCountAsync(int processId, string expectedExecutablePath) =>
+        Task.Run(() => ReadIdolCount(processId, expectedExecutablePath));
+
+    public static Task<PcLiveIdolCountResult> SetIdolCountAsync(int processId, string expectedExecutablePath,
+        byte count) => Task.Run(() => SetIdolCount(processId, expectedExecutablePath, count));
+
+    public static Task<PcLiveMoveUnlockResult> ReadMoveUnlocksAsync(int processId, string expectedExecutablePath) =>
+        Task.Run(() => ReadMoveUnlocks(processId, expectedExecutablePath));
+
+    public static Task<PcLiveMoveUnlockResult> SetMoveUnlockAsync(int processId, string expectedExecutablePath,
+        string moveId, bool unlocked) => Task.Run(() => SetMoveUnlock(processId, expectedExecutablePath, moveId, unlocked));
+
+    private static PcLiveMoveUnlockResult ReadMoveUnlocks(int processId, string expectedExecutablePath)
+    {
+        if (!OperatingSystem.IsWindows())
+            return new(false, "Live player ability controls are supported only on Windows.");
+        if (!TryOpenVerifiedGame(processId, expectedExecutablePath, out Process? process,
+                out SafeProcessHandle? handle, out IntPtr moduleBase, out string error))
+            return new(false, error);
+
+        Process game = process!;
+        SafeProcessHandle memory = handle!;
+        using (game)
+        using (memory)
+        {
+            if (!WaitForInitializedState(game, memory, moduleBase, TimeSpan.FromSeconds(3)))
+                return new(false, game.HasExited
+                    ? "Pitfall has exited."
+                    : "Pitfall is not ready to read player ability flags.");
+            if (!TryResolveStablePlayerObject(memory, moduleBase, out IntPtr player, out _))
+                return new(false, "The player object or item-hotbar pointer was null, unstable, or did not match the supported PC layout.");
+            bool hasReadableFlags = TryReadMoveUnlocks(memory, player,
+                out IReadOnlyDictionary<string, bool?>? moves, out IReadOnlyList<string> unknownMoves);
+            if (!hasReadableFlags)
+                return new(false,
+                    "Pitfall's player was found, but none of the ability fields contained a valid 0/1 flag. They remain unknown and disabled.",
+                    moves);
+            string message = unknownMoves.Count == 0
+                ? "Player ability flags loaded from Pitfall. Changing them does not spend or refund idols."
+                : $"Player ability flags partially loaded. Unknown or uninitialized fields remain disabled: {string.Join(", ", unknownMoves)}.";
+            return new(true, message, moves);
+        }
+    }
+
+    private static PcLiveMoveUnlockResult SetMoveUnlock(int processId, string expectedExecutablePath,
+        string moveId, bool unlocked)
+    {
+        if (!OperatingSystem.IsWindows())
+            return new(false, "Live move unlock controls are supported only on Windows.");
+        PcLiveMoveUnlock? move = MoveUnlocks.FirstOrDefault(candidate => candidate.Id == moveId);
+        if (move is null)
+            return new(false, "No move field was changed because this move is not in the supported PC list.");
+        if (!TryOpenVerifiedGame(processId, expectedExecutablePath, out Process? process,
+                out SafeProcessHandle? handle, out IntPtr moduleBase, out string error))
+            return new(false, error);
+
+        Process game = process!;
+        SafeProcessHandle memory = handle!;
+        using (game)
+        using (memory)
+        {
+            if (!WaitForInitializedState(game, memory, moduleBase, TimeSpan.FromSeconds(3)))
+                return new(false, game.HasExited
+                    ? "Pitfall has exited; no move field was changed."
+                    : "Pitfall is not ready; no move field was changed.");
+            if (!TryResolveStablePlayerObject(memory, moduleBase, out IntPtr player, out IntPtr hotbar))
+                return new(false, "The player object or item-hotbar pointer was null or unstable; no move field was changed.");
+
+            IntPtr field = AddAddress(player, move.PlayerOffset);
+            if (!TryReadMoveFlag(memory, field, move, out uint previousRaw) ||
+                !TryInterpretMoveFlag(move, previousRaw, out bool previousUnlocked))
+                return new(false, $"No move field was changed because {move.Name}'s value was not a valid 0/1 flag.");
+            uint requested = unlocked ? 1u : 0u;
+            uint previous = previousUnlocked ? 1u : 0u;
+            if (previous == requested)
+                return new(true, $"{move.Name} is already {(unlocked ? "unlocked" : "locked")}.", Unlocked: unlocked);
+
+            if (!TryResolveStablePlayerObject(memory, moduleBase, out IntPtr beforeWritePlayer, out IntPtr beforeWriteHotbar) ||
+                beforeWritePlayer != player || beforeWriteHotbar != hotbar ||
+                !TryReadMoveFlag(memory, field, move, out uint current) || current != previousRaw)
+                return new(false, "The player changed before the write. No move field was changed; read the move flags again.");
+            if (!TryWriteMoveFlag(memory, field, move, requested))
+                return new(false, $"Gizmo could not write {move.Name}. Read the move flags again before retrying.");
+
+            if (TryResolveStablePlayerObject(memory, moduleBase, out IntPtr afterWritePlayer, out IntPtr afterWriteHotbar) &&
+                afterWritePlayer == player && afterWriteHotbar == hotbar &&
+                TryReadMoveFlag(memory, field, move, out uint verified) && verified == requested)
+                return new(true, $"{move.Name} flag set to {(unlocked ? "unlocked" : "locked")} and read back from Pitfall. Test the move in gameplay.",
+                    Unlocked: unlocked);
+
+            if (TryResolveStablePlayerObject(memory, moduleBase, out IntPtr rollbackPlayer, out IntPtr rollbackHotbar) &&
+                rollbackPlayer == player && rollbackHotbar == hotbar &&
+                TryReadMoveFlag(memory, field, move, out uint afterFailure) && afterFailure == requested &&
+                TryWriteMoveFlag(memory, field, move, previousRaw) &&
+                TryReadMoveFlag(memory, field, move, out uint restored) && restored == previousRaw)
+                return new(false, $"Gizmo could not verify {move.Name} and restored its previous value.", Unlocked: previous == 1);
+
+            return new(false, "The player changed or the move field could not be verified after writing. Gizmo did not write through a stale player pointer; read the flags again.");
+        }
+    }
+
+    private static bool TryReadMoveUnlocks(SafeProcessHandle handle, IntPtr player,
+        out IReadOnlyDictionary<string, bool?>? moves, out IReadOnlyList<string> unknownMoves)
+    {
+        var values = new Dictionary<string, bool?>(StringComparer.Ordinal);
+        var unknown = new List<string>();
+        int readableCount = 0;
+        foreach (PcLiveMoveUnlock move in MoveUnlocks)
+        {
+            if (!TryReadMoveFlag(handle, AddAddress(player, move.PlayerOffset), move, out uint value) ||
+                !TryInterpretMoveFlag(move, value, out bool unlocked))
+            {
+                values.Add(move.Id, null);
+                unknown.Add(move.Name);
+                continue;
+            }
+            values.Add(move.Id, unlocked);
+            readableCount++;
+        }
+        moves = values;
+        unknownMoves = unknown;
+        return readableCount > 0;
+    }
+
+    private static bool TryInterpretMoveFlag(PcLiveMoveUnlock move, uint rawValue, out bool unlocked)
+    {
+        if (rawValue <= 1)
+        {
+            unlocked = rawValue == 1;
+            return true;
+        }
+
+        // The live player object showed 0xCDCDCD00 at m_powerGloves: the low byte is
+        // the game's zero flag, while 0xCD is the allocator's untouched fill pattern.
+        // Accept only that observed form, then a user toggle normalizes the full DWORD.
+        if (move.Id == "super-harry" &&
+            (rawValue & 0xFFFFFF00u) == 0xCDCDCD00u && (rawValue & 0xFFu) <= 1)
+        {
+            unlocked = (rawValue & 0xFFu) == 1;
+            return true;
+        }
+
+        unlocked = false;
+        return false;
+    }
+
+    private static bool TryReadMoveFlag(SafeProcessHandle handle, IntPtr address,
+        PcLiveMoveUnlock move, out uint value)
+    {
+        if (move.IsByteFlag)
+        {
+            bool success = TryReadByte(handle, address, out byte byteValue);
+            value = byteValue;
+            return success;
+        }
+        return TryReadUInt32(handle, address, out value);
+    }
+
+    private static bool TryWriteMoveFlag(SafeProcessHandle handle, IntPtr address,
+        PcLiveMoveUnlock move, uint value)
+    {
+        if (move.IsByteFlag)
+            return value <= byte.MaxValue && TryWriteByte(handle, address, (byte)value);
+        return TryWriteUInt32(handle, address, value);
+    }
+
+    private static bool TryResolveStablePlayerObject(SafeProcessHandle handle, IntPtr moduleBase,
+        out IntPtr player, out IntPtr hotbar)
+    {
+        player = hotbar = IntPtr.Zero;
+        if (!TryResolvePlayerObject(handle, moduleBase, out IntPtr firstPlayer, out IntPtr firstHotbar)) return false;
+        Thread.Sleep(100);
+        if (!TryResolvePlayerObject(handle, moduleBase, out IntPtr secondPlayer, out IntPtr secondHotbar) ||
+            firstPlayer != secondPlayer || firstHotbar != secondHotbar) return false;
+        player = secondPlayer;
+        hotbar = secondHotbar;
+        return true;
+    }
+
+    private static bool TryResolvePlayerObject(SafeProcessHandle handle, IntPtr moduleBase,
+        out IntPtr player, out IntPtr hotbar)
+    {
+        player = hotbar = IntPtr.Zero;
+        if (!TryReadUInt32(handle, AddRva(moduleBase, HealthObjectPointerRva), out uint playerPointer) ||
+            !IsPlausibleGamePointer(playerPointer) ||
+            !TryReadUInt32(handle, new IntPtr((long)playerPointer), out uint vtable) ||
+            vtable != unchecked((uint)(moduleBase.ToInt64() + HealthObjectVtableRva)) ||
+            !TryAddGamePointer(playerPointer, PlayerHotbarPointerOffset, out IntPtr hotbarField) ||
+            !TryReadUInt32(handle, hotbarField, out uint hotbarPointer) || !IsPlausibleGamePointer(hotbarPointer))
+            return false;
+        player = new IntPtr((long)playerPointer);
+        hotbar = new IntPtr((long)hotbarPointer);
+        return true;
+    }
+
+    private static PcLiveIdolCountResult ReadIdolCount(int processId, string expectedExecutablePath)
+    {
+        if (!OperatingSystem.IsWindows())
+            return new(false, "Live idol count controls are supported only on Windows.");
+        if (!TryOpenVerifiedGame(processId, expectedExecutablePath, out Process? process,
+                out SafeProcessHandle? handle, out IntPtr moduleBase, out string error))
+            return new(false, error);
+
+        Process game = process!;
+        SafeProcessHandle memory = handle!;
+        using (game)
+        using (memory)
+        {
+            if (!WaitForInitializedState(game, memory, moduleBase, TimeSpan.FromSeconds(3)))
+                return new(false, game.HasExited
+                    ? "Pitfall has exited."
+                    : "Pitfall is not ready to read its idol count.");
+            if (!TryResolveStableIdolCountAddress(memory, moduleBase, out IntPtr address))
+                return new(false, "The PC idol-count pointer was null or changed while reading. No value was changed.");
+            if (!TryReadByte(memory, address, out byte count))
+                return new(false, "Gizmo could not read the idol counter through the verified PC pointer chain.");
+            return new(true, "Current PC idol counter loaded. The game can change this count during cinematics, loads, death, or Shaman purchases.", count);
+        }
+    }
+
+    private static PcLiveIdolCountResult SetIdolCount(int processId, string expectedExecutablePath, byte requested)
+    {
+        if (!OperatingSystem.IsWindows())
+            return new(false, "Live idol count controls are supported only on Windows.");
+        if (!TryOpenVerifiedGame(processId, expectedExecutablePath, out Process? process,
+                out SafeProcessHandle? handle, out IntPtr moduleBase, out string error))
+            return new(false, error);
+
+        Process game = process!;
+        SafeProcessHandle memory = handle!;
+        using (game)
+        using (memory)
+        {
+            if (!WaitForInitializedState(game, memory, moduleBase, TimeSpan.FromSeconds(3)))
+                return new(false, game.HasExited
+                    ? "Pitfall has exited; no idol count was changed."
+                    : "Pitfall is not ready; no idol count was changed.");
+            if (!TryResolveStableIdolCountAddress(memory, moduleBase, out IntPtr address) ||
+                !TryReadByte(memory, address, out byte previous))
+                return new(false, "The PC idol-count pointer was null, unstable, or unreadable. No idol count was changed.");
+            if (previous == requested)
+                return new(true, $"Idol count is already {requested}.", requested);
+            if (!TryResolveStableIdolCountAddress(memory, moduleBase, out IntPtr beforeWrite) || beforeWrite != address)
+                return new(false, "The idol-count pointer moved before the write. No value was changed; read it again in stable gameplay.");
+            if (!TryWriteByte(memory, address, requested))
+                return new(false, "Gizmo could not write the idol count. Read it again before retrying.");
+
+            if (TryResolveStableIdolCountAddress(memory, moduleBase, out IntPtr afterWrite) && afterWrite == address &&
+                TryReadByte(memory, address, out byte verified) && verified == requested)
+                return new(true, $"Idol count set to {requested} and read back from Pitfall.", requested);
+
+            if (TryResolveStableIdolCountAddress(memory, moduleBase, out IntPtr rollbackAddress) &&
+                rollbackAddress == address && TryReadByte(memory, address, out byte current) && current == requested &&
+                TryWriteByte(memory, address, previous) && TryReadByte(memory, address, out byte restored) && restored == previous)
+                return new(false, "Gizmo could not verify the idol count and restored its previous value.", previous);
+
+            return new(false, "The idol-count pointer moved or could not be verified after the write. Gizmo did not write back through a stale pointer; read the current count again.");
+        }
+    }
+
+    private static PcLiveInventoryResult ReadInventory(int processId, string expectedExecutablePath)
+    {
+        if (!OperatingSystem.IsWindows())
+            return new(false, "Live inventory controls are supported only on Windows.");
+        if (!TryOpenVerifiedGame(processId, expectedExecutablePath, out Process? process,
+                out SafeProcessHandle? handle, out IntPtr moduleBase, out string error))
+            return new(false, error);
+
+        Process game = process!;
+        SafeProcessHandle memory = handle!;
+        using (game)
+        using (memory)
+        {
+            if (!WaitForInitializedState(game, memory, moduleBase, TimeSpan.FromSeconds(3)))
+                return new(false, game.HasExited
+                    ? "Pitfall has exited."
+                    : "Pitfall is not ready to read inventory ownership yet.");
+            if (!TryReadInventoryItems(memory, moduleBase, out IReadOnlyDictionary<string, bool>? items,
+                    out error))
+                return new(false, error);
+            return new(true, "Current PC inventory ownership read. Use Add/Remove to call Pitfall's own inventory routines; verify item-wheel use in game.", items);
+        }
+    }
+
+    private static bool TryReadInventoryItems(SafeProcessHandle handle, IntPtr moduleBase,
+        out IReadOnlyDictionary<string, bool>? items, out string error)
+    {
+        var values = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (PcLiveInventoryItem item in InventoryItems)
+        {
+            if (!TryReadByte(handle, AddRva(moduleBase, item.ModuleOffset), out byte value) || value > 1)
+            {
+                items = null;
+                error = $"Gizmo could not read {item.Name}'s PC ownership field as a verified boolean.";
+                return false;
+            }
+            values[item.Id] = value != 0;
+        }
+        items = values;
+        error = "";
+        return true;
+    }
 
     private static PcLiveResourceAmountResult Read(int processId, string expectedExecutablePath)
     {
@@ -128,6 +475,7 @@ internal static class PcLiveResourceAmountService
             string detail = refreshResult switch
             {
                 "NO_LIFEMETER" => "No active LifeMeter was available to refresh. Enter gameplay and read the values again.",
+                "NO_PROVIDER" => "Pitfall's LifeMeter has no readable resource provider, so Gizmo skipped its private HUD update. The amounts are written and verified; the HUD should catch up on its next normal update.",
                 "REJECTED" => "The in-game HUD refresh was safely rejected. The HUD will refresh on its next normal update.",
                 _ => $"The HUD refresh did not answer. {refreshError}"
             };
@@ -163,7 +511,7 @@ internal static class PcLiveResourceAmountService
         }
         if (module is null || !string.Equals(Path.GetFullPath(module.FileName), Path.GetFullPath(expectedExecutablePath), StringComparison.OrdinalIgnoreCase))
         {
-            target.Dispose(); error = "No amounts were changed because the running process is not the selected Pitfall installation."; return false;
+            target.Dispose(); error = "No live player values were changed because the running process is not the selected Pitfall installation."; return false;
         }
 
         string hash;
@@ -178,14 +526,14 @@ internal static class PcLiveResourceAmountService
         }
         if (!PcLaunchCheatService.IsConfirmedExecutableHash(hash))
         {
-            target.Dispose(); error = "No amounts were changed because this executable build has not been verified."; return false;
+            target.Dispose(); error = "No live player values were changed because this executable build has not been verified."; return false;
         }
 
-        uint largestRva = Math.Max(HealthObjectPointerRva + HealthCurrentOffset,
-            CanteenObjectPointerRva + sizeof(uint));
+        uint largestRva = Math.Max(IdolCountRootPointerRva + sizeof(uint), Math.Max(HealthObjectPointerRva + HealthCurrentOffset,
+            CanteenObjectPointerRva + sizeof(uint)));
         if (module.ModuleMemorySize <= largestRva)
         {
-            target.Dispose(); error = "No amounts were changed because the running game's memory layout did not match the verified build."; return false;
+            target.Dispose(); error = "No live player values were changed because the running game's memory layout did not match the verified build."; return false;
         }
 
         uint access = ProcessQueryInformation | ProcessVmOperation | ProcessVmRead | ProcessVmWrite;
@@ -193,7 +541,7 @@ internal static class PcLiveResourceAmountService
         if (opened.IsInvalid)
         {
             int win32Error = Marshal.GetLastWin32Error(); opened.Dispose(); target.Dispose();
-            error = $"Windows denied live health/canteen access (error {win32Error}); no amounts were changed.";
+            error = $"Windows denied live player-state access (error {win32Error}); no values were changed.";
             return false;
         }
         process = target;
@@ -202,6 +550,43 @@ internal static class PcLiveResourceAmountService
         return true;
     }
 
+    private static bool TryResolveStableIdolCountAddress(SafeProcessHandle handle, IntPtr moduleBase,
+        out IntPtr countAddress)
+    {
+        countAddress = IntPtr.Zero;
+        if (!TryResolveIdolCountAddress(handle, moduleBase, out IntPtr first)) return false;
+        Thread.Sleep(100);
+        if (!TryResolveIdolCountAddress(handle, moduleBase, out IntPtr second) || first != second) return false;
+        countAddress = second;
+        return true;
+    }
+
+    private static bool TryResolveIdolCountAddress(SafeProcessHandle handle, IntPtr moduleBase,
+        out IntPtr countAddress)
+    {
+        countAddress = IntPtr.Zero;
+        if (!TryReadUInt32(handle, AddRva(moduleBase, IdolCountRootPointerRva), out uint pointer)) return false;
+        foreach (uint offset in IdolCountPointerOffsets)
+        {
+            if (!IsPlausibleGamePointer(pointer) || !TryAddGamePointer(pointer, offset, out IntPtr pointerAddress) ||
+                !TryReadUInt32(handle, pointerAddress, out pointer)) return false;
+        }
+        return IsPlausibleGamePointer(pointer) && TryAddGamePointer(pointer, IdolCountValueOffset, out countAddress);
+    }
+
+    private static bool IsPlausibleGamePointer(uint pointer) => pointer >= 0x10000 && (pointer & 0x3) == 0;
+
+    private static bool TryAddGamePointer(uint pointer, uint offset, out IntPtr address)
+    {
+        ulong sum = (ulong)pointer + offset;
+        if (sum > uint.MaxValue)
+        {
+            address = IntPtr.Zero;
+            return false;
+        }
+        address = new IntPtr((long)sum);
+        return true;
+    }
     private static bool TryReadAmounts(SafeProcessHandle handle, IntPtr moduleBase,
         out PcLiveResourceAmounts? amounts, out IntPtr healthCurrent, out IntPtr healthMaximum,
         out IntPtr canteenCurrent, out IntPtr canteenMaximum, out string error)
@@ -347,6 +732,21 @@ internal static class PcLiveResourceAmountService
         bool success = ReadProcessMemory(process, address, buffer, new UIntPtr((uint)buffer.Length), out UIntPtr read);
         value = BinaryPrimitives.ReadUInt32LittleEndian(buffer);
         return success && read.ToUInt64() == (ulong)buffer.Length;
+    }
+
+    private static bool TryReadByte(SafeProcessHandle process, IntPtr address, out byte value)
+    {
+        byte[] buffer = new byte[1];
+        bool success = ReadProcessMemory(process, address, buffer, new UIntPtr(1), out UIntPtr read);
+        value = buffer[0];
+        return success && read.ToUInt64() == 1;
+    }
+
+    private static bool TryWriteByte(SafeProcessHandle process, IntPtr address, byte value)
+    {
+        byte[] buffer = [value];
+        bool success = WriteProcessMemory(process, address, buffer, new UIntPtr(1), out UIntPtr written);
+        return success && written.ToUInt64() == 1;
     }
 
     private static bool TryWriteUInt32(SafeProcessHandle process, IntPtr address, uint value)

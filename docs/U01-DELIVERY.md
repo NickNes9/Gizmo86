@@ -25,7 +25,7 @@
 
 The Windows x64 Desktop publish completed successfully: 228 files, approximately 104.68 MB, including the display helper and .NET runtime.
 
-Executable: `artifacts/publish/Desktop/win-x64/Gizmo86.Desktop.exe`. Keep the entire output folder together.
+Executable: `artifacts/archive/legacy-publish-20261020/Desktop/win-x64/Gizmo86.Desktop.exe`. Keep the entire output folder together.
 
 No unit suite, desktop interaction or game/registry mutation was performed for this delivery. User runtime acceptance is pending. This build does not change the previously accepted native world, book, HUD or video scaling fixes.
 

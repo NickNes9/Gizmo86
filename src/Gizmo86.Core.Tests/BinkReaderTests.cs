@@ -118,8 +118,9 @@ public sealed class BinkReaderTests
     [Fact]
     public void RefusesATruncatedHeader()
     {
-        // Nineteen bytes is under the twenty the reader needs; a header that claims to be
+        // The reader consumes fields through byte 31. A truncated buffer that claims to be
         // readable and then throws is worse than one that declines.
-        Assert.Null(BinkReader.Read(Header().AsSpan(0, 19)));
+        foreach (int length in new[] { 19, 20, 27, 31 })
+            Assert.Null(BinkReader.Read(Header().AsSpan(0, length)));
     }
 }
