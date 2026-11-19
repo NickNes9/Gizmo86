@@ -221,3 +221,11 @@ the game thread, load a catalog-backed destination, use the paired marker when
 one exists, and correlate the actual post-load `CurrentLevel` and Harry XYZ in
 a runtime capture. Resource IDs without a catalog name and scripts with
 ambiguous call pairs stay out of the first allowlist.
+
+The decoded route-script sequence also constrains what can be claimed about the
+marker: these scripts call `GetMarkerPos` and pass its returned vector to
+`SetHarryWalkToTarget`. That confirms the marker supplies a walk target in the
+route flow; it does not, by itself, prove that the marker selects Harry's spawn
+point. The first runtime trace should therefore record the requested area and
+marker separately, then compare the post-load player position before naming a
+marker an entrance/spawn selector.
