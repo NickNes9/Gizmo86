@@ -1,6 +1,13 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using Gizmo86.Core.Assets;
+using Gizmo86.Core.Audio;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Catalog;
+using Gizmo86.Core.Particles;
+using Gizmo86.Core.Scripts;
+using Gizmo86.Core.Shaders;
+using Gizmo86.Core.Images;
 using Gizmo86.Core.Textures;
 using Gizmo86.Core.Textures.Encoding;
 
@@ -13,6 +20,12 @@ namespace Gizmo86.Core.Export;
 // can still use.
 public static class AssetExporter
 {
+    private static readonly JsonSerializerOptions StructuredJsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+    };
+
     public static IReadOnlyList<ExportArtifact> Export(
         string dataDirectory,
         string outputDirectory,
@@ -24,8 +37,8 @@ public static class AssetExporter
         Action<ExportProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (!options.WriteRaw && !options.WritePng && !options.WriteDds && !options.WriteJpeg && !options.WriteFbx)
-            throw new ArgumentException("Choose at least one output: original bytes, PNG, DDS, JPEG or FBX.", nameof(options));
+        if (!options.WriteRaw && !options.WritePng && !options.WriteDds && !options.WriteJpeg && !options.WriteFbx && !options.WriteWav && !options.WriteJson && !options.WriteText && !options.WriteJbsp)
+            throw new ArgumentException("Choose at least one output: original bytes, PNG, DDS, JPEG, FBX, WAV, JSON, Text or JBSP blocks.", nameof(options));
         if (options.JpegQuality is < 1 or > 100)
             throw new ArgumentException("JPEG quality must be between 1 and 100.", nameof(options));
         cancellationToken.ThrowIfCancellationRequested();
@@ -93,9 +106,30 @@ public static class AssetExporter
                 : $"Category '{category}' not found. The catalog holds: {known}.", nameof(category));
         }
 
+        // Optional JSON views are specific to measured sound, stream, font, dataset, QuickData and level
+        // layouts. A full export may include them alongside every original byte; JSON alone must
+        // not silently turn into an incomplete export of unrelated categories.
+        if (options.WriteJson && !options.WriteRaw && selected.Any(d => CategoryOf(d) is not ("Sounds" or "AudioStreams" or "Fonts" or "Datasets" or "QuickDatas" or "Levels")))
+            throw new ArgumentException("JSON-only export currently covers Sounds, AudioStreams, Fonts, Datasets, measured QuickData maps and PC level block maps. Select one of those categories or include raw output.", nameof(options));
+        if (options.WriteText && !options.WriteRaw && selected.Any(d => !HasStructuredText(CategoryOf(d)!)))
+            throw new ArgumentException("Text-only export currently covers Scripts, Shaders, ParticleTypes, Characters, Animations, Sounds, AudioStreams, Datasets, QuickDatas and PC level structure maps. Select one of those categories or include raw output.", nameof(options));
+        if (options.WriteJbsp && selected.All(d => CategoryOf(d) != "Levels"))
+            throw new ArgumentException("JBSP block extraction requires the Levels category.", nameof(options));
+        bool hasAudioCategory = selected.Any(d => CategoryOf(d) is "Sounds" or "AudioStreams");
+        PcAudioResources? pcAudioResources = options.WriteJson && hasAudioCategory ? PcAudioResources.Find(dataDirectory) : null;
+        if (options.WriteJson && hasAudioCategory && pcAudioResources is null)
+            note?.Invoke("SKIP JSON audio links: the PC audio identity index could not be read; raw assets are still exported.");
+        ScriptResourceKeyIndex? scriptResourceKeyIndex = null;
+        if (options.WriteText && selected.Any(d => CategoryOf(d) == "Scripts"))
+        {
+            try { scriptResourceKeyIndex = ScriptResourceKeyIndex.ReadFromDirectory(dataDirectory, cancellationToken); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArcFormatException or InvalidDataException or ArgumentException)
+            { note?.Invoke($"NOTE script resource labels unavailable: {error.Message}"); }
+        }
+
         Directory.CreateDirectory(outputDirectory);
         var artifacts = new List<ExportArtifact>();
-        using var fbxContext = options.WriteFbx
+        using var fbxContext = options.WriteFbx && selected.Any(d => ModelCategory(CategoryOf(d)!) || CategoryOf(d) == "Datasets")
             ? new FbxExportArchiveContext(dataDirectory, options.FbxIncludeAnimations, note)
             : null;
         bool matchedEntry = entryName is null;
@@ -120,7 +154,7 @@ public static class AssetExporter
                     continue;
                 matchedEntry = true;
                 ExportWholeFile(Path.Combine(dataDirectory, discovery.Archive), categoryName,
-                    discovery.Archive, categoryDirectory, artifacts);
+                    discovery.Archive, categoryDirectory, options, artifacts, note);
                 progress?.Invoke(new ExportProgress(++completed, total, discovery.Archive));
                 continue;
             }
@@ -140,7 +174,7 @@ public static class AssetExporter
                         continue;
                     cancellationToken.ThrowIfCancellationRequested();
                     matchedEntry = true;
-                    ExportEntry(reader, entry, categoryName, discovery.Archive, categoryDirectory, options, artifacts, writtenKeys, note, cancellationToken, dataDirectory, fbxContext);
+                    ExportEntry(reader, entry, categoryName, discovery.Archive, categoryDirectory, options, artifacts, writtenKeys, note, cancellationToken, dataDirectory, fbxContext, pcAudioResources, scriptResourceKeyIndex, entryName is not null);
                     progress?.Invoke(new ExportProgress(++completed, total, entry.Name));
                 }
             }
@@ -182,7 +216,7 @@ public static class AssetExporter
     // A model entry asked to become a PNG is not a failure to decode, it is the wrong kind of
     // payload, and saying so is the difference between a user understanding the export and
     // wondering what went wrong.
-    private static string DescribeSkip(TxflException error, string expected)
+    private static string DescribeSkip(Exception error, string expected)
     {
         string reason = error.Message.Contains("TXFL", StringComparison.OrdinalIgnoreCase)
             ? $"this entry is not {expected}"
@@ -192,7 +226,8 @@ public static class AssetExporter
     private static void ExportEntry(
         ArcArchiveReader reader, ArcEntry entry, string category, string archiveName, string categoryDirectory,
         ExportOptions options, List<ExportArtifact> artifacts, HashSet<string> writtenKeys, Action<string>? note, CancellationToken cancellationToken, string dataDirectory,
-        FbxExportArchiveContext? fbxContext)
+        FbxExportArchiveContext? fbxContext, PcAudioResources? pcAudioResources,
+        ScriptResourceKeyIndex? scriptResourceKeyIndex, bool selectedEntry)
     {
         string crc = entry.StoredCrc.ToString("X8");
 
@@ -208,6 +243,279 @@ public static class AssetExporter
                 Relative(category, target), size, hash, crc, null, false));
         }
 
+        // Selected dataset export also exposes the measured embedded records. Bulk exports
+        // retain their existing shape and do not unexpectedly multiply output files.
+        if (selectedEntry && (options.WriteRaw || options.WritePng || options.WriteFbx || options.WriteWav) && archiveName.Equals("datasets.arc", StringComparison.OrdinalIgnoreCase)
+            && entry.Size > 0 && entry.Size <= 64 * 1024 * 1024)
+        {
+            byte[] bundle = ReadEntryBytes(reader, entry);
+            var sections = PcDatasetFirstSectionReader.ReadSupportedSections(bundle);
+            string folderName = ResolveName(entry.Name + ".contents", writtenKeys);
+            string folder = Path.Combine(categoryDirectory, folderName);
+            if (sections.Count > 0)
+            {
+                Directory.CreateDirectory(folder);
+                for (int sectionIndex = 0; sectionIndex < sections.Count; sectionIndex++)
+                {
+                    var section = sections[sectionIndex];
+                    for (int itemIndex = 0; itemIndex < section.Items.Count; itemIndex++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var item = section.Items[itemIndex];
+                        string name = $"{sectionIndex:D2}-{section.SectionName}-{itemIndex:D5}-{item.Key:X8}.bin";
+                        byte[] embedded = bundle.AsSpan(item.PayloadOffset, item.PayloadLength).ToArray();
+                        if (options.WriteRaw)
+                        {
+                            File.WriteAllBytes(Path.Combine(folder, name), embedded);
+                            artifacts.Add(new ExportArtifact(category, archiveName, entry.Name, ExportConversions.FormatRaw,
+                                Relative(category, folderName + "/" + name), embedded.Length,
+                                Convert.ToHexString(SHA256.HashData(embedded)).ToLowerInvariant(), crc, "gizmo86-dataset-record-1", false));
+                        }
+                        if (options.WriteFbx && section.SectionName == "Models")
+                        {
+                            try
+                            {
+                                var model = Models.ModelSurfaceReader.Load(embedded, dataDirectory, cancellationToken);
+                                string fbxName = Path.ChangeExtension(name, ".fbx");
+                                string fbxPath = Path.Combine(folder, fbxName);
+                                string mediaFolderName = Path.GetFileNameWithoutExtension(fbxName) + ".fbm";
+                                string mediaFolder = Path.Combine(folder, mediaFolderName);
+                                Models.SurfacePart[] exportParts = model.Parts;
+                                Models.CharacterRig? rig = fbxContext?.ResolveSkinRig(model.Name, model.Parts, out exportParts, note);
+                                IEnumerable<Models.FbxAnimationSource>? animations = options.FbxIncludeAnimations && rig is not null
+                                    ? fbxContext?.ReadAnimations(model.Name, rig, cancellationToken, note) : null;
+                                Models.FbxWriter.Write(model with { Parts = exportParts }, fbxPath, mediaFolder, options.FbxOptions, rig, animations, note);
+                                long fbxSize = new FileInfo(fbxPath).Length;
+                                string fbxHash = HashFile(fbxPath);
+                                artifacts.Add(new ExportArtifact(category, archiveName, entry.Name, ExportConversions.FormatFbx,
+                                    Relative(category, folderName + "/" + fbxName), fbxSize, fbxHash, crc, "gizmo86-dataset-fbx-1", false));
+                                if (Directory.Exists(mediaFolder))
+                                    foreach (string media in Directory.EnumerateFiles(mediaFolder))
+                                    {
+                                        long imageSize = new FileInfo(media).Length;
+                                        string imageHash = HashFile(media);
+                                        artifacts.Add(new ExportArtifact(category, archiveName, entry.Name, ExportConversions.FormatPng,
+                                            Relative(category, folderName + "/" + mediaFolderName + "/" + Path.GetFileName(media)), imageSize, imageHash, crc, "gizmo86-dataset-fbx-texture-1", false));
+                                    }
+                                note?.Invoke($"NOTE embedded FBX {entry.Name}/{name}: " +
+                                    (rig is null ? "static mesh; no compatible rig association." : $"rig {rig.Name} associated by existing model-name and skin-palette rules."));
+                            }
+                            catch (Exception error) when (error is InvalidDataException or TxflException or ArgumentException or OverflowException)
+                            { note?.Invoke($"SKIP embedded FBX {entry.Name}/{name}: {error.Message}"); }
+                        }
+                        if (options.WriteWav && section.SectionName == "Samples" && item.HeaderWord <= (uint)embedded.Length)
+                        {
+                            try
+                            {
+                                int prefix = (int)item.HeaderWord;
+                                byte[] wav = Gizmo86.Core.Audio.PcSampleWave.Wrap(embedded.AsSpan(prefix));
+                                string wavName = Path.ChangeExtension(name, ".wav");
+                                File.WriteAllBytes(Path.Combine(folder, wavName), wav);
+                                artifacts.Add(new ExportArtifact(category, archiveName, entry.Name, "wav",
+                                    Relative(category, folderName + "/" + wavName), wav.Length,
+                                    Convert.ToHexString(SHA256.HashData(wav)).ToLowerInvariant(), crc, "gizmo86-dataset-sample-wave-1", false));
+                            }
+                            catch (InvalidDataException error)
+                            { note?.Invoke($"SKIP embedded WAV {entry.Name}/{name}: {error.Message}"); }
+                        }
+                        if (options.WritePng && section.SectionName == "Textures")
+                        {
+                            try
+                            {
+                                var texture = TxflCodec.Decode(embedded);
+                                byte[] png = PngWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32);
+                                string pngName = Path.ChangeExtension(name, ".png");
+                                File.WriteAllBytes(Path.Combine(folder, pngName), png);
+                                artifacts.Add(new ExportArtifact(category, archiveName, entry.Name, ExportConversions.FormatPng,
+                                    Relative(category, folderName + "/" + pngName), png.Length,
+                                    Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant(), crc, "gizmo86-dataset-image-1", false));
+                            }
+                            catch (Exception error) when (error is TxflException or InvalidDataException or ArgumentException)
+                            { note?.Invoke($"SKIP embedded PNG {entry.Name}/{name}: {error.Message}"); }
+                        }
+                    }
+                }
+                uint declared = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bundle.AsSpan(9));
+                if (sections.Count != declared) note?.Invoke($"Dataset {entry.Name}: exported {sections.Count}/{declared} sections; remaining sections unsupported or invalid.");
+            }
+        }
+
+        if (options.WriteWav && category.Equals("Samples", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                byte[] sourceAudio = ReadEntryBytes(reader, entry);
+                byte[] wave = Gizmo86.Core.Audio.PcSampleWave.Wrap(sourceAudio);
+                WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory,
+                    entry.Name + ".wav", ExportConversions.FormatWav, wave,
+                    ExportConversions.PcSampleWave, alphaDropped: false, artifacts, writtenKeys);
+            }
+            catch (InvalidDataException error)
+            { note?.Invoke($"SKIP wav {category}/{entry.Name}: {error.Message}"); }
+        }
+
+        if (options.WriteJson && category is "Sounds" or "AudioStreams" or "Fonts" or "Datasets" or "QuickDatas" or "Levels")
+        {
+            try
+            {
+                byte[] payload = ReadEntryBytes(reader, entry);
+                object document;
+                string conversion;
+                if (category == "Sounds")
+                {
+                    if (pcAudioResources is null)
+                        throw new InvalidDataException("PC audio identity index is unavailable.");
+                    IReadOnlyList<PcAudioResource> clips = pcAudioResources.CueClips(payload);
+                    document = new
+                    {
+                        schemaVersion = 1,
+                        kind = "pcSoundCue",
+                        source = new { archive = archiveName, entryName = entry.Name, storedCrc = crc },
+                        references = clips.Select((clip, index) => new
+                        {
+                            order = index,
+                            sampleIdentity = clip.Identity.ToString("X8"),
+                            sampleName = clip.Name,
+                            externalFile = RelativeAudioPath(clip)
+                        }).ToArray()
+                    };
+                    conversion = ExportConversions.PcSoundCueJson;
+                }
+                else if (category == "AudioStreams")
+                {
+                    PcAudioResource? stream = pcAudioResources?.Stream(entry.StoredCrc);
+                    document = new
+                    {
+                        schemaVersion = 1,
+                        kind = "pcAudioStreamReference",
+                        source = new { archive = archiveName, entryName = entry.Name, storedCrc = crc },
+                        payloadByteLength = payload.Length,
+                        payloadHex = Convert.ToHexString(payload).ToLowerInvariant(),
+                        externalAudio = stream is null ? null : new
+                        {
+                            identity = stream.Identity.ToString("X8"),
+                            name = stream.Name,
+                            file = RelativeAudioPath(stream)
+                        }
+                    };
+                    conversion = ExportConversions.PcAudioStreamJson;
+                }
+                else if (category == "Fonts")
+                {
+                    if (!Gizmo86.Core.Fonts.PcGameFontMetadataReader.TryRead(payload, out var metadata, out string error) || metadata is null)
+                        throw new InvalidDataException(error);
+                    document = new
+                    {
+                        schemaVersion = 1,
+                        kind = "pcFontMetadata",
+                        metadata
+                    };
+                    conversion = ExportConversions.PcFontMetadataJson;
+                }
+                else if (category == "Datasets")
+                {
+                    if (payload.Length < 13) throw new InvalidDataException("Dataset header is shorter than the measured section-count field.");
+                    uint declared = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(9));
+                    var sections = PcDatasetFirstSectionReader.ReadSupportedSections(payload);
+                    document = new
+                    {
+                        schemaVersion = 1,
+                        kind = "pcDatasetSectionMap",
+                        source = new { archive = archiveName, entryName = entry.Name, storedCrc = crc },
+                        payloadByteLength = payload.Length,
+                        declaredSections = declared,
+                        parsedSections = sections.Count,
+                        status = sections.Count == declared
+                            ? "All declared section headers parsed; section payloads remain raw."
+                            : "Partial: parsing stopped at an unsupported or invalid section.",
+                        sections
+                    };
+                    conversion = ExportConversions.PcDatasetSectionsJson;
+                }
+                else if (category == "QuickDatas")
+                {
+                    if (!PcQuickDataStructureMapReader.TryRead(payload, out var map) || map is null)
+                        throw new InvalidDataException("QuickData entry does not match the measured PC opening markers.");
+                    document = new
+                    {
+                        schemaVersion = 1,
+                        kind = "pcQuickDataStructureMap",
+                        source = new { archive = archiveName, entryName = entry.Name, storedCrc = crc },
+                        map
+                    };
+                    conversion = ExportConversions.PcQuickDataStructureMapJson;
+                }
+                else if (category == "Levels")
+                {
+                    PcJbspLevelMap map = PcJbspLevelReader.Read(payload, cancellationToken);
+                    document = new
+                    {
+                        schemaVersion = 1,
+                        kind = "pcJbspLevelBlockMap",
+                        source = new { archive = archiveName, entryName = entry.Name, storedCrc = crc },
+                        payloadByteLength = payload.Length,
+                        recognition = map.Recognition,
+                        status = "Record counts, widths and byte ranges are mapped; record meanings and full level geometry remain unresolved.",
+                        firstArrayRawWordSamples = PcJbspLevelReader.ReadFirstArrayWordSamples(payload, map),
+                        map
+                    };
+                    conversion = ExportConversions.PcJbspLevelMapJson;
+                }
+                else
+                {
+                    throw new InvalidDataException($"No measured JSON view is registered for {category}.");
+                }
+
+                WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory,
+                    entry.Name + ".json", ExportConversions.FormatJson,
+                    JsonSerializer.SerializeToUtf8Bytes(document, StructuredJsonOptions),
+                    conversion, alphaDropped: false, artifacts, writtenKeys);
+            }
+            catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException)
+            { note?.Invoke($"SKIP json {category}/{entry.Name}: {error.Message}"); }
+        }
+
+        if (options.WriteJbsp && category == "Levels")
+        {
+            try
+            {
+                byte[] payload = ReadEntryBytes(reader, entry);
+                PcJbspLevelMap map = PcJbspLevelReader.Read(payload, cancellationToken);
+                byte[] block = payload.AsSpan(map.BlockOffset, map.BlockByteLength).ToArray();
+                WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory,
+                    entry.Name + ".jbsp", ExportConversions.FormatJbsp, block,
+                    ExportConversions.PcJbspLevelBlock, alphaDropped: false, artifacts, writtenKeys);
+
+                try
+                {
+                    PcJbspPartitionPreview partitionPreview = PcJbspLevelReader.ReadPartitionSurface(payload, cancellationToken);
+                    byte[] obj = PcJbspObjWriter.Write(partitionPreview.Surface);
+                    WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory,
+                        entry.Name + ".jbsp.obj", ExportConversions.FormatObj, obj,
+                        ExportConversions.PcJbspPartitionObj, alphaDropped: false, artifacts, writtenKeys);
+                }
+                catch (Exception error) when (error is InvalidDataException or ArgumentException or OverflowException)
+                { note?.Invoke($"SKIP jbsp OBJ {category}/{entry.Name}: {error.Message}"); }
+            }
+            catch (Exception error) when (error is InvalidDataException or IOException or ArgumentException or OverflowException)
+            { note?.Invoke($"SKIP jbsp {category}/{entry.Name}: {error.Message}"); }
+        }
+
+        if (options.WriteText && HasStructuredText(category))
+        {
+            try
+            {
+                byte[] payload = ReadEntryBytes(reader, entry);
+                string report = DescribeStructuredText(category, payload, entry.Name, crc,
+                    dataDirectory, scriptResourceKeyIndex, cancellationToken);
+                WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory,
+                    entry.Name + ".txt", ExportConversions.FormatText, System.Text.Encoding.UTF8.GetBytes(report),
+                    ExportConversions.PcStructuredText, alphaDropped: false, artifacts, writtenKeys);
+            }
+            catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or OverflowException)
+            { note?.Invoke($"SKIP text {category}/{entry.Name}: {error.Message}"); }
+        }
+
         bool decodeWanted = options.WritePng || options.WriteDds || options.WriteJpeg;
         byte[]? bytes = null;
         if (decodeWanted)
@@ -220,17 +528,31 @@ public static class AssetExporter
             }
         }
 
-        if (options.WritePng)
+        if (options.WritePng && !(selectedEntry && archiveName.Equals("datasets.arc", StringComparison.OrdinalIgnoreCase)))
         {
             try
             {
-                TxflTexture texture = TxflCodec.Decode(bytes!);
-                WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".png",
-                    ExportConversions.FormatPng,
-                    PngWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32),
-                    ExportConversions.Raster, alphaDropped: false, artifacts, writtenKeys);
+                if (category == "Fonts")
+                {
+                    if (!Gizmo86.Core.Fonts.PcGameFontMetadataReader.TryRead(bytes!, out var font, out string fontError) || font is null)
+                        throw new InvalidDataException(fontError);
+                    var atlas = Gizmo86.Core.Fonts.PcGameFontAtlasReader.Read(dataDirectory, font, cancellationToken);
+                    byte[] png = PngWriter.Encode(atlas.Texture.Header.Width, atlas.Texture.Header.Height, atlas.Texture.Rgba32);
+                    WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + "_atlas.png",
+                        ExportConversions.FormatPng, png, ExportConversions.PcFontAtlasPng,
+                        alphaDropped: false, artifacts, writtenKeys);
+                }
+                else
+                {
+                    DecodedRaster texture = DecodeRaster(bytes!, entry.Name);
+                    WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".png",
+                        ExportConversions.FormatPng,
+                        PngWriter.Encode(texture.Width, texture.Height, texture.Rgba32),
+                        ExportConversions.Raster, alphaDropped: false, artifacts, writtenKeys);
+                }
             }
-            catch (TxflException error) { note?.Invoke($"SKIP png {category}/{entry.Name}: {DescribeSkip(error, "a texture")}"); }
+            catch (Exception error) when (error is TxflException or InvalidDataException or ArgumentException or IOException or ArcFormatException)
+            { note?.Invoke($"SKIP png {category}/{entry.Name}: {DescribeSkip(error, "a texture")}"); }
         }
 
         if (options.WriteJpeg)
@@ -238,26 +560,47 @@ public static class AssetExporter
             try
             {
                 byte[] buffer = bytes ?? ReadEntryBytes(reader, entry);
-                TxflTexture texture = TxflCodec.Decode(buffer);
+                DecodedRaster texture = DecodeRaster(buffer, entry.Name);
                 WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".jpg",
                     ExportConversions.FormatJpeg,
-                    JpegWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32,
+                    JpegWriter.Encode(texture.Width, texture.Height, texture.Rgba32,
                         options.JpegQuality, options.JpegFlattenOntoBlack),
                     ExportConversions.Jpeg, alphaDropped: true, artifacts, writtenKeys);
             }
-            catch (TxflException error) { note?.Invoke($"SKIP jpeg {category}/{entry.Name}: {DescribeSkip(error, "a texture")}"); }
+            catch (Exception error) when (error is TxflException or InvalidDataException or ArgumentException)
+            { note?.Invoke($"SKIP jpeg {category}/{entry.Name}: {DescribeSkip(error, "a texture")}"); }
         }
 
-        if (options.WriteFbx && ModelCategory(category))
+        bool isPs2Icon = Path.GetExtension(entry.Name).Equals(".ICN", StringComparison.OrdinalIgnoreCase);
+        if (options.WriteFbx && category.Equals("Characters", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                // characte.arc entries are rig records, not model-mesh payloads. Export the
+                // measured bone hierarchy directly instead of sending it through the mesh reader.
+                if (entry.Size > 8 * 1024 * 1024)
+                    throw new InvalidDataException($"Character rig payload is larger than the 8 MiB export limit ({entry.Size} bytes).");
+                byte[] rigBytes = ReadEntryBytes(reader, entry);
+                Models.CharacterRig rig = Models.CharacterRigReader.Read(rigBytes);
+                ExportCharacterRigFbx(rig, categoryDirectory, entry.Name, crc, archiveName,
+                    category, artifacts, writtenKeys, options.FbxOptions);
+            }
+            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException or OverflowException)
+            { note?.Invoke($"SKIP fbx {category}/{entry.Name}: {error.Message}"); }
+        }
+        else if (options.WriteFbx && (ModelCategory(category) || isPs2Icon))
         {
             try
             {
                 byte[] modelBytes = ReadEntryBytes(reader, entry);
-                Models.ModelSurface surface = Models.ModelSurfaceReader.Load(modelBytes, dataDirectory);
+                Models.ModelSurface surface = isPs2Icon
+                    ? Models.Ps2IconReader.Read(modelBytes, cancellationToken).Surface
+                    : Models.ModelSurfaceReader.Load(modelBytes, dataDirectory);
                 ExportModelFbx(surface, categoryDirectory, entry.Name, crc, archiveName, category,
-                    artifacts, writtenKeys, note, options.FbxOptions, fbxContext, options.FbxIncludeAnimations, cancellationToken);
+                    artifacts, writtenKeys, note, options.FbxOptions, isPs2Icon ? null : fbxContext,
+                    !isPs2Icon && options.FbxIncludeAnimations, cancellationToken);
             }
-            catch (Exception error) when (error is InvalidDataException or TxflException)
+            catch (Exception error) when (error is InvalidDataException or TxflException or ArgumentException or OverflowException)
             {
                 note?.Invoke($"SKIP fbx {category}/{entry.Name}: {error.Message}");
             }
@@ -268,18 +611,31 @@ public static class AssetExporter
             try
             {
                 byte[] buffer = bytes ?? ReadEntryBytes(reader, entry);
-                var (header, payloadOffset) = TxflHeader.Parse(buffer);
-                if (header.Format is not (TxflPixelFormat.Dxt1 or TxflPixelFormat.Dxt3))
-                    note?.Invoke($"SKIP dds {category}/{entry.Name}: {header.Format} textures export as PNG only");
-                else if (header.HasMipmaps)
-                    note?.Invoke($"SKIP dds {category}/{entry.Name}: mipmapped textures export as PNG only");
+                if (XboxXprTextureReader.HasMagic(buffer))
+                {
+                    XboxXprTexture xboxTexture = XboxXprTextureReader.Read(buffer);
+                    if (xboxTexture.Header.MipLevels > 1)
+                        note?.Invoke($"SKIP dds {category}/{entry.Name}: mipmapped Xbox textures export as PNG only");
+                    else
+                        WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".dds",
+                            ExportConversions.FormatDds, xboxTexture.BuildDds(),
+                            ExportConversions.Dds, alphaDropped: false, artifacts, writtenKeys);
+                }
                 else
-                    WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".dds",
-                        ExportConversions.FormatDds,
-                        DdsWriter.BuildDds(header, buffer.AsSpan(payloadOffset)),
-                        ExportConversions.Dds, alphaDropped: false, artifacts, writtenKeys);
+                {
+                    var (header, payloadOffset) = TxflHeader.Parse(buffer);
+                    if (header.Format is not (TxflPixelFormat.Dxt1 or TxflPixelFormat.Dxt3))
+                        note?.Invoke($"SKIP dds {category}/{entry.Name}: {header.Format} textures export as PNG only");
+                    else if (header.HasMipmaps)
+                        note?.Invoke($"SKIP dds {category}/{entry.Name}: mipmapped textures export as PNG only");
+                    else
+                        WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory, entry.Name + ".dds",
+                            ExportConversions.FormatDds,
+                            DdsWriter.BuildDds(header, buffer.AsSpan(payloadOffset)),
+                            ExportConversions.Dds, alphaDropped: false, artifacts, writtenKeys);
+                }
             }
-            catch (Exception error) when (error is TxflException or ArgumentException)
+            catch (Exception error) when (error is TxflException or InvalidDataException or ArgumentException or OverflowException)
             {
                 note?.Invoke($"SKIP dds {category}/{entry.Name}: {error.Message}");
             }
@@ -295,8 +651,87 @@ public static class AssetExporter
         return buffer.ToArray();
     }
 
+    private static string RelativeAudioPath(PcAudioResource resource)
+        => $"{Path.GetFileName(Path.GetDirectoryName(resource.Path))}/{Path.GetFileName(resource.Path)}";
+
+    /// <summary>Reads the same structured interpretation used for text exports.</summary>
+    public static string? PreviewStructuredText(string category, byte[] payload, string entryName,
+        uint storedCrc, string dataDirectory, CancellationToken cancellationToken = default)
+        => HasStructuredText(category) ? DescribeStructuredText(category, payload, entryName,
+            storedCrc.ToString("X8"), dataDirectory, null, cancellationToken) : null;
+
+    private static bool HasStructuredText(string category)
+        => category is "Scripts" or "Shaders" or "ParticleTypes" or "Characters" or "Animations" or "Sounds" or "AudioStreams" or "Datasets" or "QuickDatas" or "Levels";
+
+    private static string DescribeStructuredText(string category, byte[] payload, string entryName, string storedCrc,
+        string dataDirectory, ScriptResourceKeyIndex? scriptResourceKeyIndex, CancellationToken cancellationToken)
+    {
+        using var source = new MemoryStream(payload, writable: false);
+        return category switch
+        {
+            "Scripts" => GameScriptDisassembler.Inspect(source, entryName, cancellationToken, scriptResourceKeyIndex).Text,
+            "Shaders" => ShaderDefinitionReader.Inspect(source, entryName, cancellationToken).Text,
+            "ParticleTypes" => ParticleDefinitionReader.Inspect(source, entryName, cancellationToken).Text,
+            "Characters" => Models.CharacterRigTextReader.Inspect(source, entryName, cancellationToken).Text,
+            "Animations" => Models.AnimationClipTextReader.Inspect(source, entryName, cancellationToken).Text,
+            "Sounds" => PcAudioDefinitionTextReader.InspectCue(source, entryName, dataDirectory, cancellationToken).Text,
+            "AudioStreams" => PcAudioDefinitionTextReader.InspectStream(source, entryName,
+                uint.Parse(storedCrc, System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture), dataDirectory, cancellationToken).Text,
+            "Datasets" => DescribeDatasetText(payload),
+            "QuickDatas" => DescribeQuickDataText(payload, cancellationToken),
+            "Levels" => PcJbspLevelReader.DescribePreview(payload,
+                PcJbspLevelReader.Read(payload, cancellationToken)),
+            _ => throw new InvalidOperationException($"No structured text reader is registered for {category}.")
+        };
+    }
+
+    private static string DescribeQuickDataText(byte[] payload, CancellationToken cancellationToken)
+    {
+        string candidates = AssetInspection.Read(new MemoryStream(payload, writable: false), cancellationToken).Text;
+        return PcQuickDataStructureMapReader.TryRead(payload, out var map) && map is not null
+            ? PcQuickDataStructureMapReader.DescribePreview(map) + "\n" + candidates
+            : candidates;
+    }
+
+    private static string DescribeDatasetText(byte[] payload)
+    {
+        if (payload.Length < 13) throw new InvalidDataException("Dataset header is shorter than the measured section-count field.");
+        uint declared = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(payload.AsSpan(9));
+        var sections = PcDatasetFirstSectionReader.ReadSupportedSections(payload);
+        return JsonSerializer.Serialize(new
+        {
+            status = sections.Count == declared
+                ? "All declared section headers parsed; payloads remain raw."
+                : "Partial: parsing stopped at an unsupported or invalid section.",
+            declaredSections = declared,
+            parsedSections = sections.Count,
+            sections
+        }, StructuredJsonOptions);
+    }
+
+    private sealed record DecodedRaster(int Width, int Height, byte[] Rgba32);
+
+    private static DecodedRaster DecodeRaster(ReadOnlySpan<byte> bytes, string name)
+    {
+        if (XboxXprTextureReader.HasMagic(bytes))
+        {
+            TxflTexture texture = XboxXprTextureReader.Read(bytes).Decode();
+            return new DecodedRaster(texture.Header.Width, texture.Header.Height, texture.Rgba32);
+        }
+        if (Path.GetExtension(name).Equals(".ICN", StringComparison.OrdinalIgnoreCase))
+        {
+            Models.Ps2IconAsset icon = Models.Ps2IconReader.Read(bytes);
+            Models.SurfaceTexture? texture = icon.Surface.Textures.Values.FirstOrDefault();
+            if (texture is null) throw new InvalidDataException("This PS2 ICN icon contains no embedded texture.");
+            return new DecodedRaster(texture.Width, texture.Height, texture.Rgba);
+        }
+        TxflTexture txfl = TxflCodec.Decode(bytes);
+        return new DecodedRaster(txfl.Header.Width, txfl.Header.Height, txfl.Rgba32);
+    }
+
     private static bool ModelCategory(string category)
-        => category is "Models" or "Characters" or "Levels";
+        => category is "Models" or "Levels";
 
     private static void ExportModelFbx(
         Models.ModelSurface surface, string categoryDirectory, string entryName, string crc,
@@ -305,41 +740,64 @@ public static class AssetExporter
         FbxExportArchiveContext? fbxContext, bool includeAnimations, CancellationToken cancellationToken)
     {
         foreach (uint unresolved in surface.Parts.Select(p => p.MaterialId).Distinct()
-            .Where(id => !surface.Textures.ContainsKey(id)))
-            note?.Invoke($"NOTE unresolved texture id 0x{unresolved:X8} on {category}/{entryName}");
+            .Where(id => !surface.Textures.ContainsKey(id) && !surface.UntexturedMaterialIds.Contains(id)))
+            note?.Invoke($"NOTE unresolved base texture for material 0x{unresolved:X8} on {category}/{entryName}");
         string target = ResolveName(entryName + ".fbx", writtenKeys);
         string fbxPath = Path.Combine(categoryDirectory, target);
         string textures = Path.Combine(categoryDirectory, Path.GetFileNameWithoutExtension(target) + ".fbm");
         // surface.Name carries the archive entry name, so the imported object is named after
         // the game asset rather than after an internal part id.
-        Models.CharacterRig? rig = fbxContext?.ResolveSkinRig(entryName, surface.Parts, note);
-        IReadOnlyList<Models.FbxAnimationSource>? animations = includeAnimations && rig is not null
+        Models.SurfacePart[] exportParts = surface.Parts;
+        Models.CharacterRig? rig = fbxContext is null
+            ? null
+            : fbxContext.ResolveSkinRig(entryName, surface.Parts, out exportParts, note);
+        IEnumerable<Models.FbxAnimationSource>? animations = includeAnimations && rig is not null
             ? fbxContext?.ReadAnimations(entryName, rig, cancellationToken, note)
             : null;
-        Models.FbxWriter.Write(surface with { Name = entryName }, fbxPath, textures, fbxOptions, rig, animations, note);
+        Models.FbxWriter.Write(surface with { Name = entryName, Parts = exportParts }, fbxPath,
+            textures, fbxOptions, rig, animations, note);
         artifacts.Add(new ExportArtifact(category, archiveName, entryName, ExportConversions.FormatFbx,
             Relative(category, target), new FileInfo(fbxPath).Length,
-            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(fbxPath))).ToLowerInvariant(),
+            HashFile(fbxPath),
             crc, ExportConversions.Fbx, false));
         foreach (string media in Directory.EnumerateFiles(textures))
         {
             artifacts.Add(new ExportArtifact(category, archiveName, entryName, ExportConversions.FormatPng,
                 Relative(category, Path.GetFileNameWithoutExtension(target) + ".fbm" + "/" + Path.GetFileName(media)),
                 new FileInfo(media).Length,
-                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(media))).ToLowerInvariant(),
+                HashFile(media),
                 crc, ExportConversions.Raster, false));
         }
+    }
+
+    private static void ExportCharacterRigFbx(
+        Models.CharacterRig rig, string categoryDirectory, string entryName, string crc,
+        string archiveName, string category, List<ExportArtifact> artifacts,
+        HashSet<string> writtenKeys, Models.FbxExportOptions fbxOptions)
+    {
+        string target = ResolveName(entryName + ".fbx", writtenKeys);
+        string fbxPath = Path.Combine(categoryDirectory, target);
+        var rigOnlySurface = new Models.ModelSurface(entryName, [], new Dictionary<uint, Models.SurfaceTexture>());
+        // Character rigs have no texture sidecars. The category folder is passed as the writer's
+        // required media directory so a misleading empty .fbm folder is not created per rig.
+        Models.FbxWriter.Write(rigOnlySurface, fbxPath, categoryDirectory, fbxOptions, rig);
+        artifacts.Add(new ExportArtifact(category, archiveName, entryName, ExportConversions.FormatFbx,
+            Relative(category, target), new FileInfo(fbxPath).Length,
+            HashFile(fbxPath), crc, ExportConversions.Fbx, false));
     }
 
     /// <summary>Reads the native character rig archive once and optionally decodes matching clips.</summary>
     private sealed class FbxExportArchiveContext : IDisposable
     {
+        private const long MaxAnimationPayloadBytes = 16 * 1024 * 1024;
         private readonly string _dataDirectory;
         private readonly bool _includeAnimations;
         private readonly IReadOnlyList<Models.CharacterRig> _rigs;
         private readonly FileStream? _animationStream;
         private readonly ArcArchiveReader? _animationReader;
         private readonly ArcArchive? _animationArchive;
+        private readonly Dictionary<string, Models.CharacterRig?> _animationRigCache =
+            new(StringComparer.OrdinalIgnoreCase);
 
         public FbxExportArchiveContext(string dataDirectory, bool includeAnimations, Action<string>? note)
         {
@@ -396,83 +854,187 @@ public static class AssetExporter
             }
         }
 
-        public Models.CharacterRig? ResolveSkinRig(string modelName, Models.SurfacePart[] parts, Action<string>? note)
+        public Models.CharacterRig? ResolveSkinRig(string modelName, Models.SurfacePart[] parts,
+            out Models.SurfacePart[] resolvedParts, Action<string>? note)
         {
-            Models.CharacterRigAssociation? association = Models.CharacterRigAssociationResolver.Resolve(modelName, _rigs);
-            Models.CharacterRig? rig = association?.Rig;
+            resolvedParts = parts;
+            int[] paletteBoneIndices = parts.SelectMany(part => part.Skinning?.BonePalette ?? [])
+                .Where(index => index >= 0).Distinct().ToArray();
+            Models.CharacterRigAssociationResult associationResult =
+                Models.CharacterRigAssociationResolver.ResolveDetailed(modelName, _rigs, paletteBoneIndices);
+            Models.CharacterRig? rig = associationResult.Association?.Rig;
+            string modelKey = NormalizeRigName(modelName);
+            bool isNicoleModel = modelKey.StartsWith("nicole", StringComparison.Ordinal) ||
+                modelKey.StartsWith("nichole", StringComparison.Ordinal);
+            // Preserve the documented Nicole cross-rig fallback: the original uniquely named
+            // rig is still needed to map its extra palette joints by name to nichole_AS_HARRY.
+            // Do not expose this rejected candidate as an automatic match in the UI/lookup.
+            if (rig is null && isNicoleModel && associationResult.ResolutionMethod == "skin-palette-out-of-range" &&
+                associationResult.Candidates.Count == 1)
+                rig = associationResult.Candidates[0];
             if (rig is null)
             {
                 if (parts.Any(part => part.Skinning is not null))
-                    note?.Invoke($"NOTE FBX mesh {modelName} has skin weights but no matching character rig.");
+                {
+                    string reason = associationResult.ResolutionMethod switch
+                    {
+                        "skin-palette-out-of-range" => "candidate rigs do not contain every referenced skin joint",
+                        "skin-palette-range-ambiguous" => "multiple candidate rigs contain all referenced skin joints",
+                        _ => "no matching character rig was found"
+                    };
+                    note?.Invoke($"NOTE FBX mesh {modelName} has skin weights but {reason}; exported as static geometry.");
+                }
                 return null;
             }
 
-            int[] missing = parts.SelectMany(part => part.Skinning?.BonePalette ?? [])
+            int paletteOffset = associationResult.Association?.SkinPaletteOffset ?? 0;
+            if (paletteOffset != 0)
+            {
+                resolvedParts = Models.ModelSkinPaletteRemapper.Apply(parts, rig, paletteOffset);
+                note?.Invoke($"NOTE FBX skin palette for {modelName} maps by offset {paletteOffset} into {rig.Name}; the offset is recorded by its inferred model association.");
+            }
+
+            int[] missing = resolvedParts.SelectMany(part => part.Skinning?.BonePalette ?? [])
                 .Where(index => index >= rig.Bones.Count).Distinct().Order().ToArray();
             if (missing.Length == 0) return rig;
 
-            string modelKey = NormalizeRigName(modelName);
-            if (!modelKey.StartsWith("nicole", StringComparison.Ordinal) &&
-                !modelKey.StartsWith("nichole", StringComparison.Ordinal))
-                return rig;
+            if (!isNicoleModel)
+            {
+                note?.Invoke($"NOTE FBX mesh {modelName} references rig joints {string.Join(", ", missing)} beyond {rig.Name} ({rig.Bones.Count} joints); omitting the unverified skeleton and skin clusters.");
+                return null;
+            }
             Models.CharacterRig[] playerRigs = _rigs
                 .Where(candidate => NormalizeRigName(candidate.Name) == "nicholeasharry").ToArray();
-            if (playerRigs.Length != 1) return rig;
+            if (playerRigs.Length != 1)
+            {
+                note?.Invoke($"NOTE FBX mesh {modelName} references rig joints {string.Join(", ", missing)} beyond {rig.Name}, and the Nicole player-rig fallback is not uniquely available; omitting the unverified skeleton and skin clusters.");
+                return null;
+            }
             Models.CharacterRig player = playerRigs[0];
             foreach (int index in missing)
             {
-                if (index >= player.Bones.Count) return rig;
+                if (index >= player.Bones.Count)
+                {
+                    note?.Invoke($"NOTE FBX mesh {modelName} references rig joint {index}, outside both {rig.Name} and {player.Name}; omitting the unverified skeleton and skin clusters.");
+                    return null;
+                }
                 string target = NormalizeRigName(player.Bones[index].Name);
                 if (target.Length == 0 || rig.Bones.Count(bone => NormalizeRigName(bone.Name) == target) != 1)
-                    return rig;
+                {
+                    note?.Invoke($"NOTE FBX mesh {modelName} has no unique name-based mapping for fallback joint {index} from {player.Name}; omitting the unverified skeleton and skin clusters.");
+                    return null;
+                }
             }
             note?.Invoke($"NOTE FBX skin source inferred for {modelName}: palette joints {string.Join(", ", missing)} use {player.Name}.");
             return player;
         }
 
-        public IReadOnlyList<Models.FbxAnimationSource> ReadAnimations(string modelName, Models.CharacterRig targetRig,
+        public IEnumerable<Models.FbxAnimationSource> ReadAnimations(string modelName, Models.CharacterRig targetRig,
             CancellationToken cancellationToken, Action<string>? note)
         {
-            if (!_includeAnimations || _animationReader is null || _animationArchive is null) return [];
+            if (!_includeAnimations || _animationReader is null || _animationArchive is null)
+                return Array.Empty<Models.FbxAnimationSource>();
             Models.CharacterRig? animationRig = ResolveAnimationSetRig(modelName, targetRig);
             if (animationRig is null)
             {
                 note?.Invoke($"NOTE FBX {modelName}: no matching character animation set was found.");
-                return [];
+                return Array.Empty<Models.FbxAnimationSource>();
             }
 
-            var sources = new List<Models.FbxAnimationSource>();
-            foreach (ArcEntry entry in _animationArchive.Entries)
+            ArcArchiveReader animationReader = _animationReader;
+            ArcArchive animationArchive = _animationArchive;
+            ArcEntry[] matchedEntries = animationArchive.Entries
+                .Where(entry => ReferenceEquals(ResolveAnimationRig(entry.Name), animationRig)).ToArray();
+            string[] matchedClipNames = matchedEntries.Select(entry => entry.Name).ToArray();
+            if (matchedClipNames.Length > 0)
+            {
+                const int namesShown = 8;
+                string shownNames = string.Join(", ", matchedClipNames.Take(namesShown));
+                string omitted = matchedClipNames.Length > namesShown
+                    ? $" (+{matchedClipNames.Length - namesShown} more)"
+                    : string.Empty;
+                note?.Invoke($"NOTE FBX {modelName}: {matchedClipNames.Length} animation resource(s) matched {animationRig.Name}: {shownNames}{omitted}.");
+            }
+            return EnumerateAnimationSources(matchedEntries, animationReader, animationRig, cancellationToken, note);
+        }
+
+        private static IEnumerable<Models.FbxAnimationSource> EnumerateAnimationSources(
+            IEnumerable<ArcEntry> entries, ArcArchiveReader reader, Models.CharacterRig animationRig,
+            CancellationToken cancellationToken, Action<string>? note)
+        {
+            foreach (ArcEntry entry in entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!ReferenceEquals(Models.AnimationRigAssociationResolver.Resolve(entry.Name, _rigs), animationRig))
-                    continue;
-                try
-                {
-                    using Stream payload = _animationReader.OpenEntry(entry);
-                    if (entry.Size < 0 || entry.Size > int.MaxValue)
-                    {
-                        note?.Invoke($"SKIP FBX animation {entry.Name}: clip size is outside the supported range.");
-                        continue;
-                    }
-                    byte[] bytes = new byte[(int)entry.Size];
-                    payload.ReadExactly(bytes);
-                    Models.AnimationClip clip = Models.AnimationClipReader.Read(bytes);
-                    Models.AnimationClipChannelData channels = Models.AnimationClipChannelDecoder.Decode(clip);
-                    sources.Add(new(clip, channels, animationRig));
-                }
-                catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException or OverflowException)
-                {
-                    note?.Invoke($"SKIP FBX animation {entry.Name}: {error.Message}");
-                }
+                Models.FbxAnimationSource? source = ReadAnimationSource(entry, reader, animationRig, note);
+                if (source is not null) yield return source;
             }
-            return sources;
+        }
+
+        private static Models.FbxAnimationSource? ReadAnimationSource(ArcEntry entry, ArcArchiveReader reader,
+            Models.CharacterRig animationRig, Action<string>? note)
+        {
+            if (entry.Size < 0 || entry.Size > MaxAnimationPayloadBytes)
+            {
+                note?.Invoke($"SKIP FBX animation {entry.Name}: clip size exceeds the {MaxAnimationPayloadBytes / 1024 / 1024} MiB decode limit; original animation remains available for raw export.");
+                return null;
+            }
+            try
+            {
+                using Stream payload = reader.OpenEntry(entry);
+                byte[] bytes = new byte[(int)entry.Size];
+                payload.ReadExactly(bytes);
+                Models.AnimationClip clip = Models.AnimationClipReader.Read(bytes);
+                Models.AnimationClipChannelData channels = Models.AnimationClipChannelDecoder.Decode(clip);
+                return new(clip, channels, animationRig);
+            }
+            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException or OverflowException)
+            {
+                note?.Invoke($"SKIP FBX animation {entry.Name}: {error.Message}");
+                return null;
+            }
+        }
+
+        private Models.CharacterRig? ResolveAnimationRig(string animationName)
+        {
+            if (_animationRigCache.TryGetValue(animationName, out Models.CharacterRig? cached)) return cached;
+            Models.AnimationRigAssociationResult named =
+                Models.AnimationRigAssociationResolver.ResolveDetailed(animationName, _rigs);
+            if (named.Rig is not null || _animationReader is null || _animationArchive is null ||
+                !Models.AnimationRigAssociationResolver.MayResolveByBoneChannelCount(animationName, _rigs))
+            {
+                _animationRigCache[animationName] = named.Rig;
+                return named.Rig;
+            }
+
+            ArcEntry[] matches = _animationArchive.Entries.Where(entry =>
+                string.Equals(entry.Name, animationName, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (matches.Length != 1 || matches[0].Size < 0 || matches[0].Size > MaxAnimationPayloadBytes)
+            {
+                _animationRigCache[animationName] = null;
+                return null;
+            }
+            try
+            {
+                using Stream payload = _animationReader.OpenEntry(matches[0]);
+                byte[] bytes = new byte[(int)matches[0].Size];
+                payload.ReadExactly(bytes);
+                Models.AnimationClipSummary summary = Models.AnimationClipReader.ReadSummary(bytes);
+                Models.CharacterRig? rig = Models.AnimationRigAssociationResolver.Resolve(
+                    animationName, summary.BoneChannelCount, _rigs);
+                _animationRigCache[animationName] = rig;
+                return rig;
+            }
+            catch (Exception error) when (error is InvalidDataException or EndOfStreamException or IOException or ArgumentException or OverflowException)
+            {
+                _animationRigCache[animationName] = null;
+                return null;
+            }
         }
 
         private Models.CharacterRig? ResolveAnimationSetRig(string modelName, Models.CharacterRig targetRig)
         {
             bool HasClips(Models.CharacterRig rig) => _animationArchive!.Entries.Any(entry =>
-                ReferenceEquals(Models.AnimationRigAssociationResolver.Resolve(entry.Name, _rigs), rig));
+                ReferenceEquals(ResolveAnimationRig(entry.Name), rig));
             if (HasClips(targetRig)) return targetRig;
 
             Models.CharacterRig? harry = _rigs.SingleOrDefault(rig => NormalizeRigName(rig.Name) == "harry");
@@ -501,21 +1063,18 @@ public static class AssetExporter
         public void Dispose() => _animationStream?.Dispose();
     }
 
-    // The file's own bytes are the whole payload, so they are copied rather than decoded. Nothing
-    // is re-encoded on the way: a bitmap or a Targa that came back out of an encoder would be a
-    // different file from the one the game ships, and this path has no codec to do it with
-    // anyway. Read whole because the four files are 12,342 to 786,486 bytes as installed, and
-    // because the size, the SHA-256 and the CRC-32 then all describe one buffer instead of three
-    // passes over the file.
+    // The file's own bytes are the whole payload. Preserve that copy when requested, and decode
+    // the same buffer only for supported PNG/JPEG conversions. Read once because the four
+    // measured files are 12,342 to 786,486 bytes as installed, and the source hashes then
+    // describe the original buffer rather than a re-encoded image.
     //
     // No name resolution here, unlike the entry loop: the name came from a directory listing and
     // a directory cannot hold two files under one name.
     private static void ExportWholeFile(
         string sourcePath, string category, string fileName, string categoryDirectory,
-        List<ExportArtifact> artifacts)
+        ExportOptions options, List<ExportArtifact> artifacts, Action<string>? note)
     {
         byte[] bytes = File.ReadAllBytes(sourcePath);
-        File.WriteAllBytes(Path.Combine(categoryDirectory, fileName), bytes);
 
         // The file is its own archive and its own entry: the bytes came from fileName, and the
         // only name that file has is fileName. storedCrc is the one field with nothing honest to
@@ -523,10 +1082,66 @@ public static class AssetExporter
         // neither nullable nor readable without eight uppercase hex. What goes there is therefore
         // the CRC-32 of the file's own bytes, which is a measurement of the copy rather than a
         // stand-in for an archive's, and ExportArtifact.StoredCrc says so for a reader.
-        artifacts.Add(new ExportArtifact(category, fileName, fileName, ExportConversions.FormatRaw,
-            Relative(category, fileName), bytes.Length,
-            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
-            Crc32(bytes).ToString("X8"), null, false));
+        string crc = Crc32(bytes).ToString("X8");
+        if (options.WriteRaw)
+        {
+            File.WriteAllBytes(Path.Combine(categoryDirectory, fileName), bytes);
+            artifacts.Add(new ExportArtifact(category, fileName, fileName, ExportConversions.FormatRaw,
+                Relative(category, fileName), bytes.Length,
+                Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), crc, null, false));
+        }
+
+        if (options.WritePng || options.WriteJpeg)
+        {
+            try
+            {
+                DecodedRaster raster = DecodeStandaloneRaster(bytes);
+                var writtenKeys = new HashSet<string>(StringComparer.Ordinal);
+                if (options.WritePng)
+                    WriteDecoded(category, fileName, fileName, crc, categoryDirectory,
+                        Path.ChangeExtension(fileName, ".png"), ExportConversions.FormatPng,
+                        PngWriter.Encode(raster.Width, raster.Height, raster.Rgba32),
+                        ExportConversions.Raster, false, artifacts, writtenKeys);
+                if (options.WriteJpeg)
+                    WriteDecoded(category, fileName, fileName, crc, categoryDirectory,
+                        Path.ChangeExtension(fileName, ".jpg"), ExportConversions.FormatJpeg,
+                        JpegWriter.Encode(raster.Width, raster.Height, raster.Rgba32,
+                            options.JpegQuality, options.JpegFlattenOntoBlack),
+                        ExportConversions.Jpeg, false, artifacts, writtenKeys);
+            }
+            catch (Exception error) when (error is BmpFormatException or InvalidDataException or ArgumentException)
+            {
+                note?.Invoke($"SKIP image conversion {fileName}: {error.Message}");
+            }
+        }
+        if (options.WriteDds)
+            note?.Invoke($"SKIP DDS {fileName}: the standalone BMP/Targa image is not a TXFL or Xbox texture.");
+    }
+
+    private static DecodedRaster DecodeStandaloneRaster(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length >= 2 && bytes[0] == (byte)'B' && bytes[1] == (byte)'M')
+        {
+            BmpImage image = BmpImage.Decode(bytes);
+            return new DecodedRaster(image.Width, image.Height, image.Rgba);
+        }
+
+        if (bytes.Length >= 2 && bytes[0] == 0 && bytes[1] <= 1)
+        {
+            GreyscaleImage image = GreyscaleImage.Decode(bytes);
+            var rgba = new byte[checked(image.Levels.Length * 4)];
+            for (int index = 0; index < image.Levels.Length; index++)
+            {
+                byte level = image.Levels[index];
+                rgba[index * 4] = level;
+                rgba[index * 4 + 1] = level;
+                rgba[index * 4 + 2] = level;
+                rgba[index * 4 + 3] = 255;
+            }
+            return new DecodedRaster(image.Width, image.Height, rgba);
+        }
+
+        throw new InvalidDataException("No supported standalone image decoder recognizes these bytes.");
     }
 
     // Reflected CRC-32 over polynomial 0xEDB88320, initial and final complement 0xFFFFFFFF: the
@@ -585,6 +1200,17 @@ public static class AssetExporter
     private static string NameKey(string name) => name.TrimEnd(' ', '.').ToUpperInvariant();
 
     private static string Relative(string category, string fileName) => $"{category}/{fileName}";
+
+    private static string HashFile(string path)
+    {
+        using var source = File.OpenRead(path);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[64 * 1024];
+        int read;
+        while ((read = source.Read(buffer, 0, buffer.Length)) != 0)
+            hash.AppendData(buffer, 0, read);
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+    }
 
     private static string CopyAndHash(Stream source, string destinationPath, out long size, CancellationToken cancellationToken)
     {

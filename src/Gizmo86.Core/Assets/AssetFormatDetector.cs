@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using Gizmo86.Core.Models;
 using Gizmo86.Core.Textures;
 
 namespace Gizmo86.Core.Assets;
@@ -76,6 +77,36 @@ public static class AssetFormatDetector
         if (leadBytes.Length >= sizeof(uint))
         {
             uint magic = BinaryPrimitives.ReadUInt32LittleEndian(leadBytes);
+
+            if (XboxXprTextureReader.HasMagic(leadBytes))
+            {
+                try
+                {
+                    XboxXprHeader xpr = XboxXprTextureReader.ReadHeader(leadBytes);
+                    string format = xpr.PixelFormat switch { 0x0C => "DXT1", 0x0E => "DXT3", _ => $"0x{xpr.PixelFormat:X2}" };
+                    return new AssetFormat(AssetKind.Texture, "Xbox XPR0 texture",
+                        $"{xpr.Width}x{xpr.Height} · {format} · {xpr.MipLevels} mip level(s)");
+                }
+                catch (InvalidDataException error)
+                {
+                    return new AssetFormat(AssetKind.Unknown, "Xbox XPR0 resource", error.Message);
+                }
+            }
+
+            if (magic == 0x00010000)
+            {
+                try
+                {
+                    Ps2IconHeader icon = Ps2IconReader.ReadHeader(leadBytes);
+                    string texture = icon.HasTexture ? (icon.HasCompressedTexture ? "RLE 16-bit texture" : "16-bit texture") : "no texture";
+                    return new AssetFormat(AssetKind.Model, Ps2IconReader.FormatName,
+                        $"{icon.VertexCount:N0} vertices · {icon.ShapeCount} shape(s) · {texture}");
+                }
+                catch (InvalidDataException error)
+                {
+                    return new AssetFormat(AssetKind.Unknown, "PS2 ICN data", error.Message);
+                }
+            }
 
             if (magic == TxflMagic)
                 return InspectTxfl(leadBytes);
@@ -384,21 +415,31 @@ public static class AssetFormatDetector
         return true;
     }
 
-    // datasets.arc entries begin with ten zero bytes and a section count, then a list of
-    // name/size/data sections labelled Scripts, Samples and Textures. All 266 entries have this
-    // shape, and it is what makes a dataset a bundle of other assets rather than one file.
+    // PC datasets.arc entries begin with nine zero bytes, a little-endian u32 section count at
+    // offset 9, then a NUL-terminated bundle name at offset 13. The field is a count, not the
+    // overlapping u32 at offset 8 (which shifts it left by one byte and reports values such as
+    // 1,024 instead of 4). Six entries have zero sections and still carry the bundle name.
     private static uint? SectionCountAtBundleStart(ReadOnlySpan<byte> leadBytes)
     {
-        // Eight zero bytes, not ten: the section count occupies offsets 8 and 9, so requiring
-        // them to be zero as well would reject every real entry.
-        if (leadBytes.Length < 12) return null;
-        for (int i = 0; i < 8; i++)
+        const int countOffset = 9;
+        const int nameOffset = 13;
+        if (leadBytes.Length <= nameOffset) return null;
+        for (int i = 0; i < countOffset; i++)
         {
             if (leadBytes[i] != 0) return null;
         }
 
-        uint count = BinaryPrimitives.ReadUInt32LittleEndian(leadBytes[8..]);
-        return count is >= 1 and <= 4096 ? count : null;
+        uint count = BinaryPrimitives.ReadUInt32LittleEndian(leadBytes[countOffset..]);
+        if (count > 4096) return null;
+
+        int nameEnd = nameOffset;
+        while (nameEnd < leadBytes.Length && leadBytes[nameEnd] != 0)
+        {
+            if (leadBytes[nameEnd] is < 0x20 or > 0x7E) return null;
+            nameEnd++;
+        }
+
+        return nameEnd > nameOffset && nameEnd < leadBytes.Length ? count : null;
     }
 
     private static bool looksLikeScriptTag(uint magic) => magic is >= 1 and <= MaximumScriptTag;

@@ -1,0 +1,69 @@
+{
+  "format": "gizmo86-one-run-test-report",
+  "schemaVersion": 1,
+  "build": "one-run-character-hud-inventory-20261025",
+  "executable": "D:\\AI\\Projects\\Gizmo86\\artifacts\\candidate-builds\\one-run-character-hud-inventory-20261025\\Gizmo86.exe",
+  "exportedAt": "2026-10-25T09:20:20.690Z",
+  "run": {
+    "date": "2026-10-25",
+    "save": "",
+    "character": "StClair",
+    "gamepad": "yes"
+  },
+  "checks": [
+    {
+      "id": "launch",
+      "title": "Launch the right build and load the save",
+      "status": "ok",
+      "notes": ""
+    },
+    {
+      "id": "files-preview",
+      "title": "Quick Files workspace acceptance",
+      "status": "ok",
+      "notes": ""
+    },
+    {
+      "id": "fps-telemetry",
+      "title": "60 FPS, widescreen HUD, level and process telemetry",
+      "status": "ok",
+      "notes": ""
+    },
+    {
+      "id": "stclair-cutscene",
+      "title": "StClair cutscene visibility and trace",
+      "status": "skip",
+      "notes": ""
+    },
+    {
+      "id": "health",
+      "title": "Live current and maximum health HUD",
+      "status": "issue",
+      "notes": "command line shows correctly, game ui does not update"
+    },
+    {
+      "id": "items",
+      "title": "Selector, Stink Bomb, and live inventory updates",
+      "status": "issue",
+      "notes": "all works except removing stink bomb removes it from the item wheel but you can still go in and select it again"
+    },
+    {
+      "id": "message",
+      "title": "Native-style custom gameplay message",
+      "status": "issue",
+      "notes": "wrong graphics, position, font"
+    },
+    {
+      "id": "timers",
+      "title": "Timer pause/resume on focus loss",
+      "status": "issue",
+      "notes": "timers not paused"
+    },
+    {
+      "id": "controls",
+      "title": "Keyboard and gamepad controls",
+      "status": "skip",
+      "notes": "gamepad works, not all controls tested i think not bound to keys"
+    }
+  ]
+}

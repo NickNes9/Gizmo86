@@ -1,18 +1,28 @@
 # Gizmo 86 roadmap
 
+## Current user-selected focus — Pitfall runtime modernization (2026-11-14)
+
+Pause further Gizmo UI redesign. Focus on Pitfall stability, frame pacing, modern Windows behavior, and evidence-led threading research. The accepted 60 FPS HUD fast path is the baseline. A separate runtime r2 package is prepared with a VSync pacing adjustment and optional D3D9On12 experiment; it remains unaccepted until the matched gameplay comparison passes. See [Runtime modernization plan](RUNTIME-MODERN-SYSTEMS-PLAN-2026-11-14.md), [runtime performance findings](RUNTIME-PERFORMANCE-RESEARCH.md), and [threading research](RUNTIME-THREADING-RESEARCH.md). Do not enable experimental D3D threading or high-cap/VSync-off modes by default.
+
 ## Current user-selected stage — finish established runtime functions (2026-10-20)
 
-The active closeout queue remains the playable character roster, health/canteen display refresh, other cheats and controls, and the optional FPS counter. On 2026-10-20 the user also selected a bounded, read-only player-shadow resource trace before queue closeout; shadow replacement itself remains gated on identifying the live model and render path. See [Finish-first runtime feature queue](FINISH-FIRST-RUNTIME-FUNCTIONS.md) and [Player shadow resource and runtime trace](RUNTIME-SHADOW-TRACE.md).
+The active work now includes the playable character roster, health/canteen display refresh, remaining cheats and controls, the reopened view-dependent FPS investigation, static research for shader effects and co-op feasibility, and the next safe steps for formats, randomizer, and gameplay statistics. On 2026-10-20 the user also selected a bounded, read-only player-shadow resource trace; replacement remains gated on identifying the live model and render path. See [Finish-first runtime feature queue](FINISH-FIRST-RUNTIME-FUNCTIONS.md) and [Player shadow resource and runtime trace](RUNTIME-SHADOW-TRACE.md).
 
 StClair's Harry-animation retarget with the same-frame pelvis-anchor rebase is the accepted baseline. The user reports it is much better, with a tiny remaining jump and slight ground penetration. Preserve its current movement, roll, crouch, and ledge behavior while closing the roster.
 
-Already accepted and preserved: widescreen HUD corner placement; the HUD hook performance correction (the user reported normal gameplay FPS again); read-only opt-in Memory Watch; and the manually confirmed eleven keyboard cheat codes. The FPS overlay itself is distinct from the scene-performance fix and remains disabled by default pending its full stability check. An isolated candidate later displayed the counter in one run without crashing.
+Already accepted and preserved: widescreen HUD corner placement; the HUD hook performance correction (the user reported normal gameplay FPS again); read-only opt-in Memory Watch; the manually confirmed eleven keyboard cheat codes; and the optional FPS overlay (approved by the user on 2026-10-21). The later 15 / 54 / 15 camera-angle readings reopen the separate scene-performance investigation; they do not invalidate the cached-transform HUD correction or FPS-counter acceptance. Current static review points to a saturated game thread with spare 3D GPU headroom, but does not identify the scene bottleneck. See [the performance findings](RUNTIME-PERFORMANCE-RESEARCH.md).
 
 ### User-selected early investigation — selected-character player shadow
 
 Static archive links are documented, and an isolated diagnostic candidate now records bounded model-draw samples on the next launch. No replacement has been made; identify the live shadow resource and projection path before a disposable-game prototype.
 
 > Older stage notes below retain prior project work and evidence. Where their “current” or “next” labels conflict, the finish-first queue above is authoritative.
+
+### Randomizer profiles and pickup placement — source milestone, 2026-11-06
+
+The CLI and Desktop now share a seeded preview builder. Game → Randomizer offers Vanilla/Modded, Grant Items/No Items, fixed or generated seeds, a candidate-order list, and JSON-manifest export. The canonical profile fingerprints and scopes its deterministic order stream; these are planning profiles only, so mode rules, item behavior, and game state remain unapplied and all candidate transitions remain unverified. See [reproducible seed profiles](RANDOMIZER-SEEDS.md).
+
+The new [pickup placement research](RANDOMIZER-PICKUP-PLACEMENT.md) distinguishes a community CheatLab example that dynamically spawns an idol near Harry from item-randomizer code that changes the reward/model of existing pickups. A generic supported-build item-spawn path remains unverified. The source and desktop candidate were later published on 2026-11-06; no game run or runtime acceptance was performed for this milestone.
 
 ## Settings entry point and unchanged launch — implemented 2026-10-13
 
@@ -27,7 +37,7 @@ helper ownership. See the U01 follow-up in
 
 All eleven PC keyboard codes have now been entered successfully by the user, with a whole-process snapshot after each code. The confirmed state bytes, corrected snapshot names and build-specific addresses are in [U07-CHEAT-CATALOG.md](U07-CHEAT-CATALOG.md) and [RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md](RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md). Earlier automated replays remain inconclusive and do not override the manual capture.
 
-The three character selections now trace to specific resource lookup keys and a shared actor resource-loading path. The next comparison is a fresh run with only Nicole entered, followed by a separate fresh default-Harry run, capturing each gameplay actor after level load. Do not infer that arbitrary character assets can be substituted safely from the built-in choices alone. U04 keyboard editing remains implemented with its existing runtime acceptance pending; gamepad mapping remains pending.
+The three character selections now trace to specific resource lookup keys and a shared actor resource-loading path. The next comparison is a fresh run with only Nicole entered, followed by a separate fresh default-Harry run, capturing each gameplay actor after level load. Do not infer that arbitrary character assets can be substituted safely from the built-in choices alone. U04 keyboard editing, DirectInput device selection, staged axis/POV/button auto-detect, and a read-only full controller layout monitor are implemented. The connected controller enumerated as 16 buttons, five axes, and one POV hat. The screenshot and saved `gp0_*` values resolve the axis/button codes; physical-direction updates and Pitfall action response still need acceptance.
 ## Current release packaging — R10 — implemented 2026-10-13
 
 The Windows Desktop package now has a user-facing `Gizmo86.exe`, portable `Settings` folder and flat `Data` payload. The supplied Pitfall image is used for the launcher and app icons. See [RELEASE-PACKAGING.md](RELEASE-PACKAGING.md) and tasks/plan.md R10.
@@ -138,6 +148,8 @@ Gate: every claimed decoder has representative pixel/audio/video parity checks a
 
 ## V1 Stage 4 — Models, levels and linked materials — started 2026-10-05
 
+2026-11-04: Added `binaries.arc` console-icon support: PS2 `.ICN` now previews as a textured static mesh and exports raw, PNG, and static FBX; the two Xbox XPR0 save textures preview and export to PNG/JPEG/DDS alongside raw bytes. See [console save icons](formats/console-save-icons.md). The preview and external FBX still need visual acceptance; this does not close Stage 4.
+
 Follow-up: model thumbnails now use textured surfaces; all 90 level entries can preview their same-named static mesh from models.arc. Complete level-instance assembly remains open and is explicitly distinguished in the app.
 
 Implemented structured PC triangle-strip reading and material → shader → base-texture lookup, plus interactive textured surface preview. All 1,797 installed model entries parsed; Quickclaw's rendered frame was visually inspected. See [MODEL-SURFACES.md](MODEL-SURFACES.md) for evidence and the Q script audit. Remaining: live desktop acceptance, final level helper-filter review, broader visual parity, full shader behavior, rig/animation, and standard mesh export. Stage remains incomplete; modding stays deferred. No regression tests were added or run in this session following automatic approval review's rejection.
@@ -160,7 +172,14 @@ Decode native skeletons, weights, bind poses and animation tracks; preview clips
 
 Gate: each claimed family has structural fixtures and visual/acoustic/reference validation; unknown variants remain clearly labelled and raw-exportable. Stop and report.
 
-## V1 Stage 6 — Complete coverage and Windows release — awaiting approval
+## V1 Stage 6 — Complete coverage and Windows release — PC ARC work active; release gate open
+
+PC ARC coverage work is active under the current user-approved objective. On
+2026-11-16, all 268 character-rig entries gained skeleton-only FBX export; the
+full raw+FBX export passed manifest hash/size and structure audits. Level
+payloads remain raw-only, model texture-ID relationships remain incomplete, and
+external DCC acceptance for the new rig-only files is still open. See the [PC
+ARC coverage matrix](formats/pc-arc-coverage.md).
 
 Publish a coverage matrix for every installed file and nested asset: identified, decoded, previewable, usable export, raw-only or unresolved. Validate bulk exports, relationship preservation, responsive browsing, cancellation and error recovery. A complete inventory/raw export is not equivalent to all formats decoded. Do not describe V1 as complete until promised preview/export capabilities are demonstrated; record any explicit user-approved exclusions.
 
@@ -240,13 +259,13 @@ The model preview now chooses an animation set separately from the model's targe
 
 The helper compiled and the focused preview/retarget tests passed. **In-game behavior is not yet validated.** The first disposable-game check should use StClaire and verify the helper log contains `animation retarget attached to player`, then inspect idle, movement, jump, and area transition. Runtime packet format, captured addresses, guards, test results, and remaining assumptions are recorded in [RUNTIME-U17-PLAYER-ANIMATION-RETARGET.md](RUNTIME-U17-PLAYER-ANIMATION-RETARGET.md). This supersedes U14's earlier statement that no runtime pose transfer had been implemented, while leaving U14's offline candidate data and U15's animation analysis as provenance.
 
-### Live FPS overlay (partial runtime verification; default off pending acceptance 2026-10-21)
+### Live FPS overlay (accepted by user 2026-10-21; view-dependent diagnosis remains paused)
 
-Game Settings → Video has a `Show FPS counter in Pitfall` checkbox. The first runtime attempt crashed immediately after the helper logged that the FPS hooks were installed. A later isolated candidate ran once without crashing and showed the counter at top-left, tracking 15 / 54 / 15 FPS across camera views. Keep the setting off by default until it passes a full stability check. The D3D9 helper counts frame presentations and draws a compact counter once per frame, updating its value once per second.
+Game Settings → Video has a `Show FPS counter in Pitfall` checkbox. The first runtime attempt crashed immediately after the helper logged that the FPS hooks were installed. A later isolated candidate ran without crashing and showed the counter at top-left, tracking 15 / 54 / 15 FPS across camera views. On 2026-10-21 the user confirmed the counter was visible and stable and approved it. Keep it optional; its setting remains off by default. The D3D9 helper counts frame presentations and draws a compact counter once per frame, updating its value once per second.
 
-Next: in one enabled disposable-game run, confirm stable operation through menu, gameplay, pause, and one area transition. If it crashes, capture the dump/log and stop; do not repeatedly relaunch. Keep Memory Watch off during that comparison. The separate view-dependent scene-FPS drop remains paused at the user’s request.
+The overlay is accepted. The separate view-dependent scene-FPS drop remains paused at the user’s request; do not conflate it with overlay stability.
 
-The 2026-10-15 Windows publish includes the 32-bit helper and desktop launcher. The focused configuration round-trip is covered by the full suite: 1,053 passed, 12 skipped, 0 failed. Session B confirmed in-game visibility and one crash-free run; pause/transition stability remains pending. The separate view-dependent scene-FPS diagnosis is tracked independently.
+The 2026-10-15 Windows publish includes the 32-bit helper and desktop launcher. The focused configuration round-trip is covered by the full suite: 1,053 passed, 12 skipped, 0 failed. Session B and the user's later live check confirmed in-game visibility and stable operation. The separate view-dependent scene-FPS diagnosis is tracked independently and remains paused.
 
 ### U14 humanoid translation profiles (2026-10-16)
 

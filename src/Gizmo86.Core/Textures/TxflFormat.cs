@@ -6,4 +6,7 @@ public enum TxflPixelFormat : ushort
     Dxt3 = 0x0890,
     BytePalette = 0x088D,
     Rgba32 = 0x208C,
+    SonyPalette4 = 0x0400,
+    SonyPalette8 = 0x0800,
+    SonyRgba32 = 0x2001,
 }

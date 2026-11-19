@@ -25,7 +25,11 @@ public sealed record ExportOptions(
     bool FbxYupToZup = true,
     bool FbxFlipTextureV = true,
     bool FbxIncludeAnimations = false,
-    bool FbxOrientBonesForBlender = false)
+    bool FbxOrientBonesForBlender = true,
+    bool WriteWav = false,
+    bool WriteJson = false,
+    bool WriteText = false,
+    bool WriteJbsp = false)
 {
     public Models.FbxExportOptions FbxOptions => new(FbxScale,
         FbxYupToZup ? Models.FbxAxisMode.YupToZup : Models.FbxAxisMode.AsStored,

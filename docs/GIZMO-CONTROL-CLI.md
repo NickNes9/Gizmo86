@@ -39,7 +39,7 @@ Example `gizmo-settings.json`:
     "speedPercent": 400,
     "bottomlessCanteen": false,
     "hyperpunch": false,
-    "stinkBombs": false,
+
     "pitfall1": false,
     "pitfall2": false
   },
@@ -47,7 +47,7 @@ Example `gizmo-settings.json`:
 }
 ```
 
-Every setting and cheat is optional. Omitted values keep the current Gizmo selection. `installRoot` accepts the game folder or its parent folder. Resolution is `"native"` or a width/height string such as `"1280x720"`. Video scaling is `Fit`, `Crop`, or `Stretch`; presentation is `Windowed` or `BorderlessFullscreen`. Distance is 1–100 and FOV scale is 0.5–2.0. Cheat character names must exactly match a character option shown in Gizmo. Speed presets are Normal (100%), Super Slow Motion (33%), Slow Motion (50%), and Fast Motion (150%). Set `speed` to `Custom` and `speedPercent` to any integer from 10 to 1000 to choose a custom rate; `speedPercent` can also be supplied alongside a preset.
+Every setting and cheat is optional. Omitted values keep the current Gizmo selection. The legacy `cheats.stinkBombs` field is accepted for older JSON files but ignored; use `control inventory add/remove stink-bomb` instead. `installRoot` accepts the game folder or its parent folder. Resolution is `"native"` or a width/height string such as `"1280x720"`. Video scaling is `Fit`, `Crop`, or `Stretch`; presentation is `Windowed` or `BorderlessFullscreen`. Distance is 1–100 and FOV scale is 0.5–2.0. Cheat character names must exactly match a character option shown in Gizmo. Speed presets are Normal (100%), Super Slow Motion (33%), Slow Motion (50%), and Fast Motion (150%). Set `speed` to `Custom` and `speedPercent` to any integer from 10 to 1000 to choose a custom rate; `speedPercent` can also be supplied alongside a preset.
 
 When the game is open, changing `cheats` sends one batched update through Gizmo's live cheat path. Settings that change the display helper are rejected while Pitfall is running. Gizmo's current ownership check, rollback, and process-path checks still apply.
 
@@ -76,11 +76,12 @@ the same captured settings transaction and rollback used by the Controls page.
 }
 ```
 
-Keyboard values are DirectInput scan codes; `-1` means unbound and `0` means not assigned. The example values are `E` and `F1` under the shipped defaults; `control apply` checks the current table and rejects duplicate keyboard assignments.
-Gamepad values are DirectInput button numbers 0–19; `-1` means unbound. A gamepad value of `0`
-explicitly selects button 0 (commonly A), although an existing stored zero can also represent an
-unassigned slot. Keyboard assignments must be unique across labelled actions. Unlabelled rows 17
-and 19 cannot be edited and remain as currently loaded. A settings change is rejected while
+Keyboard values are DirectInput scan codes; `-1` means unbound and `0` means not assigned. The example values are `E` and `F1` under the shipped defaults; `control apply` checks the current table and rejects duplicate keyboard assignments. Keyboard slot 17 is exposed as **Menu Back** because the user confirmed its old Space binding triggered Back. Set it to `-1` to prevent Space from invoking menu Back; the gamepad's slot 17 is still preserved as unlabeled.
+Gamepad values use the game's measured input codes: `1`–`10` are axes `LX`, `LY`, `LZ`, `PVX`,
+`PVY`, `RX`, `RY`, `RZ`, `S1`, `S2`; `11`–`30` are buttons 1–20; `0` means `(none)` and `-1`
+means unbound. The user's Configuration Utility screenshot and saved `gp0_*` values cross-match
+this table. Keyboard assignments must be unique across labelled actions. Unlabelled rows 17
+keyboard slot 19 and gamepad slots 17 and 19 cannot be edited and remain as currently loaded. A settings change is rejected while
 Pitfall is running. `control validate` checks the JSON structure without applying it; `control
 apply` also checks slots, values, and keyboard uniqueness against the loaded binding tables.
 
@@ -100,12 +101,28 @@ With Gizmo 86 connected to the intended Pitfall install, use:
 & $gizmo control inventory read
 & $gizmo control inventory add canteen
 & $gizmo control inventory remove canteen
+& $gizmo control inventory selector unlock
+& $gizmo control inventory selector auto
 ```
 
-The supported item IDs are `canteen`, `sling`, `torch`, `shield`, `gas-mask`, `raft`, `pickaxes`, and `tnt`. Read/add/remove require the matching verified PC executable and initialized gameplay. Add/remove reread all ownership flags first, then queue Pitfall's own inventory routine through the verified game-thread helper and return ownership/quick-slot readback. `OWNED_NO_SLOT` means Pitfall accepted ownership but the item did not enter one of its four quick slots; gameplay use and save/transition persistence still need a live check. Stink Bombs are excluded because no PC inventory item grant route has been established for them.
+The supported item IDs are `canteen`, `sling`, `torch`, `shield`, `gas-mask`, `raft`, `pickaxes`, `tnt`, and `stink-bomb`. Read/add/remove require the matching verified PC executable and initialized gameplay. Add/remove reread all ownership flags first, then queue Pitfall's own inventory routine through the verified game-thread helper and return ownership/quick-slot readback. `OWNED_NO_SLOT` means Pitfall accepted ownership but the item did not enter one of its four quick slots; gameplay use and save/transition persistence still need a live check. Stink Bomb uses a source-derived ninth-row candidate; its live ownership and wheel behavior remain unverified. The helper manages its internal lookup gate from ownership. The legacy `cheats.stinkBombs` field is ignored so later cheat batches cannot overwrite item ownership.
 
 Published 2026-10-21: these commands are included in the rebuilt CLI and desktop release folders. Gameplay use, wheel assignment, equipped removal, and persistence still need live acceptance. The UI remains available for the same operation.
 
+`inventory selector unlock` enables the verified item-choice gate for the current Pitfall process, even before the five-item progression point. `inventory selector auto` clears that override and reapplies the five-ordinary-item rule immediately. Both require stable gameplay and the matching verified helper; the response reports the gate value read back from Pitfall. Restarting Pitfall also clears the session-only override. This control is implemented in the candidate but still needs a live wheel-access and add/remove acceptance run.
+
+## Read, watch, or set health from the CLI
+
+While Gizmo and the supported Pitfall PC game are running in initialized gameplay, read the live health and canteen values, set health current/max, or watch health memory without writing to the game. The set operation first reads the current pair and preserves both live canteen values, then uses Gizmo's verified resource writer and requests a guarded HUD refresh. It validates the executable and game process and reports the actual values read back. A successful memory write does not mean the visible maximum meter refreshed; the current LifeMeter refresh path is skipped when its provider is null.
+
+The read-only health watch takes a starting read and samples current/max health about every 100 ms for a bounded duration. It defaults to 2 seconds; an optional duration from 1 to 10 seconds can be supplied. Use it immediately after changing only maximum health in Gizmo to determine whether the game retains or overwrites that maximum while separately observing the HUD.
+
+    & $gizmo control health read
+    & $gizmo control health watch 2
+    & $gizmo control health set 1 1
+    & $gizmo control health read
+
+Current health must be from 0 through the maximum; Gizmo accepts maximum health 1–10. The 2026-10-23 helper trace sampled 1/1 in game memory, then later sampled 1/2; the user reports that 1/1 was not achievable in the visible game. Treat 1 HP as unconfirmed until a timed readback shows it persists. The visible maximum meter may stay stale or redraw away from its normal HUD position; see [health HUD findings](RUNTIME-HUD-TRACE.md#health-maximum-edit-and-detached-bars-2026-10-23).
 ## Read current level and player position
 
 With Gizmo 86 connected to the supported PC game, request one guarded, read-only snapshot:
@@ -114,7 +131,7 @@ With Gizmo 86 connected to the supported PC game, request one guarded, read-only
 dotnet run --project .\src\Gizmo86.Cli -- control telemetry read
 ```
 
-The JSON response includes `currentLevel` as the validated ERLevel resource CRC and `harryPosition.x/y/z` from the preserved EIPlayer position field. It also includes `currentLevelName` from the retail CRC/name table. The reader requires the exact supported executable, initialized gameplay, the verified player actor, and the ERLevel vtable; it rechecks the actor and level pointers before returning. The position and level changes still need live comparison against a known movement path. While Pitfall is open, Gizmo samples these fields once per second and exposes them in `control status`.
+The JSON response includes `currentLevel` as the validated ERLevel resource CRC, `currentLevelName` from the retail CRC/name table, `idolCount` when available, and `harryPosition.x/y/z` from the preserved EIPlayer position field. The reader requires the exact supported executable, initialized gameplay, the verified player actor, and the ERLevel vtable; it rechecks the actor and level pointers before returning. The position and level changes still need live comparison against a known movement path. While Pitfall is open, Gizmo samples telemetry every 100 ms with an overlap guard and exposes the latest values in `control status`.
 
 ## Speedrun timers
 

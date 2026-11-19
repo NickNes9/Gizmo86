@@ -11,7 +11,7 @@ were proved unchanged afterwards. The verification is recorded in
 
 ---
 
-## 1. The EXE is packed, so patching it is out
+## 1. The EXE is packed; a full-source rebuild is unavailable
 
 `Game\PITFALL The Lost Expedition.exe`, 1,850,880 bytes.
 
@@ -24,12 +24,13 @@ were proved unchanged afterwards. The verification is recorded in
 Three signals agree: the engine is a packed container that decompresses itself
 into memory at load. **Consequences:**
 
-- **Rebuilding is impossible.** There is no source. Aspyr never released the
-  engine, and what ships is compressed data rather than editable code.
-- **Patching is technically possible and a bad trade.** It means dumping the
-  engine from a running process, locating the data you want inside the dump,
-  patching the dump, and re-injecting or re-packing. Every step is tied to one
-  build.
+- **A full-source rebuild is unavailable from the inspected material.** No
+  complete original engine source, build inputs, or dependency implementations
+  were found. Decompiler pseudocode is not a complete buildable source tree.
+- **Targeted modification remains possible.** A reversible exact-build proxy or
+  plugin can alter selected behavior while the original x86 engine remains in
+  place. Direct on-disk engine patches and in-memory changes require build
+  fingerprints, address/ABI validation, and disposable-copy runtime checks.
 - **Do not read a low import count as "the game does not use Direct3D".** It
   does â€” see Â§ 2. The packer resolves its imports at run time.
 
@@ -786,9 +787,11 @@ Up`/`Down`/`Left`/`Right` against the navigation and `TOGGLE_QUICK_ITEM` actions
 launcher owns the label-to-slot mapping, and it is the only writer. Reading those twenty values
 "as the launcher has them" is therefore well defined — and so is writing them.
 
-The ordinal numbering behind the labels is still unproven, but it is now reachable a better
-way: the launcher's dialog resource pairs each label with a control id, which is a static,
-readable mapping, rather than having to be inferred from engine pointers.
+The action-to-slot numbering has since been cross-checked against the user's Configuration
+Utility screenshot and saved `gp0_*` values. Gamepad codes `1–10` are `LX`, `LY`, `LZ`, `PVX`,
+`PVY`, `RX`, `RY`, `RZ`, `S1`, `S2`; `11–30` are buttons 1–20; `0` means none; `-1` means
+unbound. In the screenshot, the Gamepad Axis box is a live-value panel. The user's confirmed
+direction convention is −LX=left and −LY=up; action rows choose which sign performs the action.
 
 ### What this changes
 

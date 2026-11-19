@@ -43,6 +43,15 @@ public static class TxflCodec
             case TxflPixelFormat.Rgba32:
                 Rgba32Decoder.Decode(payload, header, rgba);
                 break;
+            case TxflPixelFormat.SonyPalette4:
+                SonyTextureDecoder.DecodePalette4(payload, header, rgba);
+                break;
+            case TxflPixelFormat.SonyPalette8:
+                SonyTextureDecoder.DecodePalette8(payload, header, rgba);
+                break;
+            case TxflPixelFormat.SonyRgba32:
+                SonyTextureDecoder.DecodeRgba32(payload, header, rgba);
+                break;
             default:
                 throw new TxflException(payloadOffset, $"Unsupported pixel format 0x{(ushort)header.Format:X4}.");
         }

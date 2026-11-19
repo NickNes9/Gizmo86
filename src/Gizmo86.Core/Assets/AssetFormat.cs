@@ -45,6 +45,8 @@ public sealed record AssetFormat(AssetKind Kind, string Name, string? Detail)
         "BMP image" => ".bmp",
         "PNG image" => ".png",
         "Bink media" => ".bik",
+        "PlayStation 2 ICN model" => ".icn",
+        "Xbox XPR0 texture" => ".xbx",
         _ => string.Empty,
     };
 }

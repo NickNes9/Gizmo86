@@ -245,3 +245,33 @@ to read them. Establishing what changed is its own research ticket.
 4. **What are the `_pal` encodes?** Whether they are a different codec or only a
    different region flag is not established.
 5. **Which of these fields does the game's loader validate?** Open.
+
+## PS2 ARC folder recheck (2026-11-04)
+
+Scope for the current cross-edition task is ARC containers only. No ISO,
+executable, index, or non-ARC data was inspected for this check.
+
+The supplied extracted PS2 US DATA folder at
+C:\Users\Nick\Downloads\Sort\PITFALL\02-other-editions\playstation-2\Pitfall - The Lost Expedition (USA)\DATA
+contains 16 ARC files. The existing published Gizmo Core reader parsed all 16
+read-only, listing 16,326 entries in total. Every table was detected as
+little-endian; MOVIES.ARC was correctly detected as the PS2 front-table
+exception, while the other 15 put their tables after the payloads.
+
+This confirms ARC container/table reading for this PS2 sample. It does not mean
+all entry payloads have a preview decoder. In-app acceptance remains: open the
+extracted DATA folder in Files & Assets and confirm ARC entries display in the
+browser, including MOVIES.ARC. Payload preview/export should be tracked by
+asset format separately.
+
+The first preview blockers are now addressed in source: TXFL decoding recognizes
+the PS2 Sony palette-4, palette-8, and RGBA32 format IDs, and model geometry
+preview reads flag-0x10 fixed-point positions and UVs. A paired same-model PC/PS2
+measurement established signed 16-bit values divided by 4096. The desktop app compiled and an
+isolated Windows x64 candidate was packaged. The `nichole_as_harry` PS2 entry now
+parses as 96 parts, 5,063 vertices, 4,391 triangles, and four linked base textures
+through the same reader used by Gizmo's preview. This is structural validation,
+not yet visual acceptance in the app. The reference for the Sony byte layout is
+Helco's open-source TexConvert reader; see [txfl.md](txfl.md#playstation-2-formats)
+for format IDs, sample payload sizing, and attribution. The extracted PS2 game
+files remain read-only.

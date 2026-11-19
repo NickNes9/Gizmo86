@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>Gizmo86</AssemblyName>
+    <Version>1.0.0</Version>
+    <Product>Gizmo86</Product>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);GIZMO_NEXT</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>../Gizmo86.Desktop/Assets/Gizmo86.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="OpenTK.GLControl" Version="4.0.2" />
+    <Compile Include="../Gizmo86.Desktop/Audio/*.cs" LinkBase="Services/Audio" />
+    <ProjectReference Include="../Gizmo86.Core/Gizmo86.Core.csproj" />
+    <Compile Include="../Gizmo86.Desktop/PcLaunchCheatService*.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/PcLiveInventoryGrantService.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/PcLiveResourceAmountService.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/ViewModels/PcLevelNames.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/PcLiveDebug.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/WindowsGpuEngineUsageMonitor.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/ViewModels/Speedrun*.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/ViewModels/PitfallFrameCounterReader.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/ViewModels/GameFunctionAtlas.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/ViewModels/RandomizerPreviewViewModel.cs" Link="Services/RandomizerPreviewViewModel.cs" />
+    <Compile Include="../Gizmo86.Desktop/DirectInputGamepad*.cs" LinkBase="Services" />
+    <Content Include="$(DisplayHelperPath)" Link="gizmo86-d3d9-shim.dll"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+             Condition="'$(DisplayHelperPath)' != ''" />
+  </ItemGroup>
+</Project>

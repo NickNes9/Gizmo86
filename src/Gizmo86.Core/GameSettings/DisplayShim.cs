@@ -107,7 +107,7 @@ public static class DisplayShim
     /// </summary>
     public static DisplayShimOutcome Install(string gameDirectory, string shimSourcePath, DisplayModeChoice mode,
         VideoScalingMode videoScalingMode = VideoScalingMode.Fit, bool skipIntro = false,
-        bool modernHudCorners = false, bool showFpsCounter = false)
+        bool modernHudCorners = false, bool showFpsCounter = false, int frameLimitFps = 0, bool vSync = true)
     {
         OwnedDisplayPreparation? prepared = null;
         try
@@ -115,7 +115,7 @@ public static class DisplayShim
             string recoveryRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86", "backup");
             prepared = OwnedDisplayPreparation.Prepare(gameDirectory, shimSourcePath, mode, videoScalingMode,
                 recoveryRoot, skipIntro: skipIntro, modernHudCorners: modernHudCorners,
-                showFpsCounter: showFpsCounter);
+                showFpsCounter: showFpsCounter, frameLimitFps: frameLimitFps, vSync: vSync);
             prepared.Commit();
             prepared.Complete();
             return DisplayShimOutcome.Ok($"Modern graphics are on. {Describe(mode)} Start the game to see it.");
@@ -177,7 +177,9 @@ public static class DisplayShim
     // monitor, so 0/0 asks the shim to resolve them to its current mode.
     public static string RenderConfig(DisplayModeChoice mode, VideoScalingMode videoScalingMode,
         PresentationMode presentationMode, float fovScale = 1.0f, bool skipIntro = false,
-        bool modernHudCorners = true, bool showFpsCounter = false) =>
+        bool modernHudCorners = true, bool showFpsCounter = false, int frameLimitFps = 0,
+        bool vSync = true, bool wireframeMode = false, bool effectorDebugDraw = false,
+        bool freeCameraExperiment = false, bool instanceBoundsDebug = false) =>
         $"""
         # Written by Gizmo 86. Read by gizmo86-d3d9-shim.dll when the game starts.
         # Delete this file, or use the app, to go back to the game's own behaviour.
@@ -191,10 +193,25 @@ public static class DisplayShim
         fov_scale={fovScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}
         ui_scale=1
         hud_position={(modernHudCorners ? "modern" : "original")}
+        # Accepted HudRefreshStable profile: scoped direct HUD positioning plus cached replay.
+        performance_baseline=0
+        hud_cached_replay=1
+        hud_cached_replay_list=1
+        hud_cached_matrix=1
+        hud_matrix_enqueue=1
+        hud_matrix_scoped_only=1
+        hud_replay_fast=1
         hud_position_version=2
         video_scaling={videoScalingMode.ToString().ToLowerInvariant()}
         skip_intro={(skipIntro ? 1 : 0)}
         fps_counter={(showFpsCounter ? 1 : 0)}
+        fps_limit={frameLimitFps}
+        vsync={(vSync ? 1 : 0)}
+        frame_counter=1
+        wireframe_mode={(wireframeMode ? 1 : 0)}
+        effector_debug_draw={(effectorDebugDraw ? 1 : 0)}
+        free_camera_experiment={(freeCameraExperiment ? 1 : 0)}
+        instance_bounds_debug={(instanceBoundsDebug ? 1 : 0)}
 
         """;
 
@@ -271,6 +288,84 @@ public static class DisplayShim
                 return pair[1] == "1";
         }
         return GameSettingsDefaults.ShowFpsCounter;
+    }
+
+    public static bool ReadWireframeMode(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return false;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("wireframe_mode", StringComparison.OrdinalIgnoreCase))
+                return pair[1] == "1";
+        }
+        return false;
+    }
+
+    public static bool ReadEffectorDebugDraw(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return false;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("effector_debug_draw", StringComparison.OrdinalIgnoreCase))
+                return pair[1] == "1";
+        }
+        return false;
+    }
+
+    public static bool ReadInstanceBoundsDebug(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return false;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("instance_bounds_debug", StringComparison.OrdinalIgnoreCase))
+                return pair[1] == "1";
+        }
+        return false;
+    }
+    public static bool ReadFreeCameraExperiment(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return false;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("free_camera_experiment", StringComparison.OrdinalIgnoreCase))
+                return pair[1] == "1";
+        }
+        return false;
+    }
+
+    public static int ReadFrameLimitFps(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return 0;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("fps_limit", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(pair[1], out int fps) && fps is >= 1 and <= 240)
+                return fps;
+        }
+        return 0;
+    }
+
+    public static bool ReadVSync(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return true;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("vsync", StringComparison.OrdinalIgnoreCase))
+                return pair[1] != "0";
+        }
+        return true;
     }
 
     public static bool ReadModernHudCorners(string gameDirectory)
@@ -400,3 +495,6 @@ public sealed record DisplayShimOutcome(bool Success, string Message)
     public static DisplayShimOutcome Ok(string message) => new(true, message);
     public static DisplayShimOutcome Failed(string message) => new(false, message);
 }
+
+
+

@@ -14,7 +14,7 @@ static volatile LONG bridge_taskbar_disable_refusals;
 
 static void BridgeRefreshCamera(void);
 static void BridgeRefreshVideoCrop(void);
-static void BridgeProcessLiveHudRefreshRequest(void);
+static void BridgeProcessLiveHudDiagnosticRequest(void);
 static BOOL BridgeRange(const void *pointer, SIZE_T length, BOOL writable);
 static BOOL BridgeAnimationRetargetReadProfile(const WCHAR *directory, DWORD processId,
                                                const WCHAR *id, uint32_t requestedKey);
@@ -25,6 +25,10 @@ static BOOL BridgeAnimationRetargetIsActive(void);
 #include "live_character.h"
 #include "animation_retarget.h"
 #include "live_inventory.h"
+#include "level_load_observation.h"
+#ifdef GIZMO_PLAYER_STATE_TRACE
+#include "player_state_observation.h"
+#endif
 
 static void BridgeReleaseWindowPriority(void) {
     /* A windowed research game must participate in normal desktop stacking. */
@@ -68,7 +72,7 @@ static DWORD WINAPI BridgeStartupWindowPriorityGuard(void *unused) {
 }
 
 static void BridgeStartStartupWindowPriorityGuard(void) {
-    if (!g_cfg.configured) return;
+    if (!g_cfg.configured || g_cfg.performance_baseline) return;
     HANDLE thread = CreateThread(NULL, 0, BridgeStartupWindowPriorityGuard, NULL, 0, NULL);
     if (thread) CloseHandle(thread);
     else Log("startup window guard: thread creation failed error=%lu", (unsigned long)GetLastError());
@@ -193,7 +197,7 @@ static void __cdecl BridgeKeyboardPoll(void) {
     BridgeProcessLiveCharacterRequest();
     BridgeLiveMaintainCharacterSelection();
     BridgeAnimationRetargetTrackPlayer();
-    BridgeProcessLiveHudRefreshRequest();
+    BridgeProcessLiveHudDiagnosticRequest();
     BridgeProcessLiveInventoryRequest();
     BridgeRefreshCamera();
     BridgeRefreshVideoCrop();
@@ -333,10 +337,66 @@ done:
 #include "ui_book_scale.h"
 #include "ui_hud_scale.h"
 
+static BOOL bridge_dimensions_only_applied;
+
+/* Diagnostic control: synchronize the game and backbuffer dimensions, but skip the
+ * optional focus, input, camera, UI, HUD, and video hooks used by the full helper. */
+static BOOL ApplyEngineDisplayDimensionsOnly(HWND window, IDirect3DDevice9 *device,
+                                              const D3DPRESENT_PARAMETERS *original,
+                                              const D3DPRESENT_PARAMETERS *actual) {
+    if (!actual->Windowed || !window || !device || bridge_dimensions_only_applied) return FALSE;
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    if ((uintptr_t)base != 0x400000 || !BridgeFingerprint()) {
+        Log("performance baseline: executable fingerprint mismatch; no engine changes");
+        return FALSE;
+    }
+    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 0 || dos->e_lfanew > 4096) return FALSE;
+    IMAGE_NT_HEADERS32 *pe = (IMAGE_NT_HEADERS32 *)(base + dos->e_lfanew);
+    if (pe->Signature != IMAGE_NT_SIGNATURE || pe->FileHeader.Machine != IMAGE_FILE_MACHINE_I386 ||
+        pe->FileHeader.TimeDateStamp != 0x413f1015 || pe->OptionalHeader.SizeOfImage != 5672960) return FALSE;
+
+    DWORD *width = (DWORD *)(base + 0x540d98), *height = (DWORD *)(base + 0x540d9c);
+    DWORD *mode = (DWORD *)(base + 0x526790 + 0x28);
+    DWORD *display = (DWORD *)(base + 0x520e00);
+    if (!BridgeRange(width, 8, TRUE) || !BridgeRange(mode, 8, TRUE) ||
+        !BridgeRange(base + 0x53ed60, sizeof(HWND), FALSE) ||
+        !BridgeRange(base + 0x526790 + 0x74, sizeof(void *), FALSE) ||
+        !BridgeRange(display, 0xe0, FALSE) || display[0] != 0x8a9710 ||
+        *(HWND *)(base + 0x53ed60) != window ||
+        *(IDirect3DDevice9 **)(base + 0x526790 + 0x74) != device) {
+        Log("performance baseline: live display ownership check failed; no engine changes");
+        return FALSE;
+    }
+
+    DWORD descriptorCount = display[0xd8 / 4], descriptorIndex = display[0xdc / 4];
+    uintptr_t descriptorBase = display[0xd4 / 4];
+    if (!descriptorBase || !descriptorCount || descriptorCount > 4096 ||
+        descriptorIndex >= descriptorCount ||
+        descriptorBase > UINTPTR_MAX - (SIZE_T)descriptorCount * 16) return FALSE;
+    DWORD *descriptor = (DWORD *)(descriptorBase + (SIZE_T)descriptorIndex * 16);
+    if (!BridgeRange(descriptor, 16, TRUE) ||
+        *width != original->BackBufferWidth || *height != original->BackBufferHeight ||
+        mode[0] != original->BackBufferWidth || mode[1] != original->BackBufferHeight ||
+        descriptor[0] != original->BackBufferWidth || descriptor[1] != original->BackBufferHeight) {
+        Log("performance baseline: display dimensions changed or descriptor mismatched; no engine changes");
+        return FALSE;
+    }
+
+    *width = mode[0] = descriptor[0] = actual->BackBufferWidth;
+    *height = mode[1] = descriptor[1] = actual->BackBufferHeight;
+    bridge_dimensions_only_applied = TRUE;
+    Log("performance baseline: synchronized game and backbuffer dimensions to %lux%lu; optional runtime hooks skipped",
+        (unsigned long)actual->BackBufferWidth, (unsigned long)actual->BackBufferHeight);
+    return TRUE;
+}
+
 static BOOL ApplyEngineDisplay(HWND window, IDirect3DDevice9 *device,
                                const D3DPRESENT_PARAMETERS *original,
                                const D3DPRESENT_PARAMETERS *actual) {
     if (!actual->Windowed || !window || !device || bridge_window) return FALSE;
+    if (g_cfg.performance_baseline)
+        return ApplyEngineDisplayDimensionsOnly(window, device, original, actual);
     BYTE *base = (BYTE *)GetModuleHandleW(NULL);
     if ((uintptr_t)base != 0x400000 || !BridgeFingerprint()) {
         Log("engine bridge: executable fingerprint mismatch; no engine changes"); return FALSE;
@@ -473,6 +533,10 @@ static BOOL ApplyEngineDisplay(HWND window, IDirect3DDevice9 *device,
             Log("engine bridge: released game global shortcut-blocking keyboard hook");
         } else Log("engine bridge: keyboard hook release failed error=%lu", (unsigned long)GetLastError());
     }
+#ifdef GIZMO_PLAYER_STATE_TRACE
+    BridgeInstallPlayerStateObservation();
+#endif
+    BridgeInstallLevelLoadRequestObservation();
     BridgeInstallCameraAspect(actual);
 #ifdef GIZMO_RENDER_TRACE
     BridgeInstallRenderTrace();

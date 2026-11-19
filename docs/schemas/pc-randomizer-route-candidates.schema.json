@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gizmo86.local/schemas/pc-randomizer-route-candidates.schema.json",
+  "title": "Gizmo86 PC Randomizer Route Candidates",
+  "description": "Provenance-preserving research input. Candidate links do not establish loadability or a verified gameplay transition.",
+  "type": "object",
+  "required": ["schemaVersion", "generatedAtUtc", "platform", "useStatus", "sourceFiles", "routes"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "generatedAtUtc": { "type": "string", "format": "date-time" },
+    "platform": { "const": "PC" },
+    "useStatus": { "const": "research-candidate-only" },
+    "sourceFiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "properties": {
+          "path": { "type": "string" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["recordId", "recordType", "source", "fromArchiveId", "fromSourceId", "fromName", "fromNameResolution", "fromResolutionEvidence", "toArchiveId", "toSourceId", "toName", "toNameResolution", "toResolutionEvidence", "directionality", "verification", "traversalEligible", "sourceRecord", "sourceOffset", "evidence"],
+        "properties": {
+          "recordId": { "type": "string", "minLength": 1 },
+          "recordType": { "enum": ["archive-map-pair", "user-reported-link", "user-reported-direction"] },
+          "source": { "type": "string", "minLength": 1 },
+          "fromArchiveId": { "type": "string", "minLength": 1 },
+          "fromSourceId": { "type": "string", "minLength": 1 },
+          "fromName": { "type": "string", "minLength": 1 },
+          "fromNameResolution": { "type": "string", "minLength": 1 },
+          "fromResolutionEvidence": { "type": "string" },
+          "toArchiveId": { "type": "string", "minLength": 1 },
+          "toSourceId": { "type": "string", "minLength": 1 },
+          "toName": { "type": "string", "minLength": 1 },
+          "toNameResolution": { "type": "string", "minLength": 1 },
+          "toResolutionEvidence": { "type": "string" },
+          "directionality": { "enum": ["unknown", "directed"] },
+          "verification": { "enum": ["archive-map-pair-only", "user-reported-link-unverified", "user-reported-direction-unverified"] },
+          "traversalEligible": { "const": false, "description": "All current records are research-only. A runtime route must be independently verified and added under a newer schema before it can be used by randomizer logic." },
+          "sourceRecord": { "type": "string" },
+          "sourceOffset": { "type": ["string", "null"] },
+          "evidence": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

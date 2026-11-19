@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using Gizmo86.Core.Assets;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Catalog;
 using Gizmo86.Core.Export;
@@ -109,6 +111,87 @@ public sealed class AssetExporterTests : IDisposable
     }
 
     [Fact]
+    public void CharacterEntriesExportAsStandaloneRigFbxAlongsideRawBytes()
+    {
+        byte[] payload = TinyCharacterRig();
+        WriteArchive("characte.arc", ("TestRig", payload, 0x1234u));
+        var notes = new List<string>();
+
+        var artifacts = AssetExporter.Export(_data, _out,
+            new ExportOptions(false, false, WriteFbx: true), category: "Characters",
+            note: notes.Add, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, artifacts.Count);
+        ExportArtifact raw = Assert.Single(artifacts, artifact => artifact.Format == ExportConversions.FormatRaw);
+        ExportArtifact fbx = Assert.Single(artifacts, artifact => artifact.Format == ExportConversions.FormatFbx);
+        Assert.Equal("Characters/TestRig", raw.RelativePath);
+        Assert.Equal("Characters/TestRig.fbx", fbx.RelativePath);
+        Assert.Equal(payload.Length, raw.Size);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant(), raw.Sha256);
+        string text = File.ReadAllText(Path.Combine(_out, fbx.RelativePath.Replace('/', Path.DirectorySeparatorChar)));
+        Assert.Contains("Model::TestRig_skeleton", text);
+        Assert.Contains("Model::Root", text);
+        Assert.Contains("Model::Hand", text);
+        Assert.DoesNotContain("    Geometry:", text);
+        Assert.Empty(notes);
+    }
+
+    [Fact]
+    public void LevelExportKeepsRawPayloadAndAddsBoundedJbspJsonTextBlockAndPartitionObj()
+    {
+        byte[] payload = PcJbspLevelReaderTests.BuildPartitionPayload();
+        WriteArchive("levels.arc", ("test_level", payload, 0x87654321u));
+
+        IReadOnlyList<ExportArtifact> artifacts = AssetExporter.Export(_data, _out,
+            new ExportOptions(false, false, WriteJson: true, WriteText: true, WriteJbsp: true),
+            category: "Levels", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(5, artifacts.Count);
+        ExportArtifact raw = Assert.Single(artifacts, artifact => artifact.Format == ExportConversions.FormatRaw);
+        ExportArtifact json = Assert.Single(artifacts, artifact => artifact.Format == ExportConversions.FormatJson);
+        ExportArtifact text = Assert.Single(artifacts, artifact => artifact.Format == ExportConversions.FormatText);
+        ExportArtifact jbsp = Assert.Single(artifacts, artifact => artifact.Format == ExportConversions.FormatJbsp);
+        ExportArtifact obj = Assert.Single(artifacts, artifact => artifact.Format == ExportConversions.FormatObj);
+        Assert.Equal("87654321", raw.StoredCrc);
+        Assert.Equal(ExportConversions.PcJbspLevelBlock, jbsp.Conversion);
+        Assert.Equal("Levels/test_level.jbsp", jbsp.RelativePath);
+        Assert.Equal("Levels/test_level.jbsp.obj", obj.RelativePath);
+        Assert.Equal(ExportConversions.PcJbspPartitionObj, obj.Conversion);
+
+        Assert.Equal(payload, File.ReadAllBytes(Path.Combine(_out, raw.RelativePath)));
+        PcJbspLevelMap map = PcJbspLevelReader.Read(payload, TestContext.Current.CancellationToken);
+        Assert.Equal(payload.AsSpan(map.BlockOffset, map.BlockByteLength).ToArray(),
+            File.ReadAllBytes(Path.Combine(_out, jbsp.RelativePath)));
+        string objText = File.ReadAllText(Path.Combine(_out, obj.RelativePath));
+        Assert.Contains("g jbsp_partition_0", objText, StringComparison.Ordinal);
+        Assert.Contains("v 0 0 0", objText, StringComparison.Ordinal);
+        Assert.Contains("f 1//1 2//2 3//3", objText, StringComparison.Ordinal);
+
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(_out, json.RelativePath)));
+        Assert.Equal("pcJbspLevelBlockMap", document.RootElement.GetProperty("kind").GetString());
+        Assert.Equal(map.BlockOffset, document.RootElement.GetProperty("map").GetProperty("blockOffset").GetInt32());
+        Assert.Equal(5, document.RootElement.GetProperty("map").GetProperty("arrays").GetArrayLength());
+        Assert.Contains("full level surface", File.ReadAllText(Path.Combine(_out, text.RelativePath)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EmptyJbspLevelStillExportsExactBlockWithoutInventingObjGeometry()
+    {
+        byte[] payload = PcJbspLevelReaderTests.BuildPayload();
+        WriteArchive("levels.arc", ("empty_level", payload, 0x87654322u));
+        var notes = new List<string>();
+
+        IReadOnlyList<ExportArtifact> artifacts = AssetExporter.Export(_data, _out,
+            new ExportOptions(false, false, WriteJbsp: true), category: "Levels",
+            note: notes.Add, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Single(artifacts, artifact => artifact.Format == ExportConversions.FormatRaw);
+        Assert.Single(artifacts, artifact => artifact.Format == ExportConversions.FormatJbsp);
+        Assert.DoesNotContain(artifacts, artifact => artifact.Format == ExportConversions.FormatObj);
+        Assert.Contains(notes, note => note.StartsWith("SKIP jbsp OBJ Levels/empty_level:", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void SameCaseTimestampIsNeverAName()
     {
         // The manifest must carry the real stored name; storedCrc is separate. Scoped to
@@ -176,7 +259,7 @@ public sealed class AssetExporterTests : IDisposable
             .Select(p => p.Name)
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { "FbxFlipTextureV", "FbxIncludeAnimations", "FbxOptions", "FbxOrientBonesForBlender", "FbxScale", "FbxYupToZup", "JpegFlattenOntoBlack", "JpegQuality", "WriteDds", "WriteFbx", "WriteJpeg", "WriteManifest", "WritePng", "WriteRaw" }, options);
+        Assert.Equal(new[] { "FbxFlipTextureV", "FbxIncludeAnimations", "FbxOptions", "FbxOrientBonesForBlender", "FbxScale", "FbxYupToZup", "JpegFlattenOntoBlack", "JpegQuality", "WriteDds", "WriteFbx", "WriteJbsp", "WriteJpeg", "WriteJson", "WriteManifest", "WritePng", "WriteRaw", "WriteText", "WriteWav" }, options);
 
         var ids = typeof(ExportConversions)
             .GetFields(BindingFlags.Public | BindingFlags.Static)
@@ -184,7 +267,15 @@ public sealed class AssetExporterTests : IDisposable
             .Select(f => (string)f.GetRawConstantValue()!)
             .OrderBy(v => v, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { "dds", "fbx", "gizmo86-dds-1", "gizmo86-fbx-1", "gizmo86-image-1", "gizmo86-jpeg-1", "jpeg", "png", "raw" }, ids);
+        Assert.Equal(new[]
+        {
+            "dds", "fbx", "gizmo86-dds-1", "gizmo86-fbx-1", "gizmo86-image-1", "gizmo86-jpeg-1",
+            "gizmo86-pc-audio-stream-map-1", "gizmo86-pc-dataset-sections-1", "gizmo86-pc-font-atlas-png-1",
+            "gizmo86-pc-font-metadata-1", "gizmo86-pc-jbsp-level-block-1", "gizmo86-pc-jbsp-level-map-1",
+            "gizmo86-pc-jbsp-partition-obj-1",
+            "gizmo86-pc-quickdata-structure-map-1", "gizmo86-pc-sample-wave-1", "gizmo86-pc-sound-cue-map-1",
+            "gizmo86-pc-structured-text-1", "jpeg", "jbsp", "json", "obj", "png", "raw", "txt", "wav"
+        }.Order(StringComparer.Ordinal).ToArray(), ids);
     }
 
     [Fact]
@@ -194,7 +285,8 @@ public sealed class AssetExporterTests : IDisposable
         var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, false), category: "fonts", note: notes.Add, cancellationToken: TestContext.Current.CancellationToken);
         var raw = Assert.Single(artifacts);
         Assert.Equal(ExportConversions.FormatRaw, raw.Format);
-        Assert.Contains(notes, n => n.Contains("SKIP png") && n.Contains("not a texture"));
+        Assert.Contains(notes, n => n.Contains("SKIP png Fonts/systemfont", StringComparison.Ordinal)
+            && n.Contains("measured PC pitfall_harry and systemfont", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -374,24 +466,36 @@ public sealed class AssetExporterTests : IDisposable
     }
 
     [Fact]
-    public void ANonArchiveImageIsCopiedByteForByteAndNothingIsDecodedFromIt()
+    public void ANonArchiveImageIsCopiedExactlyAndDecodedToPngWhenRequested()
     {
         WriteTheFourNonArchiveImages();
-        // PNG and DDS both requested: an image has no TXFL header, so anything that tried to
-        // decode these would either fail the run or leave a note. Neither is acceptable, and
-        // neither is possible - the copy is the whole of what this path knows how to do.
+        // The measured BMP and greyscale Targa layouts support PNG conversion. DDS is a
+        // texture-container wrapper and must stay unavailable for these standalone images.
         var notes = new List<string>();
 
         var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, WriteDds: true),
             category: "Images", note: notes.Add, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Empty(notes);
-        Assert.Equal(4, artifacts.Count);
-        Assert.All(artifacts, a => Assert.Equal(ExportConversions.FormatRaw, a.Format));
-        Assert.All(artifacts, a => Assert.Null(a.Conversion));
+        Assert.Equal(4, notes.Count);
+        Assert.All(notes, n => Assert.StartsWith("SKIP DDS ", n, StringComparison.Ordinal));
+        Assert.DoesNotContain(notes, n => n.StartsWith("SKIP image conversion ", StringComparison.Ordinal));
+        Assert.Equal(8, artifacts.Count);
+        var rawArtifacts = artifacts.Where(a => a.Format == ExportConversions.FormatRaw).ToArray();
+        var pngArtifacts = artifacts.Where(a => a.Format == ExportConversions.FormatPng).ToArray();
+        Assert.Equal(4, rawArtifacts.Length);
+        Assert.Equal(4, pngArtifacts.Length);
+        Assert.All(rawArtifacts, a => Assert.Null(a.Conversion));
         Assert.All(artifacts, a => Assert.False(a.AlphaDropped));
+        Assert.All(pngArtifacts, artifact =>
+        {
+            Assert.Equal(ExportConversions.Raster, artifact.Conversion);
+            Assert.EndsWith(".png", artifact.RelativePath, StringComparison.Ordinal);
+            var (width, height, rgba) = TestPngReader.Read(Path.Combine(_out, artifact.RelativePath));
+            Assert.Equal((2, 2), (width, height));
+            Assert.Equal(16, rgba.Length);
+        });
 
-        var brush = Assert.Single(artifacts, a => a.Archive == "brush.arc");
+        var brush = Assert.Single(rawArtifacts, a => a.Archive == "brush.arc");
         // The file is its own archive and its own entry: the bytes came from brush.arc, and the
         // only name that file has is brush.arc.
         Assert.Equal("brush.arc", brush.EntryName);
@@ -463,6 +567,39 @@ public sealed class AssetExporterTests : IDisposable
         saved.CopyTo(result, 0);
         payload.CopyTo(result, saved.Length);
         return result;
+    }
+
+    private static byte[] TinyCharacterRig()
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: true);
+        WriteCString("TestRig");
+        writer.Write(2);
+        WriteBone(-1, [1], "Root", 0, 0, 0);
+        WriteBone(0, [], "Hand", 0, 1, 0);
+        writer.Flush();
+        return stream.ToArray();
+
+        void WriteBone(int parent, int[] children, string name, float x, float y, float z)
+        {
+            writer.Write(parent);
+            writer.Write(children.Length);
+            foreach (int child in children) writer.Write(child);
+            writer.Write(x); writer.Write(y); writer.Write(z);
+            writer.Write(0f); writer.Write(0f); writer.Write(0f); writer.Write(1f);
+            writer.Write((byte)0);
+            for (int matrix = 0; matrix < 2; matrix++)
+                for (int row = 0; row < 4; row++)
+                    for (int column = 0; column < 4; column++)
+                        writer.Write(row == column ? 1f : 0f);
+            WriteCString(name);
+        }
+
+        void WriteCString(string value)
+        {
+            writer.Write(Encoding.ASCII.GetBytes(value));
+            writer.Write((byte)0);
+        }
     }
 
     private void WriteArchive(string name, params (string EntryName, byte[] Payload, uint Crc)[] items)

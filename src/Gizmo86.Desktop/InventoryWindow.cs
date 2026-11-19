@@ -25,7 +25,7 @@ public sealed class InventoryWindow : Window
 
     public InventoryWindow(string root)
     {
-        Title = "Gizmo 86 — Complete install inventory"; Width = 1150; Height = 750;
+        Title = "Gizmo86 — Complete install inventory"; Width = 1150; Height = 750;
         MinWidth = 700; MinHeight = 450;
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), Margin = new Thickness(12) };
         var toolbar = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0,0,0,8) };

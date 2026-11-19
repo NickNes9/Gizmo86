@@ -6,7 +6,7 @@ namespace Gizmo86.Core.Tests;
 public sealed class GizmoInventoryProtocolTests
 {
     [Fact]
-    public void RequestUsesFixedFrameAndEightItemAllowlist()
+    public void RequestUsesFixedFrameAndNineItemAllowlist()
     {
         Guid id = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
         foreach (GizmoInventoryItem item in GizmoInventoryProtocol.Items)
@@ -15,8 +15,8 @@ public sealed class GizmoInventoryProtocolTests
             Assert.Equal(91, body.Length);
             Assert.Equal("GIZMO86ITEM1\n0123456789abcdef0123456789abcdef\n0000000000000001\n0000000000000002\nA\n" + item.Hash.ToString("X8") + "\n", body);
         }
-        Assert.Equal(8, GizmoInventoryProtocol.Items.Select(item => item.Hash).Distinct().Count());
-        Assert.Null(GizmoInventoryProtocol.FindItem("stink-bomb"));
+        Assert.Equal(9, GizmoInventoryProtocol.Items.Select(item => item.Hash).Distinct().Count());
+        Assert.Equal(0x55A51DABu, GizmoInventoryProtocol.FindItem("stink-bomb")?.Hash);
         Assert.Throws<ArgumentException>(() => GizmoInventoryProtocol.EncodeRequest(id, 1, 2, "unknown", true));
         Assert.Throws<ArgumentOutOfRangeException>(() => GizmoInventoryProtocol.EncodeRequest(id, 2, 1, "canteen", true));
     }

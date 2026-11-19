@@ -3,6 +3,11 @@
  * See docs/RUNTIME-U06-INVENTORY.md for provenance and the pending gameplay gate. */
 #define BRIDGE_INVENTORY_HEADER "GIZMO86ITEM1\n"
 static DWORD bridge_inventory_last_poll;
+static volatile LONG bridge_item_switch_unlock_state;
+/* -1 follows the verified five-item rule; 1 forces the selector on for this process. */
+static volatile LONG bridge_item_switch_manual_override = -1;
+static volatile LONG bridge_item_switch_auto_refresh;
+static volatile LONG bridge_stink_bomb_manual_override = 0; /* Default disabled; explicit Gizmo Add/Remove enables or disables it. */
 static const BYTE bridge_inventory_add_code[] = {
     0x55,0x8b,0xec,0x83,0xec,0x08,0x89,0x4d,0xf8,0x8b,0x45,0x08,0x50,0xe8,0x4e,0x0d,
     0x00,0x00,0x83,0xc4,0x04,0x89,0x45,0xfc,0x83,0x7d,0xfc,0x00,0x74,0x0f,0x8b,0x4d,
@@ -72,14 +77,214 @@ static BOOL BridgeInventoryCodeMatches(BYTE *base) {
     if (!BridgeRange(base + 0x107670, sizeof(bridge_inventory_disable_code), FALSE) || memcmp(base + 0x107670, bridge_inventory_disable_code, sizeof(bridge_inventory_disable_code))) return FALSE;
     return TRUE;
 }
+static BOOL BridgeInventoryWriteBoolean(BYTE *address, BYTE value, const char *label) {
+    if (value > 1 || !BridgeRange(address, 1, FALSE) || *address > 1) return FALSE;
+    if (*address == value) return TRUE;
+    DWORD oldProtection = 0, unused = 0;
+    if (!VirtualProtect(address, 1, PAGE_EXECUTE_READWRITE, &oldProtection)) {
+        Log("inventory gate: could not open %s for update error=%lu", label, (unsigned long)GetLastError());
+        return FALSE;
+    }
+    *address = value;
+    FlushInstructionCache(GetCurrentProcess(), address, 1);
+    BOOL restored = VirtualProtect(address, 1, oldProtection, &unused);
+    if (!restored || *address != value)
+        Log("inventory gate: %s update did not verify value=%u protectionRestored=%d",
+            label, (unsigned)*address, restored ? 1 : 0);
+    return restored && *address == value;
+}
 static int BridgeInventoryIndex(uint32_t hash) {
     switch (hash) {
         case 0x915AA574u: return 0; case 0x04ADF9C7u: return 1;
         case 0xC024157Cu: return 2; case 0x9608A818u: return 3;
         case 0xEE6B156Eu: return 4; case 0xFB3D82ACu: return 5;
         case 0xCFC909C3u: return 6; case 0xE51C8F72u: return 7;
+        case 0x55A51DABu: return 8;
         default: return -1;
     }
+}
+static void BridgeMaybeSyncStinkBombGate(BYTE *base) {
+    if ((uintptr_t)base != 0x400000 || !BridgeLivePlayerReady(base) || !BridgeInventoryCodeMatches(base)) return;
+    BYTE *item = base + 0x4EEB90 + 8 * 0x1c;
+    BYTE *gate = base + 0x50DA22;
+    if (!BridgeRange(item, 28, FALSE) || *(DWORD *)(item + 12) != 0x55A51DABu ||
+        *(DWORD *)(item + 20) > 1 || !BridgeRange(gate, 1, FALSE) || *gate > 1) return;
+    BOOL owned = *(DWORD *)(item + 20) != 0;
+    LONG manualOverride = InterlockedCompareExchange(&bridge_stink_bomb_manual_override, -1, -1);
+    BYTE desired = manualOverride >= 0 ? (manualOverride ? 1 : 0) : (owned ? 1 : 0);
+    if (*gate == desired) return;
+    if (BridgeInventoryWriteBoolean(gate, desired, "Stink Bomb item lookup"))
+        Log("Stink Bomb item gate: %s (ownership=%u source=%s)", desired ? "enabled" : "disabled",
+            (unsigned)owned, manualOverride >= 0 ? "Gizmo override" : "live ownership");
+}
+static volatile LONG bridge_inventory_hud_guard_code_verified;
+static int BridgeInventoryReadOwnedState(BYTE *base, DWORD *ownedMask, const char **reason) {
+    if (ownedMask) *ownedMask = 0;
+    if (reason) *reason = "unknown";
+    /* Fail open unless this is the same ready PC build and the game-owned
+     * inventory routines match the signatures already required for grants. */
+    if ((uintptr_t)base != 0x400000) {
+        if (reason) *reason = "build-mismatch";
+        return -1;
+    }
+    if (!BridgeLivePlayerReady(base)) {
+        if (reason) *reason = "player-not-ready";
+        return -1;
+    }
+    if (InterlockedCompareExchange(&bridge_inventory_hud_guard_code_verified, 0, 0) != 1) {
+        if (!BridgeInventoryCodeMatches(base)) {
+            if (reason) *reason = "function-signature-mismatch";
+            return -1;
+        }
+        InterlockedExchange(&bridge_inventory_hud_guard_code_verified, 1);
+    }
+
+    /* One contiguous range covers the fixed nine-row table. Avoid nine
+     * VirtualQuery calls on every HUD render/replay, keeping all row checks. */
+    if (!BridgeRange(base + 0x4EEB90, 9 * 0x1c, FALSE)) {
+        if (reason) *reason = "table-unreadable";
+        return -1;
+    }
+    DWORD mask = 0;
+    for (unsigned i = 0; i < 9; ++i) {
+        BYTE *item = base + 0x4EEB90 + i * 0x1c;
+        if (BridgeInventoryIndex(*(DWORD *)(item + 12)) != (int)i) {
+            if (reason) *reason = "row-id-mismatch";
+            return -1;
+        }
+        DWORD owned = *(DWORD *)(item + 20);
+        if (owned > 1) {
+            if (reason) *reason = "invalid-ownership-flag";
+            return -1;
+        }
+        if (owned) mask |= 1u << i;
+    }
+
+    if (ownedMask) *ownedMask = mask;
+    if (reason) *reason = mask ? "owned" : "empty";
+    return mask ? 1 : 0;
+}
+static BOOL BridgeInventoryHasAnyOwnedItem(BYTE *base) {
+    static volatile LONG lastLoggedState = -2;
+    static volatile LONG lastLoggedMask = -1;
+    DWORD ownedMask = 0;
+    const char *reason = "unknown";
+    int state = BridgeInventoryReadOwnedState(base, &ownedMask, &reason);
+    LONG previousState = InterlockedExchange(&lastLoggedState, state);
+    LONG previousMask = InterlockedExchange(&lastLoggedMask, (LONG)ownedMask);
+    if (previousState != state || previousMask != (LONG)ownedMask)
+        Log("inventory HUD ownership state: state=%d reason=%s mask=%03lX",
+            state, reason, (unsigned long)ownedMask);
+    /* Unknown ownership fails open; suppress only after all nine rows validate empty. */
+    if (state < 0) return TRUE;
+    /* The validated ownership table is authoritative after a game-owned Remove.
+     * Pitfall may retain a stale hotbar pointer; do not let it keep an empty HUD wheel visible. */
+    return state != 0;
+}
+static void BridgeMaybeUnlockItemSwitch(BYTE *base) {
+    LONG unlocked = InterlockedCompareExchange(&bridge_item_switch_unlock_state, 0, 0);
+    LONG manualOverride = InterlockedCompareExchange(&bridge_item_switch_manual_override, 0, 0);
+    LONG autoRefresh = InterlockedCompareExchange(&bridge_item_switch_auto_refresh, 0, 0);
+    if (unlocked < 0 || (uintptr_t)base != 0x400000 || !BridgeLivePlayerReady(base) ||
+        !BridgeInventoryCodeMatches(base) || (manualOverride != -1 && manualOverride != 1)) return;
+
+    unsigned owned = 0;
+    unsigned totalOwned = 0;
+    for (unsigned i = 0; i < 9; ++i) {
+        BYTE *item = base + 0x4EEB90 + i * 0x1c;
+        if (!BridgeRange(item, 28, FALSE) || BridgeInventoryIndex(*(DWORD *)(item + 12)) != (int)i)
+            return;
+        DWORD state = *(DWORD *)(item + 20);
+        if (state > 1) return;
+        if (state) {
+            ++totalOwned;
+            if (i < 8) ++owned;
+        }
+    }
+
+    /* Reaching the game's fifth-item milestone unlocks the selector for this session.
+     * Keep that progression unlock through ordinary removals and level reloads while
+     * any inventory remains; close it only when the entire inventory is empty. */
+    /* An empty inventory always closes the selector, including a save that
+     * already enabled it before Gizmo observed the unlock. Preserve a manual
+     * preference so granting an item later can reactivate it. */
+    BOOL shouldEnable = totalOwned > 0 &&
+        (manualOverride == 1 || owned >= 5 || unlocked == 1);
+    BOOL shouldRelock = totalOwned == 0 ||
+        (manualOverride != 1 && autoRefresh == 1 && owned < 5);
+    if (!shouldEnable && !shouldRelock) return;
+
+    /* Archived PC Randomizer source: ensure_item_swap writes false to VA 0x9106A2
+     * after LevelLoaded; CheatLab labels false as swapping enabled. Convert to RVA
+     * for this fixed 0x400000 build and change it only after inventory code and all
+     * nine ownership rows have matched. Gizmo preserves the unlock while any item
+     * remains, restores the locked state only when all nine rows are empty, and
+     * reapplies the unlocked value after level loads. */
+    BYTE *gate = base + 0x5106A2;
+    if (!BridgeRange(gate, 1, FALSE)) {
+        InterlockedExchange(&bridge_item_switch_unlock_state, -1);
+        Log("item switch gate: owned=%u/8 but candidate RVA 0x5106A2 is unreadable; left unchanged", owned);
+        return;
+    }
+    BYTE before = *gate;
+    if (before > 1) {
+        InterlockedExchange(&bridge_item_switch_unlock_state, -1);
+        Log("item switch gate: owned=%u/8 but candidate RVA 0x5106A2 was 0x%02X, not a boolean; left unchanged", owned, before);
+        return;
+    }
+    BYTE desired = shouldEnable ? 0 : 1;
+    if (before == desired) {
+        if (shouldEnable && unlocked == 0) {
+            InterlockedExchange(&bridge_item_switch_unlock_state, 1);
+            Log("item switch gate: owned=%u/8; candidate was already enabled (RVA 0x5106A2=0)", owned);
+        } else if (shouldRelock && unlocked == 1) {
+            InterlockedExchange(&bridge_item_switch_unlock_state, 0);
+            Log("item switch gate: relocked at empty inventory; candidate already set (RVA 0x5106A2=1)");
+        }
+        if (autoRefresh == 1) InterlockedExchange(&bridge_item_switch_auto_refresh, 0);
+        return;
+    }
+    BOOL written = BridgeInventoryWriteBoolean(gate, desired, "item-switch selector");
+    BYTE after = *gate;
+    if (!written || after != desired) {
+        InterlockedExchange(&bridge_item_switch_unlock_state, -1);
+        Log("item switch gate: owned=%u/8 candidate RVA 0x5106A2 %u->%u result=verify-failed",
+            owned, (unsigned)before, (unsigned)after);
+        return;
+    }
+    InterlockedExchange(&bridge_item_switch_unlock_state, shouldEnable ? 1 : 0);
+    if (autoRefresh == 1) InterlockedExchange(&bridge_item_switch_auto_refresh, 0);
+    Log("item switch gate: owned=%u/8 total=%u/9 candidate RVA 0x5106A2 %u->%u result=%s",
+        owned, totalOwned, (unsigned)before, (unsigned)after,
+        shouldEnable ? (manualOverride == 1 ? "manually-unlocked" : "unlocked-or-preserved") :
+        (autoRefresh == 1 ? "restored-five-item-rule" : "relocked-empty-inventory"));
+}
+static BOOL BridgeSetItemSwitchMode(BYTE *base, BOOL unlockImmediately, BOOL *unlocked) {
+    if (!unlocked || (uintptr_t)base != 0x400000 || !BridgeLivePlayerReady(base) ||
+        !BridgeInventoryCodeMatches(base)) return FALSE;
+    unsigned ordinaryOwned = 0, totalOwned = 0;
+    for (unsigned i = 0; i < 9; ++i) {
+        BYTE *item = base + 0x4EEB90 + i * 0x1c;
+        if (!BridgeRange(item, 28, FALSE) || BridgeInventoryIndex(*(DWORD *)(item + 12)) != (int)i ||
+            *(DWORD *)(item + 20) > 1) return FALSE;
+        if (*(DWORD *)(item + 20)) {
+            ++totalOwned;
+            if (i < 8) ++ordinaryOwned;
+        }
+    }
+    BYTE *gate = base + 0x5106A2;
+    if (!BridgeRange(gate, 1, FALSE) || *gate > 1) return FALSE;
+
+    /* U is a process-session override. P returns to the existing automatic rule,
+     * including immediately locking below five ordinary items. */
+    InterlockedExchange(&bridge_item_switch_manual_override, unlockImmediately ? 1 : -1);
+    InterlockedExchange(&bridge_item_switch_unlock_state, 0);
+    InterlockedExchange(&bridge_item_switch_auto_refresh, unlockImmediately ? 0 : 1);
+    BridgeMaybeUnlockItemSwitch(base);
+    if (!BridgeRange(gate, 1, FALSE) || *gate > 1) return FALSE;
+    BOOL expectedUnlocked = totalOwned > 0 && (unlockImmediately || ordinaryOwned >= 5);
+    *unlocked = *gate == 0;
+    return *unlocked == expectedUnlocked;
 }
 static BOOL BridgeInventoryHex64(const char *text, unsigned count, uint64_t *value) {
     *value = 0;
@@ -129,13 +334,41 @@ static const char *BridgeInventoryApply(BYTE *base, uint32_t hash, BOOL grant, B
     /* Unlock reads the save manager and selected player internally. Refuse absent dependencies. */
     if (!BridgeRange(base + 0x520058, sizeof(void *), FALSE) ||
         !BridgeRange(*(void **)(base + 0x520058), sizeof(void *), FALSE) || *playerSlot != (DWORD)(uintptr_t)player) return "REJECTED";
+    BYTE *stinkGate = NULL;
+    BOOL stinkGateWasOff = FALSE;
+    if (index == 8) {
+        stinkGate = base + 0x50DA22;
+        if (!BridgeRange(stinkGate, 1, FALSE) || *stinkGate > 1) return "REJECTED";
+        if (*stinkGate == 0) {
+            if (!BridgeInventoryWriteBoolean(stinkGate, 1, "Stink Bomb item lookup")) return "REJECTED";
+            stinkGateWasOff = TRUE;
+        }
+    }
     typedef int (__thiscall *InventoryFn)(void *, uint32_t);
     int accepted = ((InventoryFn)(base + (grant ? 0x106170 : 0x1061B0)))(hotbar, hash);
-    if (*playerSlot != (DWORD)(uintptr_t)player || *(BYTE **)(player + 0x93c) != hotbar || !accepted) return "VERIFY_FAILED";
+    if (*playerSlot != (DWORD)(uintptr_t)player || *(BYTE **)(player + 0x93c) != hotbar || !accepted) {
+        if (stinkGateWasOff) {
+            BridgeInventoryWriteBoolean(stinkGate, 0, "Stink Bomb item lookup");
+        }
+        return "VERIFY_FAILED";
+    }
     *owned = *(DWORD *)(item + 20) != 0;
     *slots = 0;
     for (unsigned i = 0; i < 4; ++i) if (((void **)hotbar)[i] == object) *slots |= 1u << i;
-    if (*owned != grant || (!grant && (*slots || ((void **)hotbar)[4] == object || ((void **)hotbar)[5] == object))) return "VERIFY_FAILED";
+    BOOL verified = *owned == grant && (grant || (!*slots && ((void **)hotbar)[4] != object && ((void **)hotbar)[5] != object));
+    if (index == 8) {
+        if (verified) {
+            /* The live game can re-enable this lookup gate after a manual remove.
+             * Preserve the explicit Add/Remove choice for the rest of this process. */
+            InterlockedExchange(&bridge_stink_bomb_manual_override, grant ? 1 : 0);
+            BYTE desiredGate = grant ? 1 : 0;
+            if (!BridgeInventoryWriteBoolean(stinkGate, desiredGate, "Stink Bomb item lookup"))
+                Log("Stink Bomb ownership changed, but immediate lookup-gate synchronization failed; retrying on the next inventory poll");
+        } else if (stinkGateWasOff && !*owned) {
+            BridgeInventoryWriteBoolean(stinkGate, 0, "Stink Bomb item lookup");
+        }
+    }
+    if (!verified) return "VERIFY_FAILED";
     return grant && !*slots ? "OWNED_NO_SLOT" : "APPLIED";
 }
 static void BridgeProcessLiveInventoryRequest(void) {
@@ -144,6 +377,8 @@ static void BridgeProcessLiveInventoryRequest(void) {
     bridge_inventory_last_poll = now;
     BYTE *base = (BYTE *)GetModuleHandleW(NULL);
     if ((uintptr_t)base != 0x400000) return;
+    BridgeMaybeUnlockItemSwitch(base);
+    BridgeMaybeSyncStinkBombGate(base);
     WCHAR directory[MAX_PATH], prefix[80], leaf[MAX_PATH], pattern[MAX_PATH];
     if (!BridgeLiveGameDirectory(directory, MAX_PATH)) return;
     int n = _snwprintf(prefix, 80, L"gizmo86-live-inventory-%lu-", (unsigned long)GetCurrentProcessId());
@@ -163,7 +398,7 @@ static void BridgeProcessLiveInventoryRequest(void) {
     n = _snwprintf(leaf, MAX_PATH, L"gizmo86-live-inventory-%lu-%ls.processing", (unsigned long)GetCurrentProcessId(), id);
     if (n < 0 || n >= MAX_PATH || !BridgeLiveJoinPath(directory, found.cFileName, pending, MAX_PATH) ||
         !BridgeLiveJoinPath(directory, leaf, working, MAX_PATH) || !MoveFileW(pending, working)) return;
-    char body[128]; DWORD count = 0; BOOL readOk = FALSE;
+    char body[128] = {0}; DWORD count = 0; BOOL readOk = FALSE;
     HANDLE file = CreateFileW(working, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
     if (file != INVALID_HANDLE_VALUE) {
         BY_HANDLE_FILE_INFORMATION info;
@@ -172,21 +407,51 @@ static void BridgeProcessLiveInventoryRequest(void) {
         CloseHandle(file);
     }
     uint64_t created = 0, expires = 0, hash64 = 0; BOOL owned = FALSE; unsigned slots = 0;
+    BOOL isInventoryAction = body[80] == 'A' || body[80] == 'R';
+    BOOL isSelectorAction = body[80] == 'U' || body[80] == 'P';
     BOOL valid = readOk && !memcmp(body, BRIDGE_INVENTORY_HEADER, 13) && body[45] == '\n' && body[62] == '\n' &&
-        body[79] == '\n' && body[81] == '\n' && body[90] == '\n' && (body[80] == 'A' || body[80] == 'R');
+        body[79] == '\n' && body[81] == '\n' && body[90] == '\n' && (isInventoryAction || isSelectorAction);
     for (unsigned i = 0; valid && i < 32; ++i) {
         int actual = BridgeLiveHexDigit(body[13 + i]);
         int expected = BridgeLiveHexDigit((char)id[i]);
         if (actual < 0 || actual != expected) valid = FALSE;
     }
     valid = valid && BridgeInventoryHex64(body + 46, 16, &created) && BridgeInventoryHex64(body + 63, 16, &expires) &&
-        BridgeInventoryHex64(body + 82, 8, &hash64) && BridgeInventoryIndex((uint32_t)hash64) >= 0;
+        BridgeInventoryHex64(body + 82, 8, &hash64) &&
+        (isInventoryAction ? BridgeInventoryIndex((uint32_t)hash64) >= 0 : hash64 == 0);
     FILETIME creation, exit, kernel, user, current; GetSystemTimeAsFileTime(&current);
     valid = valid && GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user) && created == BridgeInventoryFileTime(creation);
     uint64_t currentTime = BridgeInventoryFileTime(current);
     const char *status = "REJECTED";
     if (valid && (expires <= currentTime || expires - currentTime > 100000000ULL)) status = "EXPIRED";
+    else if (valid && isSelectorAction) {
+        BOOL selectorUnlocked = FALSE;
+        if (BridgeSetItemSwitchMode(base, body[80] == 'U', &selectorUnlocked)) {
+            owned = selectorUnlocked;
+            status = "APPLIED";
+        } else status = "VERIFY_FAILED";
+    }
     else if (valid) status = BridgeInventoryApply(base, (uint32_t)hash64, body[80] == 'A', &owned, &slots);
+    if (valid && body[80] == 'R' && strcmp(status, "APPLIED") == 0) {
+        BOOL inventoryKnown = TRUE;
+        BOOL inventoryEmpty = TRUE;
+        for (unsigned i = 0; i < 9; ++i) {
+            BYTE *item = base + 0x4EEB90 + i * 0x1c;
+            if (!BridgeRange(item, 28, FALSE) || BridgeInventoryIndex(*(DWORD *)(item + 12)) != (int)i ||
+                *(DWORD *)(item + 20) > 1) {
+                inventoryKnown = FALSE;
+                break;
+            }
+            if (*(DWORD *)(item + 20)) inventoryEmpty = FALSE;
+        }
+        if (inventoryKnown && inventoryEmpty) {
+            /* A manual selector unlock survives ordinary item edits, but is cleared
+             * after the last live removal leaves all inventory rows empty. */
+            InterlockedExchange(&bridge_item_switch_manual_override, -1);
+        }
+    }
+    if (strcmp(status, "APPLIED") == 0 || strcmp(status, "OWNED_NO_SLOT") == 0)
+        BridgeMaybeUnlockItemSwitch(base);
     BridgeInventoryWriteResult(directory, id, status, (uint32_t)hash64, owned, slots);
     Log("live inventory request hash=%08lx operation=%c result=%s owned=%d slots=%X", (unsigned long)hash64,
         valid ? body[80] : '?', status, owned ? 1 : 0, slots);

@@ -18,9 +18,9 @@ public sealed record GameResolution(string Name, int Width, int Height)
 /// </summary>
 /// <param name="Slot">The index in the registry name.</param>
 /// <param name="Label">
-/// The action's name in the game's own Configuration Utility, or <c>null</c> for one of the
-/// two slots the dialog does not label. Proved by reading the key shown beside each row and
-/// matching it against the live registry; see <see cref="GameInputBindings"/>.
+/// The action's name in the game's own Configuration Utility, or a Gizmo label for a known
+/// legacy input that the dialog leaves unnamed. <c>null</c> when the slot's purpose is unknown.
+/// See <see cref="GameInputBindings"/>.
 /// </param>
 public sealed record GameControlBinding(int Slot, string? Label, string RegistryName)
 {
@@ -172,7 +172,8 @@ public static class GameSettingsVocabulary
 
     /// <summary>
     /// The control-binding slots: twenty keyboard values <c>k0_0..k0_19</c> and twenty
-    /// gamepad values <c>gp0_0..gp0_19</c>, each labelled with the action it carries.
+    /// gamepad values <c>gp0_0..gp0_19</c>. Slot 17 is unlabelled for both device tables;
+    /// its keyboard value is preserved without assigning it an action meaning.
     ///
     /// The Configuration Utility is the only writer of these - the engine imports no write API
     /// at all (docs/GAME-RUNTIME.md) - and it builds the names at run time with the format
@@ -180,11 +181,14 @@ public static class GameSettingsVocabulary
     /// from two 20-iteration loops at 0x4043ab and 0x4043f5. So the second number in the name
     /// is the slot, and the action labels come from GameInputBindings rather than from the name.
     /// </summary>
-    public static IReadOnlyList<GameControlBinding> ControlBindings(bool gamepad) =>
-        Enumerable.Range(0, BindingSlotCount).Select(i => new GameControlBinding(
+    public static IReadOnlyList<GameControlBinding> ControlBindings(bool gamepad)
+    {
+        IReadOnlyList<string?> labels = GameInputBindings.ActionLabelsFor(gamepad);
+        return Enumerable.Range(0, BindingSlotCount).Select(i => new GameControlBinding(
             i,
-            Label: GameInputBindings.ActionLabels[i],
+            Label: labels[i],
             RegistryName: $"{(gamepad ? "gp" : "k")}0_{i}")).ToList();
+    }
 
     /// <summary>Slots per device family, as shipped.</summary>
     public const int BindingSlotCount = 20;

@@ -23,7 +23,7 @@ public sealed class GraphicsOptionBitTests
         // A resource-only scan found six. Particles is on a second tab of the same dialog and
         // UIA reports it as not visible, so a scan that trusted visibility would miss it.
         Assert.Equal(7, GameSettingsVocabulary.GraphicsOptions.Count);
-        Assert.Equal(GameSettingsVocabulary.GraphicsOptions.Count, GameSettingsVocabulary.GraphicsOptionCount);
+        Assert.Equal(GameSettingsVocabulary.GraphicsOptionCount, GameSettingsVocabulary.GraphicsOptions.Count);
     }
 
     [Theory]

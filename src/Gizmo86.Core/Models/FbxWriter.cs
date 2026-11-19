@@ -11,10 +11,10 @@ public enum FbxAxisMode
     /// <summary>Positions and normals as the file stores them.</summary>
     AsStored,
 
-    /// <summary>The game's Y-up axes turned into Blender's Z-up ones, in the direction the user
-    /// asked for: game -Y becomes Blender +Z, so game +Y becomes Blender -Z and game +Z
-    /// becomes Blender +Y. This is a proper rotation, so triangle winding does not need
-    /// flipping.
+    /// <summary>Applies the legacy axis transform (x, y, z) -> (x, z, -y). The inspected PC
+    /// character data is Z-up, so the serialized FBX content becomes Y-up; the mode name is
+    /// retained for compatibility with existing settings and CLI arguments. This is a proper
+    /// rotation, so triangle winding does not need flipping.
     /// </summary>
     YupToZup
 }
@@ -26,7 +26,7 @@ public enum FbxAxisMode
 /// because that is what the importer needs to sit at a usable size.
 /// </param>
 public sealed record FbxExportOptions(double Scale = 10.0, FbxAxisMode Axis = FbxAxisMode.YupToZup,
-    bool FlipTextureV = true, bool OrientBonesForBlender = false)
+    bool FlipTextureV = true, bool OrientBonesForBlender = true)
 {
     /// <summary>A texture coordinate as the importer expects it.</summary>
     /// <remarks>
@@ -59,16 +59,20 @@ public static class FbxWriter
     private const long RigAttributeIdBase = 1_000_002_000;
     private const long SkinObjectIdBase = 2_000_000_000;
     private const long AnimationObjectIdBase = 3_000_000_000;
+    private const long BindPoseObjectId = 4_000_000_000;
+    private const long MaxAnimationTrackKeysPerClip = 250_000;
+    private const long MaxAnimationPoseWorkPerClip = 250_000;
 
     public static void Write(ModelSurface surface, string fbxPath, string texturesDirectory,
         FbxExportOptions? options = null, CharacterRig? rig = null,
-        IReadOnlyList<FbxAnimationSource>? animations = null, Action<string>? note = null)
+        IEnumerable<FbxAnimationSource>? animations = null, Action<string>? note = null)
     {
         ArgumentNullException.ThrowIfNull(surface);
         options ??= new FbxExportOptions();
         if (options.Scale is <= 0 or > 1000) throw new ArgumentOutOfRangeException(nameof(options), "Scale must be between 0 and 1000.");
-        if (surface.Parts.Length == 0) throw new InvalidDataException("A model export needs at least one part.");
         rig ??= surface.SourceSkeleton ?? surface.Skeleton;
+        if (surface.Parts.Length == 0 && rig is null)
+            throw new InvalidDataException("An FBX export needs mesh parts or a character rig.");
         FbxRigData? rigData = null;
         if (rig is not null)
         {
@@ -83,15 +87,15 @@ public static class FbxWriter
         {
             note?.Invoke($"NOTE FBX mesh {surface.Name} has skin palettes but no matching character rig; exported as static geometry.");
         }
-        FbxAnimationExport[] animationExports = rig is null || animations is null || options.OrientBonesForBlender
-            ? []
-            : BuildAnimationExports(animations, rig, options, note);
-        if (options.OrientBonesForBlender && animations is { Count: > 0 })
-            note?.Invoke("NOTE Blender-oriented FBX skeleton is model-only; animation was omitted because its curves use the original bone orientation basis.");
+        if (surface.Parts.Length == 0 && rigData is null)
+            throw new InvalidDataException("A geometry-free FBX export needs a valid character rig.");
+        using FbxAnimationSpool? animationSpool = rigData is null || animations is null
+            ? null
+            : BuildAnimationSpool(animations, rigData, options, note);
         Directory.CreateDirectory(texturesDirectory);
 
         int texSeq = 0;
-        var sb = new StringBuilder();
+        using var sb = new FbxTextWriter(fbxPath);
         // header
         sb.AppendLine("; FBX 7.4.0 project file");
         sb.AppendLine("; Created by Gizmo 86");
@@ -112,13 +116,20 @@ public static class FbxWriter
         sb.AppendLine("    Creator: \"Gizmo 86\"");
         sb.AppendLine("}");
         sb.AppendLine();
+        // GlobalSettings must describe the coordinates already written into mesh and rig data.
+        // The inspected PC data is +Z-up / -Y-front. The legacy transform maps +Z to +Y
+        // and -Y to +Z, so its serialized result is +Y-up / +Z-front.
+        bool transformedToYUp = options.Axis == FbxAxisMode.YupToZup;
+        int upAxis = transformedToYUp ? 1 : 2; // FBX ASCII axis indices are X=0, Y=1, Z=2.
+        int frontAxis = transformedToYUp ? 2 : 1;
+        int frontAxisSign = transformedToYUp ? 1 : -1;
         sb.AppendLine("GlobalSettings:  {");
         sb.AppendLine("    Version: 1000");
         sb.AppendLine("    Properties70:  {");
-        sb.AppendLine("        P: \"UpAxis\", \"int\", \"Integer\", \"\",1");
+        sb.AppendLine($"        P: \"UpAxis\", \"int\", \"Integer\", \"\",{upAxis}");
         sb.AppendLine("        P: \"UpAxisSign\", \"int\", \"Integer\", \"\",1");
-        sb.AppendLine("        P: \"FrontAxis\", \"int\", \"Integer\", \"\",2");
-        sb.AppendLine("        P: \"FrontAxisSign\", \"int\", \"Integer\", \"\",1");
+        sb.AppendLine($"        P: \"FrontAxis\", \"int\", \"Integer\", \"\",{frontAxis}");
+        sb.AppendLine($"        P: \"FrontAxisSign\", \"int\", \"Integer\", \"\",{frontAxisSign}");
         sb.AppendLine("        P: \"CoordAxis\", \"int\", \"Integer\", \"\",0");
         sb.AppendLine("        P: \"CoordAxisSign\", \"int\", \"Integer\", \"\",1");
         sb.AppendLine("        P: \"UnitScaleFactor\", \"double\", \"Number\", \"\",1");
@@ -138,7 +149,7 @@ public static class FbxWriter
         sb.AppendLine();
         sb.AppendLine("Definitions:  {");
         sb.AppendLine("    Version: 100");
-        List<(string Type, int Count)> objectTypes = BuildObjectTypeCounts(surface, rigData, animationExports);
+        List<(string Type, int Count)> objectTypes = BuildObjectTypeCounts(surface, rigData, animationSpool);
         sb.AppendLine($"    Count: {objectTypes.Count}");
         foreach ((string type, int count) in objectTypes)
             sb.AppendLine($"    ObjectType: \"{type}\" {{\n        Count: {count}\n    }}");
@@ -166,11 +177,16 @@ public static class FbxWriter
             long videoId = geomId + 4;
             id++;
 
-            // normals: flat face normals repeated per triangle vertex, per-polygon-vertex,
-            // rotated with the positions so they still point out of the surface.
+            // FBX normals and colors are emitted per polygon vertex, expanded from the
+            // source per-vertex data when it exists.
             var normals = new float[part.Triangles.Length * 3];
             var positions = new Vector3[part.Positions.Length];
             for (int i = 0; i < positions.Length; i++) positions[i] = options.Position(part.Positions[i]);
+            Vector3[]? sourceNormals = part.Normals;
+            Vector4[]? sourceColors = part.VertexColors;
+            bool hasVertexNormals = sourceNormals?.Length == part.Positions.Length;
+            bool hasVertexColors = sourceColors?.Length == part.Positions.Length;
+            float[]? vertexColors = hasVertexColors ? new float[part.Triangles.Length * 4] : null;
             // A trailing partial triangle cannot come from the reader, but a caller's own
             // surface could carry one, and reading past it is not a useful error.
             for (int t = 0; t + 2 < part.Triangles.Length; t += 3)
@@ -179,17 +195,37 @@ public static class FbxWriter
                 var b = positions[part.Triangles[t + 1]];
                 var c = positions[part.Triangles[t + 2]];
                 var n = Vector3.Cross(b - a, c - a);
-                if (n.LengthSquared() > 0) n = Vector3.Normalize(options.Direction(n));
+                if (n.LengthSquared() > 0) n = Vector3.Normalize(n);
                 for (int k = 0; k < 3; k++)
                 {
-                    normals[(t + k) * 3 + 0] = n.X;
-                    normals[(t + k) * 3 + 1] = n.Y;
-                    normals[(t + k) * 3 + 2] = n.Z;
+                    int vertex = part.Triangles[t + k];
+                    Vector3 cornerNormal = n;
+                    if (hasVertexNormals)
+                    {
+                        cornerNormal = options.Direction(sourceNormals![vertex]);
+                        if (cornerNormal.LengthSquared() > 1e-12f)
+                            cornerNormal = Vector3.Normalize(cornerNormal);
+                        else
+                            cornerNormal = n;
+                    }
+                    normals[(t + k) * 3 + 0] = cornerNormal.X;
+                    normals[(t + k) * 3 + 1] = cornerNormal.Y;
+                    normals[(t + k) * 3 + 2] = cornerNormal.Z;
+                    if (vertexColors is not null)
+                    {
+                        Vector4 color = sourceColors![vertex];
+                        int colorIndex = (t + k) * 4;
+                        vertexColors[colorIndex + 0] = Math.Clamp(color.X, 0, 1);
+                        vertexColors[colorIndex + 1] = Math.Clamp(color.Y, 0, 1);
+                        vertexColors[colorIndex + 2] = Math.Clamp(color.Z, 0, 1);
+                        vertexColors[colorIndex + 3] = Math.Clamp(color.W, 0, 1);
+                    }
                 }
             }
 
-            var uvs = new float[part.Uvs.Length * 2];
-            for (int v = 0; v < part.Uvs.Length; v++)
+            bool hasUvs = part.Uvs.Length > 0 && part.Uvs.Length == part.Positions.Length;
+            var uvs = new float[hasUvs ? part.Uvs.Length * 2 : 0];
+            for (int v = 0; hasUvs && v < part.Uvs.Length; v++)
             {
                 Vector2 uv = options.Uv(part.Uvs[v]);
                 uvs[v * 2] = uv.X;
@@ -213,25 +249,40 @@ public static class FbxWriter
             AppendArray(sb, "                ", Normals(normals));
             sb.AppendLine("            }");
             sb.AppendLine("        }");
-            sb.AppendLine("        LayerElementUV: 0 {");
-            sb.AppendLine("            Version: 101");
-            sb.AppendLine("            Name: \"UVMap\"");
-            sb.AppendLine("            MappingInformationType: \"ByPolygonVertex\"");
-            sb.AppendLine("            ReferenceInformationType: \"IndexToDirect\"");
-            // UV declares its SCALAR count, like Vertices: two numbers per pair. ufbx - the
-            // parser behind Blender 4.5 and later - counts values, not elements, when it
-            // parses an ASCII array of 64 values or more on a worker thread, so declaring
-            // the pair count here fails with "Threaded ASCII parse error". Meshes smaller
-            // than that threshold take the single-threaded path, which divides by the
-            // element size and would accept either number, which is why a small test mesh
-            // proves nothing here.
-            sb.Append("            UV: *").Append(uvs.Length).AppendLine(" {");
-            AppendArray(sb, "                ", Normals(uvs));
-            sb.AppendLine("            }");
-            sb.Append("            UVIndex: *").Append(part.Triangles.Length).AppendLine(" {");
-            AppendArray(sb, "                ", PolygonIndices(part.Triangles, uvIndex: true));
-            sb.AppendLine("            }");
-            sb.AppendLine("        }");
+            if (vertexColors is not null)
+            {
+                sb.AppendLine("        LayerElementColor: 0 {");
+                sb.AppendLine("            Version: 101");
+                sb.AppendLine("            Name: \"Color\"");
+                sb.AppendLine("            MappingInformationType: \"ByPolygonVertex\"");
+                sb.AppendLine("            ReferenceInformationType: \"Direct\"");
+                sb.Append("            Colors: *").Append(vertexColors.Length).AppendLine(" {");
+                AppendArray(sb, "                ", Normals(vertexColors));
+                sb.AppendLine("            }");
+                sb.AppendLine("        }");
+            }
+            if (hasUvs)
+            {
+                sb.AppendLine("        LayerElementUV: 0 {");
+                sb.AppendLine("            Version: 101");
+                sb.AppendLine("            Name: \"UVMap\"");
+                sb.AppendLine("            MappingInformationType: \"ByPolygonVertex\"");
+                sb.AppendLine("            ReferenceInformationType: \"IndexToDirect\"");
+                // UV declares its SCALAR count, like Vertices: two numbers per pair. ufbx - the
+                // parser behind Blender 4.5 and later - counts values, not elements, when it
+                // parses an ASCII array of 64 values or more on a worker thread, so declaring
+                // the pair count here fails with "Threaded ASCII parse error". Meshes smaller
+                // than that threshold take the single-threaded path, which divides by the
+                // element size and would accept either number, which is why a small test mesh
+                // proves nothing here.
+                sb.Append("            UV: *").Append(uvs.Length).AppendLine(" {");
+                AppendArray(sb, "                ", Normals(uvs));
+                sb.AppendLine("            }");
+                sb.Append("            UVIndex: *").Append(part.Triangles.Length).AppendLine(" {");
+                AppendArray(sb, "                ", PolygonIndices(part.Triangles, uvIndex: true));
+                sb.AppendLine("            }");
+                sb.AppendLine("        }");
+            }
             sb.AppendLine("        LayerElementMaterial: 0 {");
             sb.AppendLine("            Version: 101");
             sb.AppendLine("            Name: \"\"");
@@ -248,10 +299,20 @@ public static class FbxWriter
             sb.AppendLine("                Type: \"LayerElementNormal\"");
             sb.AppendLine("                TypedIndex: 0");
             sb.AppendLine("            }");
-            sb.AppendLine("            LayerElement:  {");
-            sb.AppendLine("                Type: \"LayerElementUV\"");
-            sb.AppendLine("                TypedIndex: 0");
-            sb.AppendLine("            }");
+            if (vertexColors is not null)
+            {
+                sb.AppendLine("            LayerElement:  {");
+                sb.AppendLine("                Type: \"LayerElementColor\"");
+                sb.AppendLine("                TypedIndex: 0");
+                sb.AppendLine("            }");
+            }
+            if (hasUvs)
+            {
+                sb.AppendLine("            LayerElement:  {");
+                sb.AppendLine("                Type: \"LayerElementUV\"");
+                sb.AppendLine("                TypedIndex: 0");
+                sb.AppendLine("            }");
+            }
             sb.AppendLine("            LayerElement:  {");
             sb.AppendLine("                Type: \"LayerElementMaterial\"");
             sb.AppendLine("                TypedIndex: 0");
@@ -331,18 +392,22 @@ public static class FbxWriter
         sb.AppendLine("    }");
 
         rigData?.AppendObjects(sb, connections, rootId);
-        AppendAnimationObjects(sb, connections, animationExports, rigData);
+        animationSpool?.AppendObjects(sb);
+        var bindPoseConnections = new StringBuilder();
+        rigData?.AppendBindPose(sb, bindPoseConnections, rootId);
 
         sb.AppendLine("}");
         sb.AppendLine();
         sb.AppendLine("Connections:  {");
         sb.AppendLine($"    C: \"OO\", {rootId}, 0");
         sb.Append(connections);
+        animationSpool?.AppendConnections(sb);
+        sb.Append(bindPoseConnections);
         sb.AppendLine("}");
         sb.Append('\n');
         // LF, not the platform's CRLF: the SDK writes ASCII FBX with Unix line endings and a
         // strict importer has no reason to tolerate anything else.
-        File.WriteAllText(fbxPath, sb.ToString().Replace("\r\n", "\n"));
+        sb.Complete();
     }
 
     private sealed record BoneTransform(Vector3 Translation, Vector3 EulerDegrees, Vector3 Scale,
@@ -356,15 +421,47 @@ public static class FbxWriter
     private sealed record FbxAnimationExport(string Name, long StopTime, long[] Times,
         IReadOnlyList<FbxAnimationBone> Bones);
 
+    private sealed class FbxAnimationSpool : IDisposable
+    {
+        private readonly string _directory;
+        public string ObjectsPath { get; }
+        public string ConnectionsPath { get; }
+        public int AnimationCount { get; private set; }
+        public int CurveNodeCount { get; private set; }
+
+        public FbxAnimationSpool()
+        {
+            _directory = Path.Combine(Path.GetTempPath(), "gizmo86-fbx-animation-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_directory);
+            ObjectsPath = Path.Combine(_directory, "objects.fbxpart");
+            ConnectionsPath = Path.Combine(_directory, "connections.fbxpart");
+        }
+
+        public void Record(FbxAnimationExport animation)
+        {
+            AnimationCount = checked(AnimationCount + 1);
+            CurveNodeCount = checked(CurveNodeCount + animation.Bones.Sum(bone => bone.Properties.Count));
+        }
+
+        public void AppendObjects(FbxTextWriter writer) => writer.AppendFileContents(ObjectsPath);
+        public void AppendConnections(FbxTextWriter writer) => writer.AppendFileContents(ConnectionsPath);
+
+        public void Dispose()
+        {
+            if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);
+        }
+    }
+
     private sealed class FbxRigData
     {
         public required CharacterRig Rig { get; init; }
         public required FbxRigBone[] Bones { get; init; }
+        public required Matrix4x4[] BoneFrameCorrections { get; init; }
         public required FbxPartSkin?[] PartSkins { get; init; }
         public int ClusterCount => PartSkins.Sum(skin => skin?.Clusters.Count ?? 0);
         public int SkinCount => PartSkins.Count(skin => skin is not null);
 
-        public void AppendPartSkin(StringBuilder sb, StringBuilder connections, int partIndex, long geometryId)
+        public void AppendPartSkin(FbxTextWriter sb, StringBuilder connections, int partIndex, long geometryId)
         {
             if (PartSkins[partIndex] is not { } partSkin) return;
             sb.AppendLine($"    Deformer: {partSkin.SkinId}, \"Deformer::Skin_{partIndex}\", \"Skin\" {{");
@@ -397,7 +494,7 @@ public static class FbxWriter
             }
         }
 
-        public void AppendObjects(StringBuilder sb, StringBuilder connections, long assetRootId)
+        public void AppendObjects(FbxTextWriter sb, StringBuilder connections, long assetRootId)
         {
             sb.AppendLine($"    Model: {RigRootId}, \"Model::{Escape(Rig.Name)}_skeleton\", \"Null\" {{");
             AppendModelProperties(sb, new BoneTransform(Vector3.Zero, Vector3.Zero, Vector3.One, Quaternion.Identity), includeDefaultAttribute: false);
@@ -422,10 +519,47 @@ public static class FbxWriter
                 connections.AppendLine($"    C: \"OO\", {bone.AttributeId}, {bone.ModelId}");
             }
         }
+
+        public void AppendBindPose(FbxTextWriter sb, StringBuilder connections, long assetRootId)
+        {
+            if (SkinCount == 0) return;
+
+            // FBX bind poses store the global bind matrix of each skinned geometry node,
+            // each cluster link, and every ancestor needed to evaluate those links.
+            var poseNodes = new List<(long NodeId, Matrix4x4 GlobalTransform)>
+            {
+                (0, Matrix4x4.Identity),
+                (assetRootId, Matrix4x4.Identity),
+                (RigRootId, Matrix4x4.Identity)
+            };
+            for (int partIndex = 0; partIndex < PartSkins.Length; partIndex++)
+            {
+                if (PartSkins[partIndex] is not null)
+                    poseNodes.Add((200_001L + partIndex * 100L, Matrix4x4.Identity));
+            }
+            foreach (FbxRigBone bone in Bones)
+                poseNodes.Add((bone.ModelId, bone.BindModelTransform));
+
+            sb.AppendLine($"    Pose: {BindPoseObjectId}, \"Pose::{Escape(Rig.Name)}_bindPose\", \"BindPose\" {{");
+            sb.AppendLine("        Type: \"BindPose\"");
+            sb.AppendLine("        Version: 100");
+            sb.AppendLine($"        NbPoseNodes: {poseNodes.Count}");
+            foreach ((long nodeId, Matrix4x4 globalTransform) in poseNodes)
+            {
+                sb.AppendLine("        PoseNode: {");
+                sb.AppendLine($"            Node: {nodeId}");
+                sb.AppendLine("            Matrix: *16 {");
+                AppendArray(sb, "                ", MatrixValues(globalTransform));
+                sb.AppendLine("            }");
+                sb.AppendLine("        }");
+            }
+            sb.AppendLine("    }");
+            connections.AppendLine($"    C: \"OO\", {BindPoseObjectId}, 0");
+        }
     }
 
     private static List<(string Type, int Count)> BuildObjectTypeCounts(ModelSurface surface,
-        FbxRigData? rigData, IReadOnlyList<FbxAnimationExport> animations)
+        FbxRigData? rigData, FbxAnimationSpool? animations)
     {
         var types = new List<(string Type, int Count)>
         {
@@ -440,16 +574,16 @@ public static class FbxWriter
             types.Add(("NodeAttribute", rigData.Bones.Length));
             int deformers = rigData.SkinCount + rigData.ClusterCount;
             if (deformers > 0) types.Add(("Deformer", deformers));
+            if (rigData.SkinCount > 0) types.Add(("Pose", 1));
         }
-        if (animations.Count > 0)
+        if (animations is { AnimationCount: > 0 })
         {
-            types.Add(("AnimationStack", animations.Count));
-            types.Add(("AnimationLayer", animations.Count));
-            int curveNodes = animations.Sum(clip => clip.Bones.Sum(bone => bone.Properties.Count));
-            int curves = curveNodes * 3;
-            if (curveNodes > 0)
+            types.Add(("AnimationStack", animations.AnimationCount));
+            types.Add(("AnimationLayer", animations.AnimationCount));
+            int curves = checked(animations.CurveNodeCount * 3);
+            if (animations.CurveNodeCount > 0)
             {
-                types.Add(("AnimationCurveNode", curveNodes));
+                types.Add(("AnimationCurveNode", animations.CurveNodeCount));
                 types.Add(("AnimationCurve", curves));
             }
         }
@@ -471,13 +605,29 @@ public static class FbxWriter
         }
         ValidateParentCycles(rig);
 
-        // Blender represents each bone along local +Y. The game's rest quaternions describe
-        // game frames, which need not point that axis at a child. This opt-in static mode aims
-        // the frames in FBX space and leaves all joint positions fixed.
-        Matrix4x4[] exportedGlobals = globalTransforms.Select(matrix => ConvertMatrix(matrix, options)).ToArray();
+        // Blender represents each bone along local +Y. Preserve the unmodified FBX-space bind
+        // frames so the same per-bone correction can be applied to every sampled animation pose.
+        Matrix4x4[] originalExportedGlobals = globalTransforms
+            .Select(matrix => ConvertMatrix(matrix, options)).ToArray();
+        Matrix4x4[] exportedGlobals = originalExportedGlobals.ToArray();
         if (options.OrientBonesForBlender) AimBoneFramesAtChildren(rig, exportedGlobals);
+        var boneFrameCorrections = new Matrix4x4[rig.Bones.Count];
         for (int i = 0; i < rig.Bones.Count; i++)
         {
+            if (options.OrientBonesForBlender)
+            {
+                if (!Matrix4x4.Invert(originalExportedGlobals[i], out Matrix4x4 inverseOriginal))
+                    throw new InvalidDataException($"Rig '{rig.Name}' has a singular bind transform for '{rig.Bones[i].Name}'.");
+                // System.Numerics uses row-vector transforms. For original bind G, adjusted bind
+                // A, and posed global P, applying (A * inverse(G)) * P keeps the skinned result
+                // invariant: inverse(A) * (A * inverse(G) * P) == inverse(G) * P.
+                boneFrameCorrections[i] = exportedGlobals[i] * inverseOriginal;
+            }
+            else
+            {
+                boneFrameCorrections[i] = Matrix4x4.Identity;
+            }
+
             int parent = rig.Bones[i].ParentIndex;
             Matrix4x4 local = parent < 0
                 ? exportedGlobals[i]
@@ -493,7 +643,13 @@ public static class FbxWriter
         var partSkins = new FbxPartSkin?[surface.Parts.Length];
         for (int partIndex = 0; partIndex < surface.Parts.Length; partIndex++)
             partSkins[partIndex] = BuildPartSkin(surface.Parts[partIndex], partIndex, rig, bones);
-        return new FbxRigData { Rig = rig, Bones = bones, PartSkins = partSkins };
+        return new FbxRigData
+        {
+            Rig = rig,
+            Bones = bones,
+            BoneFrameCorrections = boneFrameCorrections,
+            PartSkins = partSkins
+        };
     }
 
     internal static void AimBoneFramesAtChildren(CharacterRig rig, Matrix4x4[] globals)
@@ -502,18 +658,49 @@ public static class FbxWriter
         {
             CharacterBone bone = rig.Bones[i];
             if (bone.Children.Count == 0) continue;
-            Vector3 direction = Vector3.Zero;
-            foreach (int childIndex in bone.Children)
-                direction += new Vector3(globals[childIndex].M41 - globals[i].M41,
-                    globals[childIndex].M42 - globals[i].M42, globals[childIndex].M43 - globals[i].M43);
-            if (direction.LengthSquared() < 1e-12f) continue;
-            direction = Vector3.Normalize(direction);
+
+            Vector3 position = new(globals[i].M41, globals[i].M42, globals[i].M43);
             Quaternion current = Normalize(Quaternion.CreateFromRotationMatrix(globals[i]));
+            Vector3 axisHint = Vector3.Transform(Vector3.UnitY, current);
+            if (bone.ParentIndex >= 0)
+            {
+                Matrix4x4 parent = globals[bone.ParentIndex];
+                Vector3 parentPosition = new(parent.M41, parent.M42, parent.M43);
+                Vector3 incoming = position - parentPosition;
+                if (incoming.LengthSquared() > 1e-12f)
+                    axisHint = Vector3.Normalize(incoming);
+            }
+
+            // A branch is not a single bone segment. Averaging all child directions can point
+            // away from the continuing chain (StClair Spine has two leg branches and Spine1;
+            // the old average pointed opposite Spine1). Select the child most aligned with the
+            // incoming bone direction; use length only to break near-equal alignment ties.
+            axisHint = Vector3.Normalize(axisHint);
+            Vector3 direction = Vector3.Zero;
+            float bestAlignment = float.NegativeInfinity;
+            float bestLengthSquared = 0;
+            foreach (int childIndex in bone.Children)
+            {
+                Matrix4x4 child = globals[childIndex];
+                Vector3 childDirection = new(child.M41 - position.X, child.M42 - position.Y,
+                    child.M43 - position.Z);
+                float lengthSquared = childDirection.LengthSquared();
+                if (lengthSquared < 1e-12f) continue;
+                Vector3 normalizedChildDirection = Vector3.Normalize(childDirection);
+                float alignment = Vector3.Dot(axisHint, normalizedChildDirection);
+                if (alignment < bestAlignment - 1e-6f ||
+                    (MathF.Abs(alignment - bestAlignment) <= 1e-6f && lengthSquared <= bestLengthSquared))
+                    continue;
+                direction = normalizedChildDirection;
+                bestAlignment = alignment;
+                bestLengthSquared = lengthSquared;
+            }
+            if (direction.LengthSquared() < 1e-12f) continue;
+
             Vector3 currentY = Vector3.Transform(Vector3.UnitY, current);
             Quaternion correction = RotationBetween(currentY, direction);
             Quaternion aimed = Normalize(correction * current);
-            globals[i] = Matrix4x4.CreateFromQuaternion(aimed) *
-                         Matrix4x4.CreateTranslation(globals[i].M41, globals[i].M42, globals[i].M43);
+            globals[i] = Matrix4x4.CreateFromQuaternion(aimed) * Matrix4x4.CreateTranslation(position);
         }
     }
 
@@ -604,34 +791,96 @@ public static class FbxWriter
         for (int index = 0; index < rig.Bones.Count; index++) Visit(index);
     }
 
-    private static FbxAnimationExport[] BuildAnimationExports(IReadOnlyList<FbxAnimationSource> sources,
-        CharacterRig targetRig, FbxExportOptions options, Action<string>? note)
+    private static FbxAnimationSpool BuildAnimationSpool(IEnumerable<FbxAnimationSource> sources,
+        FbxRigData rigData, FbxExportOptions options, Action<string>? note)
     {
-        var result = new List<FbxAnimationExport>();
-        foreach (FbxAnimationSource source in sources)
+        var spool = new FbxAnimationSpool();
+        try
         {
-            if (source.Channels.Bones.Count != source.SourceRig.Bones.Count)
+            using var objects = new FbxTextWriter(spool.ObjectsPath);
+            using var connections = new FbxTextWriter(spool.ConnectionsPath);
+            var clipNotes = new List<string>(12);
+            int sourcesRead = 0, rigMismatches = 0, noMotion = 0, unchanged = 0, skipped = 0;
+            void RecordClipNote(string message)
             {
-                note?.Invoke($"SKIP FBX animation {source.Clip.Name}: {source.Channels.Bones.Count} channels do not match {source.SourceRig.Name} ({source.SourceRig.Bones.Count} bones).");
-                continue;
+                if (clipNotes.Count < 12) clipNotes.Add(message);
             }
-            if (!AnimationPoseSampler.HasAnimatedKeys(source.Channels)) continue;
-            try
+
+            long nextId = AnimationObjectIdBase;
+            foreach (FbxAnimationSource source in sources)
             {
-                FbxAnimationExport? clip = BuildAnimationExport(source, targetRig, options);
-                if (clip is not null) result.Add(clip);
+                sourcesRead++;
+                if (source.Channels.Bones.Count != source.SourceRig.Bones.Count)
+                {
+                    rigMismatches++;
+                    RecordClipNote($"SKIP FBX animation {source.Clip.Name}: {source.Channels.Bones.Count} channels do not match {source.SourceRig.Name} ({source.SourceRig.Bones.Count} bones).");
+                    continue;
+                }
+                if (!AnimationPoseSampler.HasAnimatedKeys(source.Channels))
+                {
+                    int animatedTrackCount = source.Channels.Bones.SelectMany(bone => new AnimationCompressedTrack?[]
+                        {
+                            bone.Rotation.CompressedTrack,
+                            bone.Scale.CompressedTrack,
+                            bone.Translation.CompressedTrack
+                        })
+                        .Count(track => track is { KeyCount: > 1 });
+                    noMotion++;
+                    RecordClipNote($"NOTE FBX animation {source.Clip.Name} omitted: no channel has multiple keys (animated tracks: {animatedTrackCount}).");
+                    continue;
+                }
+                try
+                {
+                    FbxAnimationExport? clip = BuildAnimationExport(source, rigData, options);
+                    if (clip is null)
+                    {
+                        unchanged++;
+                        RecordClipNote($"NOTE FBX animation {source.Clip.Name} omitted: sampled target pose does not differ from the rig bind pose.");
+                        continue;
+                    }
+
+                    AppendAnimationObject(objects, connections, clip, rigData, ref nextId);
+                    spool.Record(clip);
+                }
+                catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException or OverflowException)
+                {
+                    skipped++;
+                    RecordClipNote($"SKIP FBX animation {source.Clip.Name}: {error.Message}");
+                }
             }
-            catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException or OverflowException)
+
+            objects.Complete();
+            connections.Complete();
+            if (sourcesRead > 0)
             {
-                note?.Invoke($"SKIP FBX animation {source.Clip.Name}: {error.Message}");
+                note?.Invoke($"NOTE FBX animation summary for {rigData.Rig.Name}: {sourcesRead} decoded, {spool.AnimationCount} exported, {noMotion} had no multi-key motion, {unchanged} matched bind pose, {rigMismatches} rig mismatches, {skipped} skipped by validation or safety bounds.");
+                foreach (string clipNote in clipNotes) note?.Invoke(clipNote);
+                if (sourcesRead > clipNotes.Count + spool.AnimationCount)
+                    note?.Invoke($"NOTE FBX animation summary: additional clip details are omitted; all original clips remain individually available for raw export.");
             }
+            return spool;
         }
-        return result.ToArray();
+        catch
+        {
+            spool.Dispose();
+            throw;
+        }
     }
 
-    private static FbxAnimationExport? BuildAnimationExport(FbxAnimationSource source, CharacterRig targetRig,
+    private static FbxAnimationExport? BuildAnimationExport(FbxAnimationSource source, FbxRigData rigData,
         FbxExportOptions options)
     {
+        CharacterRig targetRig = rigData.Rig;
+        long keyCount = 0;
+        foreach (AnimationBoneChannelValues bone in source.Channels.Bones)
+        {
+            keyCount = checked(keyCount + (bone.Rotation.CompressedTrack is AnimationQuaternionTrack rotation ? rotation.Keys.Count : 0));
+            keyCount = checked(keyCount + (bone.Scale.CompressedTrack is AnimationVectorTrack scale ? scale.Keys.Count : 0));
+            keyCount = checked(keyCount + (bone.Translation.CompressedTrack is AnimationVectorTrack translation ? translation.Keys.Count : 0));
+            if (keyCount > MaxAnimationTrackKeysPerClip)
+                throw new InvalidDataException($"clip exceeds the per-clip key limit of {MaxAnimationTrackKeysPerClip:N0}; original animation remains available for raw export.");
+        }
+
         long span = Math.Max(1, AnimationPoseSampler.GetTickSpan(source.Channels));
         var tickSet = new SortedSet<long> { 0, span };
         foreach (AnimationBoneChannelValues bone in source.Channels.Bones)
@@ -646,6 +895,8 @@ public static class FbxWriter
                 foreach (AnimationVectorKey key in translation.Keys)
                     if (key.TimeTicks is >= 0 && key.TimeTicks <= span) tickSet.Add(key.TimeTicks);
         }
+        if ((long)tickSet.Count * targetRig.Bones.Count > MaxAnimationPoseWorkPerClip)
+            throw new InvalidDataException($"sampled clip would exceed the per-clip pose-work limit of {MaxAnimationPoseWorkPerClip:N0}; original animation remains available for raw export.");
         long[] sampleTicks = tickSet.ToArray();
 
         double duration = AnimationPoseSampler.GetDurationSeconds(source.Clip, source.Channels);
@@ -660,13 +911,17 @@ public static class FbxWriter
             for (int boneIndex = 0; boneIndex < targetRig.Bones.Count; boneIndex++)
             {
                 int parentIndex = targetRig.Bones[boneIndex].ParentIndex;
-                Matrix4x4 global = pose.TargetBoneTransforms[boneIndex];
+                Matrix4x4 global = rigData.BoneFrameCorrections[boneIndex] *
+                                   ConvertMatrix(pose.TargetBoneTransforms[boneIndex], options);
                 Matrix4x4 local = parentIndex < 0
                     ? global
-                    : Matrix4x4.Invert(pose.TargetBoneTransforms[parentIndex], out Matrix4x4 inverseParent)
+                    : Matrix4x4.Invert(
+                        rigData.BoneFrameCorrections[parentIndex] *
+                        ConvertMatrix(pose.TargetBoneTransforms[parentIndex], options),
+                        out Matrix4x4 inverseParent)
                         ? global * inverseParent
                         : throw new InvalidDataException($"Animation '{source.Clip.Name}' has a singular parent pose at '{targetRig.Bones[parentIndex].Name}'.");
-                perBone[boneIndex].Add(Decompose(ConvertMatrix(local, options), targetRig.Name,
+                perBone[boneIndex].Add(Decompose(local, targetRig.Name,
                     targetRig.Bones[boneIndex].Name));
             }
         }
@@ -674,8 +929,7 @@ public static class FbxWriter
         var animationBones = new List<FbxAnimationBone>();
         for (int boneIndex = 0; boneIndex < targetRig.Bones.Count; boneIndex++)
         {
-            BoneTransform bind = Decompose(ConvertMatrix(CreateLocalBind(targetRig, boneIndex), options),
-                targetRig.Name, targetRig.Bones[boneIndex].Name);
+            BoneTransform bind = rigData.Bones[boneIndex].LocalBind;
             BoneTransform[] samples = perBone[boneIndex].ToArray();
             Vector3[] eulers = Unwrap(samples.Select(sample => sample.EulerDegrees).ToArray());
             var properties = new List<FbxAnimationProperty>();
@@ -707,63 +961,58 @@ public static class FbxWriter
         return global * inverse;
     }
 
-    private static void AppendAnimationObjects(StringBuilder sb, StringBuilder connections,
-        IReadOnlyList<FbxAnimationExport> animations, FbxRigData? rigData)
+    private static void AppendAnimationObject(FbxTextWriter sb, FbxTextWriter connections,
+        FbxAnimationExport animation, FbxRigData rigData, ref long nextId)
     {
-        if (animations.Count == 0 || rigData is null) return;
-        long nextId = AnimationObjectIdBase;
-        foreach (FbxAnimationExport animation in animations)
+        long stackId = nextId++;
+        long layerId = nextId++;
+        string name = Escape(animation.Name);
+        sb.AppendLine($"    AnimationStack: {stackId}, \"AnimStack::{name}\", \"\" {{");
+        sb.AppendLine("        Properties70:  {");
+        sb.AppendLine("            P: \"LocalStart\", \"KTime\", \"Time\", \"\",0");
+        sb.AppendLine($"            P: \"LocalStop\", \"KTime\", \"Time\", \"\",{animation.StopTime.ToString(CultureInfo.InvariantCulture)}");
+        sb.AppendLine("            P: \"ReferenceStart\", \"KTime\", \"Time\", \"\",0");
+        sb.AppendLine($"            P: \"ReferenceStop\", \"KTime\", \"Time\", \"\",{animation.StopTime.ToString(CultureInfo.InvariantCulture)}");
+        sb.AppendLine("        }");
+        sb.AppendLine("    }");
+        sb.AppendLine($"    AnimationLayer: {layerId}, \"AnimLayer::BaseLayer_{name}\", \"\" {{");
+        sb.AppendLine("        Version: 100");
+        sb.AppendLine("        Weight: 100");
+        sb.AppendLine("        Mute: 0");
+        sb.AppendLine("        Solo: 0");
+        sb.AppendLine("        Lock: 0");
+        sb.AppendLine("        BlendMode: 0");
+        sb.AppendLine("    }");
+        connections.AppendLine($"    C: \"OO\", {layerId}, {stackId}");
+
+        foreach (FbxAnimationBone bone in animation.Bones)
+        foreach (FbxAnimationProperty property in bone.Properties)
         {
-            long stackId = nextId++;
-            long layerId = nextId++;
-            string name = Escape(animation.Name);
-            sb.AppendLine($"    AnimationStack: {stackId}, \"AnimStack::{name}\", \"\" {{");
+            long nodeId = nextId++;
+            string propertyName = property.Property;
+            float firstX = Component(property.Values[0], 0);
+            float firstY = Component(property.Values[0], 1);
+            float firstZ = Component(property.Values[0], 2);
+            sb.AppendLine($"    AnimationCurveNode: {nodeId}, \"AnimCurveNode::{propertyName}\", \"\" {{");
             sb.AppendLine("        Properties70:  {");
-            sb.AppendLine("            P: \"LocalStart\", \"KTime\", \"Time\", \"\",0");
-            sb.AppendLine($"            P: \"LocalStop\", \"KTime\", \"Time\", \"\",{animation.StopTime.ToString(CultureInfo.InvariantCulture)}");
-            sb.AppendLine("            P: \"ReferenceStart\", \"KTime\", \"Time\", \"\",0");
-            sb.AppendLine($"            P: \"ReferenceStop\", \"KTime\", \"Time\", \"\",{animation.StopTime.ToString(CultureInfo.InvariantCulture)}");
+            sb.AppendLine($"            P: \"d|X\", \"Number\", \"\", \"A\",{F(firstX)}");
+            sb.AppendLine($"            P: \"d|Y\", \"Number\", \"\", \"A\",{F(firstY)}");
+            sb.AppendLine($"            P: \"d|Z\", \"Number\", \"\", \"A\",{F(firstZ)}");
             sb.AppendLine("        }");
             sb.AppendLine("    }");
-            sb.AppendLine($"    AnimationLayer: {layerId}, \"AnimLayer::BaseLayer_{name}\", \"\" {{");
-            sb.AppendLine("        Version: 100");
-            sb.AppendLine("        Weight: 100");
-            sb.AppendLine("        Mute: 0");
-            sb.AppendLine("        Solo: 0");
-            sb.AppendLine("        Lock: 0");
-            sb.AppendLine("        BlendMode: 0");
-            sb.AppendLine("    }");
-            connections.AppendLine($"    C: \"OO\", {layerId}, {stackId}");
-
-            foreach (FbxAnimationBone bone in animation.Bones)
-            foreach (FbxAnimationProperty property in bone.Properties)
+            connections.AppendLine($"    C: \"OO\", {nodeId}, {layerId}");
+            connections.AppendLine($"    C: \"OP\", {nodeId}, {rigData.Bones[bone.BoneIndex].ModelId}, \"{propertyName}\"");
+            foreach ((string componentName, int componentIndex) in new[] { ("X", 0), ("Y", 1), ("Z", 2) })
             {
-                long nodeId = nextId++;
-                string propertyName = property.Property;
-                float firstX = Component(property.Values[0], 0);
-                float firstY = Component(property.Values[0], 1);
-                float firstZ = Component(property.Values[0], 2);
-                sb.AppendLine($"    AnimationCurveNode: {nodeId}, \"AnimCurveNode::{propertyName}\", \"\" {{");
-                sb.AppendLine("        Properties70:  {");
-                sb.AppendLine($"            P: \"d|X\", \"Number\", \"\", \"A\",{F(firstX)}");
-                sb.AppendLine($"            P: \"d|Y\", \"Number\", \"\", \"A\",{F(firstY)}");
-                sb.AppendLine($"            P: \"d|Z\", \"Number\", \"\", \"A\",{F(firstZ)}");
-                sb.AppendLine("        }");
-                sb.AppendLine("    }");
-                connections.AppendLine($"    C: \"OO\", {nodeId}, {layerId}");
-                connections.AppendLine($"    C: \"OP\", {nodeId}, {rigData.Bones[bone.BoneIndex].ModelId}, \"{propertyName}\"");
-                foreach ((string componentName, int componentIndex) in new[] { ("X", 0), ("Y", 1), ("Z", 2) })
-                {
-                    long curveId = nextId++;
-                    float[] values = property.Values.Select(value => Component(value, componentIndex)).ToArray();
-                    AppendAnimationCurve(sb, curveId, values, animation.Times);
-                    connections.AppendLine($"    C: \"OP\", {curveId}, {nodeId}, \"d|{componentName}\"");
-                }
+                long curveId = nextId++;
+                float[] values = property.Values.Select(value => Component(value, componentIndex)).ToArray();
+                AppendAnimationCurve(sb, curveId, values, animation.Times);
+                connections.AppendLine($"    C: \"OP\", {curveId}, {nodeId}, \"d|{componentName}\"");
             }
         }
     }
 
-    private static void AppendAnimationCurve(StringBuilder sb, long id, IReadOnlyList<float> values,
+    private static void AppendAnimationCurve(FbxTextWriter sb, long id, IReadOnlyList<float> values,
         IReadOnlyList<long> times)
     {
         sb.AppendLine($"    AnimationCurve: {id}, \"AnimCurve::\", \"\" {{");
@@ -810,7 +1059,7 @@ public static class FbxWriter
     private static bool Differs(IEnumerable<Vector3> values, Vector3 reference) =>
         values.Any(value => Vector3.DistanceSquared(value, reference) > 1e-8f);
 
-    private static void AppendModelProperties(StringBuilder sb, BoneTransform transform, bool includeDefaultAttribute)
+    private static void AppendModelProperties(FbxTextWriter sb, BoneTransform transform, bool includeDefaultAttribute)
     {
         sb.AppendLine("        Version: 232");
         sb.AppendLine("        Properties70:  {");
@@ -941,7 +1190,7 @@ public static class FbxWriter
     // fails with "Threaded ASCII parse error" while streaming parsers such as Assimp accept
     // it. Twelve values per line keeps every token far below that buffer, and newlines are
     // ordinary whitespace inside an ASCII array.
-    private static void AppendArray(StringBuilder sb, string indent, IEnumerable<string> values, int perLine = 12)
+    private static void AppendArray(FbxTextWriter sb, string indent, IEnumerable<string> values, int perLine = 12)
     {
         int written = 0;
         foreach (string value in values)

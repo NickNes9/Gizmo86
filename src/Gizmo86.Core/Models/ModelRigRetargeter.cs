@@ -88,10 +88,9 @@ public static class ModelRigRetargeter
                     if (command is 2 or 4) { extra = true; continue; }
                     if (command is 3 or 5) { extra = false; continue; }
                     if (command != 0) throw new InvalidDataException($"Unknown model command {command} at offset {stream.Position - 1}.");
-                    if ((flags & 16) != 0) throw new InvalidDataException("Half-precision geometry is not supported by the retarget reader.");
-
+                    bool fixedPoint = (flags & 16) != 0;
                     int vertexCount = ReadCount(reader, MaximumVertices, "vertex");
-                    long bytesPerVertex = 16L + ((flags & 2) != 0 ? 8 : 0) + ((flags & 4) != 0 ? 4 : 0) +
+                    long bytesPerVertex = (fixedPoint ? 8L : 16L) + ((flags & 2) != 0 ? (fixedPoint ? 4 : 8) : 0) + ((flags & 4) != 0 ? 4 : 0) +
                         ((flags & 8) != 0 ? 4 : 0) + (extra ? 4 : 0);
                     EnsureRemaining(stream, checked((int)(vertexCount * bytesPerVertex)), "vertex streams");
                     stream.Position += vertexCount * bytesPerVertex;

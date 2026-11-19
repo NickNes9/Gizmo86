@@ -44,3 +44,7 @@ The script table also lists table 6, function 64 as GetHarryPos(), with no argum
 - docs/RUNTIME-TIMER-FEASIBILITY.md: level-source and save-identity boundary.
 
 The new route reads memory only. It does not write game state or invoke script VM functions. No returned level or coordinate has yet been compared with live gameplay observations.
+
+## 2026-10-21 user acceptance and 100 ms refresh
+
+The user confirmed CurrentLevel, Harry XYZ, readable level names, and the current level-aware connections. The desktop now schedules guarded snapshots every 100 ms with an overlap guard; process discovery remains once per second. This new refresh cadence compiles and still needs observation in the updated app. See [acceptance and tracking notes](USER-ACCEPTANCE-2026-10-21.md). Earlier unverified-status statements above are historical.

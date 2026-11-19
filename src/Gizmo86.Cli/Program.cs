@@ -1,15 +1,26 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Gizmo86.Core;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Assets;
 using Gizmo86.Core.Catalog;
 using Gizmo86.Core.Export;
+using Gizmo86.Core.Fonts;
+using Gizmo86.Core.Gameplay;
 using Gizmo86.Core.Indexing;
 using Gizmo86.Core.Models;
 using Gizmo86.Core.Packages;
 using Gizmo86.Core.Textures;
 using Gizmo86.Core.Textures.Encoding;
+
+if (args.Length == 5 && args[0].Equals("dataset", StringComparison.OrdinalIgnoreCase) &&
+    args[1].Equals("export-first", StringComparison.OrdinalIgnoreCase) && args[3].Equals("--out", StringComparison.OrdinalIgnoreCase))
+    return DatasetExportFirst(args[2], args[4], false);
+
+if (args.Length == 5 && args[0].Equals("dataset", StringComparison.OrdinalIgnoreCase) &&
+    args[1].Equals("export-sections", StringComparison.OrdinalIgnoreCase) && args[3].Equals("--out", StringComparison.OrdinalIgnoreCase))
+    return DatasetExportFirst(args[2], args[4], true);
 
 if (args.Length >= 2 && args[0].Equals("control", StringComparison.OrdinalIgnoreCase))
     return GizmoControlCommand.Run(args.Skip(1).ToArray());
@@ -17,6 +28,10 @@ if (args.Length >= 2 && args[0].Equals("control", StringComparison.OrdinalIgnore
 if (args.Length >= 2 && args[0].Equals("memory", StringComparison.OrdinalIgnoreCase) &&
     args[1].Equals("watch", StringComparison.OrdinalIgnoreCase))
     return MemoryWatchCommand.Run(args.Skip(2).ToArray());
+
+if (args.Length >= 2 && args[0].Equals("pe", StringComparison.OrdinalIgnoreCase) &&
+    args[1].Equals("inspect", StringComparison.OrdinalIgnoreCase))
+    return PeImageCommand.Run(args.Skip(2).ToArray());
 
 if (args.Length >= 2 && args[0].Equals("inventory", StringComparison.OrdinalIgnoreCase))
     return InventoryCommand(args.Skip(1).ToArray());
@@ -29,6 +44,19 @@ if (args.Length == 5 && args[0].Equals("lookup", StringComparison.OrdinalIgnoreC
 if ((args.Length == 4 || args.Length == 5) && args[0].Equals("lookup", StringComparison.OrdinalIgnoreCase) &&
     args[1].Equals("search", StringComparison.OrdinalIgnoreCase))
     return AssetFunctionLookupCommand.Search(args[2], args[3], args.Length == 5 ? args[4] : null);
+
+if ((args.Length == 4 || args.Length == 5) && args[0].Equals("lookup", StringComparison.OrdinalIgnoreCase) &&
+    args[1].Equals("export-text", StringComparison.OrdinalIgnoreCase))
+    return AssetFunctionLookupCommand.ExportText(args[2], args[3], args.Length == 5 ? args[4] : null);
+
+if (args.Length == 5 && args[0].Equals("stats", StringComparison.OrdinalIgnoreCase) &&
+    args[1].Equals("export-events", StringComparison.OrdinalIgnoreCase) &&
+    args[3].Equals("--out", StringComparison.OrdinalIgnoreCase))
+    return ExportGameplayEvents(args[2], args[4]);
+
+if (args.Length >= 3 && args[0].Equals("randomizer", StringComparison.OrdinalIgnoreCase) &&
+    args[1].Equals("preview", StringComparison.OrdinalIgnoreCase))
+    return RandomizerPreviewCommand(args.Skip(2).ToArray());
 
 if (args.Length == 2 && string.Equals(args[0], "scan", StringComparison.OrdinalIgnoreCase))
     return Scan(args[1]);
@@ -85,6 +113,16 @@ if (args.Length == 5 && string.Equals(args[0], "arc", StringComparison.OrdinalIg
 if (args.Length == 3 && string.Equals(args[0], "texture", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "info", StringComparison.OrdinalIgnoreCase))
     return TextureInfo(args[2]);
+
+if (args.Length == 5 && string.Equals(args[0], "font", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "inspect-game", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[3], "--out", StringComparison.OrdinalIgnoreCase))
+    return FontInspectGame(args[2], args[4]);
+
+if (args.Length == 5 && string.Equals(args[0], "font", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[1], "extract-vfc-rasters", StringComparison.OrdinalIgnoreCase) &&
+    string.Equals(args[3], "--out", StringComparison.OrdinalIgnoreCase))
+    return FontExtractVfcRasters(args[2], args[4]);
 
 if (args.Length >= 4 && args.Length <= 5 && string.Equals(args[0], "texture", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "decode", StringComparison.OrdinalIgnoreCase))
@@ -157,6 +195,7 @@ if (args.Length == 4 && string.Equals(args[0], "verify", StringComparison.Ordina
 
 Console.Error.WriteLine("Usage:");
 Console.Error.WriteLine("  gizmo86 memory watch [--exe <Pitfall.exe>] [--wait] [--table <file.CT>] [--out <session-root>] [--interval-ms <n>] [--show-noisy]");
+Console.Error.WriteLine("  gizmo86 pe inspect <image.exe> [--va <hex-address> | --rva <hex-address> | --file-offset <hex-offset>]");
 Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
 Console.Error.WriteLine("  gizmo86 arc list <archive>");
 Console.Error.WriteLine("  gizmo86 arc verify <archive> --against <loose-dir>");
@@ -166,6 +205,10 @@ Console.Error.WriteLine("  gizmo86 arc extract <archive> --entry <name> --out <d
 Console.Error.WriteLine("  gizmo86 model retarget <model> <source-rig> <target-rig> <out-model> [<map.csv>]");
 Console.Error.WriteLine("  gizmo86 model translations-all <characte.arc> <out.csv>");
 Console.Error.WriteLine("  gizmo86 texture info <file>");
+Console.Error.WriteLine("  gizmo86 dataset export-sections <extracted-pc-bundle> --out <new-directory>");
+Console.Error.WriteLine("  gizmo86 dataset export-first <extracted-pc-bundle> --out <new-directory>");
+Console.Error.WriteLine("  gizmo86 font inspect-game <game-font-resource> --out <new.json>");
+Console.Error.WriteLine("  gizmo86 font extract-vfc-rasters <Pitfall-Regular.vfc> --out <new-directory>");
 Console.Error.WriteLine("  gizmo86 texture decode <file> <out.rgba> [<out.ppm>]");
 Console.Error.WriteLine("  gizmo86 texture export <file> <out.png>");
 Console.Error.WriteLine("  gizmo86 texture encode <in.rgba> <out.txfl> --name <n> --width <w> --height <h> [--no-alpha]");
@@ -175,12 +218,110 @@ Console.Error.WriteLine("  gizmo86 index list <index.ind>");
 Console.Error.WriteLine("  gizmo86 index verify <index.ind> --against <data-dir>");
 Console.Error.WriteLine("  gizmo86 package build <out.TNT> --game <dir> --recipe <path>");
 Console.Error.WriteLine("  gizmo86 package inspect <file.TNT>");
-Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds,jpeg,fbx] [--fbx-animations] [--manifest] [--dry-run] [--search <text>]");
+Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds,jpeg,wav,json,txt,jbsp,fbx] [--fbx-animations] [--fbx-native-bone-axes] [--manifest] [--dry-run] [--search <text>]");
 Console.Error.WriteLine("  gizmo86 verify <game-dir> --out <dir>");
 Console.Error.WriteLine("  gizmo86 inventory <install> [--search text | --inspect exact-id | --out new-directory | --verify existing-export | --json output.json]");
 Console.Error.WriteLine("  gizmo86 lookup build <game-data-dir> --out <asset-function-lookup.json>");
-Console.Error.WriteLine("  gizmo86 lookup search <asset-function-lookup.json> <query> [scripts|shaders|models|textures]");
+Console.Error.WriteLine("  gizmo86 lookup search <asset-function-lookup.json> <query> [scripts|shaders|models|textures|animations|audio|sound-cues|rigs]");
+Console.Error.WriteLine("  gizmo86 lookup export-text <asset-function-lookup.json> <out.txt> [scripts|shaders|all]");
+Console.Error.WriteLine("  gizmo86 stats export-events <GameplayEvents-directory> --out <new-file.csv>");
+Console.Error.WriteLine("  gizmo86 randomizer preview <pc-randomizer-world-model.json> [seed] [--mode vanilla|modded] [--items grant|no-items] [--out new-preview.json]");
 return 2;
+
+int RandomizerPreviewCommand(string[] commandArgs)
+{
+    string worldModelPath = commandArgs[0];
+    string? requestedSeed = null;
+    string? outputPath = null;
+    RandomizerGameMode gameMode = RandomizerRulesetProfile.VanillaWithItems.GameMode;
+    RandomizerItemPolicy itemPolicy = RandomizerRulesetProfile.VanillaWithItems.ItemPolicy;
+
+    for (int index = 1; index < commandArgs.Length; index++)
+    {
+        string option = commandArgs[index];
+        if (option.Equals("--mode", StringComparison.OrdinalIgnoreCase))
+        {
+            if (++index >= commandArgs.Length || !RandomizerRulesetProfile.TryParseGameMode(commandArgs[index], out gameMode))
+            {
+                Console.Error.WriteLine("--mode must be followed by 'vanilla' or 'modded'.");
+                return 2;
+            }
+        }
+        else if (option.Equals("--items", StringComparison.OrdinalIgnoreCase))
+        {
+            if (++index >= commandArgs.Length || !RandomizerRulesetProfile.TryParseItemPolicy(commandArgs[index], out itemPolicy))
+            {
+                Console.Error.WriteLine("--items must be followed by 'grant' or 'no-items'.");
+                return 2;
+            }
+        }
+        else if (option.Equals("--out", StringComparison.OrdinalIgnoreCase))
+        {
+            if (++index >= commandArgs.Length || string.IsNullOrWhiteSpace(commandArgs[index]))
+            {
+                Console.Error.WriteLine("--out must be followed by a new JSON file path.");
+                return 2;
+            }
+            if (outputPath is not null)
+            {
+                Console.Error.WriteLine("Only one --out file may be supplied.");
+                return 2;
+            }
+            outputPath = commandArgs[index];
+        }
+        else if (option.StartsWith("-", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine($"Unknown randomizer preview option '{option}'.");
+            return 2;
+        }
+        else if (requestedSeed is null)
+        {
+            requestedSeed = option;
+        }
+        else
+        {
+            Console.Error.WriteLine("Only one seed may be supplied.");
+            return 2;
+        }
+    }
+
+    return RandomizerPreview(worldModelPath, requestedSeed, outputPath,
+        new RandomizerRulesetProfile(gameMode, itemPolicy));
+}
+
+int RandomizerPreview(string worldModelPath, string? requestedSeed, string? outputPath,
+    RandomizerRulesetProfile profile)
+{
+    try
+    {
+        byte[] sourceBytes = File.ReadAllBytes(worldModelPath);
+        Gizmo86.Core.Gameplay.RandomizerPreviewReport report =
+            Gizmo86.Core.Gameplay.RandomizerPreviewBuilder.Build(sourceBytes, requestedSeed, profile);
+        string reportJson = Gizmo86.Core.Gameplay.RandomizerPreviewBuilder.Serialize(report);
+        if (outputPath is not null)
+        {
+            string outputFullPath = Path.GetFullPath(outputPath);
+            if (string.Equals(outputFullPath, Path.GetFullPath(worldModelPath), StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("The preview output file cannot replace the source world model.", nameof(outputPath));
+
+            string? outputDirectory = Path.GetDirectoryName(outputFullPath);
+            if (!string.IsNullOrEmpty(outputDirectory)) Directory.CreateDirectory(outputDirectory);
+            using var output = new FileStream(outputFullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            byte[] reportBytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+                .GetBytes(reportJson + Environment.NewLine);
+            output.Write(reportBytes);
+        }
+
+        Console.WriteLine(reportJson);
+        return 0;
+    }
+    catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or
+                                  JsonException or InvalidDataException or InvalidOperationException or KeyNotFoundException)
+    {
+        Console.Error.WriteLine(error.Message);
+        return 1;
+    }
+}
 
 int Scan(string path)
 {
@@ -193,6 +334,113 @@ int Scan(string path)
     catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
     {
         Console.Error.WriteLine(error.Message);
+        return 1;
+    }
+}
+
+int ExportGameplayEvents(string runDirectory, string outputPath)
+{
+    string input;
+    string output;
+    try
+    {
+        input = Path.GetFullPath(runDirectory);
+        output = Path.GetFullPath(outputPath);
+    }
+    catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or
+                                  System.Security.SecurityException or NotSupportedException)
+    {
+        Console.Error.WriteLine($"Invalid gameplay-event export path: {error.Message}");
+        return 1;
+    }
+
+    if (!Directory.Exists(input))
+    {
+        Console.Error.WriteLine($"Gameplay-event run directory does not exist: {input}");
+        return 1;
+    }
+
+    string[] files;
+    try
+    {
+        files = Directory.GetFiles(input, "run-*.json", SearchOption.TopDirectoryOnly)
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                                  System.Security.SecurityException or ArgumentException)
+    {
+        Console.Error.WriteLine($"Could not list gameplay-event runs: {error.Message}");
+        return 1;
+    }
+
+    if (files.Length == 0)
+    {
+        Console.Error.WriteLine("No run-*.json gameplay-event files were found; no CSV was written.");
+        return 1;
+    }
+
+    var runs = new List<GameplayEventRun>(files.Length);
+    bool invalidRun = false;
+    foreach (string file in files)
+    {
+        try
+        {
+            runs.Add(GameplayEventRunStore.Load(file));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                                      System.Security.SecurityException or ArgumentException or
+                                      InvalidDataException or System.Text.Json.JsonException)
+        {
+            Console.Error.WriteLine($"Invalid gameplay-event run '{Path.GetFileName(file)}': {error.Message}");
+            invalidRun = true;
+        }
+    }
+
+    if (invalidRun)
+    {
+        Console.Error.WriteLine("Export stopped because at least one run file could not be read. No CSV was written.");
+        return 1;
+    }
+
+    if (files.Any(file => string.Equals(Path.GetFullPath(file), output, StringComparison.OrdinalIgnoreCase)))
+    {
+        Console.Error.WriteLine("The CSV output path must not replace a gameplay-event run file.");
+        return 1;
+    }
+
+    string? outputDirectory = Path.GetDirectoryName(output);
+    if (string.IsNullOrEmpty(outputDirectory) || !Directory.Exists(outputDirectory))
+    {
+        Console.Error.WriteLine("The CSV output directory must already exist.");
+        return 1;
+    }
+
+    byte[] bytes = Encoding.UTF8.GetBytes(GameplayEventCsvExporter.Build(runs));
+    bool outputCreated = false;
+    try
+    {
+        using (var stream = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                   bufferSize: 64 * 1024, FileOptions.WriteThrough))
+        {
+            outputCreated = true;
+            stream.Write(bytes);
+            stream.Flush(flushToDisk: true);
+        }
+
+        int observationCount = runs.Sum(run => run.Ledger.SnapshotObservations().Count);
+        Console.WriteLine($"Exported {observationCount} observation(s) from {runs.Count} run(s) to {output}.");
+        return 0;
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                                  System.Security.SecurityException or ArgumentException)
+    {
+        if (outputCreated)
+        {
+            try { File.Delete(output); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        Console.Error.WriteLine($"Gameplay-event CSV export failed: {error.Message}");
         return 1;
     }
 }
@@ -886,6 +1134,236 @@ int TextureInfo(string texturePath)
     }
 }
 
+int DatasetExportFirst(string sourcePath, string outputDirectory, bool allSupported)
+{
+    try
+    {
+        string source = Path.GetFullPath(sourcePath), target = Path.GetFullPath(outputDirectory);
+        if (File.Exists(target) || Directory.Exists(target))
+            throw new IOException("Output path already exists; choose a new directory.");
+        byte[] data = File.ReadAllBytes(source);
+        var sections = PcDatasetFirstSectionReader.ReadSupportedSections(data);
+        if (sections.Count == 0)
+            throw new InvalidDataException("Unsupported or incomplete PC first section; original bundle is untouched.");
+        Directory.CreateDirectory(target);
+        var entries = new List<object>();
+        int sectionLimit = allSupported ? sections.Count : 1;
+        for (int n = 0; n < sectionLimit; n++)
+        {
+            var section = sections[n];
+            for (int i = 0; i < section.Items.Count; i++)
+            {
+                var item = section.Items[i];
+                string name = $"{n:D2}-{section.SectionName}-{i:D5}-{item.Key:X8}.bin";
+                using var output = new FileStream(Path.Combine(target, name), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                output.Write(data.AsSpan(item.PayloadOffset, item.PayloadLength));
+                string? waveFile = null;
+                string? pngFile = null;
+                string? conversionError = null;
+                if (section.SectionName == "Textures")
+                {
+                    try
+                    {
+                        var texture = TxflCodec.Decode(data.AsSpan(item.PayloadOffset, item.PayloadLength));
+                        byte[] png = PngWriter.Encode(texture.Header.Width, texture.Header.Height, texture.Rgba32);
+                        pngFile = Path.ChangeExtension(name, ".png");
+                        using var pngOutput = new FileStream(Path.Combine(target, pngFile), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        pngOutput.Write(png);
+                    }
+                    catch (Exception error) when (error is TxflException or InvalidDataException or ArgumentException)
+                    { conversionError = error.Message; }
+                }
+                if (section.SectionName == "Samples" && item.HeaderWord <= (uint)item.PayloadLength)
+                {
+                    try
+                    {
+                        int prefix = (int)item.HeaderWord;
+                        byte[] wave = Gizmo86.Core.Audio.PcSampleWave.Wrap(data.AsSpan(item.PayloadOffset + prefix, item.PayloadLength - prefix));
+                        waveFile = Path.ChangeExtension(name, ".wav");
+                        using var wavOutput = new FileStream(Path.Combine(target, waveFile), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        wavOutput.Write(wave);
+                    }
+                    catch (InvalidDataException error) { conversionError = error.Message; }
+                }
+                entries.Add(new { file = name, section = section.SectionName, item.Key, item.HeaderWord, item.PayloadOffset, item.PayloadLength,
+                    sha256 = Convert.ToHexString(SHA256.HashData(data.AsSpan(item.PayloadOffset, item.PayloadLength))), waveFile, pngFile, conversionError });
+            }
+        }
+        int nextOffset = sections[sectionLimit - 1].NextOffset;
+        var manifest = new { schema = 2, sourceSha256 = Convert.ToHexString(SHA256.HashData(data)), sections[0].BundleName,
+            declaredSections = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(9)), exportedSections = sectionLimit, nextOffset,
+            limitation = "Consecutive supported sections only; stops at first unsupported or invalid section. Original payloads are raw; validated samples may also have Xbox IMA ADPCM WAV wrappers.", items = entries };
+        File.WriteAllText(Path.Combine(target, "manifest.json"), JsonSerializer.Serialize(manifest,
+            new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase }), new UTF8Encoding(false));
+        Console.WriteLine($"Exported {entries.Count} raw entries from {sectionLimit} section(s) to {target}; see manifest for remaining sections.");
+        return 0;
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+    {
+        Console.Error.WriteLine($"Dataset export failed: {error.Message}");
+        return 1;
+    }
+}
+
+int FontInspectGame(string sourcePath, string destinationPath)
+{
+    try
+    {
+        string source = Path.GetFullPath(sourcePath), destination = Path.GetFullPath(destinationPath);
+        if (string.Equals(source, destination, StringComparison.OrdinalIgnoreCase) || File.Exists(destination) || Directory.Exists(destination))
+        {
+            Console.Error.WriteLine("Choose a new output file; existing files were not changed.");
+            return 2;
+        }
+        var info = new FileInfo(source);
+        if (info.Length is not (8563 or 10000))
+        {
+            Console.Error.WriteLine("Unsupported measured PC game font profile.");
+            return 1;
+        }
+        if (!PcGameFontMetadataReader.TryRead(File.ReadAllBytes(source), out var font, out string error))
+        {
+            Console.Error.WriteLine(error);
+            return 1;
+        }
+        string json = JsonSerializer.Serialize(font, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var writer = new StreamWriter(file, new UTF8Encoding(false));
+        writer.Write(json);
+        Console.WriteLine($"Exported {font!.Glyphs.Count} character records and {font.PairAdjustments.Count} pair adjustments to {destination}");
+        return 0;
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+    {
+        Console.Error.WriteLine($"Font inspection failed: {error.Message}");
+        return 1;
+    }
+}
+
+int FontExtractVfcRasters(string sourcePath, string outDirectory)
+{
+    string? stagingDirectory = null;
+    try
+    {
+        byte[] source = File.ReadAllBytes(sourcePath);
+        if (!PitfallVfcGlyphRasterReader.TryRead(source, out var glyphSet, out string error) || glyphSet is null)
+        {
+            Console.Error.WriteLine($"{Path.GetFileName(sourcePath)}: {error}");
+            return 1;
+        }
+
+        string destination = Path.GetFullPath(outDirectory);
+        if (Directory.Exists(destination) || File.Exists(destination))
+        {
+            Console.Error.WriteLine($"Output already exists: {destination}. Choose a new directory; existing files were not changed.");
+            return 2;
+        }
+
+        string parent = Path.GetDirectoryName(destination) ?? throw new ArgumentException("Output directory needs a parent path.");
+        Directory.CreateDirectory(parent);
+        stagingDirectory = Path.Combine(parent, $".{Path.GetFileName(destination)}.gizmo-tmp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(stagingDirectory);
+
+        var manifestGlyphs = new List<object>(glyphSet.Glyphs.Count);
+        var galleryCards = new System.Text.StringBuilder();
+        int unicodeSuggestionCount = 0;
+        foreach (var glyph in glyphSet.Glyphs)
+        {
+            string? imageFile = null;
+            if (glyph.PngBytes is not null)
+            {
+                imageFile = $"{glyph.Index:D3}-{SafeGlyphFileName(glyph.Name)}.png";
+                File.WriteAllBytes(Path.Combine(stagingDirectory, imageFile), glyph.PngBytes);
+            }
+            int? unicodeScalar = PitfallVfcGlyphUnicodeMapper.TryMap(glyph.Name, out int mappedScalar)
+                ? mappedScalar
+                : null;
+            if (unicodeScalar.HasValue) unicodeSuggestionCount++;
+            string? unicodeCodePoint = unicodeScalar is int scalar ? $"U+{scalar:X4}" : null;
+            string? unicodeCharacter = unicodeScalar is int characterScalar
+                ? char.ConvertFromUtf32(characterScalar)
+                : null;
+            manifestGlyphs.Add(new
+            {
+                glyph.Index,
+                glyph.Name,
+                unicodeCodePoint,
+                unicodeCharacter,
+                unicodeMappingSource = unicodeScalar.HasValue
+                    ? "Adobe Glyph List For New Fonts (AGLFN), exact glyph-name match"
+                    : null,
+                imageFile,
+                glyph.Width,
+                glyph.Height,
+                hasEmbeddedRaster = glyph.PngBytes is not null
+            });
+
+            string encodedName = System.Net.WebUtility.HtmlEncode(glyph.Name);
+            string imageMarkup = imageFile is null
+                ? "<div class=\"missing\">No embedded raster</div>"
+                : $"<img src=\"{System.Net.WebUtility.HtmlEncode(imageFile)}\" alt=\"{encodedName}\" loading=\"lazy\">";
+            string unicodeMarkup = unicodeCodePoint is null
+                ? "<small class=\"unmapped\">No AGLFN suggestion</small>"
+                : $"<small>{unicodeCodePoint} · {System.Net.WebUtility.HtmlEncode(unicodeCharacter)}</small>";
+            galleryCards.AppendLine($"<figure>{imageMarkup}<figcaption><strong>{encodedName}</strong>{unicodeMarkup}</figcaption></figure>");
+        }
+
+        string sourceHash = Convert.ToHexString(SHA256.HashData(source)).ToLowerInvariant();
+        var manifest = new
+        {
+            profile = glyphSet.Profile,
+            sourceFile = Path.GetFileName(sourcePath),
+            sourceSha256 = sourceHash,
+            glyphCount = glyphSet.Glyphs.Count,
+            rasterCount = glyphSet.ImageCount,
+            limitations = new[]
+            {
+                "Unicode code points are AGLFN suggestions based on exact glyph-name matches; they are not decoded from the VFC character map.",
+                "This does not decode vector outlines, advance widths, bearings, baseline, or kerning.",
+                "This reader supports the measured Pitfall-Regular layout only and is not a general FontLab VFC reader."
+            },
+            glyphs = manifestGlyphs
+        };
+        File.WriteAllText(Path.Combine(stagingDirectory, "manifest.json"),
+            JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+        string galleryHtml = """
+            <!doctype html>
+            <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <title>Pitfall VFC glyph raster preview</title>
+            <style>
+            :root{color-scheme:dark;font:15px/1.45 system-ui,sans-serif;background:#171918;color:#eee}
+            body{margin:0;padding:24px}h1{font-size:1.5rem;margin:0 0 6px}p{max-width:72rem;color:#b8c0b8;margin:0 0 18px}
+            .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:10px}
+            figure{margin:0;min-height:150px;padding:10px;border:1px solid #444c44;border-radius:6px;background:#222622;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+            img{max-width:100%;max-height:104px;object-fit:contain;image-rendering:auto}.missing{height:104px;display:grid;place-items:center;color:#c5b47a;font-size:.8rem}
+            figcaption{width:100%;text-align:center;display:grid;gap:2px}small{color:#a6c98a}.unmapped{color:#a3aaa3}
+            </style></head><body><h1>Pitfall VFC glyph raster preview</h1>
+            <p>Unicode labels are suggestions from exact Adobe Glyph List For New Fonts (AGLFN) glyph-name matches. They are not verified VFC character-map entries. See manifest.json for source hash and extraction limits.</p>
+            <main class="grid">
+            """ + galleryCards + "</main></body></html>";
+        File.WriteAllText(Path.Combine(stagingDirectory, "index.html"), galleryHtml);
+        Directory.Move(stagingDirectory, destination);
+
+        Console.WriteLine($"Extracted {glyphSet.ImageCount} named glyph rasters from {Path.GetFileName(sourcePath)} into {destination}");
+        Console.WriteLine($"Added {unicodeSuggestionCount} AGLFN Unicode suggestions and browser gallery: {Path.Combine(destination, "index.html")}");
+        Console.WriteLine($"Glyph map and limitations: {Path.Combine(destination, "manifest.json")}");
+        return 0;
+    }
+    catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or System.Security.SecurityException)
+    {
+        Console.Error.WriteLine($"Font raster extraction failed: {error.Message}");
+        if (stagingDirectory is not null) Console.Error.WriteLine($"Incomplete output, if any, is isolated at: {stagingDirectory}");
+        return 1;
+    }
+}
+
+static string SafeGlyphFileName(string name)
+{
+    string safe = new(name.Select(character => char.IsAsciiLetterOrDigit(character) ? character : '-').ToArray());
+    safe = safe.Trim('-');
+    return safe.Length == 0 ? "glyph" : safe;
+}
+
 int TextureDecode(string texturePath, string outRgba, string? outPpm)
 {
     try
@@ -1443,7 +1921,7 @@ int ExportCommand(string[] args)
     string? outDirectory = null, category = null, entry = null, search = null;
     var requested = new List<string> { "raw" };
     bool formatsSeen = false;
-    bool writeManifest = false, dryRun = false, fbxAnimations = false;
+    bool writeManifest = false, dryRun = false, fbxAnimations = false, fbxOrientBonesForBlender = true;
     double fbxScale = 10.0;
     string fbxAxis = "zup";
     string fbxV = "flip";
@@ -1499,9 +1977,9 @@ int ExportCommand(string[] args)
                     if (!formatsSeen) { requested.Clear(); formatsSeen = true; }
                     foreach (string part in formats.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
                     {
-                        if (part is not ("raw" or "png" or "dds" or "jpeg" or "fbx"))
+                        if (part is not ("raw" or "png" or "dds" or "jpeg" or "wav" or "json" or "txt" or "jbsp" or "fbx"))
                         {
-                            Console.Error.WriteLine($"--formats takes raw,png,dds,jpeg,fbx but got '{part}'.");
+                            Console.Error.WriteLine($"--formats takes raw,png,dds,jpeg,wav,json,txt,jbsp,fbx but got '{part}'.");
                             return 2;
                         }
                         requested.Add(part);
@@ -1510,6 +1988,8 @@ int ExportCommand(string[] args)
             case "--manifest": writeManifest = true; break;
             case "--no-manifest": writeManifest = false; break; // Retained as a compatibility alias.
             case "--fbx-animations": fbxAnimations = true; break;
+            case "--fbx-blender-bones": fbxOrientBonesForBlender = true; break;
+            case "--fbx-native-bone-axes": fbxOrientBonesForBlender = false; break;
             case "--fbx-scale":
                 if (!TryTakeValue(ref i, out string scaleText)) return 2;
                 if (!double.TryParse(scaleText, System.Globalization.NumberStyles.Float,
@@ -1530,7 +2010,7 @@ int ExportCommand(string[] args)
             case "--dry-run": dryRun = true; break;
             default:
                 Console.Error.WriteLine($"Unknown argument '{args[i]}'.");
-                Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds,jpeg,fbx] [--fbx-animations] [--manifest] [--dry-run] [--search <text>]");
+                Console.Error.WriteLine("  gizmo86 export <game-dir> --out <dir> [--category <X>] [--entry <Y>] [--formats raw,png,dds,jpeg,wav,json,txt,jbsp,fbx] [--fbx-animations] [--fbx-blender-bones|--fbx-native-bone-axes] [--manifest] [--dry-run] [--search <text>]");
                 return 2;
         }
     }
@@ -1597,11 +2077,16 @@ int ExportCommand(string[] args)
             WriteManifest: writeManifest,
             WriteRaw: requested.Contains("raw"),
             WriteJpeg: requested.Contains("jpeg"),
+            WriteWav: requested.Contains("wav"),
+            WriteJson: requested.Contains("json"),
+            WriteText: requested.Contains("txt"),
+            WriteJbsp: requested.Contains("jbsp"),
             WriteFbx: requested.Contains("fbx"),
             FbxScale: fbxScale,
             FbxYupToZup: fbxAxis == "zup",
             FbxFlipTextureV: fbxV != "keep",
-            FbxIncludeAnimations: fbxAnimations);
+            FbxIncludeAnimations: fbxAnimations,
+            FbxOrientBonesForBlender: fbxOrientBonesForBlender);
         // The exporter's note stream is unbounded by contract: one note per entry it could not
         // decode, so `--category Scripts --formats raw,png` produces 3,584 of them. Capped like
         // every other listing in this file, with the omitted count stated, because a run that

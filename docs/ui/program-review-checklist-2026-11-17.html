@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gizmo86 — Gizmo86 program review checklist</title>
+  <style>
+    :root { color-scheme: dark; --page:#111714; --panel:#1b2420; --line:#3a4940; --text:#f1f1e8; --muted:#b5c0b7; --gold:#d8ae58; --green:#86c99b; --red:#ee928b; --gray:#b6c0bd; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(ellipse at 20% 0%,#26352b 0,var(--page) 48rem); color:var(--text); font:16px/1.5 "Segoe UI",system-ui,sans-serif; }
+    main { width:min(100% - 28px,960px); margin:auto; padding:26px 0 60px; }
+    header { border-bottom:1px solid var(--line); padding-bottom:18px; margin-bottom:20px; }
+    .eyebrow { color:var(--gold); letter-spacing:.12em; font-size:.76rem; text-transform:uppercase; }
+    h1 { margin:5px 0 7px; font-size:clamp(1.8rem,4vw,2.55rem); line-height:1.15; }
+    h2 { margin:0; font-size:1.15rem; }
+    h3 { margin:0; font-size:1.03rem; }
+    p { margin:8px 0; }
+    .muted, small { color:var(--muted); }
+    .card,.test { background:linear-gradient(145deg,rgba(38,51,43,.96),rgba(25,33,29,.97)); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 28px rgba(0,0,0,.18); }
+    .card { padding:16px; margin:16px 0; }
+    .notice { border-left:4px solid var(--gold); }
+    .build { display:block; overflow-wrap:anywhere; color:#f0d38f; font:.88rem/1.45 Consolas,monospace; margin-top:8px; }
+    .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:14px; }
+    label.field { display:grid; gap:5px; color:var(--muted); font-size:.9rem; }
+    input[type=text],input[type=date],select,textarea { width:100%; color:var(--text); background:#101612; border:1px solid #506055; border-radius:6px; padding:9px 10px; font:inherit; }
+    input:focus,select:focus,textarea:focus { outline:2px solid var(--gold); outline-offset:1px; }
+    .progress-wrap { display:flex; align-items:center; gap:12px; margin:16px 0 22px; }
+    progress { width:100%; height:10px; accent-color:var(--gold); }
+    #progress-label { color:var(--muted); white-space:nowrap; font-size:.9rem; }
+    section.group { margin:25px 0; }
+    .group-title { display:flex; flex-wrap:wrap; gap:10px; align-items:baseline; border-bottom:1px solid var(--line); padding-bottom:8px; margin-bottom:12px; }
+    .group-title span { color:var(--muted); font-size:.88rem; }
+    .test { padding:15px; margin:11px 0; }
+    .test-head { display:flex; justify-content:space-between; gap:12px; }
+    .step { color:var(--gold); font-size:.79rem; font-weight:700; white-space:nowrap; }
+    .test p { color:var(--muted); margin:7px 0 12px; }
+    .status { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+    .status label { display:inline-flex; align-items:center; gap:7px; border:1px solid var(--line); border-radius:999px; padding:6px 11px; cursor:pointer; background:#121a15; user-select:none; }
+    .status input { width:15px; height:15px; margin:0; accent-color:var(--gold); }
+    .status .pass.selected { color:var(--green); border-color:#4e8960; background:#14271b; }
+    .status .issue.selected { color:var(--red); border-color:#a6534d; background:#2a1918; }
+    .status .skip.selected { color:var(--gray); border-color:#65716c; background:#202724; }
+    textarea { min-height:64px; resize:vertical; }
+    code,.path { overflow-wrap:anywhere; }
+    code { color:#e4d09c; }
+    .finish { padding:16px; }
+    .actions { display:flex; flex-wrap:wrap; gap:9px; margin:13px 0; }
+    button { border:1px solid #b28c40; border-radius:6px; background:var(--gold); color:#1b1a14; padding:10px 14px; font:inherit; font-weight:700; cursor:pointer; }
+    button.secondary { background:#222d27; border-color:var(--line); color:var(--text); }
+    #saved-state { min-height:1.3em; color:var(--muted); margin-top:8px; }
+    #report-output { min-height:210px; font: .82rem/1.4 Consolas,monospace; }
+    @media(max-width:620px) { main{width:min(100% - 18px,960px);padding-top:18px}.grid{grid-template-columns:1fr}.test-head{display:block}.step{display:inline-block;margin-top:4px} }
+    @media print { :root{color-scheme:light;--text:#111;--muted:#444;--line:#999} body{background:#fff;color:#111}.card,.test{background:#fff;box-shadow:none;break-inside:avoid}.actions,#saved-state{display:none}input,select,textarea{color:#111;background:#fff;border-color:#777} }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Pitfall: The Lost Expedition · Gizmo86</div>
+    <h1>Gizmo86 program review checklist</h1>
+    <p class="muted">Do the Files and settings checks first, launch Pitfall once, then work through the gameplay checks. Mark each result and add notes where something fails, differs, or could not be reached.</p>
+  </header>
+
+  <div class="card notice">
+    <b>Run profile:</b> use native D3D9, set the frame cap to <b>60 FPS</b>, and leave <b>VSync ON</b>. Use the disposable PC install. Leave gravity at Normal and graphics experiments off through the performance check. Launch Pitfall through Gizmo's normal managed setup; do not copy DLLs by hand.
+    <span class="build">Gizmo to launch: D:\AI\Projects\Gizmo86\artifacts\candidate-builds\program-review-20261117-r1\Desktop\Gizmo86.exe</span>
+    <p class="muted">If the game stalls, freezes, or becomes unresponsive, stop the run, record the approximate time and last visible FPS, and mark later checks skipped.</p>
+  </div>
+
+  <section class="card" aria-labelledby="run-heading">
+    <h2 id="run-heading">Run details</h2>
+    <p class="muted">Your entries save in this browser while you work. At the end, copy the report and paste it here, or download the JSON file and attach it.</p>
+    <div class="grid">
+      <label class="field">Date <input type="date" data-meta="date"></label>
+      <label class="field">Save and starting level <input type="text" data-meta="save" placeholder="Usual save; note the level or scene"></label>
+      <label class="field">Playable character <input type="text" data-meta="character" value="StClair"></label>
+      <label class="field">Controller connected before Pitfall launch
+        <select data-meta="gamepad"><option value="unknown">Not sure</option><option value="yes">Yes</option><option value="no">No</option></select>
+      </label>
+      <label class="field">Display refresh rate <input type="text" data-meta="refresh" placeholder="e.g. 165 Hz"></label>
+      <label class="field">Gizmo/Pitfall launch notes <input type="text" data-meta="launchNotes" placeholder="Any setup message or launch issue"></label>
+    </div>
+  </section>
+
+  <div class="progress-wrap"><progress id="progress" max="11" value="0"></progress><span id="progress-label">0 / 11 marked</span></div>
+
+  <section class="group">
+    <div class="group-title"><h2>In Gizmo, before loading Pitfall</h2><span>These checks do not require another game launch.</span></div>
+    <article class="test" data-id="static-fbx" data-title="PC model preview and FBX">
+      <div class="test-head"><h3>PC model preview and FBX</h3><span class="step">Before game</span></div>
+      <p>In Files, open <code>models.arc/a01</code>. Compare the view with Helpers off and on. Export FBX and raw; the export should include the textures and retain geometry whose shader has no base texture. If opening the FBX in another app, note the importer and any warnings.</p>
+      <div class="status"><label class="pass"><input type="radio" name="status-static-fbx" value="ok"> OK</label><label class="issue"><input type="radio" name="status-static-fbx" value="issue"> Issue</label><label class="skip"><input type="radio" name="status-static-fbx" value="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Preview, helper visibility, export, importer and warnings."></textarea>
+    </article>
+    <article class="test" data-id="launch" data-title="Correct candidate and safe launch profile">
+      <div class="test-head"><h3>Launch this candidate</h3><span class="step">Then launch once</span></div>
+      <p>Open the exact Gizmo path above. In Settings, choose 60 FPS and VSync ON. Confirm Gizmo opens and Launch Pitfall is available. Leave the D3D9On12 experiment sidecar absent. Launch Pitfall once and load the usual save. If the game will not launch, record the exact message and stop.</p>
+      <div class="status"><label class="pass"><input type="radio" name="status-launch" value="ok"> OK</label><label class="issue"><input type="radio" name="status-launch" value="issue"> Issue</label><label class="skip"><input type="radio" name="status-launch" value="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Gizmo opened? Launch button available? Exact setup/launch message if any."></textarea>
+    </article>
+  </section>
+
+  <section class="group">
+    <div class="group-title"><h2>One Pitfall gameplay session</h2><span>Keep the same save and settings throughout.</span></div>
+    <article class="test" data-id="fps-hud" data-title="60 FPS baseline and widescreen HUD">
+      <div class="test-head"><h3>60 FPS baseline and widescreen HUD</h3><span class="step">Before cheats</span></div>
+      <p>At the usual save, hold the historically slow camera view, turn to the smooth view, then back for five seconds each. Record all three readings, startup, input response, HUD position and one normal area transition. Leave the settings unchanged during this baseline.</p>
+      <div class="status"><label class="pass"><input type="radio" name="status-fps-hud" value="ok"> OK</label><label class="issue"><input type="radio" name="status-fps-hud" value="issue"> Issue</label><label class="skip"><input type="radio" name="status-fps-hud" value="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="FPS slow / smooth / slow; resolution and refresh; startup, controls, transition and HUD."></textarea>
+    </article>
+    <article class="test" data-id="telemetry" data-title="CurrentLevel and player XYZ telemetry">
+      <div class="test-head"><h3>Level and position telemetry</h3><span class="step">3</span></div>
+      <p>Walk around for about 10 seconds. Confirm X/Y/Z changes while moving and settles while still. If a normal level transition is available in this save, cross it and confirm CurrentLevel changes to the new level. Do not force extra progression just for this check.</p>
+      <div class="status"><label class="pass"><input type="radio" name="status-telemetry" value="ok"> OK</label><label class="issue"><input type="radio" name="status-telemetry" value="issue"> Issue</label><label class="skip"><input type="radio" name="status-telemetry" value="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Starting/ending level; XYZ before and after walking; approximate update rate."></textarea>
+    </article>
+
+    <article class="test" data-id="health" data-title="Current and maximum health HUD refresh">
+      <div class="test-head"><h3>Health values and pip layout</h3><span class="step">5</span></div>
+      <p>Record current/max health. Change only max health by +1 while current health stays unchanged, then remove one max pip. Check whether the HUD updates immediately, new pips appear in the correct top-left bar, and the holder contracts. If Gizmo allows 1 max HP, record that; restore the original values before ending. Do not intentionally take damage at 1 HP. Also confirm current-health edits still update without forcing a level change.</p>
+      <div class="status"><label class="pass"><input type="radio" name="status-health" value="ok"> OK</label><label class="issue"><input type="radio" name="status-health" value="issue"> Issue</label><label class="skip"><input type="radio" name="status-health" value="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Before/after values; immediate refresh; pip position; holder width; minimum max HP; any level change needed."></textarea>
+    </article>
+    <article class="test" data-id="inventory" data-title="Final item removal and Stink Bomb">
+      <div class="test-head"><h3>Final item removal and Stink Bomb</h3><span class="step">In gameplay</span></div>
+      <p>Check that no independent Stink Bomb launch toggle is enabled. On the disposable save, grant five ordinary items and confirm selector access. Remove all items, checking both the selector input and the visible persistent wheel before changing level. Grant Canteen again and verify the panel returns. Try Stink Bomb Add, use, and Remove; note whether it remains selectable.</p>
+      <div class="status"><label class="pass"><input type="radio" name="status-inventory" value="ok"> OK</label><label class="issue"><input type="radio" name="status-inventory" value="issue"> Issue</label><label class="skip"><input type="radio" name="status-inventory" value="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Stink Bomb default and actual ownership; selector availability; panel appeared, vanished and returned."></textarea>
+    </article>
+    <article class="test" data-id="message" data-title="Pitfall style tutorial message">
+      <div class="test-head"><h3>Pitfall style tutorial message</h3><span class="step">In gameplay</span></div>
+      <p>Send <code>Use [A/D] to grab treasure!</code> from Gizmo. Compare with the native treasure prompt at the same resolution if reachable. Check font, plaque, placement, fade, click-through, and that the input clears. Alt-tab once while a longer hint is visible and check it resumes. If the native hint is not reachable, record which checks did run.</p>
+      <div class="status"><label class="pass"><input type="radio" name="status-message" value="ok"> OK</label><label class="issue"><input type="radio" name="status-message" value="issue"> Issue</label><label class="skip"><input type="radio" name="status-message" value="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Font, plaque, placement, fade, focus behavior, click-through and whether the native prompt was available."></textarea>
+    </article>
+    <article class="test" data-id="controls" data-title="Keyboard and optional gamepad response">
+      <div class="test-head"><h3>Controls quick pass</h3><span class="step">8 · controller optional</span></div>
+      <p>Keyboard: try movement, jump, crouch/run if unlocked, strike, pause, and menu confirmation. Space should jump; Enter should confirm. If using a gamepad, it must be connected before Pitfall launches and selected in Gizmo; try left-stick movement, right-stick camera, jump, strike, pause, and item directions. Avoid V/Look during this test because it has previously locked the camera. If the controller was not connected before launch, mark the gamepad portion not tested.</p>
+      <div class="status"><label class="pass"><input type="radio" name="status-controls" value="ok"> OK</label><label class="issue"><input type="radio" name="status-controls" value="issue"> Issue</label><label class="skip"><input type="radio" name="status-controls" value="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Keyboard actions; controller model and whether connected before launch; each gamepad action that worked/failed."></textarea>
+    </article>
+    <article class="test" data-id="stats" data-title="Observation capture and run retention">
+      <div class="test-head"><h3>Observation capture and run retention</h3><span class="step">Play, then close Pitfall</span></div>
+      <p>Take one safe, sustained point of damage at stable health maximum, then change the idol balance during that same loaded level. Avoid the known pickup cutscene lock. If you use Set count, record that it is an edit; Gizmo may intentionally suppress it, so use a safe purchase if available. Walking or jumping should not produce events. With Gizmo left open, close Pitfall and verify the counts are still displayed for the last run. Export event CSV and check the rows. On an optional second launch, confirm the current run starts empty.</p>
+      <div class="status"><label class="pass"><input type="radio" name="status-stats" value="ok"> OK</label><label class="issue"><input type="radio" name="status-stats" value="issue"> Issue</label><label class="skip"><input type="radio" name="status-stats" value="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Damage and idol change method; event types, counts, after-close retention, CSV, optional new run."></textarea>
+    </article>
+    <article class="test" data-id="gravity" data-title="Object gravity and restoration">
+      <div class="test-head"><h3>Object gravity and restoration</h3><span class="step">Optional, after baseline</span></div>
+      <p>In a safe area with a repeatable movable prop, compare Normal with Low Gravity Objects, then No Gravity Objects. Repeat the same throw each time; check Harry separately. Restore Normal and verify the prop behaves as before. Skip if no suitable prop is present.</p>
+      <div class="status"><label class="pass"><input type="radio" name="status-gravity" value="ok"> OK</label><label class="issue"><input type="radio" name="status-gravity" value="issue"> Issue</label><label class="skip"><input type="radio" name="status-gravity" value="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Prop and action; trajectory by mode; Harry movement; Normal restored."></textarea>
+    </article>
+    <article class="test" data-id="close-log" data-title="Clean exit and diagnostic log">
+      <div class="test-head"><h3>Close Pitfall and save the run evidence</h3><span class="step">11 · finish</span></div>
+      <p>Close Pitfall normally after recording the inventory result. Confirm Gizmo stays open. Save the <code>gizmo86-d3d9.log</code> from the selected game folder and attach it with this checklist report, especially if the empty-inventory wheel stayed visible. Export the timer CSV if available. Record any crash, forced close, or lost timer state.</p>
+      <div class="status"><label class="pass"><input type="radio" name="status-close-log" value="ok"> OK</label><label class="issue"><input type="radio" name="status-close-log" value="issue"> Issue</label><label class="skip"><input type="radio" name="status-close-log" value="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Clean exit? Gizmo still open? Log saved/attached? Timer/state persisted?"></textarea>
+    </article>
+  </section>
+
+  <section class="card finish">
+    <h2>Send the results back</h2>
+    <p class="muted">For any issue, include the visible symptom and the exact number, message, level, entry, or action. You can paste the copied JSON directly into chat. Attach <code>gizmo86-d3d9.log</code> and any optional capture files if HUD, inventory, graphics, or runtime behavior failed.</p>
+    <div class="actions">
+      <button id="copy" type="button">Copy report</button>
+      <button id="download" class="secondary" type="button">Download JSON</button>
+      <button id="clear" class="secondary" type="button">Clear this run</button>
+    </div>
+    <div id="saved-state" aria-live="polite"></div>
+    <label class="field">Copyable report <textarea id="report-output" readonly placeholder="Click Copy report to create the JSON report here."></textarea></label>
+  </section>
+</main>
+<script>
+(() => {
+  const storageKey = 'gizmo86-program-review-20261117-r1';
+  const root = document.querySelector('main');
+  const output = document.getElementById('report-output');
+  const savedState = document.getElementById('saved-state');
+  const cards = [...document.querySelectorAll('.test[data-id]')];
+  const metaFields = [...document.querySelectorAll('[data-meta]')];
+  const dateInput = document.querySelector('[data-meta="date"]');
+  if (!dateInput.value) dateInput.value = new Date().toISOString().slice(0,10);
+
+  function reportObject() {
+    return {
+      format: 'gizmo86-one-run-test-report',
+      schemaVersion: 1,
+      build: 'program-review-20261117-r1',
+      executable: "D:\\AI\\Projects\\Gizmo86\\artifacts\\candidate-builds\\program-review-20261117-r1\\Desktop\\Gizmo86.exe",
+      exportedAt: new Date().toISOString(),
+      run: Object.fromEntries(metaFields.map(field => [field.dataset.meta, field.value])),
+      checks: cards.map(card => ({
+        id: card.dataset.id,
+        title: card.dataset.title,
+        status: card.querySelector('input[data-status]:checked')?.value || card.querySelector('input[type=radio]:checked')?.value || 'unmarked',
+        notes: card.querySelector('[data-notes]')?.value || ''
+      }))
+    };
+  }
+  function persist() {
+    const state = {
+      meta: Object.fromEntries(metaFields.map(field => [field.dataset.meta, field.value])),
+      checks: Object.fromEntries(cards.map(card => [card.dataset.id, {
+        status: card.querySelector('input[type=radio]:checked')?.value || '',
+        notes: card.querySelector('[data-notes]')?.value || ''
+      }]))
+    };
+    try { localStorage.setItem(storageKey, JSON.stringify(state)); savedState.textContent = 'Saved in this browser.'; }
+    catch { savedState.textContent = 'Browser storage is unavailable; use Download JSON before closing this page.'; }
+    const marked = cards.filter(card => card.querySelector('input[type=radio]:checked')).length;
+    const progress = document.getElementById('progress');
+    progress.max = cards.length; progress.value = marked;
+    document.getElementById('progress-label').textContent = `${marked} / ${cards.length} marked`;
+    cards.forEach(card => card.querySelectorAll('.status label').forEach(label => {
+      label.classList.toggle('selected', label.querySelector('input').checked);
+    }));
+  }
+  function restore() {
+    try {
+      const state = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      if (!state) return;
+      for (const field of metaFields) if (state.meta && state.meta[field.dataset.meta] !== undefined) field.value = state.meta[field.dataset.meta];
+      for (const card of cards) {
+        const saved = state.checks?.[card.dataset.id]; if (!saved) continue;
+        const radio = card.querySelector(`input[type=radio][value="${saved.status}"]`); if (radio) radio.checked = true;
+        const notes = card.querySelector('[data-notes]'); if (notes) notes.value = saved.notes || '';
+      }
+    } catch { savedState.textContent = 'Could not restore saved entries; you can still fill and download this report.'; }
+  }
+  function jsonText() { return JSON.stringify(reportObject(), null, 2); }
+  async function copyReport() {
+    output.value = jsonText(); output.focus(); output.select();
+    try { await navigator.clipboard.writeText(output.value); savedState.textContent = 'Report copied. Paste it into your reply.'; }
+    catch { try { document.execCommand('copy'); savedState.textContent = 'Report selected; copy it with Ctrl+C and paste it into your reply.'; }
+      catch { savedState.textContent = 'Report is ready in the text box; select it and copy.'; } }
+  }
+  function downloadReport() {
+    output.value = jsonText();
+    const blob = new Blob([output.value], { type: 'application/json' });
+    const url = URL.createObjectURL(blob); const link = document.createElement('a');
+    link.href = url; link.download = `gizmo86-test-report-${dateInput.value || 'run'}.json`;
+    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+    savedState.textContent = 'JSON report downloaded.';
+  }
+  restore(); persist();
+  root.addEventListener('input', persist); root.addEventListener('change', persist);
+  document.getElementById('copy').addEventListener('click', copyReport);
+  document.getElementById('download').addEventListener('click', downloadReport);
+  document.getElementById('clear').addEventListener('click', () => {
+    if (!confirm('Clear all entries saved for this checklist?')) return;
+    localStorage.removeItem(storageKey); metaFields.forEach(field => { field.value = field.dataset.meta === 'character' ? 'StClair' : ''; });
+    if (!dateInput.value) dateInput.value = new Date().toISOString().slice(0,10);
+    cards.forEach(card => { card.querySelectorAll('input[type=radio]').forEach(radio => radio.checked = false); const notes = card.querySelector('[data-notes]'); if (notes) notes.value = ''; });
+    output.value = ''; persist(); savedState.textContent = 'Run cleared.';
+  });
+})();
+</script>
+</body>
+</html>

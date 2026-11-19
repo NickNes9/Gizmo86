@@ -5,6 +5,9 @@ static DWORD bridge_output_width, bridge_output_height;
 static float bridge_world_source[16];
 static BOOL bridge_world_source_valid;
 static LONG bridge_viewport_corrections;
+static BOOL BridgeInstanceBoundsNeedsCamera(void);
+static void BridgeInstanceBoundsCaptureCamera(IDirect3DDevice9 *device, const void *view,
+    const void *projection, const D3DVIEWPORT9 *viewport);
 #ifdef GIZMO_PAUSE_SHOP_TRACE
 static LONG bridge_focused_world_viewport_logs;
 #endif
@@ -49,6 +52,8 @@ static BOOL BridgeWorldViewportMatrix(BYTE *renderer, const float *source, float
                 phase, (unsigned long)viewport.Width, (unsigned long)viewport.Height, (unsigned long)viewport.Y,
                 bridge_camera_aspect, aspect, source[0], matrix[0]);
     }
+    if (BridgeInstanceBoundsNeedsCamera())
+        BridgeInstanceBoundsCaptureCamera(device, renderer + 0x2f0, matrix, &viewport);
     return TRUE;
 }
 

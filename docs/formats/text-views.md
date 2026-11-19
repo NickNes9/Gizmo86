@@ -29,11 +29,20 @@ validation gates.
 `quickdat.arc` contains 72 records with an identified leading tag, but its
 remaining typed-data schema is unresolved. Its generic Text view can show
 printable strings from the inspection prefix, marked as possible data. It does
-not pretend those strings are a script or source file. `datasets.arc` is a
-container of binary `Scripts`, `Samples` and `Textures` sections; its texture
-lister is a relationship aid, not a source-text decoder. `fonts.arc` contains
-font atlas data. These families remain available through Hex and raw export.
+not pretend those strings are a script or source file. `datasets.arc` now has
+bounded framing for twelve measured section types, corpus-checked across all 266
+PC bundles; selected bundle export writes raw nested records and supported PNG,
+WAV and FBX conversions. The payload schemas outside those conversions remain
+partly unresolved. See [dataset bundle research](datasets.md). `fonts.arc`
+contains measured atlas and font-record metadata for the two known PC resources,
+but glyph-to-Unicode mapping and a usable TTF/OTF export remain unresolved. These
+families remain available through Hex and raw export.
 
 The generic binary Text view now uses neutral wording when no format-specific
 decoder exists. Readable strings are explicitly labelled as candidates, not
 source code.
+
+
+## PC font metadata Text view — 2026-11-16
+
+The existing SHA-256-gated `PcGameFontMetadataReader` is now connected to the Files Text view for the two measured PC font resources, `pitfall_harry` and `systemfont`. Gizmo displays their character records, atlas spans, raw spacing fields and pair data as JSON while retaining original-byte hash and Hex. Other fonts fall back to existing inspection. This is metadata, not a rendered font, Unicode mapping or TTF export. See FONT-RECONSTRUCTION-RESEARCH.md for resource hashes and native-loader evidence. Desktop source compiled successfully; no app visual check or new published build yet.

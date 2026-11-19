@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gizmo86.local/schemas/gameplay-event-candidates.schema.json",
+  "title": "Gizmo86 gameplay event candidate map",
+  "description": "Static evidence and canonical event rules for planned gameplay counters. Candidate evidence is not runtime proof.",
+  "type": "object",
+  "required": ["schemaVersion", "updatedAt", "scope", "sourceArtifacts", "candidates"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "updatedAt": { "type": "string", "format": "date" },
+    "scope": { "type": "string", "minLength": 1 },
+    "sourceArtifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256", "use"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+          "use": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "candidates": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/candidate" }
+    }
+  },
+  "$defs": {
+    "candidate": {
+      "type": "object",
+      "required": ["eventKind", "label", "requested", "recordRule", "runtimeStatus", "staticEvidence", "nextEvidence"],
+      "properties": {
+        "eventKind": {
+          "enum": ["jumpTakeoff", "punchCommitted", "slingShotFired", "tntThrown", "enemyDefeated", "harryDeath", "crocodileDeath", "pitfallDeath", "idolBalanceChanged", "idolGained", "idolSpent", "itemAcquired", "itemRemoved", "itemUsed", "healthLost", "healthRestored", "checkpointActivated"]
+        },
+        "label": { "type": "string", "minLength": 1 },
+        "requested": { "type": "boolean" },
+        "recordRule": { "type": "string", "minLength": 1 },
+        "runtimeStatus": { "enum": ["unverified", "candidate", "observed", "verified"] },
+        "staticEvidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["limit"],
+            "properties": {
+              "symbol": { "type": "string" },
+              "scriptCallers": { "type": "array", "items": { "type": "string" } },
+              "exampleCallers": { "type": "array", "items": { "type": "string" } },
+              "callerCount": { "type": "integer", "minimum": 0 },
+              "limit": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "nextEvidence": { "type": "string", "minLength": 1 },
+        "canonicalEventKind": {
+          "enum": ["jumpTakeoff", "punchCommitted", "slingShotFired", "tntThrown", "enemyDefeated", "harryDeath", "crocodileDeath", "pitfallDeath", "idolBalanceChanged", "idolGained", "idolSpent", "itemAcquired", "itemRemoved", "itemUsed", "healthLost", "healthRestored", "checkpointActivated"]
+        },
+        "canonicalSubjectId": { "type": "string", "minLength": 1 },
+        "emissionPolicy": { "enum": ["normalize-to-canonical"] }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "eventKind": { "const": "crocodileDeath" } }, "required": ["eventKind"] },
+          "then": {
+            "required": ["canonicalEventKind", "canonicalSubjectId", "emissionPolicy"],
+            "properties": {
+              "canonicalEventKind": { "const": "harryDeath" },
+              "canonicalSubjectId": { "const": "crocodile" },
+              "emissionPolicy": { "const": "normalize-to-canonical" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "eventKind": { "const": "pitfallDeath" } }, "required": ["eventKind"] },
+          "then": {
+            "required": ["canonicalEventKind", "canonicalSubjectId", "emissionPolicy"],
+            "properties": {
+              "canonicalEventKind": { "const": "harryDeath" },
+              "canonicalSubjectId": { "const": "pitfall" },
+              "emissionPolicy": { "const": "normalize-to-canonical" }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

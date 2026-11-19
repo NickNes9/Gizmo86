@@ -97,3 +97,26 @@ StClair's current item attachment is accepted, but finger pose and the small gro
 Session A follow-up: all tested Harry/Nicole/Micah/StClair reference choices passed. The selected character also remained selected after returning to the main menu and loading again. Leech and Mole have hand-placement and ground-contact faults; Bittenbinder, Native Chief, Pusca, and Explorer variants have shoulder-alignment faults; Graham is broken despite grounded feet. The Native/Shaman/Spinja mesh/pose group was reported broken; Shaman improved after a level change but still has no passing result. The exact Native variants and individual mesh/pose results were not named, so keep those outcomes at group level until identified.
 
 The helper retains the selected experimental resource across actor recreation by checking the active actor/resource every 250 ms and refreshing only a self-consistent actor. That source path is present in native/d3d9proxy/live_character.h; user acceptance across the current package and a level transition remains part of this closeout.
+
+## 2026-10-21 Harry Snow Gear structural candidate
+
+Offline reader comparison found that `harrymodel_snowgear` resolves to the
+existing Harry 76-bone rig. Its 76 target bones have direct, parent-compatible
+name matches to the Harry source rig, with no fallback mappings. Both meshes
+reference the same 59 unique global palette indices, all valid within the
+76-bone rig; skin-weight data parses. The separate model has different mesh and
+weight arrays, as expected for its clothing/appearance.
+
+This is a deterministic identity profile, so it needs no guessed bone aliases,
+segment scales, or offsets. The candidate already exists in Gizmo as
+experimental. Keep that label until a live test confirms visibility, movement,
+attachments, and area transitions. This static comparison is not gameplay
+acceptance.
+
+**Provenance:** the current PC `models.arc`/`characte.arc` candidate data was
+read through Gizmo's offline model and rig readers by the roster audit. No
+installed archive or game process was modified; no live test was performed.
+
+## 2026-10-23 Archived retarget-map audit
+
+The offline map review found that the older roster profile only rewrote mesh joint indices and preserved model bind transforms and weights. Core arm/hand names mostly correspond already; root and end-marker fallbacks are recorded per model. This does not prove compatible bind poses or skin influences, and does not replace the accepted StClair native render-rig route. No runtime mapping was changed. See [the detailed audit](ROSTER-RETARGET-AUDIT.md).

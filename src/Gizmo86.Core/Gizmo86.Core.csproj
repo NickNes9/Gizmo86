@@ -12,6 +12,10 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Scripts\ScriptTables.json" />
+    <EmbeddedResource Include="..\..\docs\data\pc-script-function-usage-summary.json"
+                      LogicalName="Gizmo86.Core.Data.pc-script-function-usage-summary.json" />
+    <EmbeddedResource Include="..\..\docs\data\pc-randomizer-world-model.json"
+                      LogicalName="Gizmo86.Core.Data.pc-randomizer-world-model.json" />
   </ItemGroup>
 </Project>
 

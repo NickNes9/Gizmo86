@@ -33,7 +33,11 @@ Header: six zero bytes, NUL-terminated model name, zero byte, float, submodel co
 - 2/4: enable extra per-vertex stream; 3/5: disable it.
 - 6: end of variant stream.
 
-Geometry flags control UV float2 (0x02), packed colors (0x04), packed normals (0x08) and indexed strips (0x20 unless 0x10000000 is set). Optional streams precede the index count and u16 indices. Otherwise indices are sequential. Alternating winding, degenerate triangles and 0xFFFF indexed restart markers are handled. Half precision (0x10) is explicitly unsupported. Tiled UV coordinates are preserved. Post-geometry transforms/rig data remain unparsed.
+Geometry flags control UV float2 (0x02), packed colors (0x04), packed normals (0x08) and indexed strips (0x20 unless 0x10000000 is set). Optional streams precede the index count and u16 indices. Otherwise indices are sequential. Alternating winding, degenerate triangles and 0xFFFF indexed restart markers are handled. Flag 0x10 uses 8 bytes per position record and 4 per UV pair; in the PS2 model pair checked below, those components are signed 16-bit fixed point divided by 4096, not IEEE binary16. Tiled UV coordinates are preserved. Post-geometry transforms/rig data remain unparsed.
+
+### PS2 fixed-point measurement
+
+The same `nichole_as_harry` entry was read from the installed PC `models.arc` and the supplied PS2 USA `MODELS.ARC`. For the first geometry in variant 0, PC position `(0.0931046, 0.45111537, 1.9563518)` corresponds to PS2 signed components `(381, 1848, 8013) / 4096 = (0.09301758, 0.45117188, 1.95629883)`. The component differences are below 0.00009, consistent with quantization. The first UV pair also matches: PC `(0.05894083, 0.24314761)` versus PS2 `(241, 996) / 4096 = (0.05883789, 0.24316406)`. The source parser calls bit 0x10 "half precision" but rejects that path; this paired real-asset comparison establishes the PS2 component interpretation used here. Other PS2 model variants still need preview acceptance.
 
 ## Material and texture association
 
@@ -62,3 +66,18 @@ The prior negative experiments remain historical evidence about the heuristic sc
 `levels.arc` is an instance/container format rather than ERModel geometry. Helco's `LevelFile.cs`, `ERLevel.cs` and `EIStaticSubModel.cs` describe its graph and model-resource references. Read-only archive-table inspection found all 90 installed level entry names have a same-named `models.arc` entry. Selecting a level now previews that matching static level mesh with the same textured renderer; metadata/status explicitly state that placed level instances are not assembled. Raw inspection/export still targets the selected original level payload. This name association is a preview convenience, not a decoded instance graph or proof of resource-ID relationships.
 
 Model and level thumbnails now use the surface rasterizer at the existing thumbnail size, same starting angle and same material/helper handling as the pane. Existing thumbnail cancellation, concurrency limit and LRU cache remain in use. Unsupported models retain their previous point-thumbnail fallback. Live thumbnail/level acceptance remains pending; no test suite was run for these adjustments.
+
+## Preview framing correction — 2026-11-17
+
+The renderer and red per-part AABB overlay now frame vertices referenced by each part's decoded triangle list. Unreferenced vertex-buffer entries no longer make a valid surface appear tiny or stretch its part box across unrelated space. Parts without a triangle list retain the prior all-position fallback so point/helper-only assets remain inspectable. The same framing calculation is shared by the Files viewport's reset/fit and the rasterizer, keeping pan and render scale consistent. Focused Core regressions pass 4/4, including a mesh with a far-away unused vertex. This is an asset-preview correction; it does not change in-game collision or model data.
+## Opaque post-geometry byte census — 2026-10-25
+
+A schema-18 lookup pass records the byte offset where the known model geometry reader stops, without treating the remaining bytes as decoded data. In the installed PC models.arc (SHA-256 f6c29545001decb78b051de6b576524071c465718139d8b995a4b01198a1d963), all 1,797 entries have nonzero opaque trailing data: 95,957,000 bytes total. The geometry prefix parser reports zero errors, but this is not full-model decode coverage.
+
+centModelAllSeg has a 27,915-byte remainder; monkeyanimvineswingyoyo has 84 bytes. Each of the three skinned monkeyvinemodel variants also has 84 bytes. Those four tails share their final 20 bytes exactly, but differ in the preceding 64 bytes. The pattern is now recorded for later format work; no rig or transform semantics are inferred from it. The exact per-model counts and extracted-tail fingerprints are in the [schema-18 asset lookup](../artifacts/research/game-asset-lookup-20261025-model-trailing-data/asset-function-lookup.json) and [targeted tail census CSV](data/model-trailing-data-census.csv), generated by [Export-ModelTrailingDataCensus.ps1](../scripts/research/Export-ModelTrailingDataCensus.ps1). The CSV contains hashes and byte suffixes only, not copied model payloads.
+
+Seven of the eight extracted centipede variants end with the same little-endian word `0xDC1BFEC5`; that identifier resolves to `default` in the shader and texture catalogs, not to a rig. The eighth variant, `centModelMid`, has a different final word. This is a repeatable byte-level pattern, but its role in the model tail is still unknown.
+
+### `centModelAllSeg` tail probe — 2026-10-25
+
+A temporary read-only extraction of `centModelAllSeg` confirmed its 27,915-byte tail contains no readable ASCII or UTF-16LE tokens for common rig names (`BONE`, `Bip01`, `Cent`, `root`, `skeleton`, `bone`, or `Harry`). The little-endian `0xDC1BFEC5` identifier occurs 94 times at nonuniform offsets inside the tail. That is consistent with repeated references to the catalog's `default` shader/texture identifier, but does not decode the surrounding record layout or prove those records are materials. No bone hierarchy or palette remap was found; keep `centModelAllSeg` unmatched. The temporary extracted copy was removed after inspection.

@@ -8,6 +8,8 @@ using Gizmo86.Core.GameSettings;
 
 namespace Gizmo86.Desktop.ViewModels;
 
+internal sealed record PcLiveHealthSnapshot(int Current, int Maximum);
+
 internal sealed record PcLiveResourceAmounts(int HealthCurrent, int HealthMaximum,
     int CanteenCurrent, int CanteenMaximum)
 {
@@ -75,6 +77,7 @@ internal static class PcLiveResourceAmountService
         new("raft", "Raft", 0x004EEC30),
         new("pickaxes", "Pickaxes", 0x004EEBDC),
         new("tnt", "TNT", 0x004EEBF8),
+        new("stink-bomb", "Stink Bomb", 0x004EEC84),
     ];
 
     public static Task<PcLiveResourceAmountResult> ReadAsync(int processId, string expectedExecutablePath) =>
@@ -420,7 +423,7 @@ internal static class PcLiveResourceAmountService
         if (!OperatingSystem.IsWindows())
             return new(false, "Live health and canteen controls are supported only on Windows.");
         if (!requested.IsValid)
-            return new(false, "Health and canteen values must be whole numbers from 0 to 10, with current values no greater than their maximums.");
+            return new(false, "Health maximum must be 1–10, canteen maximum 1–10, and current values must be no greater than their maximums.");
         if (!TryOpenVerifiedGame(processId, expectedExecutablePath, out Process? process,
                 out SafeProcessHandle? handle, out IntPtr moduleBase, out string error))
             return new(false, error);
@@ -432,7 +435,7 @@ internal static class PcLiveResourceAmountService
         {
             if (!PcLaunchCheatService.TryVerifyLiveCharacterHelper(game, expectedExecutablePath,
                     expectedShimPath, out string? helperError))
-                return new(false, $"No amounts were changed because the verified in-game refresh helper is unavailable: {helperError}");
+                return new(false, $"No amounts were changed because the matching Gizmo helper is unavailable: {helperError}");
             if (!WaitForInitializedState(game, memory, moduleBase, TimeSpan.FromSeconds(3)))
                 return new(false, game.HasExited ? "Pitfall has exited; no amounts were changed." : "Pitfall is not ready; no amounts were changed.");
             if (!TryReadAmounts(memory, moduleBase, out PcLiveResourceAmounts? before,
@@ -455,29 +458,20 @@ internal static class PcLiveResourceAmountService
 
             if (!TryReadAmounts(memory, moduleBase, out PcLiveResourceAmounts? verified,
                     out _, out _, out _, out _, out error) || verified is null)
-                return new(false, $"Gizmo wrote the requested values but could not verify the live player afterward. It left the game state untouched: {error}");
+                return new(false, $"Gizmo attempted the amount write, but could not verify the live player afterward. No further writes were made: {error}");
 
-            string refreshResult = RequestHudRefresh(game, expectedExecutablePath, out string refreshError);
-            if (refreshResult == "REFRESHED")
-            {
-                if (TryReadAmounts(memory, moduleBase, out PcLiveResourceAmounts? afterRefresh,
-                        out _, out _, out _, out _, out _) && afterRefresh is not null)
-                    verified = afterRefresh;
-                string refreshedValue = verified == requested
-                    ? "Health and canteen amounts applied."
-                    : $"Pitfall adjusted values; it now reads health {verified.HealthCurrent}/{verified.HealthMaximum} and canteen {verified.CanteenCurrent}/{verified.CanteenMaximum}.";
-                return new(true, $"{refreshedValue} The in-game HUD was refreshed.", verified);
-            }
-
+            string diagnosticResult = RequestHudDiagnosticSnapshot(game, expectedExecutablePath, out string diagnosticError);
             string valueResult = verified == requested
-                ? "Health and canteen amounts applied."
+                ? "Health and canteen amounts applied and read back."
                 : $"Pitfall adjusted values; it now reads health {verified.HealthCurrent}/{verified.HealthMaximum} and canteen {verified.CanteenCurrent}/{verified.CanteenMaximum}.";
-            string detail = refreshResult switch
+            string detail = diagnosticResult switch
             {
-                "NO_LIFEMETER" => "No active LifeMeter was available to refresh. Enter gameplay and read the values again.",
-                "NO_PROVIDER" => "Pitfall's LifeMeter has no readable resource provider, so Gizmo skipped its private HUD update. The amounts are written and verified; the HUD should catch up on its next normal update.",
-                "REJECTED" => "The in-game HUD refresh was safely rejected. The HUD will refresh on its next normal update.",
-                _ => $"The HUD refresh did not answer. {refreshError}"
+                "DIAGNOSTIC_ONLY" => "Gizmo captured a read-only HUD snapshot. The game updates its own meter; the snapshot does not confirm that the pips or meter frame redrew.",
+                "NO_LIFEMETER" => "No active LifeMeter was available for a diagnostic snapshot. The values are applied and read back; the HUD may remain stale until the game rebuilds it.",
+                "NO_PROVIDER" => "The helper reported an unreadable LifeMeter provider. No verified player-health redraw was performed; the visible maximum may remain stale.",
+                "REFRESHED" => "The installed helper returned its legacy refresh status. Slot 67 is provider-driven and that status does not prove the player's maximum-health HUD was rebuilt; treat the visible HUD as unrefreshed.",
+                "REJECTED" => "The in-game diagnostic request was safely rejected. The values are applied and read back, but the visible HUD may remain stale until the game rebuilds it.",
+                _ => $"The read-only HUD diagnostic did not answer. {diagnosticError}"
             };
             return new(true, $"{valueResult} {detail}", verified);
         }
@@ -550,6 +544,34 @@ internal static class PcLiveResourceAmountService
         return true;
     }
 
+    internal static byte? ReadIdolCountSnapshot(SafeProcessHandle handle, IntPtr moduleBase)
+    {
+        // Read through the existing verified PC chain without the editing path's blocking wait.
+        if (!TryResolveIdolCountAddress(handle, moduleBase, out IntPtr before) ||
+            !TryReadByte(handle, before, out byte count) ||
+            !TryResolveIdolCountAddress(handle, moduleBase, out IntPtr after) || before != after)
+            return null;
+        return count;
+    }
+
+    internal static PcLiveHealthSnapshot? ReadHealthSnapshot(SafeProcessHandle handle, IntPtr moduleBase)
+    {
+        if (!TryReadUInt32(handle, AddRva(moduleBase, HealthObjectPointerRva), out uint before) ||
+            !IsPlausibleGamePointer(before) ||
+            !TryReadUInt32(handle, new IntPtr((long)before), out uint vtable) ||
+            vtable != unchecked((uint)(moduleBase.ToInt64() + HealthObjectVtableRva)))
+            return null;
+
+        IntPtr health = new((long)before);
+        if (!TryReadUInt32(handle, AddAddress(health, HealthCurrentOffset), out uint current) ||
+            !TryReadUInt32(handle, AddAddress(health, HealthMaximumOffset), out uint maximum) ||
+            !IsValidHealthPair(current, maximum) ||
+            !TryReadUInt32(handle, AddRva(moduleBase, HealthObjectPointerRva), out uint after) || before != after)
+            return null;
+
+        return new((int)current, (int)maximum);
+    }
+
     private static bool TryResolveStableIdolCountAddress(SafeProcessHandle handle, IntPtr moduleBase,
         out IntPtr countAddress)
     {
@@ -603,9 +625,9 @@ internal static class PcLiveResourceAmountService
             !TryReadUInt32(handle, AddAddress(new IntPtr((long)canteenObject), CanteenCurrentOffset), out uint canteenNow) ||
             !TryReadUInt32(handle, AddAddress(new IntPtr((long)canteenObject), CanteenMaximumOffset), out uint canteenMax)) return false;
 
-        if (!IsValidPair(healthNow, healthMax) || !IsValidPair(canteenNow, canteenMax))
+        if (!IsValidHealthPair(healthNow, healthMax) || !IsValidCanteenPair(canteenNow, canteenMax))
         {
-            error = "The live values are outside the verified 0–10 range or the pointer chain is not in gameplay.";
+            error = "The live health or canteen values are outside their verified ranges, or the pointer chain is not in gameplay.";
             return false;
         }
         healthCurrent = AddAddress(new IntPtr((long)healthObject), HealthCurrentOffset);
@@ -617,7 +639,9 @@ internal static class PcLiveResourceAmountService
         return true;
     }
 
-    private static bool IsValidPair(uint current, uint maximum) => maximum is >= 1 and <= 10 && current <= maximum;
+    private static bool IsValidHealthPair(uint current, uint maximum) => maximum is >= 1 and <= 10 && current <= maximum;
+
+    private static bool IsValidCanteenPair(uint current, uint maximum) => maximum is >= 1 and <= 10 && current <= maximum;
 
     private static bool WritePair(SafeProcessHandle handle, IntPtr currentAddress, IntPtr maximumAddress,
         uint oldCurrent, int current, int maximum)
@@ -647,13 +671,13 @@ internal static class PcLiveResourceAmountService
             out _, out _, out _, out _, out _) && verified == previous;
     }
 
-    private static string RequestHudRefresh(Process process, string executablePath, out string error)
+    private static string RequestHudDiagnosticSnapshot(Process process, string executablePath, out string error)
     {
         error = "";
         string gameDirectory = Path.GetDirectoryName(executablePath)!;
         int processId = process.Id;
         Guid requestId = Guid.NewGuid();
-        string stem = $"gizmo86-hud-refresh-{processId}-{requestId:N}";
+        string stem = $"gizmo86-hud-diagnostic-{processId}-{requestId:N}";
         string requestPath = Path.Combine(gameDirectory, stem + ".request");
         string temporaryPath = requestPath + ".tmp";
         string resultPath = Path.Combine(gameDirectory, stem + ".result");
@@ -664,7 +688,7 @@ internal static class PcLiveResourceAmountService
             OwnedDisplayPreparation.EnsureOrdinaryPath(temporaryPath);
             OwnedDisplayPreparation.EnsureOrdinaryPath(resultPath);
             OwnedDisplayPreparation.EnsureOrdinaryPath(resultTemporaryPath);
-            byte[] request = System.Text.Encoding.ASCII.GetBytes($"GIZMO86HUD1\n{requestId:N}\n");
+            byte[] request = System.Text.Encoding.ASCII.GetBytes($"GIZMO86HUD2\n{requestId:N}\n");
             using (FileStream output = new(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 output.Write(request);
@@ -677,19 +701,19 @@ internal static class PcLiveResourceAmountService
                 if (File.Exists(resultPath))
                 {
                     string[] lines = File.ReadAllLines(resultPath);
-                    if (lines.Length >= 3 && lines[0] == "GIZMO86HUD1" &&
+                    if (lines.Length >= 3 && lines[0] == "GIZMO86HUD2" &&
                         Guid.TryParseExact(lines[1], "N", out Guid returnedId) && returnedId == requestId)
                         return lines[2];
                 }
                 Thread.Sleep(100);
             }
-            error = process.HasExited ? "Pitfall exited while the HUD refresh was pending." : "The in-game refresh helper did not answer.";
+            error = process.HasExited ? "Pitfall exited while the HUD snapshot was pending." : "The HUD snapshot request timed out.";
             return "TIMEOUT";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
                                            InvalidOperationException or System.Security.SecurityException)
         {
-            error = $"The HUD refresh request could not be completed: {exception.Message}";
+            error = $"The HUD snapshot request could not be completed: {exception.Message}";
             return "TIMEOUT";
         }
         finally

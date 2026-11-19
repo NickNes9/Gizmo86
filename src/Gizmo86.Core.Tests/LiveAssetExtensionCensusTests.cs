@@ -3,12 +3,12 @@ using Gizmo86.Core.Assets;
 
 namespace Gizmo86.Core.Tests;
 
-// Pins the display-extension census against the real PC install.
+// Pins the display-extension census for texture entries in the real PC install.
 //
 // The extension is a display aid on a browser row and never a rename, so the two things worth
 // pinning are that it is only ever appended where the stored name has none, and that the set of
-// extensions actually handed out is the set this repository intended. A format gaining a recogniser
-// later will change the second number, and that is a change to look at rather than absorb.
+// texture extensions actually handed out is the set this repository intended. Console save icons
+// embedded in binaries.arc are counted by the kind census, not this texture-only check.
 public class LiveAssetExtensionCensusTests
 {
     private static readonly string[] Archives =
@@ -24,6 +24,7 @@ public class LiveAssetExtensionCensusTests
         var byExtension = new Dictionary<string, int>(StringComparer.Ordinal);
         int entries = 0;
         int appended = 0;
+        var appendedEntries = new List<string>();
         var dotNamed = new List<string>();
 
         foreach (string name in Archives)
@@ -43,6 +44,8 @@ public class LiveAssetExtensionCensusTests
 
                 AssetFormat format = AssetFormatDetector.Detect(probe, entry.Name);
                 entries++;
+                if (format.Kind != AssetKind.Texture)
+                    continue;
 
                 string extension = format.Extension;
                 // The same rule the row applies, not a stricter one: an entry is only given a suffix
@@ -59,22 +62,24 @@ public class LiveAssetExtensionCensusTests
                     continue;
                 appended++;
                 byExtension[extension] = byExtension.GetValueOrDefault(extension) + 1;
+                appendedEntries.Add($"{name}.arc/{entry.Name} -> {extension}");
             }
         }
 
         Assert.Equal(16_322, entries);
 
-        // Only the texture family carries an extension on this install, and it is all of textures.arc.
-        // Asserted as the whole set rather than a total, so a recogniser appearing for, say, Bink or
-        // RIFF/WAVE fails here and gets a line in docs/formats/assets.md instead of passing quietly.
+        // Entries that need a displayed suffix are currently TXFL. The two XPR names already
+        // carry .xbx, so they are accounted for in dotNamed rather than this appended set.
         Assert.Equal([".txfl"], byExtension.Keys.Order(StringComparer.Ordinal).ToArray());
 
-        // 1,703 textures, of which exactly one keeps its bare name: a_aj_trench_edge.no_alpha, whose
-        // stored name already ends in something dot-shaped and is not a suffix. Asserting the pair
-        // rather than the total is what makes a second such entry a failure instead of a smaller
-        // number nobody would notice.
-        Assert.Equal(1_703, appended + dotNamed.Count);
-        Assert.Equal(["a_aj_trench_edge.no_alpha"], dotNamed.Order(StringComparer.Ordinal).ToArray());
+        // 1,705 textures: 1,703 textures.arc TXFL files plus two named XPR save icons in
+        // binaries.arc. The two XPR names and a_aj_trench_edge.no_alpha already carry extensions.
+        Assert.True(appended + dotNamed.Count == 1_705,
+            $"Expected 1,705 texture entries. Appended by extension: {string.Join(", ", byExtension.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"))}. " +
+            $"Entries outside textures.arc: {string.Join(", ", appendedEntries.Where(entry => !entry.StartsWith("textures.arc/", StringComparison.Ordinal)))}. " +
+            $"Dot-named entries with recognized texture format: {string.Join(", ", dotNamed)}");
+        Assert.Equal(["a_aj_trench_edge.no_alpha", "xbox_memcard_icon.xbx", "xbox_memcard_icon_small.xbx"],
+            dotNamed.Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(1_702, byExtension[".txfl"]);
         Assert.Equal(appended, byExtension.Values.Sum());
     }

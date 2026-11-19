@@ -1,28 +1,34 @@
 # Gizmo 86
 
-Pitfall - The Lost Expedition Toolkit
+Pitfall: The Lost Expedition Toolkit
 
-Windows desktop release, with a portable core, for exploring and eventually modding the PC edition of *Pitfall: The Lost Expedition*.
+Gizmo86 is a Windows companion app for exploring, previewing, exporting, and controlling supported parts of the PC edition of *Pitfall: The Lost Expedition*.
 
-## Current state
+## V1 Windows app
 
-Stage 1 is a Windows x64 browser and exporter. Choose the installed game folder or its `Game/data` folder to browse 16 ARC containers and four standalone images. Texture previews cover the four supported PC TXFL formats. Other archive assets can be inspected and exported as original bytes; decoded model, animation, audio and video viewers are future stages.
+The official V1 app is the WinForms application in `src/Gizmo86.Next`. It is packaged as `Gizmo86.exe`; the Avalonia desktop is not included in the V1 release. The app provides game telemetry and controls, speedrun timers, route recording, runtime debug options, and a PC asset browser with thumbnails, 3D model previews, and exports.
 
-The desktop now includes archive search, selected/archive/catalog export, optional PNG/DDS, progress/cancellation, and Preview/Metadata/Hex/Text tabs. SHA-256 covers the complete selected payload; hex and genuine UTF-8 text show a bounded 4 KiB prefix. Export creates a fresh folder and stages its content before publishing. Existing output files are never overwritten by the catalog exporter.
+The 3D model viewport uses OpenGL 3.3 through OpenTK when a hardware driver is available. It falls back to the software preview if a usable hardware context is unavailable. Model data and camera transforms still use CPU-side preparation; triangle rasterization, depth, texture sampling, and shading run through the GPU. Mesh-bounds and some diagnostic overlays may use the software path.
 
-Catalog export covers 16,322 ARC entries plus four standalone images (16,326 source assets). Earlier inventory identified 2,137 other data files (`.geb`, `.dee`, `.smo`, `index.ind`, `.ico`) outside this coverage. Their roles must be established by format evidence rather than inferred from extensions.
+Gameplay statistics are observations, not authoritative full-run totals. Jump and strike-state transitions are polled; hit reactions and health changes are sampled. Enemy defeats are counted from dead-flag transitions on recognized combat-enemy types. Scripted/environmental deaths may be included, and short-lived transitions can be missed between scans.
 
-`.TNT` build/read code exists, but there is no installer or accepted in-game replacement workflow. The installed game remains untouched. V1 prioritizes complete reading, linked previews and usable exports, including 3D/animation. Texture editing and other modding move to V2 or later; modern graphics settings are a separate deferred milestone. See [the roadmap](docs/ROADMAP.md) and [collection research](docs/COLLECTION-RESEARCH.md). Stage 1 evidence and before/after findings are in [the report](docs/STAGE1-REPORT.md).
+## Download and run
 
-### Run the Windows release
+Download the single Windows x64 ZIP from [Gizmo86 GitHub Releases](https://github.com/NickNes9/Gizmo86/releases), extract the complete folder, and run `Gizmo86.exe`. The package includes its .NET runtime. Keep its DLL files beside the executable. The optional 32-bit display helper ships inside the package and is only copied beside Pitfall when the user applies a display setting.
 
-Open artifacts/publish/Gizmo86/win-x64/Gizmo86.exe. This small launcher starts the current desktop app from Data/; portable preferences and user logs stay beside it. The previous Desktop/win-x64 package is retained under artifacts/archive/legacy-publish-20261020/ for history and rollback.
+Build the release ZIP on Windows with the SDK pinned in `global.json`:
 
-Rebuild both from source with `./scripts/publish.ps1 -Target All -RuntimeIdentifier win-x64` using the SDK pinned in `global.json`. Only Windows x64 is currently verified. ARM64 publishing is available explicitly but untested; Linux/macOS release work is deferred.
+```powershell
+.\scripts\publish-v1.ps1 -Version 1.0.0
+```
 
-The payload is a folder rather than one executable, and there is exactly one of it: `<name>/<rid>/`, republished in place, so the local build is always the current one. Republishing rewrites only the files whose content actually changed, which is why the script does not clear the output folder unless you pass `-Clean`.
+The build creates one ZIP under `artifacts/releases/`, with a release manifest and SHA-256 list. Packaging does not change the installed game.
 
-The framework assemblies stay flat inside the payload on purpose. A self-contained .NET host resolves assemblies through the paths listed in `<app>.deps.json`, so moving those files into subfolders after publish breaks startup. Publishing a trimmed build instead would cut the file count substantially, but four call sites serialize JSON by reflection (`ExportManifestJson`, `InstallInventory`, `ModManifestJson`, `ModBuildRecipe`) and trimming reports `IL2026` on all of them; that needs source-generated `JsonSerializerContext` types first, so trimming is not enabled.
+The V1 scope and remaining limitations are recorded in [the release plan](docs/GIZMO86-V1-RELEASE-PLAN-2026-11-18.md). Randomized level loading, item randomization/placement, other console editions, and broader gameplay-event telemetry remain later-stage work. See [the roadmap](docs/ROADMAP.md), [the randomizer research](docs/RANDOMIZER-LEVEL-SELECT-RESEARCH.md), and [the statistics research](docs/RUNTIME-GAMEPLAY-STATISTICS.md).
+
+## Archived Stage 1 implementation notes
+
+The detailed asset-browser measurements below describe the original Avalonia Stage 1 implementation and are retained as historical research, not as V1 application instructions.
 
 ## Files and asset browser
 
@@ -141,16 +147,13 @@ dotnet run --project src/Gizmo86.Cli -- export 'D:\Games\Pitfall - TLE' --out "$
 dotnet run --project src/Gizmo86.Cli -- verify 'D:\Games\Pitfall - TLE' --out "$env:TEMP\gizmo86-export"   # check the existing export without rewriting it
 dotnet run --project src/Gizmo86.Cli -- package inspect 'C:\path\to\mod.TNT'
 dotnet run --project src/Gizmo86.Cli -- package build 'C:\out\mod.TNT' --game 'D:\Games\Pitfall - TLE' --recipe 'C:\path\to\recipe.json'
-dotnet run --project src/Gizmo86.Desktop
+dotnet run --project src/Gizmo86.Next
 dotnet test Gizmo86.sln
 ```
 
-### A runnable .exe
+### Generated files
 
-Use the Windows release path and publishing script above. Everything under `artifacts/` except `artifacts/research` is regenerated output and can be deleted at any time; the stale Stage 1 build folders that used to sit there are gone. `artifacts/research` is kept because `docs/RESEARCH.md` cites it as the complete collection inventory.
-
-The EXE accepts an optional game-folder argument, for example:
-`Gizmo86.Desktop.exe "D:\Games\Pitfall - TLE"`. Without one, use **Choose data folder…**.
+The official app is the self-contained Windows x64 package described above. Build staging and candidate output can be regenerated; preserve the selected package under `artifacts/releases/`, `artifacts/research/`, and `artifacts/workspace-archive/`.
 
 `arc extract` never overwrites an existing output file: it stops at the first
 clash, so re-running into the same directory is safe on any platform. On
@@ -190,25 +193,15 @@ does not apply it to the game.
 
 The portable core is retained for later platform work. Only the Windows x64 release is verified in Stage 1.
 
-### Publishing a single-file executable
+### Publishing the official Windows package
 
-The desktop app cannot be copied out of `bin\` on its own: Avalonia needs about
-35 managed assemblies plus native Skia libraries under `runtimes\`. To get one
-portable file, run the publish script:
+The canonical app is `src/Gizmo86.Next`; publish its complete portable folder as one ZIP:
 
 ```powershell
-.\scripts\publish.ps1                 # both targets
-.\scripts\publish.ps1 -Target Desktop # or Cli
+.\scripts\publish-v1.ps1 -Version 1.0.0
 ```
 
-It writes to `artifacts\publish\<target>\<runtime-identifier>\` and reports the
-executable path and size.
-
-Both target the .NET 10 runtime, and `scripts/publish.ps1` publishes
-**self-contained** by default: the runtime is packed inside the single
-executable, so the CLI and desktop app run on any supported PC with no separate
-.NET install. The script prunes the SkiaSharp and HarfBuzz native `.pdb` symbol
-files, which are never loaded at runtime and are larger than the executable.
+It writes the self-contained Windows x64 ZIP under `artifacts/releases/`, with the app launcher, runtime dependencies, optional display helper, release manifest, checksums, and third-party notices. `scripts/publish.ps1` delegates to the same publisher for compatibility.
 
 macOS/Linux releases are deferred. The active release and verification target is Windows x64.
 

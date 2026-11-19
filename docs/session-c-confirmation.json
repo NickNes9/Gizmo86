@@ -1,0 +1,17 @@
+{
+  "installRoot": "D:\\Games\\Pitfall - TLE - disposable",
+  "settings": {
+    "skipIntro": true,
+    "showFpsCounter": true
+  },
+  "cheats": {
+    "character": "Pitfall Harry",
+    "speed": "Normal (100%)",
+    "speedPercent": 100,
+    "bottomlessCanteen": false,
+    "hyperpunch": false,
+    "stinkBombs": false,
+    "pitfall1": false,
+    "pitfall2": false
+  }
+}

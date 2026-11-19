@@ -155,7 +155,9 @@ public sealed class TexturePreviewProvider : IPreviewProvider
         {
             if (request.Format.Kind is AssetKind.Texture)
             {
-                var texture = TxflCodec.Decode(request.Bytes.Span);
+                var texture = XboxXprTextureReader.HasMagic(request.Bytes.Span)
+                    ? XboxXprTextureReader.Read(request.Bytes.Span).Decode()
+                    : TxflCodec.Decode(request.Bytes.Span);
                 rgba = texture.Rgba32;
                 width = texture.Header.Width;
                 height = texture.Header.Height;

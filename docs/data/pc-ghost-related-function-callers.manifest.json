@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "sourceLookup": "asset-function-lookup.json",
+  "sourceLookupSha256": "15db1339abf67b226ee98b506c464ac1a1a614ec636ce57c6a494a18fccd16a9",
+  "sourceSchemaVersion": 19,
+  "scriptsArchiveSha256": "ce331f516a50801187642072eb01d063fbd731eb8a5850014fb5e108200ffa61",
+  "scriptFunctionTableSha256": "77ba6042632dd7b697680b0bad91f9ccc3e86cf9805253c577264f403b5a38c9",
+  "callSites": 281,
+  "functionTableEntries": 11,
+  "functionScriptReferences": 116,
+  "csv": "pc-ghost-related-function-callers.csv"
+}

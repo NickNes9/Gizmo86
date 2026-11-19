@@ -44,7 +44,7 @@ Character setters clear the other two character flags, so Nicole, Native and Old
 
 The cheat-entry buffer at VA 0090DA0C and its length at VA 0090DA28 are transient input state, not persistent cheat flags.
 
-Two additional recognized flags were not activated in this run: 0090DA1A (setter 0042DC53, dispatch hash AB5C8090) and 0090DA1B (setter 0042DC5F, hash E46A1EA3). Their meanings are unknown. The second is cleared alongside the three known speed flags, and its consumer writes 0.5 at offset +0x50 on an object returned by a lookup. A physics/gravity interpretation is only a hypothesis.
+Two additional recognized flags were not activated in the original capture: 0090DA1A (setter 0042DC53, dispatch hash AB5C8090) and 0090DA1B (setter 0042DC5F, hash E46A1EA3). Cross-platform cheat references now identify the corresponding adjacent modes as No Gravity Objects and Low Gravity Objects: the GameCube list places these at `0x445D998` and `0x445D99C`, immediately between Native and Slow Motion, matching the PC byte ordering at `0x90DA1A` and `0x90DA1B`. This is a strong mapping lead, not a same-build gameplay confirmation. The PC consumer for the second flag writes `0.5` at offset `+0x50` on an object returned by a lookup, consistent with low object gravity. Gizmo's new selector defaults to Normal, offers Low and No Gravity Objects, writes only these two bytes on a live gravity change, and verifies readback under the exact PC executable hash gate; the PC in-game effect remains to be confirmed.
 
 ## How the character cheat selects a resource
 
@@ -236,7 +236,7 @@ This disposable executable has SHA-256 `0CD03152B19D72A9D68430E7BE40D501DC511A29
 
 ### Disposable executable equivalence check (2026-10-15)
 
-The supported installed executable (`1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F`) and the current disposable executable (`0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`) are both 1,850,880 bytes with matching PE layout and matching `.text` and `.rsrc` sections. A full byte comparison found exactly one difference: file offset `0x13E`, in the DOS stub before the first section at `0x400`. Therefore, both exact fingerprints are now supported by Gizmo's cheat and resource-amount services. This supersedes the earlier temporary read-only restriction for the disposable copy; no wildcard or relaxed fingerprint check was added.
+The supported installed executable (`1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F`) and the current disposable executable (`0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`) are both 1,850,880 bytes with matching PE layout and matching `.text` and `.rsrc` sections. A full byte comparison found exactly one difference: file offset `0x13E`, the PE COFF characteristics field. It toggles the Large Address Aware flag: set in the supported executable and cleared in the disposable copy. Therefore, both exact fingerprints are supported by Gizmo's cheat and resource-amount services; no wildcard or relaxed fingerprint check was added. A later runtime-modernization note records the separate address-space implications of this flag.
 
 ### Supported-build write and HUD refresh implementation (2026-10-14)
 

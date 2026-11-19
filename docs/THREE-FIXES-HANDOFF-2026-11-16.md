@@ -1,0 +1,11 @@
+# Three-fix handoff - 2026-11-16
+
+Scope: finish the already implemented empty-inventory, max-health and StClair source candidates for one acceptance run. No new feature area, guessed UI rebuild call, game-data edits or game launch.
+
+Reviewed the existing empty ownership/selector state machine, all wheel/menu render guards and cached root replay; health dirty-byte lifetime through the original native tick; StClair incoming source palette ownership and original-draw forwarding. Native evidence remains the historical flat module identified by SHA-256 in HEALTH-RENDER-GROUPS-2026-11-16.md and RUNTIME-U18-STCLAIR-CUTSCENE-VISIBILITY.md. Further health disassembly 0x5CEA3E..0x5CED44 confirms the pre-set dirty byte is not zeroed before layout calls +F0/+F4/+10C; it is cleared at 0x5CEBE2 before child/cache processing. No new behavioral correction was justified by this pass.
+
+Added bounded observations: after an actual max-only invalidation, record the original tick's displayed current/max and dirty byte (first 16 transitions). Record the first eight draws that share the player model but do not carry its source palette/count and are therefore forwarded unchanged. After the bound, no further shared-model logging atomic increment occurs. These observations do not establish correct on-screen pixels or prove that every cutscene submits a model.
+
+Published once with scripts/publish.ps1 -Target All. Native helper 451072 bytes, machine i386, required Direct3DCreate9/Ex exports. Desktop/CLI self-contained output succeeded and helper/package hashes match. Root: artifacts/publish/Gizmo86/win-x64/Gizmo86.exe. Current focused checklist: docs/ui/three-fixes-checklist-2026-11-16.html, copied beside EXE as TEST-CHECKLIST.html. Separate browser storage key preserves old results. Nine checks cover setup, max-only growth/shrink, final removal, re-grant, fifth-item unlock/reset, level transition, relevant StClair scene, clean exit/log.
+
+Status: implementation packaged; gameplay acceptance pending for all three. No claim of 1 HP support, native-style message completion, gamepad completion or high-refresh fixes. Prior broad goal remains usage-limited; this explicit follow-up was confined to the three candidates.

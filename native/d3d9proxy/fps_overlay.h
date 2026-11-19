@@ -24,6 +24,152 @@ static DWORD bridge_fps_window_start;
 static UINT bridge_fps_width;
 static UINT bridge_fps_height;
 static BridgeFpsVertex bridge_fps_vertices[BRIDGE_FPS_MAX_VERTICES];
+static LONGLONG bridge_frame_limit_frequency;
+static LONGLONG bridge_frame_limit_next;
+static UINT bridge_frame_limit_refresh_hz;
+static BOOL bridge_frame_limit_vsync_active;
+static HANDLE bridge_frame_limit_timer;
+static BOOL bridge_frame_limit_high_res;
+static volatile LONG bridge_frame_limit_wait_timeout_logged;
+static volatile LONG bridge_frame_limit_vsync_bypass_logged;
+static LONGLONG bridge_fps_diagnostic_frequency;
+static LONGLONG bridge_fps_last_present_entry;
+static LONGLONG bridge_fps_last_diagnostic_log;
+static LONGLONG bridge_fps_last_pacing_log;
+static volatile LONG bridge_fps_present_phase;
+static volatile LONG bridge_fps_present_phase_tick;
+static volatile LONG bridge_fps_last_progress_tick;
+static volatile LONG bridge_fps_present_thread_id;
+static volatile LONG bridge_fps_watchdog_last_log_tick;
+static volatile LONG bridge_fps_watchdog_started;
+static volatile LONG bridge_fps_present_completion_count;
+static volatile LONG bridge_fps_last_present_hresult;
+static HANDLE bridge_frame_counter_mapping;
+static volatile LONG64 *bridge_frame_counter_shared;
+
+static void BridgeFrameCounterStart(void) {
+    if (!g_cfg.frame_counter || bridge_frame_counter_shared) return;
+    WCHAR name[96];
+    int n = _snwprintf(name, 96, L"Local\\Gizmo86-Pitfall-Frames-%lu", (unsigned long)GetCurrentProcessId());
+    if (n < 0 || n >= 96) return;
+    SetLastError(ERROR_SUCCESS);
+    bridge_frame_counter_mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE,
+        0, sizeof(LONG64), name);
+    if (!bridge_frame_counter_mapping) {
+        Log("speedrun frame counter: shared mapping creation failed (error=%lu)", (unsigned long)GetLastError());
+        return;
+    }
+    DWORD mappingError = GetLastError();
+    bridge_frame_counter_shared = (volatile LONG64 *)MapViewOfFile(bridge_frame_counter_mapping,
+        FILE_MAP_WRITE, 0, 0, sizeof(LONG64));
+    if (!bridge_frame_counter_shared) {
+        Log("speedrun frame counter: mapping view failed (error=%lu)", (unsigned long)GetLastError());
+        CloseHandle(bridge_frame_counter_mapping);
+        bridge_frame_counter_mapping = NULL;
+        return;
+    }
+    if (mappingError != ERROR_ALREADY_EXISTS) InterlockedExchange64(bridge_frame_counter_shared, 0);
+    Log("speedrun frame counter: shared counter ready for process %lu", (unsigned long)GetCurrentProcessId());
+}
+
+static void BridgeFrameLimitStart(void) {
+    if (g_cfg.frame_limit_fps <= 0 || bridge_frame_limit_timer) return;
+    typedef HANDLE (WINAPI *CreateWaitableTimerExWFn)(LPSECURITY_ATTRIBUTES, LPCWSTR, DWORD, DWORD);
+    HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+    CreateWaitableTimerExWFn createEx = kernel
+        ? (CreateWaitableTimerExWFn)GetProcAddress(kernel, "CreateWaitableTimerExW") : NULL;
+    if (createEx) {
+        bridge_frame_limit_timer = createEx(NULL, NULL, 0x00000002, TIMER_ALL_ACCESS);
+        bridge_frame_limit_high_res = bridge_frame_limit_timer != NULL;
+    }
+    if (!bridge_frame_limit_timer) {
+        typedef HANDLE (WINAPI *CreateWaitableTimerWFn)(LPSECURITY_ATTRIBUTES, BOOL, LPCWSTR);
+        CreateWaitableTimerWFn createBasic = kernel
+            ? (CreateWaitableTimerWFn)GetProcAddress(kernel, "CreateWaitableTimerW") : NULL;
+        if (createBasic) bridge_frame_limit_timer = createBasic(NULL, FALSE, NULL);
+    }
+    if (bridge_frame_limit_high_res)
+        Log("frame limiter: high-resolution waitable timer enabled for %d FPS", g_cfg.frame_limit_fps);
+    else if (bridge_frame_limit_timer)
+        Log("frame limiter: standard waitable timer enabled for %d FPS; platform timer resolution may limit precision", g_cfg.frame_limit_fps);
+    else
+        Log("frame limiter: waitable timer unavailable; Sleep fallback enabled for %d FPS", g_cfg.frame_limit_fps);
+}
+
+static void BridgeFrameLimitStop(void) {
+    if (bridge_frame_limit_timer) CloseHandle(bridge_frame_limit_timer);
+    bridge_frame_limit_timer = NULL;
+    bridge_frame_limit_high_res = FALSE;
+    if (bridge_frame_counter_shared) UnmapViewOfFile((const void *)bridge_frame_counter_shared);
+    bridge_frame_counter_shared = NULL;
+    if (bridge_frame_counter_mapping) CloseHandle(bridge_frame_counter_mapping);
+    bridge_frame_counter_mapping = NULL;
+}
+
+static void BridgeFrameLimitWait(void) {
+    int target = g_cfg.frame_limit_fps;
+    LARGE_INTEGER now, frequency;
+    if (target < 1 || target > 240 || !QueryPerformanceCounter(&now)) return;
+    /* VSync already limits completed Presents to the adapter refresh. Avoid a
+     * second wait when the requested cap cannot further constrain that rate. */
+    if (bridge_frame_limit_vsync_active && bridge_frame_limit_refresh_hz > 0 &&
+        target >= (int)bridge_frame_limit_refresh_hz) {
+        bridge_frame_limit_next = 0;
+        if (InterlockedCompareExchange(&bridge_frame_limit_vsync_bypass_logged, 1, 0) == 0)
+            Log("frame limiter: %d FPS cap is at or above the synchronized %u Hz display; VSync is pacing Presents",
+                target, bridge_frame_limit_refresh_hz);
+        return;
+    }
+    if (bridge_frame_limit_frequency == 0) {
+        if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) return;
+        bridge_frame_limit_frequency = frequency.QuadPart;
+    }
+    /* QPC deadlines are measured in counter ticks. Dividing the frequency by
+     * FPS gives ticks per frame; multiplying by 1000 here would wait 1000x too long. */
+    LONGLONG period = (bridge_frame_limit_frequency + target / 2) / target;
+    if (period <= 0) return;
+    if (bridge_frame_limit_next == 0) {
+        bridge_frame_limit_next = now.QuadPart + period;
+        Log("frame limiter: pacing at %d FPS (%lld QPC ticks per frame)", target, period);
+        return;
+    }
+    LONGLONG deadline = bridge_frame_limit_next;
+    /* A late game/GPU frame has already consumed this pacing interval.
+     * Rebase without another full wait; the next frame gets a fresh deadline.
+     * Adding a period here penalizes workloads already slower than the cap. */
+    if (now.QuadPart > deadline + period) deadline = now.QuadPart;
+    while (now.QuadPart < deadline) {
+        LONGLONG remaining = deadline - now.QuadPart;
+        if (bridge_frame_limit_timer && remaining > bridge_frame_limit_frequency / 20000) {
+            LONGLONG units100ns = remaining * 10000000 / bridge_frame_limit_frequency;
+            LARGE_INTEGER due;
+            due.QuadPart = - (units100ns > 0 ? units100ns : 1);
+            if (SetWaitableTimer(bridge_frame_limit_timer, &due, 0, NULL, NULL, FALSE)) {
+                DWORD timeoutMs = (DWORD)(units100ns / 10000) + 100;
+                if (timeoutMs > 2000) timeoutMs = 2000;
+                DWORD waitResult = WaitForSingleObject(bridge_frame_limit_timer, timeoutMs);
+                if (waitResult != WAIT_OBJECT_0) {
+                    if (InterlockedCompareExchange(&bridge_frame_limit_wait_timeout_logged, 1, 0) == 0)
+                        Log("frame limiter: waitable timer did not signal within %lu ms (wait=%lu); recovering the frame deadline",
+                            (unsigned long)timeoutMs, (unsigned long)waitResult);
+                    if (waitResult == WAIT_FAILED) CancelWaitableTimer(bridge_frame_limit_timer);
+                    Sleep(1);
+                }
+            } else {
+                if (InterlockedCompareExchange(&bridge_frame_limit_wait_timeout_logged, 1, 0) == 0)
+                    Log("frame limiter: SetWaitableTimer failed (error=%lu); using short fallback waits",
+                        (unsigned long)GetLastError());
+                Sleep(1);
+            }
+        } else if (remaining > bridge_frame_limit_frequency / 1000) {
+            Sleep(1);
+        } else {
+            SwitchToThread();
+        }
+        if (!QueryPerformanceCounter(&now)) break;
+    }
+    bridge_frame_limit_next = deadline + period;
+}
 
 static void BridgeFpsUpdate(void) {
     DWORD now = GetTickCount();
@@ -170,29 +316,236 @@ static void BridgeFpsDraw(IDirect3DDevice9 *device) {
     IDirect3DStateBlock9_Apply(state);
 }
 
+static ULONGLONG BridgeFrameFileTimeTicks(FILETIME value) {
+    ULARGE_INTEGER ticks;
+    ticks.LowPart = value.dwLowDateTime;
+    ticks.HighPart = value.dwHighDateTime;
+    return ticks.QuadPart;
+}
+
+static BOOL BridgeFrameThreadCpuTicks(HANDLE thread, ULONGLONG *ticks) {
+    FILETIME created, exited, kernel, user;
+    if (!thread || !ticks || !GetThreadTimes(thread, &created, &exited, &kernel, &user)) return FALSE;
+    *ticks = BridgeFrameFileTimeTicks(kernel) + BridgeFrameFileTimeTicks(user);
+    return TRUE;
+}
+
+/* This process-local observer keeps running when the game/render thread is
+ * blocked inside the limiter or D3D Present. It also samples CPU time for the
+ * thread that calls Present, so a stall can be distinguished as busy work or
+ * mostly waiting without changing frame pacing or game state. */
+static DWORD WINAPI BridgeFrameWatchdogThread(void *unused) {
+    (void)unused;
+    HANDLE process = GetCurrentProcess();
+    HANDLE renderThread = NULL;
+    DWORD renderThreadId = 0;
+    DWORD cpuBaselineProgressTick = 0;
+    ULONGLONG cpuBaselineTicks = 0;
+    BOOL haveCpuBaseline = FALSE;
+    DWORD sampleWindowTick = GetTickCount();
+    DWORD sampleWindowThreadId = 0;
+    DWORD sampleWindowFrames = (DWORD)InterlockedCompareExchange(&bridge_fps_present_completion_count, 0, 0);
+    ULONGLONG sampleWindowCpuTicks = 0;
+    BOOL sampleWindowCpuAvailable = FALSE;
+    while (WaitForSingleObject(process, 250) == WAIT_TIMEOUT) {
+        DWORD now = GetTickCount();
+        LONG phase = InterlockedCompareExchange(&bridge_fps_present_phase, 0, 0);
+        DWORD phaseTick = (DWORD)InterlockedCompareExchange(&bridge_fps_present_phase_tick, 0, 0);
+        DWORD lastProgress = (DWORD)InterlockedCompareExchange(&bridge_fps_last_progress_tick, 0, 0);
+        DWORD lastLog = (DWORD)InterlockedCompareExchange(&bridge_fps_watchdog_last_log_tick, 0, 0);
+        DWORD observedThreadId = (DWORD)InterlockedCompareExchange(&bridge_fps_present_thread_id, 0, 0);
+        DWORD lastPresentResult = (DWORD)InterlockedCompareExchange(&bridge_fps_last_present_hresult, 0, 0);
+        ULONGLONG cpuNowTicks = 0;
+        DWORD cpuMs = 0;
+        DWORD cpuWallAge = now - lastProgress;
+        BOOL cpuAvailable = FALSE;
+
+        if (observedThreadId != renderThreadId) {
+            if (renderThread) CloseHandle(renderThread);
+            renderThread = NULL;
+            renderThreadId = observedThreadId;
+            haveCpuBaseline = FALSE;
+            if (renderThreadId)
+                renderThread = OpenThread(THREAD_QUERY_INFORMATION, FALSE, renderThreadId);
+            sampleWindowTick = now;
+            sampleWindowThreadId = renderThreadId;
+            sampleWindowFrames = (DWORD)InterlockedCompareExchange(&bridge_fps_present_completion_count, 0, 0);
+            sampleWindowCpuTicks = 0;
+            sampleWindowCpuAvailable = FALSE;
+        }
+        if (BridgeFrameThreadCpuTicks(renderThread, &cpuNowTicks)) {
+            cpuAvailable = TRUE;
+            if (!haveCpuBaseline || cpuBaselineProgressTick != lastProgress) {
+                cpuBaselineTicks = cpuNowTicks;
+                cpuBaselineProgressTick = lastProgress;
+                haveCpuBaseline = TRUE;
+            } else if (cpuNowTicks >= cpuBaselineTicks) {
+                ULONGLONG elapsedCpuMs = (cpuNowTicks - cpuBaselineTicks) / 10000;
+                cpuMs = elapsedCpuMs > 0xFFFFFFFFULL ? 0xFFFFFFFFUL : (DWORD)elapsedCpuMs;
+            }
+        } else {
+            haveCpuBaseline = FALSE;
+            cpuBaselineProgressTick = lastProgress;
+        }
+        if (observedThreadId != sampleWindowThreadId) {
+            sampleWindowThreadId = observedThreadId;
+            sampleWindowTick = now;
+            sampleWindowFrames = (DWORD)InterlockedCompareExchange(&bridge_fps_present_completion_count, 0, 0);
+            sampleWindowCpuTicks = 0;
+            sampleWindowCpuAvailable = FALSE;
+        }
+        if (cpuAvailable && !sampleWindowCpuAvailable) {
+            sampleWindowCpuTicks = cpuNowTicks;
+            sampleWindowCpuAvailable = TRUE;
+        }
+        DWORD sampleElapsed = now - sampleWindowTick;
+        if (sampleElapsed >= 5000) {
+            DWORD completedFrames = (DWORD)InterlockedCompareExchange(&bridge_fps_present_completion_count, 0, 0);
+            DWORD frameDelta = completedFrames - sampleWindowFrames;
+            DWORD averageFps = (DWORD)(((ULONGLONG)frameDelta * 1000ULL + sampleElapsed / 2) / sampleElapsed);
+            DWORD sampleCpuMs = cpuAvailable && sampleWindowCpuAvailable && cpuNowTicks >= sampleWindowCpuTicks
+                ? (DWORD)((cpuNowTicks - sampleWindowCpuTicks) / 10000ULL) : 0;
+            if (averageFps < 45 && (g_cfg.frame_limit_fps == 0 || g_cfg.frame_limit_fps >= 45))
+                Log("frame diagnostics: low throughput: %lu successful Presents / %lu ms (~%lu FPS), render_thread_cpu=%s:%lu ms, last_present_hr=0x%08lX, fps_limit=%d vsync=%d",
+                    (unsigned long)frameDelta, (unsigned long)sampleElapsed, (unsigned long)averageFps,
+                    cpuAvailable && sampleWindowCpuAvailable ? "sampled" : "unavailable",
+                    (unsigned long)sampleCpuMs, (unsigned long)lastPresentResult,
+                    g_cfg.frame_limit_fps, g_cfg.vsync);
+            sampleWindowTick = now;
+            sampleWindowFrames = completedFrames;
+            sampleWindowCpuTicks = cpuNowTicks;
+            sampleWindowCpuAvailable = cpuAvailable;
+        }
+        DWORD age = phase ? now - phaseTick : now - lastProgress;
+        DWORD threshold = phase ? 1000 : 3000;
+        if (age < threshold || (lastLog && now - lastLog < 5000)) continue;
+        InterlockedExchange(&bridge_fps_watchdog_last_log_tick, (LONG)now);
+        const char *cpuDetail = cpuAvailable ? "sampled" : "unavailable";
+        if (phase == 1)
+            Log("frame watchdog: Present thread has not left the frame limiter for %lu ms (render_thread_cpu=%s:%lu ms over %lu ms, last_present_hr=0x%08lX, fps_limit=%d vsync=%d)",
+                (unsigned long)age, cpuDetail, (unsigned long)cpuMs, (unsigned long)cpuWallAge,
+                (unsigned long)lastPresentResult, g_cfg.frame_limit_fps, g_cfg.vsync);
+        else if (phase == 2)
+            Log("frame watchdog: original D3D Present has not returned for %lu ms (render_thread_cpu=%s:%lu ms over %lu ms, last_present_hr=0x%08lX, fps_limit=%d vsync=%d)",
+                (unsigned long)age, cpuDetail, (unsigned long)cpuMs, (unsigned long)cpuWallAge,
+                (unsigned long)lastPresentResult, g_cfg.frame_limit_fps, g_cfg.vsync);
+        else
+            Log("frame watchdog: no Present completion for %lu ms; game/render work before Present may be stalled (render_thread_cpu=%s:%lu ms over %lu ms, last_present_hr=0x%08lX, fps_limit=%d vsync=%d)",
+                (unsigned long)age, cpuDetail, (unsigned long)cpuMs, (unsigned long)cpuWallAge,
+                (unsigned long)lastPresentResult, g_cfg.frame_limit_fps, g_cfg.vsync);
+    }
+    if (renderThread) CloseHandle(renderThread);
+    return 0;
+}
+
+static void BridgeFrameWatchdogStart(void) {
+    if (!g_cfg.log || (!g_cfg.fps_counter && g_cfg.frame_limit_fps <= 0 && !g_cfg.frame_counter) ||
+        InterlockedCompareExchange(&bridge_fps_watchdog_started, 1, 0) != 0) return;
+    InterlockedExchange(&bridge_fps_last_progress_tick, (LONG)GetTickCount());
+    HANDLE thread = CreateThread(NULL, 0, BridgeFrameWatchdogThread, NULL, 0, NULL);
+    if (!thread) {
+        InterlockedExchange(&bridge_fps_watchdog_started, 0);
+        Log("frame watchdog: unable to start observer thread (error=%lu)", (unsigned long)GetLastError());
+        return;
+    }
+    CloseHandle(thread);
+    Log("frame watchdog: observing limiter and D3D Present progress");
+}
+
 static HRESULT STDMETHODCALLTYPE BridgeFpsEndScene(IDirect3DDevice9 *device) {
-    if (device == bridge_fps_device) BridgeFpsDraw(device);
+    if (device == bridge_fps_device) {
+        BridgeLiveDebugPump(device);
+        if (InterlockedCompareExchange(&bridge_instance_bounds_enabled, 0, 0))
+            BridgeInstanceBoundsDraw(device);
+        if (g_cfg.fps_counter) BridgeFpsDraw(device);
+    }
     return bridge_fps_real_end_scene(device);
 }
 
 static HRESULT STDMETHODCALLTYPE BridgeFpsPresent(IDirect3DDevice9 *device,
     const RECT *source, const RECT *destination, HWND overrideWindow, const RGNDATA *dirtyRegion) {
-    if (device == bridge_fps_device) BridgeFpsUpdate();
-    return bridge_fps_real_present(device, source, destination, overrideWindow, dirtyRegion);
+    LARGE_INTEGER entry = { 0 }, presentStart = { 0 }, presentEnd = { 0 };
+    if (device == bridge_fps_device) {
+        InterlockedExchange(&bridge_fps_present_thread_id, (LONG)GetCurrentThreadId());
+        InterlockedExchange(&bridge_fps_present_phase_tick, (LONG)GetTickCount());
+        InterlockedExchange(&bridge_fps_present_phase, 1);
+        if (!bridge_fps_diagnostic_frequency) {
+            LARGE_INTEGER frequency;
+            if (QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0)
+                bridge_fps_diagnostic_frequency = frequency.QuadPart;
+        }
+        if (bridge_fps_diagnostic_frequency && QueryPerformanceCounter(&entry)) {
+            if (bridge_fps_last_present_entry &&
+                entry.QuadPart - bridge_fps_last_present_entry > bridge_fps_diagnostic_frequency * 2 &&
+                (!bridge_fps_last_diagnostic_log ||
+                 entry.QuadPart - bridge_fps_last_diagnostic_log > bridge_fps_diagnostic_frequency * 5)) {
+                double gapSeconds = (double)(entry.QuadPart - bridge_fps_last_present_entry) /
+                    (double)bridge_fps_diagnostic_frequency;
+                Log("frame diagnostics: %.3f seconds between Present entries; render work or the previous Present stalled",
+                    gapSeconds);
+                bridge_fps_last_diagnostic_log = entry.QuadPart;
+            }
+            bridge_fps_last_present_entry = entry.QuadPart;
+        }
+        LARGE_INTEGER pacingStart = { 0 }, pacingEnd = { 0 };
+        if (g_cfg.frame_limit_fps > 0 && bridge_fps_diagnostic_frequency)
+            QueryPerformanceCounter(&pacingStart);
+        BridgeFrameLimitWait();
+        InterlockedExchange(&bridge_fps_present_phase_tick, (LONG)GetTickCount());
+        InterlockedExchange(&bridge_fps_present_phase, 2);
+        if (pacingStart.QuadPart && QueryPerformanceCounter(&pacingEnd) &&
+            pacingEnd.QuadPart - pacingStart.QuadPart > bridge_fps_diagnostic_frequency / 4 &&
+            (!bridge_fps_last_pacing_log ||
+             pacingEnd.QuadPart - bridge_fps_last_pacing_log > bridge_fps_diagnostic_frequency * 5)) {
+            double waitSeconds = (double)(pacingEnd.QuadPart - pacingStart.QuadPart) /
+                (double)bridge_fps_diagnostic_frequency;
+            Log("frame diagnostics: frame limiter wait took %.3f seconds", waitSeconds);
+            bridge_fps_last_pacing_log = pacingEnd.QuadPart;
+        }
+        if (g_cfg.fps_counter) BridgeFpsUpdate();
+        if (bridge_fps_diagnostic_frequency) QueryPerformanceCounter(&presentStart);
+    }
+    HRESULT result = bridge_fps_real_present(device, source, destination, overrideWindow, dirtyRegion);
+    if (device == bridge_fps_device && bridge_fps_diagnostic_frequency && presentStart.QuadPart &&
+        QueryPerformanceCounter(&presentEnd) &&
+        presentEnd.QuadPart - presentStart.QuadPart > bridge_fps_diagnostic_frequency / 4 &&
+        (!bridge_fps_last_diagnostic_log ||
+         presentEnd.QuadPart - bridge_fps_last_diagnostic_log > bridge_fps_diagnostic_frequency * 5)) {
+        double presentSeconds = (double)(presentEnd.QuadPart - presentStart.QuadPart) /
+            (double)bridge_fps_diagnostic_frequency;
+        Log("frame diagnostics: original D3D Present took %.3f seconds", presentSeconds);
+        bridge_fps_last_diagnostic_log = presentEnd.QuadPart;
+    }
+    if (device == bridge_fps_device) {
+        InterlockedExchange(&bridge_fps_last_progress_tick, (LONG)GetTickCount());
+        InterlockedExchange(&bridge_fps_present_phase, 0);
+    }
+    if (device == bridge_fps_device) {
+        InterlockedExchange(&bridge_fps_last_present_hresult, (LONG)result);
+        if (SUCCEEDED(result)) {
+            InterlockedIncrement(&bridge_fps_present_completion_count);
+            if (bridge_frame_counter_shared) InterlockedIncrement64(bridge_frame_counter_shared);
+        }
+    }
+    return result;
 }
 
 static void BridgeInstallFpsOverlay(IDirect3DDevice9 *device, UINT width, UINT height) {
-    if (!g_cfg.fps_counter || !device) return;
+    const BOOL debug = !g_cfg.performance_baseline;
+    const BOOL endScene = g_cfg.fps_counter || debug;
+    if ((!endScene && g_cfg.frame_limit_fps <= 0 && !g_cfg.frame_counter) || !device) return;
+    if (g_cfg.frame_limit_fps > 0) BridgeFrameLimitStart();
     IDirect3DDevice9Vtbl *vtable = device->lpVtbl;
     const size_t vtableBytes = sizeof(struct IDirect3DDevice9Vtbl);
     if (!vtable || !BridgeRange(vtable, vtableBytes, FALSE)) {
         Log("FPS overlay: original D3D9 vtable is unreadable");
         return;
     }
-    if (bridge_fps_vtable == vtable &&
-        vtable->EndScene == BridgeFpsEndScene && vtable->Present == BridgeFpsPresent) {
+    if (bridge_fps_vtable == vtable && vtable->Present == BridgeFpsPresent &&
+        (!endScene || vtable->EndScene == BridgeFpsEndScene)) {
         bridge_fps_width = width;
         bridge_fps_height = height;
+        if (g_cfg.frame_counter) BridgeFrameCounterStart();
         return;
     }
     if (vtable->EndScene == BridgeFpsEndScene || vtable->Present == BridgeFpsPresent) {
@@ -201,35 +554,40 @@ static void BridgeInstallFpsOverlay(IDirect3DDevice9 *device, UINT width, UINT h
     }
     BridgeFpsEndSceneFn originalEndScene = vtable->EndScene;
     BridgeFpsPresentFn originalPresent = vtable->Present;
-    if (!originalEndScene || !originalPresent ||
-        FAILED(IDirect3DDevice9_CreateStateBlock(device, D3DSBT_ALL, &bridge_fps_state_block))) {
-        Log("FPS overlay: Direct3D state setup failed");
+    if (!originalPresent || (endScene && !originalEndScene) ||
+        (g_cfg.fps_counter && FAILED(IDirect3DDevice9_CreateStateBlock(device, D3DSBT_ALL, &bridge_fps_state_block)))) {
+        Log("FPS overlay/limiter: Direct3D hook setup failed");
         return;
     }
 
     DWORD oldProtect = 0, ignored = 0;
     if (!VirtualProtect(vtable, vtableBytes, PAGE_EXECUTE_READWRITE, &oldProtect)) {
-        IDirect3DStateBlock9_Release(bridge_fps_state_block);
+        if (bridge_fps_state_block) IDirect3DStateBlock9_Release(bridge_fps_state_block);
         bridge_fps_state_block = NULL;
         Log("FPS overlay: original vtable could not be patched (error=%lu)",
             (unsigned long)GetLastError());
         return;
     }
+    if (g_cfg.frame_counter) BridgeFrameCounterStart();
     bridge_fps_real_end_scene = originalEndScene;
     bridge_fps_real_present = originalPresent;
     bridge_fps_device = device;
     bridge_fps_vtable = vtable;
     bridge_fps_width = width;
     bridge_fps_height = height;
-    vtable->EndScene = BridgeFpsEndScene;
+    if (endScene) vtable->EndScene = BridgeFpsEndScene;
+    if (debug) BridgeLiveDebugStart();
     vtable->Present = BridgeFpsPresent;
     BOOL protectionRestored = VirtualProtect(vtable, vtableBytes, oldProtect, &ignored);
     FlushInstructionCache(GetCurrentProcess(), vtable, vtableBytes);
     if (!protectionRestored)
         Log("FPS overlay: warning: original vtable protection could not be restored (error=%lu)",
             (unsigned long)GetLastError());
-    Log("FPS overlay: patched EndScene and Present in original D3D9 vtable at %p; vtable identity preserved; backbuffer-only drawing at %ux%u",
-        (void *)vtable, (unsigned)width, (unsigned)height);
+    Log("D3D9 pacing hook: Present patched at %p; overlay=%d frameLimit=%d; EndScene overlay=%s bounds=%d; vtable identity preserved at %ux%u",
+        (void *)vtable, g_cfg.fps_counter, g_cfg.frame_limit_fps,
+        endScene ? "on" : "off", debug,
+        (unsigned)width, (unsigned)height);
+    BridgeFrameWatchdogStart();
 }
 
 #endif

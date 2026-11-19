@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Gizmo86 Asset and Function Lookup (schema 19)",
+  "description": "Generated static index of Pitfall PC archives. Rig associations, script strings, and animation matches are research evidence; they do not establish runtime behavior or visual correctness.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "generatedAtUtc", "gameDataDirectory", "archives", "scriptFunctionTableSha256", "rigCatalog", "summary", "scripts", "scriptFunctions", "shaders", "models", "textures", "animations", "audio", "soundCues"],
+  "properties": {
+    "schemaVersion": { "const": 19 },
+    "generatedAtUtc": { "type": "string", "format": "date-time" },
+    "gameDataDirectory": { "type": "string" },
+    "archives": { "type": "array", "items": { "$ref": "#/$defs/archiveFingerprint" } },
+    "scriptFunctionTableSha256": { "$ref": "#/$defs/sha256" },
+    "rigCatalog": { "type": ["array", "null"], "items": { "$ref": "#/$defs/rig" } },
+    "summary": { "$ref": "#/$defs/summary" },
+    "scripts": { "type": "array", "items": { "$ref": "#/$defs/script" } },
+    "scriptFunctions": { "type": "array", "items": { "$ref": "#/$defs/scriptFunction" } },
+    "shaders": { "type": "array", "items": { "$ref": "#/$defs/shader" } },
+    "models": { "type": "array", "items": { "$ref": "#/$defs/model" } },
+    "textures": { "type": "array", "items": { "$ref": "#/$defs/resource" } },
+    "animations": { "type": "array", "items": { "$ref": "#/$defs/animation" } },
+    "audio": { "type": "array", "items": { "$ref": "#/$defs/audio" } },
+    "soundCues": { "type": "array", "items": { "$ref": "#/$defs/soundCue" } }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+    "resource": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "storedCrc", "size"],
+      "properties": {
+        "name": { "type": "string" },
+        "storedCrc": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "archiveFingerprint": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "size", "sha256"],
+      "properties": {
+        "name": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "summary": {
+      "type": "object", "additionalProperties": false,
+      "required": ["scripts", "shaders", "models", "textures", "scriptDecodeIssues", "modelDecodeIssues", "animations", "audioResources", "soundCues", "animationRigMatches", "animationRigChannelCountDisambiguated", "animationRigContainedNameChannelCount", "animationRigAmbiguous", "animationRigUnmatched", "modelRigMatches", "modelRigAmbiguous", "modelRigUnmatched", "scriptInitialStackStringCount"],
+      "properties": {
+        "scripts": { "type": "integer", "minimum": 0 }, "shaders": { "type": "integer", "minimum": 0 },
+        "models": { "type": "integer", "minimum": 0 }, "textures": { "type": "integer", "minimum": 0 },
+        "scriptDecodeIssues": { "type": "integer", "minimum": 0 }, "modelDecodeIssues": { "type": "integer", "minimum": 0 },
+        "animations": { "type": "integer", "minimum": 0 }, "audioResources": { "type": "integer", "minimum": 0 },
+        "soundCues": { "type": "integer", "minimum": 0 }, "animationRigMatches": { "type": "integer", "minimum": 0 },
+        "animationRigChannelCountDisambiguated": { "type": "integer", "minimum": 0 },
+        "animationRigContainedNameChannelCount": { "type": "integer", "minimum": 0 },
+        "animationRigAmbiguous": { "type": "integer", "minimum": 0 }, "animationRigUnmatched": { "type": "integer", "minimum": 0 },
+        "modelRigMatches": { "type": "integer", "minimum": 0 }, "modelRigAmbiguous": { "type": "integer", "minimum": 0 },
+        "modelRigUnmatched": { "type": "integer", "minimum": 0 }, "scriptInitialStackStringCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "scriptFunction": {
+      "type": "object", "additionalProperties": false,
+      "required": ["table", "index", "name", "arguments", "returnType"],
+      "properties": {
+        "table": { "type": "integer" }, "index": { "type": "integer" },
+        "name": { "type": "string" }, "arguments": { "type": "string" }, "returnType": { "type": "integer" }
+      }
+    },
+    "scriptInitialStackString": {
+      "type": "object", "additionalProperties": false,
+      "required": ["initialStackIndex", "value"],
+      "properties": { "initialStackIndex": { "type": "integer" }, "value": { "type": "string" } }
+    },
+    "script": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "storedCrc", "size", "scriptName", "calls", "strings", "initialStackStrings", "decodeComplete", "disassembly"],
+      "properties": {
+        "name": { "type": "string" }, "storedCrc": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "size": { "type": "integer", "minimum": 0 }, "scriptName": { "type": ["string", "null"] },
+        "calls": { "type": "array", "items": { "type": "string" } }, "strings": { "type": "array", "items": { "type": "string" } },
+        "initialStackStrings": { "type": ["array", "null"], "items": { "$ref": "#/$defs/scriptInitialStackString" } },
+        "decodeComplete": { "type": "boolean" }, "disassembly": { "type": "string" }
+      }
+    },
+    "shaderTexture": {
+      "type": "object", "additionalProperties": false,
+      "required": ["layer", "id", "textureName"],
+      "properties": {
+        "layer": { "type": "integer" }, "id": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "textureName": { "type": ["string", "null"] }
+      }
+    },
+    "shader": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "storedCrc", "size", "embeddedName", "layerCount", "layers", "structuredText"],
+      "properties": {
+        "name": { "type": "string" }, "storedCrc": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "size": { "type": "integer", "minimum": 0 }, "trailingByteCount": { "type": ["integer", "null"], "minimum": 0 }, "embeddedName": { "type": ["string", "null"] },
+        "layerCount": { "type": ["integer", "null"] },
+        "layers": { "type": "array", "items": { "$ref": "#/$defs/shaderTexture" } }, "structuredText": { "type": "string" }
+      }
+    },
+    "rigBone": {
+      "type": "object", "additionalProperties": false,
+      "required": ["index", "name", "parentIndex", "children", "restPosition", "restRotation", "transformFlags", "referenceMatrixRowMajor", "inverseReferenceMatrixRowMajor"],
+      "properties": {
+        "index": { "type": "integer" }, "name": { "type": "string" }, "parentIndex": { "type": "integer" },
+        "children": { "type": "array", "items": { "type": "integer" } },
+        "restPosition": { "type": "array", "items": { "type": "number" } },
+        "restRotation": { "type": "array", "items": { "type": "number" } },
+        "transformFlags": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "referenceMatrixRowMajor": { "type": "array", "items": { "type": "number" } },
+        "inverseReferenceMatrixRowMajor": { "type": "array", "items": { "type": "number" } }
+      }
+    },
+    "rig": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "boneCount", "trailingByteCount", "bones"],
+      "properties": {
+        "name": { "type": "string" }, "boneCount": { "type": "integer", "minimum": 0 },
+        "trailingByteCount": { "type": "integer", "minimum": 0 },
+        "bones": { "type": "array", "items": { "$ref": "#/$defs/rigBone" } }
+      }
+    },
+    "skinPalette": {
+      "type": "object", "additionalProperties": false,
+      "required": ["partIndex", "paletteSlots", "referencedBoneIndices", "vertexCount", "weightByteCount", "weightEncoding"],
+      "properties": {
+        "partIndex": { "type": "integer", "minimum": 0 },
+        "paletteSlots": { "type": "array", "items": { "type": "integer" } },
+        "referencedBoneIndices": { "type": "array", "items": { "type": "integer" } },
+        "vertexCount": { "type": "integer", "minimum": 0 },
+        "weightByteCount": { "type": "integer", "minimum": 0 }, "weightEncoding": { "type": "string" }
+      }
+    },
+    "modelRigAssociation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "kind", "rigName", "rigBoneCount", "candidates", "resolutionMethod", "skinPaletteOffset"],
+      "properties": {
+        "status": { "type": "string" }, "kind": { "type": ["string", "null"] },
+        "rigName": { "type": ["string", "null"] }, "rigBoneCount": { "type": ["integer", "null"] },
+        "candidates": { "type": "array", "items": { "type": "string" } },
+        "resolutionMethod": { "type": ["string", "null"] },
+        "skinPaletteOffset": { "type": ["integer", "null"] }
+      }
+    },
+    "material": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "shaderName", "textures"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "shaderName": { "type": ["string", "null"] },
+        "textures": { "type": "array", "items": { "$ref": "#/$defs/shaderTexture" } }
+      }
+    },
+    "model": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "storedCrc", "size", "trailingByteCount", "embeddedName", "partCount", "vertexCount", "triangleCount", "skinnedPartCount", "skinPalettes", "materials", "rigAssociation", "decodeError"],
+      "properties": {
+        "name": { "type": "string" }, "storedCrc": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "size": { "type": "integer", "minimum": 0 }, "trailingByteCount": { "type": ["integer", "null"], "minimum": 0 }, "embeddedName": { "type": ["string", "null"] },
+        "partCount": { "type": ["integer", "null"] }, "vertexCount": { "type": ["integer", "null"] },
+        "triangleCount": { "type": ["integer", "null"] }, "skinnedPartCount": { "type": ["integer", "null"] },
+        "skinPalettes": { "type": ["array", "null"], "items": { "$ref": "#/$defs/skinPalette" } },
+        "materials": { "type": "array", "items": { "$ref": "#/$defs/material" } },
+        "rigAssociation": { "oneOf": [{ "$ref": "#/$defs/modelRigAssociation" }, { "type": "null" }] },
+        "decodeError": { "type": ["string", "null"] }
+      }
+    },
+    "animationRigAssociation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["status", "rigName", "rigBoneCount", "candidates", "resolutionMethod"],
+      "properties": {
+        "status": { "type": "string" }, "rigName": { "type": ["string", "null"] },
+        "rigBoneCount": { "type": ["integer", "null"] }, "candidates": { "type": "array", "items": { "type": "string" } },
+        "resolutionMethod": { "type": ["string", "null"] }
+      }
+    },
+    "animation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "storedCrc", "size", "durationCandidateSeconds", "boneChannelCount", "eventCount", "trailingByteCount", "rigAssociation", "decodeError"],
+      "properties": {
+        "name": { "type": "string" }, "storedCrc": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "size": { "type": "integer", "minimum": 0 },
+        "durationCandidateSeconds": { "type": ["number", "null"], "minimum": 0 },
+        "boneChannelCount": { "type": ["integer", "null"], "minimum": 0 },
+        "eventCount": { "type": ["integer", "null"], "minimum": 0 },
+        "trailingByteCount": { "type": ["integer", "null"], "minimum": 0 },
+        "rigAssociation": { "oneOf": [{ "$ref": "#/$defs/animationRigAssociation" }, { "type": "null" }] },
+        "decodeError": { "type": ["string", "null"] }
+      }
+    },
+    "audio": {
+      "type": "object", "additionalProperties": false,
+      "required": ["archive", "name", "storedCrc", "size"],
+      "properties": {
+        "archive": { "type": "string" }, "name": { "type": "string" },
+        "storedCrc": { "type": "integer", "minimum": 0, "maximum": 4294967295 }, "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "soundSample": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "identity", "archive"],
+      "properties": {
+        "name": { "type": "string" }, "identity": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "archive": { "type": "string" }
+      }
+    },
+    "soundCue": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "storedCrc", "size", "samples", "decodeError"],
+      "properties": {
+        "name": { "type": "string" }, "storedCrc": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "size": { "type": "integer", "minimum": 0 },
+        "samples": { "type": "array", "items": { "$ref": "#/$defs/soundSample" } },
+        "decodeError": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

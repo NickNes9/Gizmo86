@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gizmo86.local/schemas/pc-randomizer-runtime-verifications.schema.json",
+  "title": "Gizmo86 PC Randomizer Runtime Verification Ledger",
+  "description": "Evidence entries for route transitions actually observed in a fingerprinted PC executable. This ledger never runs or initiates transitions.",
+  "type": "object",
+  "required": ["schemaVersion", "platform", "routeVerifications"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "platform": { "const": "PC" },
+    "routeVerifications": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "recordId",
+          "executableSha256",
+          "captureSha256",
+          "observedAtUtc",
+          "fromCurrentLevelCrc",
+          "toCurrentLevelCrc",
+          "transitionTrigger",
+          "captureReference"
+        ],
+        "properties": {
+          "recordId": { "type": "string", "minLength": 1 },
+          "executableSha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+          "captureSha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+          "observedAtUtc": { "type": "string", "format": "date-time" },
+          "fromCurrentLevelCrc": { "type": "string", "pattern": "^0x[A-F0-9]{8}$" },
+          "toCurrentLevelCrc": { "type": "string", "pattern": "^0x[A-F0-9]{8}$" },
+          "transitionTrigger": { "type": "string", "minLength": 1 },
+          "captureReference": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

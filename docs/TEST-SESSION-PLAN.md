@@ -1,38 +1,43 @@
+Current combined build: [2026-11-16 batch 2 checklist](ui/single-run-runtime-checklist-2026-11-16.html). Canonical executable: artifacts/publish/Gizmo86/win-x64/Gizmo86.exe. Prior dated checklists remain historical; no gameplay acceptance for this batch.
+
 # Runtime test session plan
 
-Updated 2026-10-21. Put each result beside its check. The live item test used the already-running disposable game through the CLI; no desktop input was sent.
+Updated 2026-11-07. Put each result beside its check. Use the latest result beside each check; older session tables below retain the original baseline. Build/source results and live gameplay acceptance are tracked separately.
 
-State key: 🟢 accepted in the stated scope; 🔵 implemented, needs in-app acceptance; 🟡 partial or further testing needed; 🔴 currently failing; ⚪ not tested.
+State key: 🟢 accepted in the stated scope; 🔵 implemented, needs app/runtime acceptance; 🟡 partial or further testing needed; 🔴 currently failing; ⚪ not tested.
 
-## Latest follow-up results — 2026-10-21
+## Planned consolidated acceptance — 2026-11-14
 
-| Check | State | User result and remaining acceptance |
+Use the interactive [single-run runtime checklist](ui/single-run-runtime-checklist-2026-11-14.html). It is tied to the isolated `Gizmo86-runtime-on12-candidate-20261114-r2` package and exports a copyable JSON report. The main run uses native D3D9, 165 FPS cap, and VSync ON, so it can check the new high-refresh pacing path and the remaining gameplay items in one Pitfall launch. The candidate's prior accepted 60 FPS/VSync-on behavior is the reference; no VSync-off check is included. The optional D3D9On12 comparison needs another launch and should only be attempted if the native run remains stable.
+
+The checklist covers the seeded randomizer preview before game launch; frame pacing and HUD stability; CurrentLevel/XYZ; timers and live frame display; health max/current HUD refresh; final-item inventory and Stink Bomb; native-style messages; keyboard and optional gamepad response; StClair cutscene visibility when reachable; observed statistics/CSV; and a clean exit with the helper log. It explicitly avoids an idol pickup because a previous pickup triggered the known cutscene lock. Automated tests and live Pitfall acceptance have not been run for this candidate.
+
+## Latest runtime results — 2026-11-07
+
+See the [run report](test-reports/gizmo86-runtime-results-2026-11-07.md). The exact executable hash was not included with the user's summary, so these results are not tied to a specific binary.
+
+| Check | State | Result / remaining acceptance |
 |---|---|---|
-| Bink editing-master export | 🟢 | User checked the exported files and reports they are fine. This accepts extraction/export only. |
-| Bink video preview inside Gizmo | 🟢 | User confirms the Bink videos play in Gizmo. The in-app preview is accepted separately from the already-accepted exports. |
-| FBX rig, skin and mesh | 🔴 | User reports rigs work and most looks okay, but some meshes are broken into parts and bones display differently from the mesh/rig logic. Resolve the remaining mesh and bone-display issues. |
-| Sound, rig and animation previews | 🟢 | User confirms sounds play and rigs/animations preview in Model view. The standalone asset locations are not clear yet. |
-| Script/data decoding | 🟡 | Scripts are readable, but currently look like low-level VM/memory operations rather than source-like if/then logic. Shader, particle and other unknown fields remain outside this result. |
-| Keyboard/gamepad bindings | 🔵 | Sparse JSON patches update labeled slots through Gizmo's existing capture/apply/rollback path, and `control status` reports labeled values for backup. Needs one harmless keyboard and one connected-controller response check plus restore/persistence acceptance. |
-| StClair face transfer | 🟡 | Seems to work; user requests further testing. |
-| Item Add/Remove | 🟢 | User confirms Add/Remove works. |
-| Switching beyond four items / Stink Bomb access | 🟡 | Source audit confirms the game has four quick slots; an owned item with `OWNED_NO_SLOT` is not assigned to the wheel. The current save has not reached the published item-switch unlock, so the report is consistent with a progression gate but is not yet a runtime confirmation. Stink Bombs are separate; their ownership/grant path is still unknown. |
-| Native-style gameplay hints | 🔴 | Must match the game's native prompt look and position. |
-| Session B runtime pass | ⚪ | Continue remaining checks during runtime and record each result beside its check. |
+| Focus-loss timer pause | 🟢 | User confirmed timers pause. |
+| CurrentLevel and player-position telemetry | 🟢 | User confirmed telemetry works. |
+| Keyboard gameplay controls | 🟢 | User confirmed controls work; this does not accept remapping/apply behavior. |
+| Gamepad gameplay controls | ⚪ | No gamepad was connected for this run. Connect it before launching Pitfall and select the matching DirectInput device in Gizmo before retrying. |
+| Custom message | 🟡 | Delivery works; native prompt appearance remains wrong. |
+| Empty inventory wheel | 🔴 | User confirmed the wheel remains after removing the final item. The 2026-11-07 trace package is stale for diagnosis because its trace callbacks still suppress empty-state rendering. Source now has a neutral pass-through trace that logs tri-state ownership, a nine-item mask, failure reason, and selector-gate state; it has not been built. Next run: distinguish the upper-right HUD from an already-open selector, remove the final item, and capture the fresh trace log before re-granting. |
+| Stink Bomb default | 🔵 | Source initializes disabled; verify startup default and Add/Remove in gameplay. |
+| PS2 ICN view and export | 🔵 | Candidate corrects BGR5A1 color order; the full preview and file-list thumbnail now use the cover-facing camera. Check logo and raw/PNG/FBX export in Gizmo. The source mesh is a static open-book pose. |
+| Gameplay event CSV and observed deltas | 🔵 | Statistics now shows observed idol-balance increases/decreases plus sampled health points lost/restored. Verify the summaries and HealthLost/HealthRestored CSV rows in one controlled check; balance changes do not prove pickups/purchases and health changes do not identify causes/deaths. |
+| Health maximum redraw | 🔴 | Max-only changes still do not redraw/relayout the HUD immediately; leave open pending a separate HUD fix and gameplay acceptance. |
 
-## Preflight — latest prepared candidate
+## Current candidate — finish-priority batch (2026-11-07)
 
-- 🟢 The local Gizmo release candidate is staged at `D:/AI/Projects/Gizmo86/artifacts/publish/Gizmo86/win-x64/Gizmo86.exe`; its packaged helper hash matches the new inventory-capable native build.
-- 🟢 CLI commands targeted PID 46580 at `D:\Games\Pitfall - TLE - disposable\Game\PITFALL The Lost Expedition.exe`; all eight inventory ownership flags read back as owned after the grants.
-- 🟢 Prepared display settings: 1280×720, Windowed, Fit scaling, intro skip on, widescreen HUD on, FPS counter off.
-- 🟢 StClair is selected at 100% motion; Bottomless Canteen, Hyperpunch, Stink Bombs, Pitfall 1 and Pitfall 2 are off.
-- ⚪ Recheck process state before the next run. Use CLI only, avoid starting another Gizmo instance, and verify helper ownership before changing it.
-- ⚪ Prepare read-only before/after item memory capture. Ownership bytes are for diagnosis; the new Add/Remove path calls Pitfall routines instead of writing those bytes.
+Run [Gizmo86.exe](../artifacts/candidate-builds/one-run-finish-priority-20261107/Desktop/Gizmo86.exe). This package has fresh self-contained Desktop and CLI publishes from current source, the portable Settings folder, and the bounded x86 D3D9 empty-inventory render guard carried forward from the prior trace candidate. Game → Overview also contains Pitfall-scoped CPU, working-set RAM, and highest-active-3D-engine GPU cards; verify their readouts in the existing telemetry step. It also includes the PS2 book_book initial viewer-angle adjustment. Use 60 FPS with VSync ON for gameplay acceptance.
 
-## Session B — consolidated single-launch run (inventory checks resumed; FPS parked)
+Use the [one-run checklist](ui/one-run-checklist.html) to cover the user-visible items in one session. The PS2 ARC preview check is app-only and does not need Pitfall: verify the separate closed memory card icon_ps2.ICN, its color and raw/PNG/FBX export, then check whether the open book_book_model is now framed with both pages and cover visible. This camera hint does not repair missing mesh/texture detail or change exports.
 
-The earlier live pass verified the top-left FPS counter and captured the camera-dependent 15 / 54 / 15 FPS result. The user asked to defer that investigation. On 2026-10-21 the already-running disposable game was used for CLI inventory grants; wheel use, removal, and persistence remain open. Continue other runtime checks in [Session B one-launch run sheet](SESSION-B-ONE-LAUNCH.md), targeting the disposable install and keeping one Pitfall process.
+The combined candidate has not been launched in the app or Pitfall. The inventory-wheel helper behavior and Stink Bomb startup remain live-game acceptance items; keyboard controls, timer, telemetry, message delivery, and statistics observations from the latest user session are historical results, not a claim that this new binary was accepted. Health max-only HUD redraw and native message styling remain known issues.
 
+Package build details and hashes: [README](../artifacts/candidate-builds/one-run-finish-priority-20261107/README.md) · [manifest](../artifacts/candidate-builds/one-run-finish-priority-20261107/build-manifest.json).
 ## Session A — completed results (2026-10-20)
 
 | Check | State | Result / user observation |
@@ -71,7 +76,7 @@ Test the shadow path and all decoded inventory grants without repeating the rost
 
 Current result: 🟢 The user confirms the Add/Remove controls work. The live CLI route read back all eight ownership flags; Canteen was user-added, Sling/Torch/Shield filled quick-slot masks 2/4/8, and Gas Mask/Raft/Pickaxes/TNT were owned without a slot after the four slots filled. The user now reports that the remaining items cannot be accessed or swapped after four. The basic Add/Remove path is accepted; wheel selection and the progression gate remain separate checks.
 
-Item-switching research (2026-10-21): the user reports that after four items the remaining items cannot be accessed or swapped. It is not yet confirmed whether this test save has completed either published unlock route. The older Speedrun.com guide describes the gate as Pickaxes at Mountain Overlook or Gas Mask at Renegade Headquarters; the PC guide describes holding Toggle Item with an item direction. Two decoded PC scripts, s58_exit and s58_raftdone, call HarryUnBlockAction("items"), confirming a script-level item-action gate but not its unlock criteria or mask. Treat the reported failure as unresolved until tested after a confirmed route. See U06 research (RUNTIME-U06-INVENTORY.md) and the asset-function lookup (ASSET-FUNCTION-LOOKUP.md).
+Item-switching research (updated 2026-11-13): the user reports that after four items the remaining items cannot be accessed or swapped. It is not yet confirmed whether this test save has completed either published unlock route. The older Speedrun.com guide describes the gate as Pickaxes at Mountain Overlook or Gas Mask at Renegade Headquarters; the PC guide describes holding Toggle Item with an item direction. The pinned schema-19 disassembly independently confirms `s58_exit` and `s58_raftdone` each pass the string `items` to `HarryUnBlockAction(string)`. This proves those scripts encode an item-action unblock, but not when they execute, their unlock criteria, or the associated bit/mask. Treat the reported failure as unresolved until tested after a confirmed route. See U06 research (RUNTIME-U06-INVENTORY.md) and [item-picker action evidence](SCRIPT-CONTROL-AND-FREE-CAMERA-RESEARCH.md#item-picker-action-in-readable-script-text--2026-11-13).
 
 
 | Check | State | Result |
@@ -181,3 +186,14 @@ The overlay is enabled in the current isolated candidate. The user compared iden
 | Check | State | Result / user observation |
 |---|---|---|
 | Gamepad mapping and physical response | ⚪ | Pending until a controller is connected. |
+
+## Superseded item-wheel trace run — 2026-11-07
+
+Historical executable: artifacts/candidate-builds/one-run-inventory-wheel-trace-20261107/Desktop/Gizmo86.exe  
+Optional read-only CLI: artifacts/candidate-builds/one-run-inventory-wheel-trace-20261107/CLI/Gizmo86.Cli.exe
+
+This candidate is superseded for diagnosis. Its `GIZMO_INVENTORY_WHEEL_TRACE` callbacks suppress empty-state render calls, so it cannot show whether the wheel would still draw without the helper. Do not use it as evidence for the current pass-through trace change.
+
+The next diagnostic package has not been built yet. Once it is included in a combined build, keep 60 FPS and VSync ON and launch through Gizmo's managed helper preparation. In gameplay, grant one item, open the selector, remove the final owned item, and note separately whether the persistent upper-right HUD and the already-open selector remain visible. Re-grant only after recording that result.
+
+After closing Pitfall, attach `gizmo86-d3d9.log` from the selected Pitfall game folder. The corrected source trace logs bounded samples from `EUIHudInventoryMapping` and `EUIInventoryMenu`, including ownership state (`unknown`, `empty`, or `owned`), the ownership mask, the validation reason, and the selector-gate state. Trace mode forwards both render calls and does not mutate selector input/open state. The source change is not packaged yet; do not use the historical executable above for this capture.

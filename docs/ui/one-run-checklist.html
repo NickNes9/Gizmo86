@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gizmo86 — One-run test checklist</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --page: #111714;
+      --panel: #1b2420;
+      --panel-2: #222d27;
+      --line: #3a4940;
+      --text: #f1f1e8;
+      --muted: #b5c0b7;
+      --gold: #d8ae58;
+      --green: #86c99b;
+      --red: #ee928b;
+      --gray: #b6c0bd;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 20% 0%, #26352b 0, var(--page) 48rem);
+      color: var(--text);
+      font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+    }
+    main { width: min(100% - 28px, 980px); margin: 0 auto; padding: 28px 0 56px; }
+    header { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 22px; }
+    .eyebrow { color: var(--gold); letter-spacing: .12em; font-size: .76rem; text-transform: uppercase; }
+    h1 { margin: 5px 0 7px; font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.15; }
+    h2 { margin: 0; font-size: 1.15rem; }
+    p { margin: 8px 0; }
+    .muted, small { color: var(--muted); }
+    .banner, .run-info, .test, .finish {
+      background: linear-gradient(145deg, rgba(38, 51, 43, .96), rgba(25, 33, 29, .97));
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, .18);
+    }
+    .banner { padding: 14px 16px; border-left: 4px solid var(--gold); margin-bottom: 18px; }
+    .run-info { padding: 18px; margin-bottom: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+    label.field { display: grid; gap: 5px; color: var(--muted); font-size: .9rem; }
+    input[type="text"], input[type="date"], select, textarea {
+      width: 100%; color: var(--text); background: #101612; border: 1px solid #506055;
+      border-radius: 6px; padding: 9px 10px; font: inherit;
+    }
+    input:focus, select:focus, textarea:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+    .build-path { display: block; overflow-wrap: anywhere; color: #f0d38f; font: .88rem/1.4 Consolas, monospace; margin-top: 8px; }
+    .progress-wrap { display: flex; align-items: center; gap: 12px; margin: 16px 0 22px; }
+    progress { width: 100%; height: 10px; accent-color: var(--gold); }
+    #progress-label { color: var(--muted); white-space: nowrap; font-size: .9rem; }
+    section.group { margin: 26px 0; }
+    .group-title { display: flex; gap: 10px; align-items: baseline; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 12px; }
+    .group-title span { color: var(--muted); font-size: .88rem; }
+    .test { padding: 16px; margin: 11px 0; }
+    .test-head { display: flex; align-items: start; justify-content: space-between; gap: 14px; }
+    .test h3 { margin: 0; font-size: 1.04rem; }
+    .step { color: var(--gold); font-size: .79rem; font-weight: 700; white-space: nowrap; }
+    .test p { color: var(--muted); margin: 7px 0 12px; }
+    .status { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+    .status label {
+      display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line);
+      border-radius: 999px; padding: 6px 11px; cursor: pointer; background: #121a15; user-select: none;
+    }
+    .status input { width: 15px; height: 15px; margin: 0; accent-color: var(--gold); }
+    .status .pass.selected { color: var(--green); border-color: #4e8960; background: #14271b; }
+    .status .issue.selected { color: var(--red); border-color: #a6534d; background: #2a1918; }
+    .status .skip.selected { color: var(--gray); border-color: #65716c; background: #202724; }
+    textarea { min-height: 72px; resize: vertical; }
+    .command { display: block; padding: 9px 11px; border-radius: 6px; background: #0c110e; border: 1px solid #344239; color: #e4d09c; overflow-wrap: anywhere; font: .88rem/1.45 Consolas, monospace; }
+    .finish { padding: 18px; margin-top: 28px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    button {
+      border: 1px solid #b28c40; border-radius: 6px; background: #d8ae58; color: #1b1a14;
+      padding: 10px 15px; font: inherit; font-weight: 700; cursor: pointer;
+    }
+    button.secondary { background: #222d27; border-color: var(--line); color: var(--text); }
+    button:hover { filter: brightness(1.08); }
+    #saved-state { min-height: 1.3em; color: var(--muted); margin-top: 9px; }
+    @media (max-width: 620px) {
+      main { width: min(100% - 18px, 980px); padding-top: 18px; }
+      .grid { grid-template-columns: 1fr; }
+      .test-head { display: block; }
+      .step { display: inline-block; margin-top: 5px; }
+    }
+    @media print {
+      :root { color-scheme: light; --text: #111; --muted: #444; --panel: #fff; --panel-2: #fff; --line: #999; }
+      body { background: #fff; color: #111; }
+      .banner, .run-info, .test, .finish { background: #fff; box-shadow: none; break-inside: avoid; }
+      .actions { display: none; }
+      input, select, textarea { color: #111; background: #fff; border-color: #777; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Pitfall: The Lost Expedition · Gizmo86</div>
+    <h1>One-run test checklist</h1>
+    <p class="muted">Use one Gizmo and one Pitfall process. Mark each check <b>OK</b>, <b>Issue</b>, or <b>Not tested</b>, and write a note for anything that fails or behaves differently.</p>
+  </header>
+
+  <div class="banner"><b>Safe diagnostic profile:</b> leave the frame limit at 60 FPS and VSync ON. This candidate contains fresh self-contained Desktop/CLI publishes and carries forward the x86 D3D9 helper with bounded inventory-wheel tracing. It samples EUIHudInventoryMapping and EUIInventoryMenu and records whether all nine ownership rows validate as empty; those render paths are suppressed only when verified empty, and unknown state fails open. The helper does not mutate selector open/input state. Stink Bomb starts disabled in source; verify startup behavior. Launch through Gizmo managed helper preparation; do not copy a DLL into the game folder.</div>
+
+  <section class="run-info" aria-labelledby="run-heading">
+    <h2 id="run-heading">Run details</h2>
+    <p class="muted">This page saves your entries in this browser as you go. Use <b>Download report</b> at the end and attach the JSON report to your reply.</p>
+    <span class="build-path">Build to run: D:\AI\Projects\Gizmo86\artifacts\candidate-builds\one-run-finish-priority-20261107\Desktop\Gizmo86.exe</span>
+    <div class="grid">
+      <label class="field">Test date <input type="date" data-meta="date"></label>
+      <label class="field">Save / level <input type="text" data-meta="save" placeholder="Usual save; note level or scene"></label>
+      <label class="field">Selected character <input type="text" data-meta="character" value="StClair"></label>
+      <label class="field">Gamepad available
+        <select data-meta="gamepad"><option value="unknown">Not sure</option><option value="yes">Yes</option><option value="no">No</option></select>
+      </label>
+    </div>
+  </section>
+
+  <div class="progress-wrap"><progress id="progress" max="20" value="0"></progress><span id="progress-label">0 / 20 marked</span></div>
+
+  <section class="group">
+    <div class="group-title"><h2>Before and during launch</h2><span>Set the build up once, then load the usual save.</span></div>
+    <article class="test" data-id="launch" data-title="Launch the right build and load the save">
+      <div class="test-head"><h3>Launch this candidate</h3><span class="step">1 · start here</span></div>
+      <p>Open the exact build path above. Confirm Gizmo opens and the selected game points to the disposable Pitfall install. If you plan to test a gamepad, connect it before starting Pitfall, select its DirectInput device in Settings, apply the controls, and restart Pitfall after any device or binding change. With only a keyboard/gamepad control edit pending, confirm Apply settings remains available and saves the controls even if display-helper preparation is unavailable. Confirm Launch Pitfall stays clickable; if a setup blocker appears, record its text and stop until the selected install/helper state is correct. Then set 60 FPS / VSync ON, apply, launch from Gizmo, and load the usual save. Keep only one Pitfall process open. Optional read-only health watcher: <code>D:\AI\Projects\Gizmo86\artifacts\candidate-builds\one-run-finish-priority-20261107\CLI\Gizmo86.Cli.exe</code>.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="If launch or save loading failed, write what happened and any message shown."></textarea>
+    </article>
+    <article class="test" data-id="keyboard-capture" data-title="Keyboard click-to-capture and naming">
+      <div class="test-head"><h3>Keyboard remap capture</h3><span class="step">App-only</span></div>
+      <p>Before editing, note or screenshot the current bindings so you can restore them. In Settings, click the Up binding and press the physical Up Arrow; it should read Up, not Numpad 8. Click Jump and press Space; it should read Space. Confirm controls are press-to-detect fields. Pause and Menu Back may share one key without a red duplicate warning; other duplicate assignments should be marked red. Restore any changed bindings before applying, or mark Not tested if you do not want to change them.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Up Arrow label; Space label; Pause/Menu Back duplicate behavior; any restore/apply issue."></textarea>
+    </article>    <article class="test" data-id="randomizer-preview" data-title="Seeded Vanilla/Modded and item-policy previews">
+      <div class="test-head"><h3>Seeded randomizer profiles <span class="step">App-only · no Pitfall launch needed</span></h3></div>
+      <p>In Game → Randomizer, click Randomize seed, then Copy seed and confirm the seed can be pasted back into the field. Generate Vanilla + Grant Items twice; compare candidate order, seed, and source-model hash for an exact match. Generate all four profile combinations and save one JSON manifest. Load that manifest, confirm seed/profile restoration, and check that the preview order and source-model fingerprint match. Confirm the screen says preview-only and gameplay rules were not applied. This does not test in-game randomization or pickup placement.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Seed; repeated order matched?; selected profiles/fingerprints; manifest saved?; preview-only warning visible?"></textarea>
+    </article>
+    <article class="test" data-id="files-preview" data-title="Quick Files workspace acceptance">
+      <div class="test-head"><h3>Files workspace quick check</h3><span class="step">2 · same Gizmo session</span></div>
+      <p>Before or after gameplay, open the animation and sound archive shortcuts. Confirm each opens the named archive, then play one sound sample. Open Credits &amp; Sources; confirm the cards are readable and click one HTTPS link to confirm it opens in the system browser.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Which archives/sound did you try? Were Credits &amp; Sources readable, and did the HTTPS link open in the system browser?"></textarea>
+    </article>
+    <article class="test" data-id="developer-tools" data-title="Read-only Developer Tools workspace">
+      <div class="test-head"><h3>Memory → Developer Tools</h3><span class="step">App-only · no Pitfall launch needed</span></div>
+      <p>Open Memory → Developer Tools. Confirm the page identifies its values as read-only and shows Gizmo version, configured game path/fingerprint, telemetry freshness, level/position, idol sample, Memory Watch state, and a bounded recent-event list. With Pitfall closed, unavailable runtime values should say waiting/disconnected rather than showing invented data. This page reuses existing monitors; it should not start another game process or offer arbitrary memory writes.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Which values appear? Are disconnected values clearly labeled? Any missing, stale, or editable fields?"></textarea>
+    </article>
+    <article class="test" data-id="gameplay-event-export" data-title="Observed gameplay event CSV export">
+      <div class="test-head"><h3>Event history CSV export</h3><span class="step">App-only · no Pitfall launch needed</span></div>
+      <p>Open Game → Statistics. With Pitfall closed, confirm an empty session says no event samples/counters are unknown instead of implying zero events. During a populated run, confirm the page summarizes only sampled idol-balance and health deltas and states that causes are unknown. Export event history CSV only if there is data to inspect; jumps, combat, deaths, and item-use are still not connected counters.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Did the export dialog work? File path; row count; any message or error. Note what the page claims is measured."></textarea>
+    </article>
+    <article class="test" data-id="ps2-book-model-preview" data-title="PS2 save icon and handbook model preview/export">
+      <div class="test-head"><h3>PS2 save icon and handbook model</h3><span class="step">App-only · no Pitfall launch needed</span></div>
+      <p>Open the PS2 ARC from <code>C:\Users\Nick\Downloads\Sort\PITFALL\02-other-editions</code> and first select <code>memory card icon_ps2.ICN</code>. Confirm the closed, brown logo-bearing cover-facing thumbnail/full view and color order, then export its raw ICN, embedded-texture PNG, and static FBX. This ICN is the save icon; the open book model below is a different asset. Separately select <code>MODELS.ARC/book_book_model</code> (the larger handbook model linked to the <code>book2</code> texture atlas); this build gives it a model-specific initial viewer angle, so check whether the open pages and cover are now both visible without dragging. Compare it with <code>book_card_model</code>, which uses the plain <code>book_card</code> texture. Report whether the book_book_model preview shows the expected Pitfall logo and whether its raw/FBX/PNG sidecar export is present; the camera change does not alter the model or texture. This is an app-only check; no Pitfall launch is needed. The assembled logo-bearing view has not yet been accepted.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="ICN cover/color; book_book_model logo/UVs; raw/FBX/PNG sidecars; any broken preview/export."></textarea>
+    </article>
+  </section>
+
+  <section class="group">
+    <div class="group-title"><h2>Gameplay checks</h2><span>Do these in the same loaded game session.</span></div>
+    <article class="test" data-id="fps-telemetry" data-title="60 FPS, widescreen HUD, level and process telemetry">
+      <div class="test-head"><h3>Safe frame rate, HUD placement, and live telemetry</h3><span class="step">3</span></div>
+      <p>At 60 FPS with VSync ON, hold the same view for 15 seconds and note FPS; confirm the HUD stays in the 16:9 corners through one health or item UI update. This candidate includes the bounded HUD-cache replay trace and cached empty-inventory suppression; confirm the persistent HUD hides when all nine items are removed, returns after a grant, and note separately whether an already-open selector closes. In Game → Overview, check the Pitfall CPU, RAM, and GPU cards plus CurrentLevel and Harry XYZ. CPU is normalized across logical processors, RAM is process working set, and GPU is the highest active 3D engine for Pitfall (it may report Unavailable). Walk for five seconds and confirm XYZ changes.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="FPS; HUD position; CurrentLevel before/after; XYZ changed? CPU/RAM values and GPU value/status; note any stall."></textarea>
+    </article>
+    <article class="test" data-id="stclair-cutscene" data-title="StClair cutscene visibility">
+      <div class="test-head"><h3>StClair in a cutscene</h3><span class="step">4</span></div>
+      <p>With StClair selected as the playable character, reproduce a cutscene where he normally appears. This trace-free candidate checks visibility only; note the cutscene/level and whether other characters remain visible.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Cutscene/level; StClair visible or invisible; were other actors visible? Mention what the scene did."></textarea>
+    </article>
+    <article class="test" data-id="health" data-title="Live current and maximum health HUD">
+      <div class="test-head"><h3>Health values and pip layout</h3><span class="step">5</span></div>
+      <p>Change only maximum health by one pip while current health stays the same. Check whether the visible bar updates immediately, remains at its proper HUD position, and the holder contracts when a pip is removed. Optional diagnostic: <code>control health watch 2</code> is a command-line read-only sample, not a Gizmo control. It prints current/max health memory about every 100 ms for 2 seconds and changes nothing. To run it in PowerShell while the game is open:</p>
+      <code class="command">&amp; "D:\AI\Projects\Gizmo86\artifacts\candidate-builds\one-run-finish-priority-20261107\CLI\Gizmo86.Cli.exe" control health watch 2</code>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Max/current before and after; memory watch result; pip position; holder width; any level-change-only refresh."></textarea>
+    </article>
+    <article class="test" data-id="items" data-title="Selector, Stink Bomb, and live inventory updates">
+      <div class="test-head"><h3>Item selector and Stink Bomb add/remove</h3><span class="step">6</span></div>
+      <p>At launch, confirm Stink Bomb starts disabled. In gameplay, grant one item and verify the persistent upper-right inventory HUD appears. Remove the final owned item, then report separately whether the persistent HUD and any already-open selector disappear. Grant an item again and verify the display returns. If Stink Bomb is available, test add/use/remove separately. Close Pitfall and attach gizmo86-d3d9.log from the selected game folder; this diagnostic helper recreates that log at launch and records bounded render-owner samples plus the verified-empty state. Do not copy the helper DLL manually.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Selector unlock; wheel navigation; Stink Bomb visibility/use/removal; panel behavior; level reload needed?"></textarea>
+    </article>
+    <article class="test" data-id="message" data-title="Native-style custom gameplay message">
+      <div class="test-head"><h3>Custom message styling</h3><span class="step">7</span></div>
+      <p>Send one short custom message from Game → Cheats. Compare it with Pitfall's tutorial prompt “Use [A/D] to grab treasure!”: use the same native prompt box, font treatment, and on-screen position. Do not compare it to the separate Crash Site level-title plaque. Confirm the Gizmo input clears after a successful send.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Font, box texture, position, duration, and whether the input cleared."></textarea>
+    </article>
+    <article class="test" data-id="timers" data-title="Timer pause/resume on focus loss">
+      <div class="test-head"><h3>Speedrun timer and live frame count</h3><span class="step">8</span></div>
+      <p>Focus-loss pause was accepted in the previous run; do not repeat it unless behavior changes. Watch both timers and the live “(N frames)” value. Confirm the display is HH:MM:SS:MMM, the frame number advances during play and resets at the next displayed second, and revisiting a level creates a new visit. If exporting the speedrun timer CSV, confirm its frame columns are named <code>frames</code>, <code>personal_best_frames</code>, and <code>latest_frames</code>. If the visible frame value was already confirmed, mark OK without repeating the focus-loss check.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Frame display and reset behavior; level-visit split; note only if either differed."></textarea>
+    </article>
+    <article class="test" data-id="controls" data-title="Keyboard and gamepad controls">
+      <div class="test-head"><h3>Keyboard and controller quick pass</h3><span class="step">9 · gamepad optional</span></div>
+      <p>Keyboard: check movement, jump, crouch, strike, and pause; Enter should confirm in menus and Space should remain jump rather than Back. For gamepad testing, connect it before launching Pitfall, select its DirectInput device in Gizmo Settings, apply, then restart Pitfall. Try left-stick movement, right-stick camera, jump, attack, pause, item-wheel directions, and camera-left/right. If you hot-plugged the controller after launch, mark this check Not tested until restarting. Do not press V or try the E+Q camera reset; Look was temporarily unbound because it could lock the camera.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="List each keyboard/gamepad action that worked or failed; record whether the controller was connected before launch and which device Gizmo selected. If no gamepad was available, mark Not tested."></textarea>
+    </article>
+  </section>
+
+  <section class="group">
+    <div class="group-title"><h2>Combat and survival event capture</h2><span>Gizmo captures sampled health-point changes, but it cannot identify causes or deaths. The remaining movement, combat, and death scenarios are research observations, not measured counters in this build.</span></div>
+    <article class="test" data-id="jump-events" data-title="Jump and double-jump event distinction">
+      <div class="test-head"><h3>Single jump and double jump</h3><span class="step">10 · movement</span></div>
+      <p>On safe ground, perform one normal jump and then a double jump if unlocked. Note the input, whether a second jump animation/impulse occurs, and whether each appears as a distinct action. Do not infer jump counts from animation alone if the move is interrupted.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Normal jump result; second-jump availability/result; interruptions or ambiguity."></textarea>
+    </article>
+    <article class="test" data-id="health-events" data-title="Health loss versus healing">
+      <div class="test-head"><h3>Health loss and recovery</h3><span class="step">11 · survival</span></div>
+      <p>In one level visit, wait for Gizmo to establish its baseline, take one controlled hit from a known hazard, then use one canteen charge if available. Check Game → Statistics for a HealthLost observation and a HealthRestored observation whose quantities match the sampled point deltas. Export event history CSV and confirm those rows include the current level visit. The counter intentionally reports sampled points only; it does not claim damage cause, death, or healing source. Avoid changing levels or editing health during this check.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Hazard and level; current/max before and after; displayed lost/restored totals; event CSV rows/quantities; whether levels or Gizmo edits changed during the check."></textarea>
+    </article>
+    <article class="test" data-id="death-respawn" data-title="Death and respawn transition">
+      <div class="test-head"><h3>Death and respawn</h3><span class="step">12 · optional</span></div>
+      <p>Only if you are using a disposable/test save and it is convenient, observe one death and respawn from a known cause. Note whether health reaches zero, what the character does, which cause is clear, and whether the game reloads the same level. Do not infer a cause if it is uncertain; mark Not tested if the setup risks progress.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Cause if certain; health/state at death; respawn behavior; level; any uncertainty."></textarea>
+    </article>
+    <article class="test" data-id="strikes-hits" data-title="Strike attempt versus landed hit">
+      <div class="test-head"><h3>Punch attempt versus landed hit</h3><span class="step">13 · combat</span></div>
+      <p>Near an ordinary enemy, try one strike in empty space, one deliberate miss, and one strike that clearly lands. Record the player animation, enemy reaction/health change, and whether a defeat occurred. This separates committed strike attempts from actual hits.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Enemy/type; air swing; miss; landed hit; visible reaction/health change; attack used."></textarea>
+    </article>
+    <article class="test" data-id="enemy-defeat" data-title="Player defeat versus scripted despawn">
+      <div class="test-head"><h3>Enemy defeat and despawn distinction</h3><span class="step">14 · combat</span></div>
+      <p>If an ordinary enemy is available, defeat one through player combat and note its type, death animation/disappearance, and any drop. If a scripted despawn happens naturally during the same run, record it separately. Do not trigger extra events just to complete this check.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Enemy/type; player action; defeat behavior/drop; any separate scripted despawn."></textarea>
+    </article>
+    <article class="test" data-id="projectiles" data-title="Harry-owned sling and TNT projectiles">
+      <div class="test-head"><h3>Sling/TNT projectile ownership</h3><span class="step">15 · if equipped</span></div>
+      <p>If available, fire one sling shot and throw one TNT while no other character or enemy is producing projectiles. Note which projectile came from Harry and whether it hit a target. Skip any item you do not have; the goal is to distinguish player projectiles from scripted/enemy shots.</p>
+      <div class="status"><label class="pass"><input type="checkbox" data-status="ok"> OK</label><label class="issue"><input type="checkbox" data-status="issue"> Issue</label><label class="skip"><input type="checkbox" data-status="skip"> Not tested</label></div>
+      <textarea data-notes placeholder="Sling/TNT availability; projectile source; target/hit; any other projectile activity."></textarea>
+    </article>
+  </section>
+  <section class="finish">
+    <h2>Finish the run</h2>
+    <p>Close Pitfall after the checks. Download the JSON report below. If StClair, the health HUD, or Stink Bomb behavior failed, also attach <code>gizmo86-d3d9.log</code> from the disposable game folder. Combat and death entries remain manual research observations. Gizmo exports sampled idol-balance and current-health changes; health deltas do not identify causes or deaths. I’ll review the report and trace, then prepare a focused follow-up build only if the evidence calls for one.</p>
+    <div class="actions">
+      <button id="download">Download report (.json)</button>
+      <button id="print" class="secondary">Print / save PDF</button>
+      <button id="reset" class="secondary">Clear this checklist</button>
+    </div>
+    <div id="saved-state" role="status" aria-live="polite">Changes save in this browser automatically.</div>
+  </section>
+</main>
+<script>
+(() => {
+  const storageKey = 'gizmo86-one-run-test-checklist-20261107-closeout-v3';
+  const cards = [...document.querySelectorAll('.test')];
+  const progress = document.getElementById('progress');
+  const progressLabel = document.getElementById('progress-label');
+  const savedState = document.getElementById('saved-state');
+  const metaFields = [...document.querySelectorAll('[data-meta]')];
+  const dateField = document.querySelector('[data-meta="date"]');
+  if (!dateField.value) dateField.value = new Date().toISOString().slice(0, 10);
+
+  function readCard(card) {
+    const chosen = card.querySelector('input[data-status]:checked');
+    return {
+      id: card.dataset.id,
+      title: card.dataset.title,
+      status: chosen ? chosen.dataset.status : 'not-marked',
+      notes: card.querySelector('[data-notes]').value.trim()
+    };
+  }
+
+  function updateCardStyle(card) {
+    card.querySelectorAll('.status label').forEach(label => {
+      label.classList.toggle('selected', label.querySelector('input').checked);
+    });
+  }
+
+  function buildReport() {
+    const meta = {};
+    metaFields.forEach(field => meta[field.dataset.meta] = field.value.trim());
+    return {
+      format: 'gizmo86-one-run-test-report',
+      schemaVersion: 1,
+      build: 'one-run-finish-priority-20261107',
+      executable: 'D:\\AI\\Projects\\Gizmo86\\artifacts\\candidate-builds\\one-run-finish-priority-20261107\\Desktop\\Gizmo86.exe',
+      exportedAt: new Date().toISOString(),
+      run: meta,
+      checks: cards.map(readCard)
+    };
+  }
+
+  function updateProgress() {
+    const marked = cards.filter(card => card.querySelector('input[data-status]:checked')).length;
+    progress.max = cards.length;
+    progress.value = marked;
+    progressLabel.textContent = `${marked} / ${cards.length} marked`;
+  }
+
+  let saveTimer;
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(buildReport()));
+        savedState.textContent = 'Saved automatically in this browser.';
+      } catch {
+        savedState.textContent = 'Browser autosave is unavailable here; download the report before closing this page.';
+      }
+    }, 120);
+    updateProgress();
+  }
+
+  function load() {
+    try {
+      const data = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      if (!data) return;
+      metaFields.forEach(field => {
+        if (Object.prototype.hasOwnProperty.call(data.run || {}, field.dataset.meta))
+          field.value = data.run[field.dataset.meta];
+      });
+      (data.checks || []).forEach(saved => {
+        const card = cards.find(item => item.dataset.id === saved.id);
+        if (!card) return;
+        const status = card.querySelector(`input[data-status="${saved.status}"]`);
+        if (status) status.checked = true;
+        card.querySelector('[data-notes]').value = saved.notes || '';
+        updateCardStyle(card);
+      });
+      savedState.textContent = 'Restored the last saved checklist from this browser.';
+    } catch {
+      savedState.textContent = 'Could not restore the previous browser save; you can still fill and download this report.';
+    }
+  }
+
+  cards.forEach(card => {
+    card.querySelectorAll('input[data-status]').forEach(input => input.addEventListener('change', () => {
+      if (input.checked) card.querySelectorAll('input[data-status]').forEach(other => {
+        if (other !== input) other.checked = false;
+      });
+      updateCardStyle(card);
+      save();
+    }));
+    card.querySelector('[data-notes]').addEventListener('input', save);
+  });
+  metaFields.forEach(field => field.addEventListener('input', save));
+  metaFields.forEach(field => field.addEventListener('change', save));
+
+  document.getElementById('download').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(buildReport(), null, 2)], {type: 'application/json'});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `gizmo86-test-report-${dateField.value || 'session'}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    savedState.textContent = 'Downloaded the report. Attach that JSON file when you send me the results.';
+  });
+  document.getElementById('print').addEventListener('click', () => window.print());
+  document.getElementById('reset').addEventListener('click', () => {
+    if (!window.confirm('Clear all saved results and notes for this checklist?')) return;
+    localStorage.removeItem(storageKey);
+    metaFields.forEach(field => {
+      if (field.dataset.meta === 'date') field.value = new Date().toISOString().slice(0, 10);
+      else if (field.dataset.meta === 'character') field.value = 'StClair';
+      else if (field.tagName === 'SELECT') field.value = 'unknown';
+      else field.value = '';
+    });
+    cards.forEach(card => {
+      card.querySelectorAll('input[data-status]').forEach(input => input.checked = false);
+      card.querySelector('[data-notes]').value = '';
+      updateCardStyle(card);
+    });
+    updateProgress();
+    savedState.textContent = 'Checklist cleared.';
+  });
+  load();
+  cards.forEach(updateCardStyle);
+  updateProgress();
+})();
+</script>
+</body>
+</html>

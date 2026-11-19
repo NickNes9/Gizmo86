@@ -82,29 +82,28 @@ public sealed class GameSettingsLauncherVocabularyTests
                 "up", "down", "turn left", "turn right",
                 "item up", "item down", "item left", "item right",
                 "jump", "crouch", "strike", "run", "look", "sneak", "look left", "look right",
-                "pause", null, "toggle item", null,
+                "pause", "menu back", "toggle item", null,
             },
             keyboard.Select(b => b.Label));
     }
 
     [Fact]
-    public void TheGamepadCarriesTheSameRowsInTheSameOrder()
+    public void SlotSeventeenIsMenuBackForKeyboardAndUnlabelledForGamepad()
     {
-        // The dialog is two pages - keyboard and gamepad - of the same two-column layout, one
-        // row per slot, so slot i means the same action on both. Pinned because a future edit
-        // that labelled only one device would leave the gamepad page silently permuted.
-        Assert.Equal(
-            GameSettingsVocabulary.ControlBindings(gamepad: false).Select(b => b.Label),
-            GameSettingsVocabulary.ControlBindings(gamepad: true).Select(b => b.Label));
+        Assert.Equal("menu back", GameSettingsVocabulary.ControlBindings(gamepad: false)[17].Label);
+        Assert.Null(GameSettingsVocabulary.ControlBindings(gamepad: true)[17].Label);
     }
 
     [Fact]
-    public void EighteenActionsOverTwentySlotsLeavesExactlyTwoUnlabelled()
+    public void KeyboardAndGamepadExposeOnlyTheirKnownBindings()
     {
         IReadOnlyList<GameControlBinding> keyboard = GameSettingsVocabulary.ControlBindings(gamepad: false);
+        IReadOnlyList<GameControlBinding> gamepad = GameSettingsVocabulary.ControlBindings(gamepad: true);
 
-        Assert.Equal(18, keyboard.Count(b => b.IsLabelled));
-        Assert.Equal(2, keyboard.Count(b => !b.IsLabelled));
+        Assert.Equal(19, keyboard.Count(b => b.IsLabelled));
+        Assert.Equal(1, keyboard.Count(b => !b.IsLabelled));
+        Assert.Equal(18, gamepad.Count(b => b.IsLabelled));
+        Assert.Equal(2, gamepad.Count(b => !b.IsLabelled));
     }
 
     // The values here are what this install actually holds, read from
@@ -134,7 +133,7 @@ public sealed class GameSettingsLauncherVocabularyTests
             "jump: Space (k0_8)", "crouch: C (k0_9)", "strike: Left Ctrl (k0_10)", "run: Z (k0_11)",
             "look: V (k0_12)", "sneak: X (k0_13)", "look left: E (k0_14)", "look right: Q (k0_15)",
             "pause: Escape (k0_16)",
-            "unlabelled slot: unbound (k0_17)",
+            "menu back: unbound (k0_17)",
             "toggle item: Numpad 8 (k0_18)",
             "unlabelled slot: not assigned (k0_19)",
         ];
@@ -156,6 +155,21 @@ public sealed class GameSettingsLauncherVocabularyTests
         Assert.Equal("Unrecognised (999)", GameInputBindings.KeyboardKeyName(999));
     }
 
+    [Theory]
+    [InlineData(0x26, 0x48, 0xC8)] // VK_UP and VK_NUMPAD8 share a base scan code on Windows.
+    [InlineData(0x28, 0x50, 0xD0)]
+    [InlineData(0x25, 0x4B, 0xCB)]
+    [InlineData(0x27, 0x4D, 0xCD)]
+    [InlineData(0x68, 0x48, 0x48)] // VK_NUMPAD8 stays a numpad key.
+    [InlineData(0x20, 0x39, 0x39)] // VK_SPACE remains DIK_SPACE.
+    [InlineData(0x0D, 0x1C, 0x1C)] // VK_RETURN is shown as Enter.
+    [InlineData(0x1B, 0x01, 0x01)] // VK_ESCAPE remains DIK_ESCAPE.
+    public void KeyboardCaptureKeepsNavigationNumpadSpaceAndEscapeCodesDistinct(
+        int virtualKey, uint mappedScanCode, int expected)
+    {
+        Assert.Equal(expected, GameInputBindings.KeyboardScanCodeFromVirtualKey(virtualKey, mappedScanCode));
+    }
+
     [Fact]
     public void TheShippedDefaultsAreSeparateFromTheLiveValues()
     {
@@ -170,23 +184,31 @@ public sealed class GameSettingsLauncherVocabularyTests
     }
 
     [Fact]
-    public void GamepadButtonNamesFollowTheDirectInputOrder()
+    public void GamepadInputNamesMatchLauncherAxisAndButtonCodes()
     {
-        Assert.Equal("Start", GameInputBindings.GamepadButtonName(9));
-        Assert.Equal("D-pad left", GameInputBindings.GamepadButtonName(14));
-        Assert.Equal("B", GameInputBindings.GamepadButtonName(1));
-        Assert.Equal("unbound", GameInputBindings.GamepadButtonName(GameInputBindings.Unbound));
-        Assert.Equal("Unrecognised (25)", GameInputBindings.GamepadButtonName(25));
+        Assert.Equal(new[] { "LX", "LY", "LZ", "PVX", "PVY", "RX", "RY", "RZ", "S1", "S2" },
+            GameInputBindings.GamepadAxisNames);
+        Assert.Equal("Axis LX", GameInputBindings.GamepadInputName(1));
+        Assert.Equal("Axis LY", GameInputBindings.GamepadInputName(2));
+        Assert.Equal("Axis LZ", GameInputBindings.GamepadInputName(3));
+        Assert.Equal("Axis PVX", GameInputBindings.GamepadInputName(4));
+        Assert.Equal("Axis PVY", GameInputBindings.GamepadInputName(5));
+        Assert.Equal("Axis RX", GameInputBindings.GamepadInputName(6));
+        Assert.Equal("Axis RY", GameInputBindings.GamepadInputName(7));
+        Assert.Equal("Axis RZ", GameInputBindings.GamepadInputName(8));
+        Assert.Equal("Axis S1", GameInputBindings.GamepadInputName(9));
+        Assert.Equal("Axis S2", GameInputBindings.GamepadInputName(10));
+        Assert.Equal("Button 1", GameInputBindings.GamepadInputName(11));
+        Assert.Equal("Button 20", GameInputBindings.GamepadInputName(30));
+        Assert.Equal("unbound", GameInputBindings.GamepadInputName(GameInputBindings.Unbound));
+        Assert.Equal("Unrecognised (31)", GameInputBindings.GamepadInputName(31));
     }
 
     [Fact]
-    public void AGamepadZeroIsReportedAsAmbiguousRatherThanChosen()
+    public void GamepadZeroIsTheLauncherNoneValue()
     {
-        // Button 0 is the A button on a pad, so a 0 is either a real binding or the launcher's
-        // unassigned marker. No gamepad has been attached to tell them apart, and this install
-        // holds 0 in slots 12, 17 and 19. Naming it "A" would claim a binding nothing proves;
-        // naming it "unassigned" would claim the rows are blank. The page says so instead.
-        Assert.Equal("0 (A button, or unassigned)", GameInputBindings.GamepadButtonName(0));
+        // The user-provided launcher screenshot shows (none) for Look, and gp0_12 is 0.
+        Assert.Equal("(none)", GameInputBindings.GamepadInputName(0));
     }
 
     [Fact]

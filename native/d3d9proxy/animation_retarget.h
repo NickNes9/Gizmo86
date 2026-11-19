@@ -2159,8 +2159,20 @@ static BOOL BridgeAnimationRetargetInstallModelDrawHook(void) {
         bridge_eidy_model_draw_hook_ready = TRUE;
         return TRUE;
     }
-    if (memcmp(call, expected, sizeof(expected)) != 0) {
-        Log("StClaire model-draw hook refused: callsite signature mismatch");
+    static const BYTE sourceDrawCaller[] = {
+        0x55,0x8b,0xec,0x83,0xec,0x0c,0x89,0x4d,0xf4,0xa1,0x9c,0x77,0x91,0x00,0x50,0x8b,
+        0x4d,0x10,0x51,0x8b,0x4d,0xf4,0xe8,0x05,0xc8,0xff,0xff,0x8b,0x55,0xf4,0x8b,0x42,
+        0x18,0x89,0x45,0xfc,0x8b,0x4d,0xfc,0x8b,0x51,0x18,0x89,0x55,0xf8,0x8b,0x45,0x14,
+        0x50,0x8b,0x4d,0xf8,0x51,0x8b,0x55,0xf4,0x8b,0x42,0x04,0x50,0x8b,0x4d,0x08,0x51,
+        0x8b,0x4d,0x0c,
+    };
+    static const BYTE callerReturn[] = {0x8b,0xe5,0x5d,0xc2,0x10,0x00};
+    if (!BridgeRange((void *)(uintptr_t)0x61e150, sizeof(sourceDrawCaller), FALSE) ||
+        memcmp((void *)(uintptr_t)0x61e150, sourceDrawCaller, sizeof(sourceDrawCaller)) ||
+        !BridgeRange((void *)(uintptr_t)0x61e198, sizeof(callerReturn), FALSE) ||
+        memcmp((void *)(uintptr_t)0x61e198, callerReturn, sizeof(callerReturn)) ||
+        memcmp(call, expected, sizeof(expected)) != 0) {
+        Log("StClaire model-draw hook refused: source palette caller/callsite signature mismatch");
         return FALSE;
     }
     DWORD protection;
@@ -2264,6 +2276,19 @@ static BOOL BridgeAnimationRetargetInstallRenderHooks(void) {
 static void __fastcall BridgeEidyModelDrawHook(void *model, void *edx, void *renderContext,
                                                void *matrices, DWORD boneCount, DWORD flags) {
     (void)edx;
+#ifndef GIZMO_SHADOW_TRACE
+    /* This installed call hook can outlive a character/profile selection.
+     * Ordinary draws need no player/rig memory queries when no StClair
+     * palette can be substituted. Keep full inspection for shadow traces. */
+    if (!bridge_retarget_profile.active ||
+        bridge_retarget_profile.targetResourceKey != BRIDGE_STCLAIR_MODEL_KEY) {
+        typedef void (__thiscall *OriginalDrawFn)(void *, void *, void *, DWORD, DWORD);
+        ((OriginalDrawFn)(uintptr_t)BRIDGE_EIDY_MODEL_DRAW)(
+            model, renderContext, matrices, boneCount, flags);
+        return;
+    }
+#endif
+
     DWORD palette = 0;
     BYTE *base = (BYTE *)GetModuleHandleW(NULL);
     DWORD actorAddress = 0;
@@ -2281,6 +2306,7 @@ static void __fastcall BridgeEidyModelDrawHook(void *model, void *edx, void *ren
     DWORD *frameCell = (DWORD *)(uintptr_t)0x0091779Cu;
     if (BridgeRange(frameCell, sizeof(*frameCell), FALSE)) currentFrame = *frameCell;
     BOOL isPlayerModel = FALSE;
+    BOOL isPlayerSourceDraw = FALSE;
     BOOL paletteRouted = FALSE;
     DWORD routeRejectReason = 0;
     if (BridgeRange(model, sizeof(modelVtable), FALSE)) modelVtable = *(DWORD *)model;
@@ -2308,16 +2334,34 @@ static void __fastcall BridgeEidyModelDrawHook(void *model, void *edx, void *ren
             if (BridgeRange((void *)(uintptr_t)componentRig + 0x18, sizeof(componentRigBones), FALSE))
                 componentRigBones = *(DWORD *)(uintptr_t)(componentRig + 0x18);
             isPlayerModel = (uintptr_t)model == (uintptr_t)actorModel;
-            if (isPlayerModel)
+            /* ERModel resources can be shared by the player and scene actors.
+             * The verified caller at 0x61E150 supplies component+4 as matrices;
+             * identify the owning animation palette, not just its shared model.
+             * Piece draws already using the target palette pass through intact. */
+            if (isPlayerModel && matrices && actorComponent &&
+                BridgeRange((void *)(uintptr_t)actorComponent, 0x1c, FALSE)) {
+                DWORD sourcePalette = *(DWORD *)(uintptr_t)(actorComponent + 0x04);
+                isPlayerSourceDraw = sourcePalette != 0 &&
+                    (uintptr_t)matrices == (uintptr_t)sourcePalette &&
+                    boneCount == bridge_retarget_profile.sourceBoneCount;
+            }
+            if (isPlayerModel && !isPlayerSourceDraw) {
+                static volatile LONG preservedSharedDrawLogs;
+                if (preservedSharedDrawLogs < 8 && InterlockedIncrement(&preservedSharedDrawLogs) <= 8)
+                    Log("StClaire shared-model draw preserved: model=%08lx incomingPalette=%08lx incomingBones=%lu playerComponent=%08lx; not the player source palette",
+                        (unsigned long)(uintptr_t)model, (unsigned long)(uintptr_t)matrices,
+                        (unsigned long)boneCount, (unsigned long)actorComponent);
+            }
+            if (isPlayerSourceDraw)
                 paletteRouted = BridgeAnimationRetargetCurrentStClairePalette(
                     actor + BRIDGE_PLAYER_EIDY_OFFSET, &palette, &routeRejectReason);
             if (bridge_retarget_profile.active &&
                 bridge_retarget_profile.targetResourceKey == BRIDGE_STCLAIR_MODEL_KEY) {
                 LONG sample = InterlockedIncrement(&bridge_stclair_model_draw_probe_count);
                 if (sample <= 8) {
-                    Log("StClaire model draw probe: sample=%ld route=%u reject=%lu player=%u profile=%u target=%08lx model=%08lx modelVtable=%08lx actor=%08lx actorModel=%08lx modelKey=%08lx actorKeyField=%08lx component=%08lx rig=%08lx rigKey=%08lx rigBones=%lu frame=%08lx cachedActor=%08lx cachedFrame=%08lx cachedPalette=%08lx context=%08lx matrices=%08lx bones=%lu flags=%08lx",
+                    Log("StClaire model draw probe: sample=%ld route=%u reject=%lu playerResource=%u sourceDraw=%u profile=%u target=%08lx model=%08lx modelVtable=%08lx actor=%08lx actorModel=%08lx modelKey=%08lx actorKeyField=%08lx component=%08lx rig=%08lx rigKey=%08lx rigBones=%lu frame=%08lx cachedActor=%08lx cachedFrame=%08lx cachedPalette=%08lx context=%08lx matrices=%08lx bones=%lu flags=%08lx",
                         sample, (unsigned)paletteRouted, (unsigned long)routeRejectReason,
-                        (unsigned)isPlayerModel, (unsigned)bridge_retarget_profile.active,
+                        (unsigned)isPlayerModel, (unsigned)isPlayerSourceDraw, (unsigned)bridge_retarget_profile.active,
                         (unsigned long)bridge_retarget_profile.targetResourceKey,
                         (unsigned long)(uintptr_t)model, (unsigned long)modelVtable,
                         (unsigned long)actorAddress, (unsigned long)actorModel,
@@ -2333,7 +2377,7 @@ static void __fastcall BridgeEidyModelDrawHook(void *model, void *edx, void *ren
                         (unsigned long)flags);
                 }
             }
-            if (isPlayerModel && paletteRouted) {
+            if (isPlayerSourceDraw && paletteRouted) {
                 matrices = (void *)(uintptr_t)palette;
                 boneCount = BRIDGE_STCLAIR_RIG_BONES;
                 if (bridge_stclair_last_draw_log_actor != *actorCell) {
@@ -2409,6 +2453,91 @@ static void __cdecl BridgeEidyPieceDrawHook(void *renderContext, void *piece,
                 (unsigned long)(uintptr_t)piece, (unsigned long)pieceVtable,
                 (unsigned long)(uintptr_t)renderContext, (unsigned long)palette);
         }
+#ifdef GIZMO_STCLAIR_SCENE_TRACE
+        /* The first-eight sampler above is useful for a quick smoke trace, but
+         * it can be consumed by the normal player before a cutscene starts.
+         * This separate bounded path records scene components regardless of
+         * their rig/resource key, so a cutscene actor using an unexpected rig
+         * is still visible in the trace. */
+        if (component) {
+            DWORD componentRig = 0;
+            DWORD componentRigKey = 0;
+            DWORD componentRigBones = 0;
+            DWORD componentKeyCandidate = 0;
+            DWORD actorComponent = 0;
+            DWORD frame = 0;
+            DWORD *frameCell = (DWORD *)(uintptr_t)0x0091779Cu;
+            BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+            DWORD *actorCell = (uintptr_t)base == 0x400000
+                ? (DWORD *)(base + BRIDGE_PLAYER_ACTOR_RVA) : NULL;
+            if (BridgeRange((BYTE *)component + 0x18, sizeof(componentRig), FALSE))
+                componentRig = *(DWORD *)((BYTE *)component + 0x18);
+            if (BridgeRange((void *)(uintptr_t)componentRig + 0x0C, sizeof(componentRigKey), FALSE))
+                componentRigKey = *(DWORD *)(uintptr_t)(componentRig + 0x0C);
+            if (BridgeRange((void *)(uintptr_t)componentRig + 0x18, sizeof(componentRigBones), FALSE))
+                componentRigBones = *(DWORD *)(uintptr_t)(componentRig + 0x18);
+            /* On the verified player layout, actor+0x130 equals EIDY+0x7C.
+             * This is deliberately logged as an untyped candidate for other actors. */
+            if (BridgeRange((BYTE *)component + 0x7C, sizeof(componentKeyCandidate), FALSE))
+                componentKeyCandidate = *(DWORD *)((BYTE *)component + 0x7C);
+            if (actorCell && BridgeRange(actorCell, sizeof(*actorCell), FALSE) && *actorCell)
+                actorComponent = *actorCell + BRIDGE_PLAYER_EIDY_OFFSET;
+            if (BridgeRange(frameCell, sizeof(*frameCell), FALSE)) frame = *frameCell;
+            {
+                static DWORD tracedComponents[128];
+                static DWORD tracedRigKeys[128];
+                static volatile LONG traceLock;
+                static LONG traceCount;
+                static BOOL traceLimitLogged;
+                static DWORD lastTracedComponent;
+                static DWORD lastTracedRigKey;
+                DWORD sample = 0;
+                DWORD componentAddress = (DWORD)(uintptr_t)component;
+                if (componentAddress != lastTracedComponent ||
+                    componentRigKey != lastTracedRigKey) {
+                    if (InterlockedCompareExchange(&traceLock, 1, 0) == 0) {
+                        LONG i;
+                        for (i = 0; i < traceCount; ++i) {
+                            if (tracedComponents[i] == componentAddress &&
+                                tracedRigKeys[i] == componentRigKey) break;
+                        }
+                        if (i == traceCount && traceCount < 128) {
+                            tracedComponents[traceCount] = componentAddress;
+                            tracedRigKeys[traceCount] = componentRigKey;
+                            sample = (DWORD)++traceCount;
+                        }
+                        lastTracedComponent = componentAddress;
+                        lastTracedRigKey = componentRigKey;
+                        BOOL logLimit = traceCount >= 128 && !traceLimitLogged;
+                        if (logLimit) traceLimitLogged = TRUE;
+                        InterlockedExchange(&traceLock, 0);
+                        if (logLimit)
+                            Log("StClaire cutscene EIDY trace: unique component limit reached (128)");
+                    }
+                }
+                if (sample) {
+                    DWORD pieceVtable = 0;
+                    if (BridgeRange(piece, sizeof(pieceVtable), FALSE)) pieceVtable = *(DWORD *)piece;
+                    Log("StClaire cutscene EIDY trace: sample=%lu component=%08lx componentKeyCandidate=%08lx rig=%08lx rigKey=%08lx rigBones=%lu stclairRig=%u stclairModelCandidate=%u playerComponent=%08lx isPlayerComponent=%u piece=%08lx pieceVtable=%08lx frame=%08lx profile=%u target=%08lx",
+                        (unsigned long)sample,
+                        (unsigned long)(uintptr_t)component,
+                        (unsigned long)componentKeyCandidate,
+                        (unsigned long)componentRig,
+                        (unsigned long)componentRigKey,
+                        (unsigned long)componentRigBones,
+                        (unsigned)(componentRigKey == BRIDGE_STCLAIR_RIG_KEY),
+                        (unsigned)(componentKeyCandidate == BRIDGE_STCLAIR_MODEL_KEY),
+                        (unsigned long)actorComponent,
+                        (unsigned)((uintptr_t)component == (uintptr_t)actorComponent),
+                        (unsigned long)(uintptr_t)piece,
+                        (unsigned long)pieceVtable,
+                        (unsigned long)frame,
+                        (unsigned)bridge_retarget_profile.active,
+                        (unsigned long)bridge_retarget_profile.targetResourceKey);
+                }
+            }
+        }
+#endif
     }
     if (currentActorPalette) {
         BYTE shadow[0x5C];

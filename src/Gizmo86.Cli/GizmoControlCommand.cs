@@ -61,6 +61,36 @@ internal static class GizmoControlCommand
              args[1].Equals("remove", StringComparison.OrdinalIgnoreCase)))
             return Send(new GizmoControlRequest("inventory",
                 InventoryOperation: args[1].ToLowerInvariant(), InventoryItemId: args[2]));
+        if (command == "inventory" && args.Length == 3 && args[1].Equals("selector", StringComparison.OrdinalIgnoreCase) &&
+            (args[2].Equals("unlock", StringComparison.OrdinalIgnoreCase) || args[2].Equals("auto", StringComparison.OrdinalIgnoreCase)))
+            return Send(new GizmoControlRequest("inventory",
+                InventoryOperation: args[2].Equals("unlock", StringComparison.OrdinalIgnoreCase) ? "selector-unlock" : "selector-auto"));
+        if (command == "health" && args.Length == 2 && args[1].Equals("read", StringComparison.OrdinalIgnoreCase))
+            return Send(new GizmoControlRequest("health", ResourceOperation: "read"));
+        if (command == "health" && (args.Length == 2 || args.Length == 3) &&
+            args[1].Equals("watch", StringComparison.OrdinalIgnoreCase))
+        {
+            int seconds = 2;
+            if (args.Length == 3 && (!int.TryParse(args[2], out seconds) || seconds is < 1 or > 10))
+            {
+                Console.Error.WriteLine("Health watch duration must be from 1 to 10 seconds.");
+                return 2;
+            }
+            return Send(new GizmoControlRequest("health", ResourceOperation: "watch", DurationSeconds: seconds));
+        }
+        if (command == "health" && args.Length == 4 && args[1].Equals("set", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!int.TryParse(args[2], out int current) || !int.TryParse(args[3], out int maximum) ||
+                maximum is < 1 or > 10 || current < 0 || current > maximum)
+            {
+                Console.Error.WriteLine("Health values must be current 0–maximum and maximum 1–10.");
+                return 2;
+            }
+            return Send(new GizmoControlRequest("health", ResourceOperation: "set",
+                HealthCurrent: current, HealthMaximum: maximum));
+        }
+        if (command == "entities" && args.Length == 2 && args[1].Equals("read", StringComparison.OrdinalIgnoreCase))
+            return Send(new GizmoControlRequest("entities"));
         if (command == "telemetry" && args.Length == 2 && args[1].Equals("read", StringComparison.OrdinalIgnoreCase))
             return Send(new GizmoControlRequest("telemetry"));
         if (command == "timer" && args.Length == 2 && args[1].Equals("status", StringComparison.OrdinalIgnoreCase))
@@ -153,7 +183,12 @@ internal static class GizmoControlCommand
         Console.WriteLine("  gizmo86 control inventory read");
         Console.WriteLine("  gizmo86 control inventory add <item-id>");
         Console.WriteLine("  gizmo86 control inventory remove <item-id>");
+        Console.WriteLine("  gizmo86 control inventory selector <unlock|auto>");
+        Console.WriteLine("  gizmo86 control health read");
+        Console.WriteLine("  gizmo86 control health watch [seconds]");
+        Console.WriteLine("  gizmo86 control health set <current> <maximum>");
         Console.WriteLine("  gizmo86 control telemetry read");
+        Console.WriteLine("  gizmo86 control entities read    Read the current level entity IDs without changing the game");
         Console.WriteLine("  gizmo86 control timer status");
         Console.WriteLine("  gizmo86 control timer global <enable|disable|clear|status>");
         Console.WriteLine("  gizmo86 control timer splits <enable|disable|clear|status>");

@@ -13,6 +13,8 @@ public class LiveAssetKindCensusTests
     {
         var fixture = GameFixture.Discover();
         var byKind = new Dictionary<AssetKind, int>();
+        var modelSources = new List<string>();
+        var textureSources = new List<string>();
         int total = 0;
 
         foreach (string name in new[] { "levels", "quickdat", "characte", "models", "animatio", "fonts",
@@ -34,18 +36,26 @@ public class LiveAssetKindCensusTests
 
                 AssetKind kind = AssetFormatDetector.Detect(probe, entry.Name).Kind;
                 byKind[kind] = byKind.GetValueOrDefault(kind) + 1;
+                if (kind == AssetKind.Model)
+                    modelSources.Add($"{name}.arc/{entry.Name}");
+                if (kind == AssetKind.Texture)
+                    textureSources.Add($"{name}.arc/{entry.Name}");
                 total++;
             }
         }
 
         Assert.Equal(16_322, total);
 
-        // Stated per category rather than in total, because the totals hide the failure that
-        // matters: sounds.arc and models.arc both open with six zero bytes and a name, and only
-        // the discriminator added for it keeps Model at exactly the models.arc count.
-        Assert.Equal(1_797, byKind[AssetKind.Model]);       // models.arc, and nothing else
-        Assert.Equal(1_703, byKind[AssetKind.Texture]);     // textures.arc, and nothing else
-        Assert.Equal(260, byKind[AssetKind.Data]);          // datasets.arc bundles
+        // Stated per category rather than in total. The only measured non-PC-model addition is
+        // the PS2 save icon embedded in binaries.arc; two Xbox XPR save icons are textures too.
+        Assert.Equal(1_798, byKind[AssetKind.Model]);
+        Assert.Equal(["binaries.arc/memory card icon_ps2.ICN"],
+            modelSources.Where(source => !source.StartsWith("models.arc/", StringComparison.Ordinal)).ToArray());
+        Assert.Equal(1_705, byKind[AssetKind.Texture]);
+        Assert.Equal(new[] { "binaries.arc/xbox_memcard_icon.xbx", "binaries.arc/xbox_memcard_icon_small.xbx" },
+            textureSources.Where(source => !source.StartsWith("textures.arc/", StringComparison.Ordinal))
+                .Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(266, byKind[AssetKind.Data]);          // datasets.arc bundles; includes six named zero-section bundles
         Assert.True(byKind[AssetKind.Script] > 10_000, $"Expected the majority to be scripts but found {byKind[AssetKind.Script]}.");
 
         // The residue is dominated by samples.arc, whose codec is unresolved; see

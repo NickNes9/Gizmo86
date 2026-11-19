@@ -5,12 +5,13 @@ namespace Gizmo86.Core.Archives;
 
 // Lists the textures packed inside one datasets.arc bundle entry.
 //
-// A bundle entry opens with thirteen zero bytes, its own NUL-terminated name, then a section
-// record: a NUL-terminated section name ("Textures", "Scripts", "Samples"), a u32 item count and
-// one more u32 that is still unidentified. The count agrees with the items that follow - HarryPlayer
-// reports 3 and holds harry_boots&pack, harrybodyparts and harry_face_clean - but the walk below
-// still checks every item rather than trusting it, because a bundle whose count lies should
-// produce a short list instead of a wrong one.
+// A bundle entry opens with nine zero bytes, a little-endian u32 section count at offset 9, its
+// own NUL-terminated name at offset 13, then section records. This texture-only reader starts at
+// that bundle name and reads a NUL-terminated section name ("Textures" in the measured cases), a
+// u32 item count and one more u32 whose meaning remains unknown. The count agrees with the items
+// that follow - HarryPlayer reports 3 and holds harry_boots&pack, harrybodyparts and
+// harry_face_clean - but the walk below still checks every item rather than trusting it, because a
+// bundle whose count lies should produce a short list instead of a wrong one.
 //
 // Each item is:
 //

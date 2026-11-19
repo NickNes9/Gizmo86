@@ -1,10 +1,14 @@
 # TXFL texture format
 
-Read-only specification of the `TXFL`-magic texture files in the PC edition of
-*Pitfall: The Lost Expedition*: the 1,703 entries of `textures.arc` and the
-matching files of the loose `PC\textures` tree.
+Read-only specification of the `TXFL`-magic texture files in the PC and
+PlayStation 2 editions of *Pitfall: The Lost Expedition*. The PC coverage is the
+1,703 entries of `textures.arc` and the matching files of the loose `PC\textures`
+tree. PS2 support covers the three Sony formats listed below; sample previews
+still need visual confirmation in Gizmo.
 
-**Status:** PC decode verified for all four shipped formats, and DXT1 encode
+**Status:** PC decode verified for all four shipped formats; PS2 Sony palette 4,
+Sony palette 8, and Sony RGBA32 decode paths are implemented, but have not yet had
+visual preview acceptance. DXT1 encode
 verified for round-trip stability, header identity, and pixel parity against the
 reference converter's own output (spec:
 [the codec design](../superpowers/specs/2026-09-28-txfl-codec-design.md)).
@@ -35,7 +39,13 @@ the authority and this document is the bug.
   name, size, and SHA-256, and is what the measurements below were taken on.
 - Reference tool: Helco's open-source `TexConvert` (`TextureHeader.cs`,
   `Formats/DXT1.cs`, `Formats/DXT3.cs`, `Formats/BytePalette.cs`,
-  `Formats/RGBA32.cs`). It produced the reference `quickclaw_body.dds` and
+  `Formats/RGBA32.cs`, `Formats/SonyPalette4.cs`,
+  `Formats/SonyPalette8.cs`, `Formats/SonyRGBA32.cs`). The Sony format codes and
+  palette/index layout follow that independent reader:
+  [`SonyPalette4.cs`](https://github.com/Helco/Pitfall/blob/master/TexConvert/Formats/SonyPalette4.cs),
+  [`SonyPalette8.cs`](https://github.com/Helco/Pitfall/blob/master/TexConvert/Formats/SonyPalette8.cs),
+  and [`SonyRGBA32.cs`](https://github.com/Helco/Pitfall/blob/master/TexConvert/Formats/SonyRGBA32.cs).
+  It produced the reference `quickclaw_body.dds` and
   `quickclaw_body.png` in the research tree
   `C:\Users\Nick\Downloads\Sort\PITFALL\Pitfall PC Research`, and `Morton` is a
   port of its `ZOrder2DIndex` including the tall-texture transpose.
@@ -66,6 +76,26 @@ offset 21+n     4       reserved           **unresolved**, never validated
 offset 25+n     ...    payload region      confirmed
 end of file
 ```
+
+## PlayStation 2 formats
+
+The PS2 USA texture ARC uses the same `TXFL` magic and header layout, with Sony
+format IDs distinct from the PC IDs. Gizmo now recognizes and decodes:
+
+| Format ID | Name | Preview decode |
+| --- | --- | --- |
+| `0x0400` | Sony palette 4-bit | Low nibble first; 16-entry RGBA palette at payload end |
+| `0x0800` | Sony palette 8-bit | One-byte palette indices; 256-entry RGBA palette at payload end |
+| `0x2001` | Sony RGBA32 | Four bytes per pixel; Sony alpha expanded from 0–128 to 0–255 |
+
+The PS2 sample `a_ls_figleaf2` is 128x128 with ID `0x0800` and a payload of
+16,384 index bytes plus a 1,024-byte palette. This confirms the payload sizing
+for that sample; the source-derived pixel order and alpha conversion still need
+visual comparison against the game or an independently rendered reference.
+Gizmo decodes mip level zero for display and leaves original payloads untouched.
+
+The byte-reversed `LFXT` magic belongs to the GameCube/Wii path and remains
+unsupported here.
 
 `n` is the name length in bytes. The payload therefore starts at
 `25 + name.Length` — 29 bytes for the name `test` — and runs to EOF. `Parse`

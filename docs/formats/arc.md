@@ -279,7 +279,9 @@ Three consequences worth having:
   `xbox_memcard_icon_small.xbx` (4,096 B) / `xbox_memcard_icon.xbx` (10,240 B), the
   latter two carrying the magic `XPR0`. A PC install ships PlayStation 2 and Xbox
   save icons, which is further evidence for the cross-platform archive set recorded
-  in [`index.md`](index.md) § "What differs between the two indexes".
+  in [`index.md`](index.md) § "What differs between the two indexes". Gizmo now classifies,
+  previews, and converts the ICN mesh and XPR0 textures; format limits and source credits are in
+  [`console-save-icons.md`](console-save-icons.md).
 
 
 ## Archive inventory

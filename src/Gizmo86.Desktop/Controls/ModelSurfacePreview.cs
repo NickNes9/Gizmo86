@@ -35,27 +35,15 @@ public sealed class ModelSurfacePreview : Control
     private void ResetCamera()
     {
         CancelPendingFrame();
-        _yaw = -.25f; _pitch = .12f;
+        _yaw = Surface?.PreferredPreviewYaw ?? -.25f;
+        _pitch = Surface?.PreferredPreviewPitch ?? .12f;
         _offsetX = 0; _offsetY = 0;
         _zoom = 1.0f;
         _baseScale = 0;
-        if (Surface is { } model)
-        {
-            var min = new System.Numerics.Vector3(float.MaxValue);
-            var max = new System.Numerics.Vector3(float.MinValue);
-            foreach (var part in model.Parts)
-                foreach (var position in part.Positions)
-                {
-                    min = System.Numerics.Vector3.Min(min, position);
-                    max = System.Numerics.Vector3.Max(max, position);
-                }
-            var center = (min + max) * .5f;
-            float radius = 0;
-            foreach (var part in model.Parts)
-                foreach (var position in part.Positions)
-                    radius = Math.Max(radius, System.Numerics.Vector3.Distance(position, center));
-            if (radius > 0 && float.IsFinite(radius)) _baseScale = (Edge - 8) / (2 * radius);
-        }
+        if (Surface is { } model &&
+            ModelSurfacePreviewVisibility.TryGetFramingSphere(model, posedPositions: null,
+                ShowHelpers, HelpersOnly, out _, out float radius))
+            _baseScale = (Edge - 8) / (2 * radius);
     }
 
     private void CancelPendingFrame()
@@ -90,6 +78,10 @@ public sealed class ModelSurfacePreview : Control
         AvaloniaProperty.Register<ModelSurfacePreview, bool>(nameof(HelpersOnly), false);
     public bool HelpersOnly { get => GetValue(HelpersOnlyProperty); set => SetValue(HelpersOnlyProperty, value); }
 
+    public static readonly StyledProperty<bool> ShowPartBoundsProperty =
+        AvaloniaProperty.Register<ModelSurfacePreview, bool>(nameof(ShowPartBounds), false);
+    public bool ShowPartBounds { get => GetValue(ShowPartBoundsProperty); set => SetValue(ShowPartBoundsProperty, value); }
+
     public static readonly StyledProperty<bool> ShowSkeletonProperty =
         AvaloniaProperty.Register<ModelSurfacePreview, bool>(nameof(ShowSkeleton), false);
     public bool ShowSkeleton { get => GetValue(ShowSkeletonProperty); set => SetValue(ShowSkeletonProperty, value); }
@@ -115,9 +107,12 @@ public sealed class ModelSurfacePreview : Control
         }
         if (change.Property == RenderModeProperty || change.Property == ShowHelpersProperty ||
             change.Property == HelpersOnlyProperty || change.Property == ShowSkeletonProperty ||
-            change.Property == TexturedLightingEnabledProperty)
+            change.Property == TexturedLightingEnabledProperty || change.Property == ShowPartBoundsProperty)
         {
-            _version++;
+            if (change.Property == ShowHelpersProperty || change.Property == HelpersOnlyProperty)
+                ResetCamera();
+            else
+                _version++;
             _ = UpdateFrameAsync();
             InvalidateVisual();
         }
@@ -136,12 +131,14 @@ public sealed class ModelSurfacePreview : Control
         bool helpersOnly = HelpersOnly;
         bool showSkeleton = ShowSkeleton;
         bool texturedLightingEnabled = TexturedLightingEnabled;
+        bool showPartBounds = ShowPartBounds;
         int edge = IsAnimationPlaying ? AnimationEdge : Edge;
         CancellationToken token = _cancellation.Token;
         try
         {
             byte[] pixels = await Task.Run(() => ModelSurfaceRasterizer.Render(model, edge, yaw, pitch,
-                offsetX, offsetY, zoom, mode, showHelpers, helpersOnly, showSkeleton, texturedLightingEnabled, token), token);
+                offsetX, offsetY, zoom, mode, showHelpers, helpersOnly, showSkeleton, texturedLightingEnabled,
+                token, showPartBounds: showPartBounds), token);
             if (token.IsCancellationRequested || !ReferenceEquals(model.Parts, Surface?.Parts)) return;
             var bitmap = new WriteableBitmap(new PixelSize(edge, edge), new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Unpremul);
             using (ILockedFramebuffer buffer = bitmap.Lock())

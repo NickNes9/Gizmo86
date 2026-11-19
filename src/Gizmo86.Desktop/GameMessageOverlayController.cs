@@ -21,6 +21,10 @@ internal sealed class GameMessageOverlayController : IDisposable
     private DateTime? _expiresAtUtc;
     private TimeSpan _remainingDuration;
     private int _shownProcessId;
+    private int _messageProcessId;
+    private TimeSpan _messageDuration;
+    private PitfallHintArt? _hintArt;
+    private string? _hintArtExecutable;
 
     public GameMessageOverlayController() => _timer.Tick += (_, _) => UpdateOverlay();
 
@@ -38,18 +42,41 @@ internal sealed class GameMessageOverlayController : IDisposable
         int duration = durationSeconds ?? DefaultDurationSeconds;
         if (duration is < 1 or > 30)
             return new(false, "Message duration must be from 1 to 30 seconds.");
-        if (!TryFindGameWindow(executablePath, out _, out _))
+        if (!TryFindGameWindow(executablePath, out int processId, out _))
             return new(false, "Pitfall is not running from the selected installation.");
 
         _message = normalized;
-        _remainingDuration = TimeSpan.FromSeconds(duration);
+        _messageProcessId = processId;
+        _messageDuration = _remainingDuration = TimeSpan.FromSeconds(duration);
         _expiresAtUtc = null;
         _shownProcessId = 0;
         EnsureWindow();
-        _window!.SetMessage(normalized);
+        PitfallHintArt? art = GetHintArt(executablePath, normalized);
+        _window!.SetMessage(normalized, art);
         if (!_timer.IsEnabled) _timer.Start();
         UpdateOverlay();
-        return new(true, $"Message queued for Pitfall; it will display while the game is in front for {duration} seconds.");
+        string style = art is null ? " standard notice" : " Pitfall style hint";
+        return new(true, $"Queued a{style} for {duration} seconds of game focus.");
+    }
+
+    private PitfallHintArt? GetHintArt(string executablePath, string text)
+    {
+        if (!PitfallHintArt.Supports(text)) return null;
+        if (string.Equals(_hintArtExecutable, executablePath, StringComparison.OrdinalIgnoreCase))
+            return _hintArt;
+        try
+        {
+            PitfallHintArt loaded = PitfallHintArt.Load(executablePath);
+            _hintArt?.Dispose();
+            _hintArt = loaded;
+            _hintArtExecutable = executablePath;
+            return loaded;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            Gizmo86.Core.Archives.ArcFormatException or Gizmo86.Core.Textures.TxflException)
+        {
+            return null;
+        }
     }
 
     public GizmoControlResponse Clear()
@@ -90,8 +117,13 @@ internal sealed class GameMessageOverlayController : IDisposable
             return;
         }
 
-        if (!TryFindGameWindow(_gameExecutablePath, out int processId, out IntPtr gameWindow) ||
-            !IsGameForeground(processId) ||
+        bool hasWindow = TryFindGameWindow(_gameExecutablePath, out int processId, out IntPtr gameWindow);
+        if (hasWindow && processId != _messageProcessId)
+        {
+            Clear();
+            return;
+        }
+        if (!hasWindow || !IsGameForeground(processId) ||
             !TryGetClientArea(gameWindow, out PixelPoint origin, out int width, out int height, out uint dpi))
         {
             PauseCountdown(now);
@@ -117,7 +149,10 @@ internal sealed class GameMessageOverlayController : IDisposable
         }
 
         EnsureWindow();
-        _window!.SetMessage(_message);
+        TimeSpan remaining = _expiresAtUtc.GetValueOrDefault(now) - now;
+        double fade = Math.Clamp(Math.Min(remaining.TotalSeconds,
+            (_messageDuration - remaining).TotalSeconds) / .25, 0, 1);
+        _window!.SetHintOpacity(fade);
         _window.Place(origin, width, height, dpi);
         if (!_window.IsVisible) _window.Show();
     }
@@ -202,6 +237,8 @@ internal sealed class GameMessageOverlayController : IDisposable
             _window.Close();
             _window = null;
         }
+        _hintArt?.Dispose();
+        _hintArt = null;
     }
 }
 
@@ -212,6 +249,8 @@ internal sealed class GameMessageOverlayWindow : Window
     private const long WsExToolWindow = 0x00000080;
     private const long WsExNoActivate = 0x08000000;
     private readonly TextBlock _text;
+    private readonly Border _notice;
+    private readonly PitfallHintView _hint = new() { IsVisible = false };
 
     public GameMessageOverlayWindow()
     {
@@ -224,25 +263,23 @@ internal sealed class GameMessageOverlayWindow : Window
             Foreground = Brushes.White,
             MaxWidth = 900
         };
+        _notice = new Border
+        {
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+            Margin = new Thickness(24, 42, 24, 0),
+            Padding = new Thickness(26, 16),
+            MaxWidth = 980,
+            CornerRadius = new CornerRadius(10),
+            Background = new SolidColorBrush(Color.FromArgb(224, 11, 14, 12)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(230, 205, 167, 91)),
+            BorderThickness = new Thickness(1),
+            Child = _text
+        };
         Content = new Grid
         {
             Background = Brushes.Transparent,
-            Children =
-            {
-                new Border
-                {
-                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
-                    Margin = new Thickness(24, 42, 24, 0),
-                    Padding = new Thickness(26, 16),
-                    MaxWidth = 980,
-                    CornerRadius = new CornerRadius(10),
-                    Background = new SolidColorBrush(Color.FromArgb(224, 11, 14, 12)),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(230, 205, 167, 91)),
-                    BorderThickness = new Thickness(1),
-                    Child = _text
-                }
-            }
+            Children = { _notice, _hint }
         };
         Width = 1280;
         Height = 720;
@@ -257,7 +294,18 @@ internal sealed class GameMessageOverlayWindow : Window
         Opened += (_, _) => ApplyClickThroughStyles();
     }
 
-    public void SetMessage(string message) => _text.Text = message;
+    public void SetMessage(string message, PitfallHintArt? art)
+    {
+        _text.Text = message;
+        _notice.IsVisible = art is null;
+        _hint.IsVisible = art is not null;
+        _hint.SetMessage(art, message);
+    }
+
+    public void SetHintOpacity(double opacity)
+    {
+        if (_hint.IsVisible) _hint.Opacity = opacity;
+    }
 
     public void Place(PixelPoint origin, int pixelWidth, int pixelHeight, uint dpi)
     {

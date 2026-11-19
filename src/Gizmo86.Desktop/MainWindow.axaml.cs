@@ -1,10 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Media.Imaging;
+using System.Diagnostics;
 using Gizmo86.Desktop.ViewModels;
 using Gizmo86.Core.Export;
 
@@ -29,6 +31,30 @@ public partial class MainWindow : Window
 {
     private void FitModel_Click(object? sender, RoutedEventArgs e) => ModelPreviewControl.FitCamera();
 
+    private async void TogglePcJbspPreview_Click(object? sender, RoutedEventArgs e)
+        => await _catalog.TogglePcJbspPartitionPreviewAsync();
+
+    private void OpenCreditSource(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string target } ||
+            !Uri.TryCreate(target, UriKind.Absolute, out Uri? uri) ||
+            uri.Scheme != Uri.UriSchemeHttps)
+        {
+            CreditsLinkStatus.Text = "This source link is not a valid HTTPS address.";
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            CreditsLinkStatus.Text = $"Opened {uri.Host}.";
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or System.Security.SecurityException)
+        {
+            CreditsLinkStatus.Text = $"Could not open the source link: {error.Message}";
+        }
+    }
+
     private readonly MainWindowViewModel _model = new();
 
     // The catalog model is a field rather than a property on MainWindowViewModel, so the Files tab's
@@ -40,9 +66,11 @@ public partial class MainWindow : Window
     // DataContext in code-behind, so adding this page gave no new job to MainWindowViewModel.
     private readonly GameSettingsViewModel _gameSettings;
 
-    // Process inspection stays on its own workspace page, separate from the existing executable
-    // header flag under Game Settings > Memory.
+    // Process inspection stays under Memory > Memory Watch, beside the executable header flag
+    // under Memory > Game memory.
     private readonly MemoryWatchViewModel _memoryWatch;
+    private readonly DeveloperToolsViewModel _developerTools;
+    private readonly RandomizerPreviewViewModel _randomizerPreview = new();
     private readonly GizmoControlPipeServer _controlPipe;
     private readonly GameMessageOverlayController _gameMessageOverlay = new();
     private CancellationTokenSource _uiTextureLoadCancellation = new();
@@ -65,12 +93,19 @@ public partial class MainWindow : Window
     public MainWindow(string? startupPath)
     {
         _memoryWatch = new MemoryWatchViewModel();
-        _gameSettings = GameSettingsViewModel.CreateDefault(_memoryWatch.RecordGizmoAction);
+        _gameSettings = GameSettingsViewModel.CreateDefault(_memoryWatch.RecordGizmoAction,
+            () => TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
+        _developerTools = new DeveloperToolsViewModel(_gameSettings, _memoryWatch);
         _startupPath = startupPath;
         InitializeComponent();
         DataContext = _model;
         _catalog.Browser = _model;
+        GameRoot.DataContext = _gameSettings;
+        RandomizerRoot.DataContext = _randomizerPreview;
         GameSettingsRoot.DataContext = _gameSettings;
+        EngineActionsRoot.DataContext = _gameSettings;
+        GameMemoryRoot.DataContext = _gameSettings;
+        DeveloperToolsRoot.DataContext = _developerTools;
         _gameSettings.PropertyChanged += async (_, args) =>
         {
             if (args.PropertyName == nameof(GameSettingsViewModel.GameDataDirectory))
@@ -81,6 +116,10 @@ public partial class MainWindow : Window
         _controlPipe.Start();
         GameInstallChooseButton.Click += async (_, _) => await ChooseGameInstallAsync();
         GameInstallDetectedButton.Click += (_, _) => _gameSettings.UseDetectedGameInstall();
+        GameMessageSendButton.Click += (_, _) => SendGameMessage();
+        ExportRandomizerPreviewButton.Click += async (_, _) => await ExportRandomizerPreviewAsync();
+        CopyRandomizerSeedButton.Click += async (_, _) => await CopyRandomizerSeedAsync();
+        LoadRandomizerManifestButton.Click += async (_, _) => await LoadRandomizerManifestAsync();
         MemoryWatchRoot.DataContext = _memoryWatch;
         MemoryWatchClearLogsButton.Click += async (_, _) => await ClearMemoryWatchLogsAsync();
         MemoryWatchRefreshButton.Click += (_, _) => _memoryWatch.RefreshProcesses();
@@ -91,6 +130,17 @@ public partial class MainWindow : Window
         MemoryWatchCompareSnapshotsButton.Click += async (_, _) => await _memoryWatch.CompareSnapshotsAsync();
         MemoryWatchMarkButton.Click += (_, _) => _memoryWatch.MarkSelectedAddress();
         MemoryWatchChooseTableButton.Click += async (_, _) => await ChooseMemoryTableAsync();
+        ExportSpeedrunCsvButton.Click += async (_, _) => await ExportSpeedrunCsvAsync();
+        ExportGameplayEventsCsvButton.Click += async (_, _) => await ExportGameplayEventsCsvAsync();
+        ReadLevelEntitiesButton.Click += async (_, _) => await _developerTools.ReadLevelEntitiesAsync();
+        StartRouteTraceButton.Click += (_, _) => _developerTools.StartRouteRecording();
+        StopRouteTraceButton.Click += (_, _) => _developerTools.StopRouteRecording();
+        ExportRouteTraceButton.Click += async (_, _) => await ExportPlayerRouteTraceAsync();
+        LoadRouteTraceButton.Click += async (_, _) => await LoadPlayerRouteTraceAsync();
+        ResolveResourceCrcsButton.Click += async (_, _) => await _developerTools.ResolveResourceCrcsAsync();
+        UnloadRouteTraceButton.Click += (_, _) => _developerTools.UnloadRouteTrace();
+        PlayRouteReplayButton.Click += (_, _) => _developerTools.PlayRouteReplay();
+        PauseRouteReplayButton.Click += (_, _) => _developerTools.PauseRouteReplay();
         Closed += (_, _) =>
         {
             _gameMessageOverlay.Dispose();
@@ -101,6 +151,7 @@ public partial class MainWindow : Window
             _uiCarvingBitmap?.Dispose();
             _uiCarvingBitmap = null;
             _catalog.Dispose();
+            _developerTools.Dispose();
             _memoryWatch.Dispose();
             _gameSettings.Dispose();
             _ = _controlPipe.DisposeAsync();
@@ -127,6 +178,10 @@ public partial class MainWindow : Window
         ExportAllButton.Click += async (_, _) => await ExportCatalogAsync("all");
         ExtractCinematicsButton.Click += async (_, _) => await ExtractBinkCinematicsAsync();
         CancelExportButton.Click += (_, _) => _catalog.CancelExport();
+        BrowseAnimationsButton.Click += (_, _) => _catalog.SearchText = "animatio.arc";
+        BrowseSoundCuesButton.Click += (_, _) => _catalog.SearchText = "sounds.arc";
+        BrowsePcmSamplesButton.Click += (_, _) => _catalog.SearchText = "samples.arc";
+        BrowseAudioStreamsButton.Click += (_, _) => _catalog.SearchText = "audiostr.arc";
 
         // Both middle panes select entries, and both have to: the details list and the thumbnail grid
         // are the same rows shown two ways, and choosing an entry in either one is what the preview
@@ -451,7 +506,9 @@ public partial class MainWindow : Window
                         _gameSettings.GameInstallExecutablePath),
                     "clear-message" => _gameMessageOverlay.Clear(),
                     "inventory" => await _gameSettings.HandleLiveInventoryControlRequestAsync(request),
+                    "health" => await _gameSettings.HandleLiveHealthControlRequestAsync(request),
                     "telemetry" => await _gameSettings.HandleRuntimeTelemetryControlRequestAsync(),
+                    "entities" => await _gameSettings.HandleLevelEntitiesControlRequestAsync(),
                     _ => _gameSettings.HandleControlRequest(request)
                 };
                 completion.TrySetResult(response);
@@ -460,6 +517,15 @@ public partial class MainWindow : Window
         });
         return completion.Task;
     }
+    private void SendGameMessage()
+    {
+        GizmoControlResponse response = _gameMessageOverlay.Show(GameMessageInput.Text, null,
+            _gameSettings.GameInstallExecutablePath);
+        GameMessageStatus.Text = response.Message;
+        if (response.Success)
+            GameMessageInput.Text = string.Empty;
+    }
+
     private async Task ChooseGameInstallAsync()
     {
         if (StorageProvider is not { } storage)
@@ -475,6 +541,237 @@ public partial class MainWindow : Window
         catch (Exception error)
         {
             _gameSettings.SetGameInstallStatus($"Could not open the folder picker: {error.Message}");
+        }
+    }
+
+    private async Task ExportSpeedrunCsvAsync()
+    {
+        if (StorageProvider is not { } storage)
+        {
+            _gameSettings.SetSpeedrunExportStatus("This window cannot open a file save dialog.");
+            return;
+        }
+
+        try
+        {
+            IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export speedrun times",
+                SuggestedFileName = $"Gizmo86-speedrun-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
+                DefaultExtension = "csv",
+                ShowOverwritePrompt = true,
+                FileTypeChoices = [new FilePickerFileType("CSV file") { Patterns = ["*.csv"] }]
+            });
+            if (file is null) return;
+
+            string csv = _gameSettings.CreateSpeedrunCsv();
+            var encoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+            await using Stream output = await file.OpenWriteAsync();
+            await output.WriteAsync(encoding.GetPreamble());
+            await output.WriteAsync(encoding.GetBytes(csv));
+            _gameSettings.SetSpeedrunExportStatus($"Speedrun history exported to {file.Name}.");
+        }
+        catch (Exception error)
+        {
+            _gameSettings.SetSpeedrunExportStatus($"Speedrun CSV export failed: {error.Message}");
+        }
+    }
+
+    private async Task ExportGameplayEventsCsvAsync()
+    {
+        if (StorageProvider is not { } storage)
+        {
+            _gameSettings.SetGameplayEventExportStatus("This window cannot open a file save dialog.");
+            return;
+        }
+
+        try
+        {
+            IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export observed gameplay events",
+                SuggestedFileName = $"Gizmo86-gameplay-events-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
+                DefaultExtension = "csv",
+                ShowOverwritePrompt = true,
+                FileTypeChoices = [new FilePickerFileType("CSV file") { Patterns = ["*.csv"] }]
+            });
+            if (file is null) return;
+
+            string csv = _gameSettings.CreateGameplayEventCsv();
+            var encoding = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+            await using Stream output = await file.OpenWriteAsync();
+            await output.WriteAsync(encoding.GetPreamble());
+            await output.WriteAsync(encoding.GetBytes(csv));
+            _gameSettings.SetGameplayEventExportStatus($"Observed event history exported to {file.Name}.");
+        }
+        catch (Exception error)
+        {
+            _gameSettings.SetGameplayEventExportStatus($"Gameplay event CSV export failed: {error.Message}");
+        }
+    }
+
+    private async Task ExportPlayerRouteTraceAsync()
+    {
+        if (StorageProvider is not { } storage)
+        {
+            _developerTools.SetRouteTraceExportStatus("This window cannot open a file save dialog.");
+            return;
+        }
+
+        var document = _developerTools.CreateRouteTraceDocument();
+        if (document is null) return;
+
+        try
+        {
+            IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export recorded player route",
+                SuggestedFileName = $"Gizmo86-route-trace-{DateTime.Now:yyyyMMdd-HHmmss}.json",
+                DefaultExtension = "json",
+                ShowOverwritePrompt = true,
+                FileTypeChoices = [new FilePickerFileType("JSON file") { Patterns = ["*.json"] }]
+            });
+            if (file is null) return;
+
+            byte[] json = Gizmo86.Core.Gameplay.PlayerRouteTraceJsonCodec.Serialize(document);
+            await using Stream output = await file.OpenWriteAsync();
+            await output.WriteAsync(json);
+            _developerTools.MarkRouteTraceExported(file.Name);
+        }
+        catch (Exception error)
+        {
+            _developerTools.SetRouteTraceExportStatus($"Route JSON export failed: {error.Message}");
+        }
+    }
+
+    private async Task LoadPlayerRouteTraceAsync()
+    {
+        if (StorageProvider is not { } storage)
+        {
+            _developerTools.SetRouteTraceLoadStatus("This window cannot open a file picker.");
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<IStorageFile> files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                AllowMultiple = false,
+                Title = "Load a saved Gizmo86 player route",
+                FileTypeFilter = [new FilePickerFileType("Gizmo86 route JSON") { Patterns = ["*.json"] }]
+            });
+            if (files.Count == 0) return;
+
+            await using Stream input = await files[0].OpenReadAsync();
+            if (input.CanSeek && input.Length > Gizmo86.Core.Gameplay.PlayerRouteTraceJsonCodec.MaximumDocumentBytes)
+                throw new InvalidDataException("Route JSON files must be 64 MB or smaller.");
+
+            using var buffer = new MemoryStream();
+            byte[] chunk = new byte[64 * 1024];
+            while (true)
+            {
+                int read = await input.ReadAsync(chunk);
+                if (read == 0) break;
+                if (buffer.Length + read > Gizmo86.Core.Gameplay.PlayerRouteTraceJsonCodec.MaximumDocumentBytes)
+                    throw new InvalidDataException("Route JSON files must be 64 MB or smaller.");
+                await buffer.WriteAsync(chunk.AsMemory(0, read));
+            }
+
+            _developerTools.LoadRouteTrace(buffer.ToArray(), files[0].Name);
+        }
+        catch (Exception error)
+        {
+            _developerTools.SetRouteTraceLoadStatus($"Route JSON load failed: {error.Message}");
+        }
+    }
+
+    private async Task ExportRandomizerPreviewAsync()
+    {
+        if (StorageProvider is not { } storage || !_randomizerPreview.HasLevels) return;
+        try
+        {
+            IStorageFile? file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save randomizer preview manifest",
+                SuggestedFileName = _randomizerPreview.ManifestFileName,
+                DefaultExtension = "json",
+                ShowOverwritePrompt = true,
+                FileTypeChoices = [new FilePickerFileType("JSON file") { Patterns = ["*.json"] }]
+            });
+            if (file is null) return;
+
+            byte[] json = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+                .GetBytes(_randomizerPreview.ManifestJson + Environment.NewLine);
+            await using Stream output = await file.OpenWriteAsync();
+            await output.WriteAsync(json);
+            _randomizerPreview.SetStatus($"Preview manifest saved to {file.Name}. It contains no game modifications.");
+        }
+        catch (Exception error)
+        {
+            _randomizerPreview.SetStatus($"Manifest export failed: {error.Message}");
+        }
+    }
+
+    private async Task CopyRandomizerSeedAsync()
+    {
+        string seed = _randomizerPreview.SeedInput.Trim();
+        if (seed.Length == 0)
+        {
+            _randomizerPreview.SetStatus("Enter or generate a seed before copying it.");
+            return;
+        }
+
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null)
+            {
+                _randomizerPreview.SetStatus("The system clipboard is unavailable.");
+                return;
+            }
+
+            await clipboard.SetTextAsync(seed);
+            _randomizerPreview.SetStatus($"Seed {seed} copied. Enter it again later to reproduce this preview.");
+        }
+        catch (Exception error)
+        {
+            _randomizerPreview.SetStatus($"Could not copy the seed: {error.Message}");
+        }
+    }
+
+    private async Task LoadRandomizerManifestAsync()
+    {
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storage is null)
+        {
+            _randomizerPreview.SetStatus("The file picker is unavailable.");
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<IStorageFile> files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Load a Gizmo86 randomizer preview manifest",
+                AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("Gizmo86 randomizer manifest") { Patterns = ["*.json"] }]
+            });
+            if (files.Count == 0) return;
+
+            await using Stream input = await files[0].OpenReadAsync();
+            if (input.CanSeek && input.Length > 2 * 1024 * 1024)
+                throw new InvalidDataException("Randomizer manifests must be 2 MB or smaller.");
+
+            using var buffer = new MemoryStream();
+            await input.CopyToAsync(buffer);
+            if (buffer.Length > 2 * 1024 * 1024)
+                throw new InvalidDataException("Randomizer manifests must be 2 MB or smaller.");
+
+            await _randomizerPreview.ImportManifestAsync(buffer.ToArray());
+        }
+        catch (Exception error)
+        {
+            _randomizerPreview.SetStatus($"Could not load randomizer manifest: {error.Message}");
         }
     }
 

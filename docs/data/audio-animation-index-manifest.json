@@ -1,0 +1,16 @@
+{
+  "generatedAtUtc": "2026-10-25T08:19:18.3902138+00:00",
+  "sourceSnapshot": "artifacts/research/game-asset-lookup-20261025-script-resource-keys/asset-function-lookup.json",
+  "sourceSha256": "15db1339abf67b226ee98b506c464ac1a1a614ec636ce57c6a494a18fccd16a9",
+  "counts": {
+    "animations": 1518,
+    "audioResources": 2152,
+    "soundCues": 1813,
+    "distinctCueSampleAssetsWithoutExactAudioNameAndArchiveMatch": 0
+  },
+  "files": [
+    "animation-index.csv",
+    "audio-resource-index.csv",
+    "sound-cue-index.csv"
+  ]
+}

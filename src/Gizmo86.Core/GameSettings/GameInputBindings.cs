@@ -5,35 +5,31 @@ namespace Gizmo86.Core.GameSettings;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Provenance, 2026-10-07.</b> The launcher's own <c>Player Controls</c> dialog does not
-/// expose the slot names through <c>GetWindowText</c> - it draws each key itself - so the
-/// action-to-slot table was settled by reading the key shown beside each row label and
-/// matching it against the live registry, where all twenty keyboard values are distinct.
+/// <b>Provenance, 2026-10-07 and 2026-10-21.</b> The launcher's own <c>Player Controls</c>
+/// dialog does not expose the slot names through <c>GetWindowText</c> - it draws each key
+/// itself - so the action-to-slot table was settled by reading the displayed rows and
+/// matching them against registry values.
 ///
 /// <para>
-/// <b>The live registry is not the defaults file.</b> An earlier pass matched the user's
-/// readings against
-/// <c>artifacts/verification/registry-baseline-20261007-124723/revert-result-full.txt</c>,
-/// which is the result of the launcher's own <i>Revert to Defaults</i> button. This install
-/// has since been rebound: the defaults put W/S/A/D in slots 0-3 and the arrow keys in 4-7,
-/// while the live values put the arrows in 0-3 and WASD in 4-7. Matching the defaults would
-/// have placed toggle item at slot 9 and jump at slot 17; the live values place them at 18
-/// and 8. Only the live table is what the dialog shows, so only the live table identifies a
-/// row. See docs/RUNTIME-U04-BINDINGS.md.
+/// The live registry can differ from defaults. A 2026-10-07 capture recorded a rebound table,
+/// but a read-only capture on 2026-10-21 matches the user's current keyboard screenshot and the
+/// launcher's defaults: W/S/A/D in slots 0-3, arrow keys in 4-7, jump in 8, and toggle item in
+/// 18. Keep the historical capture distinct from the current table; see
+/// docs/RUNTIME-U04-BINDINGS.md.
 ///
 /// <para>
-/// The gamepad table is the same shape, because the user describes the dialog as two pages -
-/// keyboard and gamepad - of the same two-column layout, one row per slot in the same order.
-/// That is the launcher's own row layout rather than an inference from the values. A controller
-/// has since been detected by Windows, but its assigned-button response has not been checked in
-/// Pitfall; gamepad names here come from the DirectInput enumeration.
+/// The gamepad table has the same action rows. Its stored values combine a no-input marker,
+/// game-axis identifiers, and button identifiers. The configuration screenshot and saved gp0_*
+/// values cross-check this encoding.
 /// </para>
 /// </remarks>
 public static class GameInputBindings
 {
     /// <summary>
-    /// The action each slot carries, indexed by slot, for both devices. A null entry is a
-    /// slot the dialog does not label: twenty slots, eighteen actions, two spare rows.
+    /// The game's player actions for the gamepad table. A null entry is a slot the
+    /// configuration dialog does not label. Gamepad slot 17 remains
+    /// unlabelled. The user confirmed that keyboard slot 17's Space binding triggers Menu Back,
+    /// so the keyboard table exposes it as an editable action.
     /// </summary>
     public static IReadOnlyList<string?> ActionLabels { get; } =
     [
@@ -54,10 +50,18 @@ public static class GameInputBindings
         "look left",       // 14
         "look right",      // 15
         "pause",           // 16
-        null,              // 17 - unbound in this install
+        null,              // 17 - keyboard-specific Menu Back; gamepad slot is unlabeled
         "toggle item",     // 18
         null,              // 19 - zero, i.e. never assigned
     ];
+
+    /// <summary>Keyboard action labels, including the user-confirmed Menu Back slot.</summary>
+    public static IReadOnlyList<string?> KeyboardActionLabels { get; } =
+        ActionLabels.Select((label, slot) => slot == 17 ? "menu back" : label).ToArray();
+
+    /// <summary>Returns labels for one device table; gamepad slot 17 remains unidentified.</summary>
+    public static IReadOnlyList<string?> ActionLabelsFor(bool gamepad) =>
+        gamepad ? ActionLabels : KeyboardActionLabels;
 
     /// <summary>
     /// The value a slot holds when the row has no key at all. The launcher writes
@@ -68,10 +72,21 @@ public static class GameInputBindings
     /// <summary>The value a slot holds before it has ever been assigned.</summary>
     public const int NeverAssigned = 0;
 
+    /// <summary>Gamepad binding code 0 means the launcher's visible "(none)" choice.</summary>
+    public const int GamepadNone = 0;
+
+    /// <summary>Gamepad axis codes are the launcher's listed axes, in this exact order.</summary>
+    public static IReadOnlyList<string> GamepadAxisNames { get; } =
+        ["LX", "LY", "LZ", "PVX", "PVY", "RX", "RY", "RZ", "S1", "S2"];
+
+    public const int GamepadAxisCodeFirst = 1;
+    public const int GamepadAxisCodeLast = 10;
+    public const int GamepadButtonCodeFirst = 11;
+    public const int GamepadButtonCodeLast = 30;
+
     /// <summary>
-    /// The keyboard value the launcher ships for a slot, as <i>Revert to Defaults</i> writes
-    /// it. This is not the live install's value - see the remarks above - but it is the one a
-    /// fresh player starts from, so it is the vocabulary's default and not a guess.
+    /// Gizmo's keyboard defaults based on the launcher's shipped layout, with Menu Back
+    /// deliberately unbound so Space can be used for gameplay without triggering menu Back.
     /// </summary>
     public static IReadOnlyList<int> KeyboardDefaults { get; } =
     [
@@ -92,7 +107,7 @@ public static class GameInputBindings
         0x47, // look left     Numpad 7
         0x49, // look right    Numpad 9
         0x01, // pause         Escape
-        0x39, // unused        Space
+        Unbound, // menu back   deliberately unbound so Space remains available for gameplay
         0x4C, // toggle item   Numpad 5
         0x00, // unused        none
     ];
@@ -111,6 +126,39 @@ public static class GameInputBindings
         return DirectInputKeys.GetValueOrDefault(value) ?? $"Unrecognised ({value})";
     }
 
+    /// <summary>Converts a Win32 virtual key and MapVirtualKeyW result to the DirectInput code the game stores.</summary>
+    /// <remarks>
+    /// MapVirtualKeyW can return the same base scan code for an extended navigation key and
+    /// its numpad counterpart (for example VK_UP and VK_NUMPAD8 both return 0x48). Preserve
+    /// the navigation-key identity before adding the DirectInput extended-key bit.
+    /// </remarks>
+    public static int KeyboardScanCodeFromVirtualKey(int virtualKey, uint mappedScanCode)
+    {
+        int known = virtualKey switch
+        {
+            0x1B => 0x01, // VK_ESCAPE
+            0x20 => 0x39, // VK_SPACE
+            0x0D => 0x1C, // VK_RETURN
+            0x13 => 0xC5, // VK_PAUSE (the Pause/Break key has a special DIK code)
+            0x21 => 0xC9, // VK_PRIOR / Page Up
+            0x22 => 0xD1, // VK_NEXT / Page Down
+            0x23 => 0xCF, // VK_END
+            0x24 => 0xC7, // VK_HOME
+            0x25 => 0xCB, // VK_LEFT
+            0x26 => 0xC8, // VK_UP
+            0x27 => 0xCD, // VK_RIGHT
+            0x28 => 0xD0, // VK_DOWN
+            0x2D => 0xD2, // VK_INSERT
+            0x2E => 0xD3, // VK_DELETE
+            _ => -1,
+        };
+        if (known >= 0) return known;
+        if (mappedScanCode == 0) return NeverAssigned;
+
+        int scanCode = (int)(mappedScanCode & 0xFF);
+        return scanCode | ((mappedScanCode & 0xFF00) == 0xE000 ? 0x80 : 0);
+    }
+
     /// <summary>Every keyboard scan code recognized by the game's configuration utility.</summary>
     public static IReadOnlyList<int> KnownKeyboardValues => DirectInputKeys.Keys.Order().ToArray();
 
@@ -119,31 +167,45 @@ public static class GameInputBindings
         value is Unbound or NeverAssigned || DirectInputKeys.ContainsKey(value);
 
     /// <summary>
-    /// Names a gamepad slot value. DirectInput numbers the buttons 0-19 on a single pad with
-    /// up to four axes, and the layout below is that enumeration. The face-button names follow
-    /// the usual lettering; the connected pad has been detected, but an in-game response check
-    /// has not yet confirmed how this particular device is interpreted by Pitfall.
+    /// Names a gamepad input code as the game Configuration Utility displays it.
     /// </summary>
     /// <param name="value">The raw <c>gp0_i</c> value.</param>
-    public static string GamepadButtonName(int value)
+    public static string GamepadInputName(int value)
     {
         if (value == Unbound) return "unbound";
-
-        // A zero read from existing settings is ambiguous: it can name DirectInput button 0
-        // (A), or be the launcher's empty marker. Keep that ambiguity visible until the user
-        // changes the binding and confirms the resulting action in game.
-        if (value == NeverAssigned) return "0 (A button, or unassigned)";
-        return DirectInputButtons.GetValueOrDefault(value) ?? $"Unrecognised ({value})";
+        if (value == GamepadNone) return "(none)";
+        if (value is >= GamepadAxisCodeFirst and <= GamepadAxisCodeLast)
+            return $"Axis {GamepadAxisNames[value - GamepadAxisCodeFirst]}";
+        if (value is >= GamepadButtonCodeFirst and <= GamepadButtonCodeLast)
+            return $"Button {value - GamepadButtonCodeFirst + 1}";
+        return $"Unrecognised ({value})";
     }
 
-    /// <summary>Whether a gamepad slot can be assigned one of the game's known DirectInput values.</summary>
+    /// <summary>Whether a gamepad slot can be assigned a known axis, button, none, or unbound value.</summary>
     public static bool IsSupportedGamepadValue(int value) =>
-        value == Unbound || DirectInputButtons.ContainsKey(value);
+        value == Unbound || value is >= GamepadNone and <= GamepadButtonCodeLast;
+
+    /// <summary>Returns the game's stored code for one listed gamepad axis, or null if unknown.</summary>
+    public static int? GamepadAxisCode(string axisName)
+    {
+        for (int index = 0; index < GamepadAxisNames.Count; index++)
+            if (string.Equals(GamepadAxisNames[index], axisName, StringComparison.OrdinalIgnoreCase))
+                return GamepadAxisCodeFirst + index;
+        return null;
+    }
+
+    /// <summary>Names the sign of an axis input in player terms rather than raw numeric polarity.</summary>
+    public static string GamepadAxisDirectionName(string axisName, bool negative) => axisName.ToUpperInvariant() switch
+    {
+        "LX" or "PVX" => negative ? "Left" : "Right",
+        "LY" or "PVY" => negative ? "Up" : "Down",
+        _ => negative ? "Negative" : "Positive",
+    };
 
     /// <summary>Returns the loaded values for labelled slots, keyed by zero-based slot number.</summary>
-    public static IReadOnlyDictionary<int, int> LabelledSlotValues(IReadOnlyList<int> values) =>
+    public static IReadOnlyDictionary<int, int> LabelledSlotValues(IReadOnlyList<int> values, bool gamepad = false) =>
         Enumerable.Range(0, Math.Min(values.Count, GameSettingsVocabulary.BindingSlotCount))
-            .Where(slot => ActionLabels[slot] is not null)
+            .Where(slot => ActionLabelsFor(gamepad)[slot] is not null)
             .ToDictionary(slot => slot, slot => values[slot]);
 
     /// <summary>Validates sparse slot edits and merges them into a complete current binding table.</summary>
@@ -158,6 +220,7 @@ public static class GameInputBindings
             return false;
         }
 
+        IReadOnlyList<string?> labels = ActionLabelsFor(gamepad);
         foreach ((int slot, int value) in edits)
         {
             if (slot < 0 || slot >= GameSettingsVocabulary.BindingSlotCount)
@@ -165,7 +228,7 @@ public static class GameInputBindings
                 error = $"Binding slot {slot} is outside the supported range 0–19.";
                 return false;
             }
-            if (ActionLabels[slot] is null)
+            if (labels[slot] is null)
             {
                 error = $"Binding slot {slot} is unlabelled and cannot be changed.";
                 return false;
@@ -173,25 +236,14 @@ public static class GameInputBindings
             bool supported = gamepad ? IsSupportedGamepadValue(value) : IsSupportedKeyboardValue(value);
             if (!supported)
             {
-                string name = gamepad ? GamepadButtonName(value) : KeyboardKeyName(value);
-                error = $"{name} is not a supported {(gamepad ? "gamepad button" : "keyboard key")} for slot {slot}.";
+                string name = gamepad ? GamepadInputName(value) : KeyboardKeyName(value);
+                error = $"{name} is not a supported {(gamepad ? "gamepad input" : "keyboard key")} for slot {slot}.";
                 return false;
             }
             merged[slot] = value;
         }
 
-        if (!gamepad)
-        {
-            var duplicate = merged.Select((value, slot) => (value, slot))
-                .Where(x => ActionLabels[x.slot] is not null && x.value is not (Unbound or NeverAssigned))
-                .GroupBy(x => x.value)
-                .FirstOrDefault(group => group.Count() > 1);
-            if (duplicate is not null)
-            {
-                error = $"{KeyboardKeyName(duplicate.Key)} is assigned to more than one action.";
-                return false;
-            }
-        }
+
 
         return true;
     }
@@ -206,7 +258,7 @@ public static class GameInputBindings
     /// <param name="gamepad">True for the gamepad page, false for the keyboard page.</param>
     public static string Describe(GameControlBinding binding, int value, bool gamepad)
     {
-        string key = gamepad ? GamepadButtonName(value) : KeyboardKeyName(value);
+        string key = gamepad ? GamepadInputName(value) : KeyboardKeyName(value);
         return binding.Label is null
             ? $"unlabelled slot: {key} ({binding.RegistryName})"
             : $"{binding.Label}: {key} ({binding.RegistryName})";
@@ -220,7 +272,7 @@ public static class GameInputBindings
         [0x0C] = "-", [0x0D] = "=", [0x0E] = "Backspace", [0x0F] = "Tab",
         [0x10] = "Q", [0x11] = "W", [0x12] = "E", [0x13] = "R", [0x14] = "T",
         [0x15] = "Y", [0x16] = "U", [0x17] = "I", [0x18] = "O", [0x19] = "P",
-        [0x1A] = "[", [0x1B] = "]", [0x1C] = "Return",
+        [0x1A] = "[", [0x1B] = "]", [0x1C] = "Enter",
         [0x1D] = "Left Ctrl", [0x1E] = "A", [0x1F] = "S", [0x20] = "D", [0x21] = "F",
         [0x22] = "G", [0x23] = "H", [0x24] = "J", [0x25] = "K", [0x26] = "L",
         [0x27] = ";", [0x28] = "'", [0x29] = "`",
@@ -244,15 +296,4 @@ public static class GameInputBindings
         [0xD2] = "Insert", [0xD3] = "Delete",
     };
 
-    private static readonly Dictionary<int, string> DirectInputButtons = new()
-    {
-        [0] = "A", [1] = "B", [2] = "X", [3] = "Y",
-        [4] = "Left shoulder", [5] = "Right shoulder",
-        [6] = "Left trigger", [7] = "Right trigger",
-        [8] = "Back", [9] = "Start",
-        [10] = "Left thumb", [11] = "Right thumb",
-        [12] = "D-pad up", [13] = "D-pad down", [14] = "D-pad left", [15] = "D-pad right",
-        [16] = "Start (secondary)", [17] = "Back (secondary)",
-        [18] = "Left thumb (pressed)", [19] = "Right thumb (pressed)",
-    };
 }

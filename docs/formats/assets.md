@@ -61,16 +61,16 @@ waveforms, and `datasets.arc` does not contain one thing:
 | `sounds` | 1,813 | **Sound cue definitions, not audio.** 127–161 bytes each: name at offset 0, then the name again lowercased |
 | `samples` | 2,084 | **The actual audio.** ~29-byte header then a compressed codec |
 | `audiostr` | 68 | Music and ambience streams, each tagged with a small integer 1–43 |
-| `datasets` | 266 | **Compound containers**: `uint32 count` at offset 8, then `name\0` + `size` + data, sections labelled `Scripts`, `Samples`, `Textures` |
+| `datasets` | 266 | **Compound containers**: nine zero bytes, little-endian section count at offset 9, NUL-terminated bundle name at offset 13; six entries have zero sections |
 | `animatio` | 1,518 | Compressed animation clips; payload leads with its own name, lowercase; Text view decodes channel tracks |
 | `shaders` | 2,404 | Shader definitions, name-led; structured PC layout, 106 bytes typical; see [shader definitions](shaders.md) |
 | `particle` | 650 | Particle parameter records, name-led; numeric word meanings unresolved |
-| `characte` | 268 | Character skeletons and rest-pose data, name-led; one 127-byte matrix block per bone remains unresolved |
-| `levels` | 90 | **Level geometry** — the same chunk format as models, with 16-bit indices |
-| `quickdat` | 72 | All 72 carry a small-integer tag |
+| `characte` | 268 | Character skeletons and rest-pose data, name-led; all 268 now export as standalone skeleton-only FBX plus raw and optional text. One 127-byte matrix block per bone remains unresolved; external DCC import is not yet verified. |
+| `levels` | 90 | **Level payloads** — raw export, bounded JBSP map and optional 3D preview of empirically reconstructed spatial-partition polygons; the matching `models.arc` entry is also previewable as a static mesh. Neither view assembles the rendered level. |
+| `quickdat` | 72 | All 72 begin with measured little-endian marker 24; 67 have marker 24 at offset 4, five have 48; 69 contain the measured `0x00500000` candidate address base at offset `0x14`. Optional JSON exports map aligned in-range address candidates without claiming their field meanings; see [PC ARC coverage](pc-arc-coverage.md). |
 | `scripts` | 3,584 | 3,453 carry a small-integer tag 1–24: binary bytecode, not text |
-| `fonts` | 2 | Font atlases, name at offset 0 |
-| `binaries` | 3 | Includes `memory card icon_ps2.ICN`, a PlayStation 2 memory-card icon |
+| `fonts` | 2 | Fingerprinted PC font metrics and glyph references; each atlas key resolves to a unique TXFL in `textures.arc` and matching dimensions, so the metadata and atlas can be previewed/exported. Unicode mapping, kerning meaning and TTF reconstruction remain open; see [PC ARC coverage](pc-arc-coverage.md). |
+| `binaries` | 3 | PS2 `.ICN` 3D save icon and two Xbox XPR0 `.xbx` save textures; see [console save icons](console-save-icons.md) |
 
 A level's geometry lives in `levels.arc` while its scripts and samples live inside
 a `datasets.arc` entry. Nothing in the archive layout says so.
@@ -131,7 +131,7 @@ thousands of entries. It reports an `AssetKind` and a short label.
 | `LFXT` | Texture | GameCube magic; the PC edition uses `TXFL` |
 | `VAGp` | Audio | Sony VAG. PS2 and GameCube `samples.arc`; **2,084 entries** |
 | 6 zero bytes + ASCII name at offset 6 | Model | **100% of the 1,797 `models.arc` entries** |
-| Geometry chunk `01 00 00 00 00` + plausible `uint32` count | Geometry | Level and model mesh data |
+| Geometry chunk `01 00 00 00 00` + plausible `uint32` count | Geometry | Measured in model data; use in levels is a community-importer hypothesis, not a verified Gizmo decoder |
 | Small leading integer 1–64 | Script | `quickdat` 72/72, `scripts` 3,453/3,584, `audiostr` 64/68 |
 | Payload leads with its own name | Script | `shaders`, `animatio`, `particle`, `characte` — **9,686 entries** |
 | `RIFF`/`WAVE` | Audio | 16 kHz mono 16-bit PCM dominates (91.5%) |
@@ -172,7 +172,7 @@ The 2026-09-30 review found the two latest Q model importers are near duplicates
 see [collection research](../COLLECTION-RESEARCH.md). Treat the following layout
 as a hypothesis until bounded structural parsing and representative parity checks establish it.
 
-A geometry chunk is:
+A model geometry chunk is:
 
 ```
 01 00 00 00              bone matrix entry 0   (a run of these: dword = index+1)
@@ -195,6 +195,37 @@ float32[count] u,v       UVs, immediately after the positions
   by that many `uint16` indices, with `0xFFFF` as a strip separator. **The two
   index conventions are not reconciled.**
 
+The third-party level importer hypothesis is not established for Gizmo: a full
+conversion attempt against the installed PC build rejected all 90 entries at
+the model header check. In the extracted corpus, every level begins with the
+four bytes `8F 62 6B F7` at offset 8, but the preceding eight bytes vary. The
+collected script at
+`C:\Users\Nick\Downloads\Sort\PITFALL\04-format-research\blender-importers\LevelsPC.py`
+scans for candidate vertex blocks, guesses nearby 16-bit index lists, and makes
+fallback triangles if none are found. Those choices are not safe evidence for
+level topology; the script is retained as a research lead only.
+
+Separately, Gizmo recognizes the length-prefixed `JBSP` block using a bounded,
+measured count/stride equation, reports five record-group ranges and the
+inter-array byte run, and can export the exact block. The Files preview can
+switch between the matching static `models.arc` mesh and empirically
+reconstructed JBSP spatial-partition polygons. The partition view is not the
+rendered terrain, assembled level, or Havok collision geometry; remaining
+record fields and entity data are not decoded. The Ghidra lead and 90-entry
+corpus verification are recorded in
+[`pc-arc-coverage.md`](pc-arc-coverage.md) and
+[`DAVEULTRA-GHIDRA-PC-DATABASE-2026-11-16.md`](../research/DAVEULTRA-GHIDRA-PC-DATABASE-2026-11-16.md).
+
+A separate bounded scan of the 90 extracted files (each matched the installed
+source inventory by size and SHA-256) followed the script's candidate marker,
+3–4,000 vertex-count and 16-byte position-stride checks, with finite XYZ values
+inside ±5,000. It found candidate blocks in 42 levels, each declaring 256
+vertices. None had an index list that passed the stricter checks of ending
+before the next marker/search boundary, containing at most six indices per
+vertex, and using only in-range indices or `0xFFFF`. This does not prove that
+level topology is absent elsewhere in the payload; it does show why the
+script's triangle-soup fallback is not sufficient evidence to publish a mesh.
+
 Measured on the real `models.arc`: an internal name at offset 6 in **1,797 of
 1,797** entries, geometry chunks in 1,687, and 548 material-group markers across
 266 entries.
@@ -203,43 +234,37 @@ A caution about those importers: the model importer's face scanner is not bounde
 to its own chunk, and reports 35 million triangles for a 237 MB archive. Its
 *chunk* reading is corroborated; its face counts are not usable.
 
-### `datasets.arc` is a container of named sections
+### `datasets.arc` bundle header
 
-```
-uint32[10]  zero
-uint32      sectionCount        (read at offset 8)
-per section, in order:
-  char[]    name               NUL-terminated, padded up to a 4-byte boundary
-  uint32    size
-  byte[]    data               padded up to a 4-byte boundary
-```
+Every one of the 266 PC dataset entries in the archived raw export has nine
+zero bytes, a little-endian section count at byte offset 9, then a printable,
+NUL-terminated bundle name at offset 13. The count ranges from 0 to 11; six
+named entries have zero sections. An earlier note treated the first ten bytes
+as a zero array and read the count at offset 8, which was off by one byte and
+could report values such as 1,024 where the actual count is 4. The content
+detector now validates this header shape before classifying a dataset bundle.
 
-Observed section names: `Scripts`, `Samples`, `Textures`. A level entry such as
-`a01` is 6,464,490 bytes and carries 11 sections beginning with `Scripts`. So a
-`datasets.arc` entry is a bundle, and its name is the bundle's, not a file's.
+The archive and source establish that these are compound bundles. The current
+bounded reader recognizes twelve measured section types and traverses the full
+declared section list. The actual C# reader was checked against all 266 PC
+bundles; every section count and final file boundary matched, and every payload
+span stayed within the source file. Selected bundle export preserves nested raw
+records and can additionally convert embedded textures to PNG, PC samples to
+WAV, and supported models to FBX. Structural traversal is established; every
+payload is not semantically decoded or convertible. See [dataset bundle
+research](datasets.md) and the [PC ARC coverage matrix](pc-arc-coverage.md).
 
-### PC `samples.arc` is a compressed codec
+### PC `samples.arc` is Xbox IMA ADPCM
 
-Each entry begins with a header whose first dword is the payload length, followed
-by roughly 29 bytes before the audio. Across four entries the
-file-size-minus-`dword0` is exactly 29 every time, so the header is 29 bytes.
+All 2,084 PC entries use a validated 29-byte game header followed by block-aligned Xbox IMA ADPCM. `PcSampleWave` checks the format tag, rate, channel count, byte-rate formula, block alignment and sample count, then wraps the compressed data in RIFF/WAVE. It does not decode or repack the samples. FFmpeg identifies the output codec as `adpcm_ima_xbox`. Gizmo's Export As dialog now offers WAV output for selected `Samples` entries and embedded sample records in selected `Datasets` bundles; original payloads remain available separately. Details, measurements and comparison limits are in [PC audio identities, cues and playback](pc-audio-links.md).
 
-The decoded target is known from the 2,061 reference WAVs:
+A real installed PC sample with no loose `.geb` file exported as both raw bytes and WAV. FFprobe recognized the WAV as mono 16 kHz Xbox IMA ADPCM. Selecting the embedded Samples section of `004 icepickwinlose` produced five WAV artifacts; FFprobe recognized the representative output. The desktop project compiled; interactive UI acceptance remains unverified.
 
-| Sample rate | Share of first 400 |
-| --- | ---: |
-| 16,000 Hz | 366 (91.5%) |
-| 11,025 Hz | 26 |
-| 22,050 Hz | 5 |
-| 44,100 Hz | 2 |
-
-All are `fmt=1` (uncompressed PCM), mono, 16-bit. The mean WAV-to-archive size
-ratio is **3.417**, which is consistent with ADPCM at roughly 4:1 less header
-overhead. **The codec itself is unresolved** — the parameters are pinned, the
-algorithm is not.
-
-The PlayStation 2 and GameCube editions store the same category as Sony `VAGp`,
-which is a documented format; the PC edition is the one that needs work.
+The four PC `.arc`-named standalone images are not ARC containers. Gizmo previews
+their supported BMP and greyscale Targa payloads and can export the original bytes,
+PNG, or JPEG. This path uses the same measured image decoders as the Files preview;
+it does not infer a new image layout. Current per-family scope and open gaps are
+tracked in the [PC ARC coverage matrix](pc-arc-coverage.md).
 
 ## Naming
 
@@ -302,7 +327,7 @@ Two things to read carefully rather than at a glance:
 
 ## Open questions
 
-1. **What is the PC `samples.arc` codec?** Parameters known, algorithm not.
+1. ~~What is the PC `samples.arc` codec?~~ **Resolved:** all 2,084 entries have a validated Xbox IMA ADPCM header and WAV wrapper; exact PCM equivalence to every loose reference WAV is still not established. See [PC audio identities, cues and playback](pc-audio-links.md).
 2. **Do character models carry a bone-weight block between positions and UVs?**
    The two importers disagree; only one can be right and neither is proven.
 3. **Which index convention applies to model faces** — `0x18`/`0x20` commands or a

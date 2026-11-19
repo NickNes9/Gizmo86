@@ -186,10 +186,10 @@ public class AssetFormatClassificationTests
     [Fact]
     public void RecognisesACompoundAssetBundle()
     {
-        // datasets.arc: ten zero bytes, then a section count in a small range. All 266 entries
-        // look like this, and the section names inside are Scripts, Samples and Textures.
+        // datasets.arc: nine zero bytes, a section count at offset 9, then a named bundle at 13.
         var bytes = new byte[24];
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), 11);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(9), 11);
+        Encoding.ASCII.GetBytes("a01\0").CopyTo(bytes.AsSpan(13));
 
         AssetFormat format = AssetFormatDetector.Detect(bytes);
 
@@ -202,9 +202,22 @@ public class AssetFormatClassificationTests
     public void AnImplausibleBundleCountIsNotReportedAsABundle()
     {
         var bytes = new byte[24];
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), 0xFFFF_FFFF);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(9), 0xFFFF_FFFF);
+        Encoding.ASCII.GetBytes("a01\0").CopyTo(bytes.AsSpan(13));
 
         Assert.Equal(AssetKind.Unknown, AssetFormatDetector.Detect(bytes).Kind);
+    }
+
+    [Fact]
+    public void RecognisesNamedBundlesWithNoSections()
+    {
+        var bytes = new byte[32];
+        Encoding.ASCII.GetBytes("JournalEntry\0").CopyTo(bytes.AsSpan(13));
+
+        AssetFormat format = AssetFormatDetector.Detect(bytes);
+
+        Assert.Equal(AssetKind.Data, format.Kind);
+        Assert.Contains("0", format.Detail);
     }
 
     [Fact]

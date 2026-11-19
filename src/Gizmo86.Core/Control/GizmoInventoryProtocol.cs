@@ -4,7 +4,8 @@ using System.Text;
 namespace Gizmo86.Core.Control;
 
 public sealed record GizmoInventoryItem(string Id, string Name, uint Hash, int TableIndex);
-public sealed record GizmoInventoryResult(string Status, uint Hash, bool Owned, int QuickSlotMask);
+public sealed record GizmoInventoryResult(string Status, uint Hash, bool Owned, int QuickSlotMask,
+    bool? ItemSelectorUnlocked = null);
 
 /// <summary>One-shot requests for the fingerprinted PC helper; item hashes are not memory addresses.</summary>
 public static class GizmoInventoryProtocol
@@ -20,6 +21,7 @@ public static class GizmoInventoryProtocol
         new GizmoInventoryItem("raft", "Raft", 0xFB3D82AC, 5),
         new GizmoInventoryItem("pickaxes", "Pickaxes", 0xC024157C, 2),
         new GizmoInventoryItem("tnt", "TNT", 0x9608A818, 3),
+        new GizmoInventoryItem("stink-bomb", "Stink Bomb", 0x55A51DAB, 8),
     });
 
     public static GizmoInventoryItem? FindItem(string id) => Items.FirstOrDefault(item =>
@@ -29,9 +31,19 @@ public static class GizmoInventoryProtocol
         string itemId, bool grant)
     {
         GizmoInventoryItem item = FindItem(itemId) ?? throw new ArgumentException("Unknown PC inventory item.", nameof(itemId));
+        return EncodeFrame(id, processCreationFileTime, expiryFileTime, grant ? 'A' : 'R', item.Hash);
+    }
+
+    public static byte[] EncodeSelectorRequest(Guid id, long processCreationFileTime, long expiryFileTime,
+        bool unlockImmediately) => EncodeFrame(id, processCreationFileTime, expiryFileTime,
+            unlockImmediately ? 'U' : 'P', 0);
+
+    private static byte[] EncodeFrame(Guid id, long processCreationFileTime, long expiryFileTime,
+        char operation, uint hash)
+    {
         if (processCreationFileTime <= 0 || expiryFileTime <= processCreationFileTime)
             throw new ArgumentOutOfRangeException(nameof(expiryFileTime));
-        return Encoding.ASCII.GetBytes($"{Header}\n{id:N}\n{processCreationFileTime:X16}\n{expiryFileTime:X16}\n{(grant ? 'A' : 'R')}\n{item.Hash:X8}\n");
+        return Encoding.ASCII.GetBytes($"{Header}\n{id:N}\n{processCreationFileTime:X16}\n{expiryFileTime:X16}\n{operation}\n{hash:X8}\n");
     }
 
     public static bool TryDecodeResult(string text, Guid id, uint expectedHash, out GizmoInventoryResult? result)
@@ -40,13 +52,14 @@ public static class GizmoInventoryProtocol
         string[] lines = text.Split('\n');
         if (lines.Length != 8 || lines[7].Length != 0 || lines[0] != Header ||
             !Guid.TryParseExact(lines[1], "N", out Guid actualId) || actualId != id ||
-            lines[2] is not ("APPLIED" or "OWNED_NO_SLOT" or "REJECTED" or "EXPIRED" or "VERIFY_FAILED") ||
+            lines[2] is not ("APPLIED" or "OWNED_NO_SLOT" or "STINK_CHEAT_REQUIRED" or "REJECTED" or "EXPIRED" or "VERIFY_FAILED") ||
             lines[3].Length != 8 || !uint.TryParse(lines[3], NumberStyles.AllowHexSpecifier,
                 CultureInfo.InvariantCulture, out uint hash) || hash != expectedHash ||
             lines[4] is not ("0" or "1") || lines[5].Length != 1 ||
             !int.TryParse(lines[5], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int mask) || mask > 15 ||
             lines[6] != "END") return false;
-        result = new(lines[2], hash, lines[4] == "1", mask);
+        result = new(lines[2], hash, lines[4] == "1", mask,
+            expectedHash == 0 ? lines[4] == "1" : null);
         return true;
     }
 }

@@ -48,3 +48,19 @@ Use the same bounded pilot as REA-P0–P3, with a direct-Ghidra alternative; do 
 5. Runtime validation stays a separately authorized disposable-copy task. Debugger setup, game patches, REA registration and asset parsers are outside this review.
 
 No Gizmo runtime dependency is needed. Keep proprietary binaries and large databases outside committed source; commit small research reports and safe analysis scripts only when later authorized. Console/Wii analysis is a separate loader/architecture question and is not established by this PC review.
+
+## New DaveUltra PC database — 2026-11-16
+
+The user supplied a newer `PTLE Ghidra PC.gzf`, identified as DaveUltra's. A
+hash-verified copy is in ignored `artifacts/research/ghidra/daveultra-ptle-pc/`;
+the original download was retained. It is a packed Ghidra program database
+whose outer metadata names `PITFALL The Lost Expedition.exe`. This file's
+36,747,390-byte size and SHA-256 differ from the older archived database
+recorded in `EXE-REBUILD-RESEARCH.md`, so identity must be checked before
+reusing labels or addresses. See
+[`research/DAVEULTRA-GHIDRA-PC-DATABASE-2026-11-16.md`](research/DAVEULTRA-GHIDRA-PC-DATABASE-2026-11-16.md)
+for provenance, safe-use limits and the targeted Gizmo crosswalk plan.
+
+Ghidra 12.2 and its portable Java 25 runtime were used to import DaveUltra's database into an isolated project. The program is x86 PE32 with image base 00400000, 22,762 functions and 157,659 symbols. The GZF's embedded executable SHA-256 is 9488b76db09521080d5c0b7b0dbe681bd070842b9bf671b4c8fd573243c6cbea. It does not match the installed game's SHA-256 (1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F); targeted code-byte comparison also failed for sampled health/inventory functions. Use its labels and call chains as static leads only. The database exposes useful ResourceArchive lookup, QuickData level-description, inventory grant, action-bitfield, and HUD function names, but it has not yielded a verified runtime or ARC parser change. See [DaveUltra Ghidra database notes](research/DAVEULTRA-GHIDRA-PC-DATABASE-2026-11-16.md) for the crosswalk and evidence limits.
+
+The official Ghidra 12.2 release is patched for the packed-GZF memory-allocation issue and requires Java 25. The portable tools and imported project are kept under ignored artifacts; no system-wide installation or PATH change was made.

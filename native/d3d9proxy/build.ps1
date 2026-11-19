@@ -13,8 +13,8 @@
 param(
     [string]$OutputDir = (Join-Path $PSScriptRoot 'out'),
     # Diagnostic builds. The shipped helper is built with none of these, so a trace
-    # cannot reach the published output by accident. Each one adds a bounded,
-    # read-only scope that forwards to the original.
+    # cannot reach the published output by accident. Each one adds a bounded scope;
+    # see the option description for whether that scope observes or suppresses work.
     #   -UiTrace          EUIMenu/EUIIcon/EUIDDMenuIconItem/EUIDDShaderIcon/HUD owners
     #   -RenderTrace      engine matrix commands 13/14/15 and the viewport
     #   -StartupTrace     the startup still image and menu underline producers
@@ -22,6 +22,10 @@ param(
     [switch]$RenderTrace,
     #   -HudCacheTrace    bounded forwarding trace for cached HUD lists and replayed matrices.
     [switch]$HudCacheTrace,
+    #   -InventoryWheelTrace bounded owner/matrix trace with empty-inventory wheel suppression; keeps HUD positioning active.
+    [switch]$InventoryWheelTrace,
+    # Bounded native player state-switch observations; no action/state changes.
+    [switch]$PlayerStateTrace,
     [switch]$StartupTrace,
     #   -R09Trace         timestamped Bink movie opens/draws and main-menu marker
     [switch]$R09Trace,
@@ -37,6 +41,8 @@ param(
     [switch]$BinkDisplayTrace,
     #   -ShadowTrace     bounded forwarding probe for all EIDY model draw submissions
     [switch]$ShadowTrace,
+    #   -StClaireSceneTrace log up to 128 distinct EIDY components, including scene rigs
+    [switch]$StClaireSceneTrace,
     #   -RetargetTrace    bounded source/target root and pelvis pose samples
     [switch]$RetargetTrace,
     #   -RetargetHandoffTrace per-frame discontinuity capture; diagnostic-only and
@@ -88,17 +94,20 @@ $common = @('--target=i686-w64-windows-gnu', '-DCINTERFACE', '-static', '-Wl,--k
 $defines = @()
 if ($BinkDisplayTrace) { $defines += '-DGIZMO_BINK_DISPLAY_TRACE' }
 if ($ShadowTrace) { $defines += '-DGIZMO_SHADOW_TRACE' }
+if ($StClaireSceneTrace) { $defines += '-DGIZMO_STCLAIR_SCENE_TRACE' }
 if ($RetargetTrace) { $defines += '-DGIZMO_RETARGET_TRACE' }
 if ($RetargetHandoffTrace) {
     if (-not $RetargetTrace) { throw '-RetargetHandoffTrace requires -RetargetTrace.' }
     $defines += '-DGIZMO_RETARGET_HANDOFF_TRACE'
 }
+if ($PlayerStateTrace) { $defines += '-DGIZMO_PLAYER_STATE_TRACE' }
 if ($UiTrace)     { $defines += '-DGIZMO_UI_TRACE' }
 if ($RenderTrace) { $defines += '-DGIZMO_RENDER_TRACE' }
 if ($HudCacheTrace) {
     if (-not $RenderTrace) { throw '-HudCacheTrace requires -RenderTrace.' }
     $defines += '-DGIZMO_HUD_CACHE_TRACE'
 }
+if ($InventoryWheelTrace) { $defines += '-DGIZMO_INVENTORY_WHEEL_TRACE' }
 if ($StartupTrace -or $R09Trace) { $defines += '-DGIZMO_STARTUP_TRACE' }
 if ($R09Trace) { $defines += '-DGIZMO_R09_TRACE' }
 if ($MenuVertexTrace -and $DrawTraceIndexedUpOnly) {

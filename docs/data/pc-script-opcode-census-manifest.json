@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "generatedAtUtc": "2026-10-25T08:19:21.9589346+00:00",
+  "platform": "PC",
+  "sourceSnapshot": "artifacts/research/game-asset-lookup-20261025-script-resource-keys/asset-function-lookup.json",
+  "sourceSha256": "15db1339abf67b226ee98b506c464ac1a1a614ec636ce57c6a494a18fccd16a9",
+  "decodedScriptCount": 3584,
+  "logicalInstructionCount": 122616,
+  "encodedInstructionWordCount": 124078,
+  "opcodeRows": 16,
+  "extensionWordsAreNotLogicalInstructions": true,
+  "csv": "pc-script-opcode-census.csv"
+}

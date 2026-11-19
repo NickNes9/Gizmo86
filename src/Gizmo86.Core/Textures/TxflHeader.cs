@@ -48,7 +48,7 @@ public sealed class TxflHeader
 
         uint magic = BinaryPrimitives.ReadUInt32LittleEndian(source);
         if (magic == 0x5458464C)
-            throw new TxflException(0, "This file starts \"LFXT\", the GameCube TXFL magic. The PC edition is \"TXFL\"; this codec handles the PC format only.");
+            throw new TxflException(0, "This file starts \"LFXT\", the byte-reversed GameCube/Wii TXFL magic. This codec handles PC and PlayStation 2 TXFL payloads, not GameCube/Wii textures.");
         if (magic != MagicTxfl)
         {
             string text = System.Text.Encoding.Latin1.GetString(source.Slice(0, 4));
@@ -91,6 +91,9 @@ public sealed class TxflHeader
             (ushort)TxflPixelFormat.Dxt3 => TxflPixelFormat.Dxt3,
             (ushort)TxflPixelFormat.BytePalette => TxflPixelFormat.BytePalette,
             (ushort)TxflPixelFormat.Rgba32 => TxflPixelFormat.Rgba32,
+            (ushort)TxflPixelFormat.SonyPalette4 => TxflPixelFormat.SonyPalette4,
+            (ushort)TxflPixelFormat.SonyPalette8 => TxflPixelFormat.SonyPalette8,
+            (ushort)TxflPixelFormat.SonyRgba32 => TxflPixelFormat.SonyRgba32,
             _ => throw new TxflException(position - 20, $"Unsupported pixel format 0x{formatId:X4}."),
         };
 

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gizmo86.local/schemas/pc-community-transition-candidates.schema.json",
+  "title": "Gizmo86 Community Transition Candidates",
+  "description": "Attributed community route data cross-referenced to Gizmo's PC level identifiers. This is research input, not verified PC runtime behavior.",
+  "type": "object",
+  "required": ["schemaVersion", "generatedAtUtc", "platform", "useStatus", "credit", "sourceUrls", "sourceFiles", "areaCount", "routeCount", "areas", "routes"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "generatedAtUtc": { "type": "string", "format": "date-time" },
+    "platform": { "const": "PC" },
+    "useStatus": { "const": "community-candidate-only" },
+    "credit": { "type": "string", "minLength": 1 },
+    "sourceUrls": { "type": "array", "minItems": 1, "items": { "type": "string", "format": "uri" } },
+    "sourceFiles": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256", "use"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "use": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "areaCount": { "type": "integer", "minimum": 0 },
+    "routeCount": { "type": "integer", "minimum": 0 },
+    "matchedPcAreaCount": { "type": "integer", "minimum": 0 },
+    "sourceNameDifferenceCount": { "type": "integer", "minimum": 0 },
+    "areas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["crc", "levelId", "pcName", "sourceName", "defaultEntranceCrc", "defaultEntranceLevelId", "defaultEntrancePcName"],
+        "properties": {
+          "crc": { "$ref": "#/$defs/crc" },
+          "levelId": { "type": "string", "minLength": 1 },
+          "pcName": { "type": "string", "minLength": 1 },
+          "sourceName": { "type": "string", "minLength": 1 },
+          "defaultEntranceCrc": { "$ref": "#/$defs/crc" },
+          "defaultEntranceLevelId": { "type": ["string", "null"] },
+          "defaultEntrancePcName": { "type": ["string", "null"] }
+        },
+        "additionalProperties": false
+      }
+    },
+    "routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["recordId", "fromCrc", "fromLevelId", "fromPcName", "fromSourceName", "toCrc", "toLevelId", "toPcName", "toSourceName", "direction", "sourceRequirements", "traversalEligible"],
+        "properties": {
+          "recordId": { "type": "string", "minLength": 1 },
+          "fromCrc": { "$ref": "#/$defs/crc" },
+          "fromLevelId": { "type": "string", "minLength": 1 },
+          "fromPcName": { "type": "string", "minLength": 1 },
+          "fromSourceName": { "type": "string", "minLength": 1 },
+          "toCrc": { "$ref": "#/$defs/crc" },
+          "toLevelId": { "type": "string", "minLength": 1 },
+          "toPcName": { "type": "string", "minLength": 1 },
+          "toSourceName": { "type": "string", "minLength": 1 },
+          "direction": { "const": "directed" },
+          "sourceRequirements": { "type": ["array", "null"] },
+          "traversalEligible": { "const": false }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "$defs": {
+    "crc": { "type": "string", "pattern": "^0x[0-9A-F]{8}$" }
+  },
+  "additionalProperties": false
+}

@@ -187,11 +187,24 @@ public sealed class GameSettingsWriterTests : IDisposable
     {
         GameRegistryCapture capture = _writer.Capture();
 
-        Assert.Equal(43, capture.Values.Count);
+        Assert.Equal(44, capture.Values.Count);
         Assert.Equal(RegistryValueKind.DWord, capture.Values["k0_0"].Kind);
         Assert.Equal(200, capture.Values["k0_0"].Value);
         Assert.Null(capture.Values["k0_1"].Value);
         Assert.Null(capture.Values["gp0_19"].Value);
+        Assert.Null(capture.Values["pad0"].Value);
+    }
+
+    [Fact]
+    public void GamepadDeviceIsReadAndWrittenAsTheSelectedDeviceName()
+    {
+        Assert.True(_writer.SetGamepadDevice("Test DirectInput Controller").Success);
+
+        using var key = Registry.CurrentUser.OpenSubKey(TestKeyPath)!;
+        Assert.Equal("Test DirectInput Controller", key.GetValue("pad0"));
+        Assert.Equal(RegistryValueKind.String, key.GetValueKind("pad0"));
+        Assert.Equal("Test DirectInput Controller", new AspyrGameSettingsStore(TestKeyPath).Read().Snapshot!.GamepadDevice);
+        Assert.False(_writer.SetGamepadDevice("Test DirectInput Controller").Changed);
     }
 
     [Fact]
@@ -224,22 +237,25 @@ public sealed class GameSettingsWriterTests : IDisposable
     }
 
     [Fact]
-    public void GamepadBindingsWriteAndVerifyButtonsAndUnbound()
+    public void GamepadBindingsWriteAndVerifyAxesButtonsNoneAndUnbound()
     {
         SetValue("gp0_0", GameInputBindings.Unbound);
+        SetValue("gp0_3", 6);
         int[] bindings = new int[GameSettingsVocabulary.BindingSlotCount];
-        bindings[0] = 0; // DirectInput button 0 (A)
-        bindings[1] = 1; // DirectInput button 1 (B)
+        bindings[0] = 2; // Axis LY
+        bindings[1] = 11; // Button 1
+        bindings[3] = GameInputBindings.GamepadNone;
         bindings[2] = GameInputBindings.Unbound;
 
         GameSettingsWriteResult result = _writer.SetGamepadBindings(bindings);
 
         Assert.True(result.Success, result.Message);
-        Assert.Equal(0, GetValue("gp0_0"));
-        Assert.Equal(1, GetValue("gp0_1"));
+        Assert.Equal(2, GetValue("gp0_0"));
+        Assert.Equal(11, GetValue("gp0_1"));
         Assert.Equal(GameInputBindings.Unbound, GetValue("gp0_2"));
+        Assert.Equal(0, GetValue("gp0_3"));
         using var key = Registry.CurrentUser.OpenSubKey(TestKeyPath)!;
-        Assert.Null(key.GetValue("gp0_3")); // Unchanged missing values stay missing.
+        Assert.Null(key.GetValue("gp0_4")); // Unchanged missing values stay missing.
     }
 
     [Fact]
@@ -264,6 +280,7 @@ public sealed class GameSettingsWriterTests : IDisposable
         bindings[18] = 0x48;
         Assert.True(_writer.SetKeyboardBindings(bindings).Success);
         SetValue("gp0_12", 14);
+        Assert.True(_writer.SetGamepadDevice("Controller to restore").Success);
 
         GameSettingsWriteResult restored = _writer.RestoreCaptured(capture);
 
@@ -272,6 +289,55 @@ public sealed class GameSettingsWriterTests : IDisposable
         using var key = Registry.CurrentUser.OpenSubKey(TestKeyPath)!;
         Assert.Null(key.GetValue("k0_1"));
         Assert.Null(key.GetValue("gp0_12"));
+        Assert.Null(key.GetValue("pad0"));
+    }
+
+    private static GameSettingsDraft ControlsDraft(int[] keys, int[] pads) => new(
+        new GameGraphicsOptions(false, false, false), 1,
+        new DisplayModeChoice("Test", 640, 480, "", false), VideoScalingMode.Fit,
+        KeyboardBindings: keys, GamepadBindings: pads,
+        GamepadDevice: "E6460860-2D23-11F0-8001-444553540000");
+
+    [Fact]
+    public void ControlsSaveDoesNotRewriteDisplaySettings()
+    {
+        var keys = new int[20];
+        keys[0] = 30;
+        var pads = new int[20];
+        pads[8] = 11;
+        GameSettingsWriteResult result = GameSettingsApplication.ApplyControls(_writer, ControlsDraft(keys, pads));
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(30, GetValue("k0_0"));
+        Assert.Equal(11, GetValue("gp0_8"));
+        Assert.Equal(50, GetValue("options"));
+        Assert.Equal(50, GetValue("distance"));
+        Assert.Equal(4, GetValue("resolution"));
+    }
+
+    [Fact]
+    public void ControlsFailureRestoresEarlierKeyboardAndDeviceWrites()
+    {
+        var keys = new int[20];
+        keys[0] = 30;
+        var pads = new int[20];
+        pads[8] = 999;
+        GameSettingsWriteResult result = GameSettingsApplication.ApplyControls(_writer, ControlsDraft(keys, pads));
+        Assert.False(result.Success);
+        Assert.Equal(200, GetValue("k0_0"));
+        using var key = Registry.CurrentUser.OpenSubKey(TestKeyPath)!;
+        Assert.Null(key.GetValue("k0_8"));
+        Assert.Null(key.GetValue("pad0"));
+    }
+
+    [Fact]
+    public void ControlsAllowSpaceCollisionWithMenuBack()
+    {
+        var keys = new int[20];
+        keys[8] = keys[17] = 57;
+        GameSettingsWriteResult result = GameSettingsApplication.ApplyControls(_writer, ControlsDraft(keys, new int[20]));
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(57, GetValue("k0_8"));
+        Assert.Equal(57, GetValue("k0_17"));
     }
 }
 

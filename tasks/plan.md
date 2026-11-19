@@ -276,3 +276,22 @@ For difficult research tasks, settle the data contract here first, then give Ope
 
 
 
+
+
+2026-11-16 authorized release-priorities goal: see [ordered plan](../docs/RELEASE-PRIORITIES-GOAL-2026-11-16.md). Work remains tracked in Jira G86. This extends existing work without replacing it.
+
+
+## PC ARC read and export completion — 2026-11-16
+
+Scope: PC ARC payloads only. Keep original game data read-only; raw extraction, structured interpretation, usable conversion and preview are separately measured. Do not claim coverage from container parsing alone.
+
+1. Establish per-archive and per-format inventory with counts, supported conversions, partial/unknown cases, provenance and reproducible corpus inputs. Identify actual failures, including nested payloads.
+2. Finish a bounded user-visible format path at a time, starting with existing verified decoders that lack integration or usable export; connect Core, app and export as appropriate. Preserve unknown data and refuse unverified interpretations.
+3. Complete PC texture and model decode/export coverage, then rig and animation relationships; verify meaningful representative outputs and clearly label unsupported variants.
+4. Complete audio and video format handling and usable exports; document external dependencies and unsupported encodings.
+5. Extend scripts, shaders, particles, fonts, QuickData, datasets and levels from raw/partial toward evidence-backed structured views and exports; prioritize proven structures before reverse-engineering unknown fields.
+6. Run archive-wide coverage and export verification, investigate failures, document per-format results and update Jira. Perform app acceptance separately from parser/build checks.
+
+Start by auditing the current inventory and identifying a concrete integration gap; preserve all uncommitted work. User authorized continuing these stages without additional approvals.
+
+First implementation: PC font metadata is now available in the Files Text view for the two exact verified resource fingerprints; Desktop compiled with zero warnings/errors. App view and publication remain pending. Parallel coverage audit identifies datasets.arc section framing and nested export as a high-value next research slice; general section boundaries remain unproven.

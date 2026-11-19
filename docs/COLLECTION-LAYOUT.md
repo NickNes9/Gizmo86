@@ -163,7 +163,7 @@ Size is MB. "Files" is recursive and includes the `files.list` in each category.
 | `PTLE_Clear_UI_Graphics_Mod.zip` | <0.01 | 3 entries: `PTLE/`, `PTLE/GPH.txt` (**0 bytes**), `PTLE/metadata.json` (**1,861 bytes, never read**). Per `New Text Document.txt` it is a *Dolphin* graphics mod dropped into `Documents\Dolphin Emulator\Load\GraphicMods`. So `metadata.json` is a machine-readable **graphics-mod manifest** — the closest existing example to a `.TNT` recipe, and it is in the collection unopened. |
 | `font_pitfall_harry_s24_p0.png` | 0.03 | Decoded in-game font atlas. Useful for UI/text scaling work. |
 | `Pogostick.obj` | 0.04 | OBJ of the pogo stick. Same source as `RIG\OBJ\`. |
-| `Pitfall-Regular.vfc` | 0.36 | Valve Font Cache — a **font metric** file, not an image. Relevant to UI/text scaling. |
+| `Pitfall-Regular.vfc` | 0.36 | FontLab Compact binary working-font project, not a Valve font cache. Contains named glyph records; exact correspondence to the game font remains unverified. See [font reconstruction research](FONT-RECONSTRUCTION-RESEARCH.md). |
 | `LevelsPC.py` | 0.01 | Level-geometry hypothesis script. See `q\`. |
 | `ObjectScriptV0.txt` | 0.01 | Model importer v0. `.txt` suffix, Python source. Duplicate of `_PITFALL\ObjectScriptV0.txt`. |
 | `todo.txt` | <0.01 | Five fan bug/wishlist notes. Design colour, no format value. |
@@ -579,5 +579,6 @@ Three of the six items below are now the shortest remaining path to new knowledg
 5. **`q698zc`'s two count gaps**: 67 decoded audiostreams vs 68 entries, and 2,100
    decoded samples vs 2,084 entries.
 6. **A full 24,428-file hash pass** to upgrade § 2 from sampled to exhaustive.
+
 
 

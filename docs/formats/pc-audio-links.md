@@ -61,3 +61,34 @@ Decoder uses locally installed FFmpeg; it is not bundled or downloaded. Finds ap
 FFmpeg stream selection/codec arguments follow its [official documentation](https://ffmpeg.org/ffmpeg.html). This stage verifies mapping and decoding through CLI, not audible device playback or full UI interaction. No unit suite, game launch, mods or source file renames. Publish the corrected Windows EXE and refresh both established publish paths.
 
 Release/win-x64 self-contained single-file Desktop publish succeeded, and the canonical artifacts EXE plus the former bin/Release publish EXE were refreshed together. Window title: `Gizmo 86 — Audio preview (2026-10-05)`. No commit/push. Existing current scene controls are retained.
+## PC sample export formats — 2026-11-16
+
+Gizmo's Export As dialog now includes **WAV (PC sample audio)**. The shared exporter writes one WAV for each valid selected `samples.arc` entry, and for each embedded Samples record in a selected `datasets.arc` bundle. The original raw entry remains controlled by the separate original-bytes option. CLI equivalent: `--formats raw,wav` (or `--formats wav` for converted-only output). Both use the same guarded `PcSampleWave` wrapper; unsupported headers report a conversion note and do not get guessed. Conversion identifiers are recorded in the optional manifest.
+
+Build evidence: the solution compiled successfully. Against the installed PC files, `19-SneakersSoftwood_7` exported as a 3,989-byte raw record and a 4,020-byte WAV; FFprobe identified Xbox IMA ADPCM, mono, 16 kHz. `004 icepickwinlose` exported five embedded sample WAVs; a representative wrapper was identified by FFprobe as the same codec. These checks exercise the CLI path shared with the desktop exporter; the desktop dialog itself was not opened. Original game files remained read-only.
+
+## PC cue and stream metadata JSON — 2026-11-16
+
+Export As and the CLI now offer optional Text reports for the existing bounded
+readers across scripts, shaders, particles, character rigs, animations, sound
+cues and audio-stream references. The `.txt` output is the same explanatory
+view as the Files Text tab; original bytes remain available separately.
+
+Export As and the CLI also offer optional JSON sidecars for `Sounds` and
+`AudioStreams`. A cue sidecar contains the archive entry identity and its
+ordered, measured sample references (sample identity, exact sample name, and
+relative `.geb` path). An audio-stream sidecar contains the original payload
+length and hex bytes, plus the mapped `.dee` identity/name/path when the local
+identity index resolves it. The stream payload is explicitly metadata; Gizmo
+does not label it as audio or claim its four-byte meaning is known. Raw ARC
+entries remain selectable independently. CLI form: `--category Sounds
+--formats raw,json` (or `AudioStreams`).
+
+Representative installed exports verified: `scene10leechline2` linked sample
+`6FBA25C8` (`10_LEECH_07`) to `Geb/6fba25c8.geb`; `scene 66 mx` linked
+identity `0009AB59` to `Dee/0009ab59.dee` and preserved payload `0e000000`.
+Both raw and JSON artifact hashes matched their export manifests, and both
+referenced loose audio files exist. Outputs were written outside the game
+install under `C:\Users\Nick\Documents\ChatGPT\Personal Projects\gizmo-pc-audio-cue-json-20261116`
+and `...\gizmo-pc-audio-stream-json-20261116`. Desktop visual acceptance was
+not performed.

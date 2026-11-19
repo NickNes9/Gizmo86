@@ -13,6 +13,19 @@ On startup and whenever the selected/detected game install changes, Gizmo reads 
 
 Only the textures decoded in memory are used. When no plausible install, `textures.arc`, or matching entry is available, the window keeps its near-black color base and remains fully usable without texture overlays. The textures are loaded from the user's own game files at runtime; no extracted texture is included in source or output assets. The carved detail stays faint beneath the controls to preserve legibility.
 
+## Workspace categories
+
+The primary workspace order is **Game**, **Settings**, **Files**, **Memory**.
+
+- **Game** contains Overview, Cheats, and Speedrun timers. Overview summarizes the live level, selected model, speed, health, canteen, idols, player position, and global timer from existing telemetry and settings.
+- **Settings** contains Display, Graphics, Video, and Controls.
+- **Files** contains the asset browser and the read-only Game functions reference.
+- **Memory** contains the executable large-address option and Memory Watch.
+
+This keeps player-facing options together, puts launch/runtime configuration in Settings, and groups inspection and asset browsing by purpose.
+
+The Controls page groups keyboard and gamepad bindings in two aligned cards so both sets are visible together with less scrolling. Rows use compact fields and subdued slot labels; the Files asset-preview dropdowns use shorter, smaller option rows. Shared control sizing keeps buttons and fields consistent across workspaces.
+
 ## Character preview
 
 The Cheats page preview resolves the selected display choice through the same resource-key/model-entry mappings used by live character swaps, then reads that exact entry from the selected install's `models.arc` through `ModelSurfaceReader`. It reuses `ModelSurfacePreview`, shows the model in its reference pose, and does not silently substitute Harry when the mapping or entry is unavailable. Preview textures resolve through the selected install's existing model/texture path. Animation remains unselected by default.

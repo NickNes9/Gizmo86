@@ -29,11 +29,29 @@
  *     height=1200       backbuffer height; 0 means the adapter's current mode
  *     log=1             write gizmo86-d3d9.log next to this DLL (default 1)
  *     engine_display=1  opt-in fingerprinted engine dimensions/focus research fix
+ *     performance_baseline=1 preserve dimensions; skip optional runtime hooks
  *     camera_aspect=1   correct recognized world-camera aspect (requires engine_display)
  *     fov_scale=1.0     0.5..2.0 view multiplier; 1 preserves game FOV/zoom
  *     ui_scale=1        opt-in centered uniform UI image/text fit (research)
  *     hud_position=modern  move HUD groups outward on widescreen, preserving size
+ *     hud_cached_replay=1 install the cached HUD list/replay transform hooks
+ *     hud_cached_replay_list=1 install cached-list replay opcode 0x06 hook
+ *     hud_cached_matrix=1 install cached replay opcode 0x0C matrix transform
+ *     hud_matrix_enqueue=1 install the generic matrix enqueue hook
+ *     hud_matrix_scoped_only=1 classify/adjust only inside known HUD render scopes
+ *     hud_replay_fast=1 skip repeated pointer-region checks inside verified opcode 0x06 hook
  *     fps_counter=1    draw the optional live FPS overlay
+ *     wireframe_mode=1 force D3D9 polygon fill mode to wireframe (debug view)
+ *     effector_debug_draw=1 show game effectors/triggers (exact PC build only)
+ *     instance_bounds_debug=1 draw capped, read-only candidate instance AABBs
+ *     free_camera_experiment=1 enable an opt-in exact-build camera matrix wrapper
+ *
+ * EXPERIMENTAL, NOT WRITTEN BY GIZMO:
+ *     gizmo86-runtime-experiments.ini beside this DLL may contain
+ *     d3d9on12=1      request the Windows D3D9-to-D3D12 mapping layer
+ *     d3d9on12=0      use the normal Windows D3D9 driver
+ * The native driver is the default. The mapped path is for local A/B testing only;
+ * it is not known to improve this game's performance and is not a release default.
  *
  * NO INI FILE MEANS PURE PASS-THROUGH. That is deliberate: it is how this build was
  * used to measure the engine in the first place, and it stays that way so the
@@ -69,10 +87,17 @@ typedef struct {
     int log;
     int configured;      /* 0 => pass-through, i.e. the measurement build */
     int engine_display;   /* fingerprinted research correction; opt-in */
+    int performance_baseline; /* dimensions only; diagnostic A/B control */
     int camera_aspect;    /* recognized 3D camera, preserve vertical FOV */
     float fov_scale;      /* tangent-half-angle multiplier; 1 follows game */
     int ui_scale;        /* opt-in uniform image/glyph quad scaling */
     int hud_position;    /* 0 original; 1 aspect-proportional HUD corner translation */
+    int hud_cached_replay; /* diagnostic switch for cached HUD list/replay hooks */
+    int hud_cached_replay_list; /* diagnostic switch for cached-list opcode 0x06 hook */
+    int hud_cached_matrix; /* diagnostic switch for cached replay opcode 0x0C hook */
+    int hud_matrix_enqueue; /* diagnostic switch for the generic HUD matrix callback */
+    int hud_matrix_scoped_only; /* diagnostic fast path: ignore unscoped matrix submissions */
+    int hud_replay_fast; /* diagnostic fast path for verified cached-list replay arguments */
     int image_crop;      /* fullscreen large images preserve proportions */
     int video_crop;      /* Bink crop-to-fill, optional per-clip framing */
     int image_fit;       /* fullscreen images show the complete frame */
@@ -81,6 +106,14 @@ typedef struct {
     int skip_intro;      /* opt-in bypass for the opening startup movies */
     int fullscreen;      /* 0 off, 1 borderless */
     int fps_counter;     /* opt-in live FPS overlay */
+    int wireframe_mode; /* opt-in debug rendering of all polygons as outlines */
+    int effector_debug_draw; /* opt-in game-side trigger/effector volume rendering */
+    int instance_bounds_debug; /* opt-in read-only candidate EInstance AABB overlay */
+    int free_camera_experiment; /* opt-in exact-build free-camera experiment */
+    int frame_limit_fps; /* 0 off; otherwise 1..240 */
+    int vsync;            /* 1 display-synchronized, 0 immediate */
+    int frame_counter;    /* expose successful Present count to speedrun timers */
+    int d3d9on12;         /* opt-in Windows D3D9-to-D3D12 mapping experiment */
 } GzConfig;
 
 typedef struct { const char *name; float anchor_x, anchor_y, aspect; } GzVideoProfile;
@@ -91,7 +124,7 @@ static GzVideoProfile g_video_profiles[] = {
     {"002", .5f, .5f, 4.0f / 3.0f}, {"003", .5f, .5f, 0}, {"004", .5f, .5f, 0}
 };
 
-static GzConfig g_cfg = { .log = 1, .fov_scale = 1.0f };
+static GzConfig g_cfg = { .log = 1, .fov_scale = 1.0f, .vsync = 1, .frame_counter = 1, .hud_cached_replay = 1, .hud_cached_replay_list = 1, .hud_cached_matrix = 1, .hud_matrix_enqueue = 1 };
 
 static void Log(const char *fmt, ...);   /* forward declaration; defined below */
 
@@ -102,6 +135,8 @@ static const GUID kIID_IUnknown =
     { 0x00000000, 0x0000, 0x0000, { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
 static const GUID kIID_IDirect3D9 =
     { 0x81BDCBCA, 0x64D4, 0x426D, { 0xAE, 0x8D, 0xAD, 0x01, 0x47, 0xF4, 0x27, 0x5C } };
+static const GUID kIID_IDirect3DDevice9On12 =
+    { 0xE7FDA234, 0xB589, 0x4049, { 0x94, 0x0D, 0x88, 0x78, 0x97, 0x75, 0x31, 0xC8 } };
 
 /* ---------------------------------------------------------------- logging */
 
@@ -209,6 +244,45 @@ static void LoadVideoProfile(const char *key, const char *value) {
     }
 }
 
+/* Kept separate from Gizmo's owned graphics INI so an experiment survives an
+ * ordinary Apply Settings operation and can be disabled by removing one file. */
+static void LoadRuntimeExperimentConfig(void) {
+    char path[MAX_PATH];
+    if (!g_self || !GetModuleFileNameA(g_self, path, MAX_PATH)) return;
+    char *slash = strrchr(path, '\\');
+    if (!slash) return;
+    *(slash + 1) = '\0';
+    strcat_s(path, MAX_PATH, "gizmo86-runtime-experiments.ini");
+
+    HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+
+    char buf[1024];
+    DWORD got = 0;
+    ReadFile(f, buf, sizeof(buf) - 1, &got, NULL);
+    CloseHandle(f);
+    buf[got] = '\0';
+
+    char *save = NULL;
+    for (char *line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
+        char *s = Trim(line);
+        if (!*s || *s == '#' || *s == ';') continue;
+        char *eq = strchr(s, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char *key = Trim(s);
+        char *val = Trim(eq + 1);
+        if (_stricmp(key, "d3d9on12") != 0) continue;
+        if (strcmp(val, "0") == 0 || strcmp(val, "1") == 0) {
+            g_cfg.d3d9on12 = atoi(val);
+            Log("runtime experiment override: d3d9on12=%d", g_cfg.d3d9on12);
+        } else {
+            Log("invalid runtime experiment d3d9on12; expected 0 or 1, retaining %d", g_cfg.d3d9on12);
+        }
+    }
+}
+
 static void LoadConfig(void) {
     char path[MAX_PATH];
     if (!g_self || !GetModuleFileNameA(g_self, path, MAX_PATH)) return;
@@ -220,7 +294,8 @@ static void LoadConfig(void) {
     HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
                            FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) {
-        Log("no gizmo86-d3d9.ini beside the DLL -> PASS-THROUGH (measurement mode)");
+        Log("no gizmo86-d3d9.ini beside the DLL -> presentation pass-through mode");
+        LoadRuntimeExperimentConfig();
         return;
     }
 
@@ -253,6 +328,7 @@ static void LoadConfig(void) {
         else if (_stricmp(key, "height")   == 0) g_cfg.height   = atoi(val);
         else if (_stricmp(key, "log")      == 0) g_cfg.log      = atoi(val);
         else if (_stricmp(key, "engine_display") == 0) g_cfg.engine_display = atoi(val) == 1;
+        else if (_stricmp(key, "performance_baseline") == 0) g_cfg.performance_baseline = atoi(val) == 1;
         else if (_stricmp(key, "camera_aspect") == 0) g_cfg.camera_aspect = atoi(val) == 1;
         else if (_stricmp(key, "ui_scale") == 0) g_cfg.ui_scale = atoi(val) == 1;
         else if (_stricmp(key, "hud_position") == 0) {
@@ -260,12 +336,35 @@ static void LoadConfig(void) {
             else if (_stricmp(val, "original") == 0) g_cfg.hud_position = 0;
             else Log("invalid hud_position; expected original or modern");
         }
+        else if (_stricmp(key, "hud_cached_replay") == 0) g_cfg.hud_cached_replay = atoi(val) == 1;
+        else if (_stricmp(key, "hud_cached_replay_list") == 0) g_cfg.hud_cached_replay_list = atoi(val) == 1;
+        else if (_stricmp(key, "hud_cached_matrix") == 0) g_cfg.hud_cached_matrix = atoi(val) == 1;
+        else if (_stricmp(key, "hud_matrix_enqueue") == 0) g_cfg.hud_matrix_enqueue = atoi(val) == 1;
+        else if (_stricmp(key, "hud_matrix_scoped_only") == 0) g_cfg.hud_matrix_scoped_only = atoi(val) == 1;
+        else if (_stricmp(key, "hud_replay_fast") == 0) g_cfg.hud_replay_fast = atoi(val) == 1;
         else if (_stricmp(key, "image_crop") == 0) g_cfg.image_crop = atoi(val) == 1;
         else if (_stricmp(key, "video_crop") == 0) g_cfg.video_crop = atoi(val) == 1;
         else if (_stricmp(key, "image_fit") == 0) g_cfg.image_fit = atoi(val) == 1;
         else if (_stricmp(key, "video_fit") == 0) g_cfg.video_fit = atoi(val) == 1;
         else if (_stricmp(key, "skip_intro") == 0) g_cfg.skip_intro = atoi(val) == 1;
         else if (_stricmp(key, "fps_counter") == 0) g_cfg.fps_counter = atoi(val) == 1;
+        else if (_stricmp(key, "wireframe_mode") == 0) g_cfg.wireframe_mode = atoi(val) == 1;
+        else if (_stricmp(key, "effector_debug_draw") == 0) g_cfg.effector_debug_draw = atoi(val) == 1;
+        else if (_stricmp(key, "instance_bounds_debug") == 0) g_cfg.instance_bounds_debug = atoi(val) == 1;
+        else if (_stricmp(key, "free_camera_experiment") == 0) g_cfg.free_camera_experiment = atoi(val) == 1;
+        else if (_stricmp(key, "frame_counter") == 0) {
+            if (atoi(val) == 0 || atoi(val) == 1) g_cfg.frame_counter = atoi(val);
+            else Log("invalid frame_counter; expected 0 or 1, retaining %d", g_cfg.frame_counter);
+        }
+        else if (_stricmp(key, "vsync") == 0) {
+            if (atoi(val) == 0 || atoi(val) == 1) g_cfg.vsync = atoi(val);
+            else Log("invalid vsync; expected 0 or 1, retaining %d", g_cfg.vsync);
+        }
+        else if (_stricmp(key, "fps_limit") == 0) {
+            int fps = atoi(val);
+            if (fps >= 0 && fps <= 240) g_cfg.frame_limit_fps = fps;
+            else Log("invalid fps_limit; expected 0 or 1..240, retaining %d", g_cfg.frame_limit_fps);
+        }
         else if (_stricmp(key, "video_scaling") == 0) {
             if (_stricmp(val, "fit") == 0) g_cfg.video_scaling = 0;
             else if (_stricmp(val, "crop") == 0) g_cfg.video_scaling = 1;
@@ -282,16 +381,29 @@ static void LoadConfig(void) {
         else LoadVideoProfile(key, val);
     }
 
-    Log("config: windowed=%d width=%d height=%d log=%d skip_intro=%d fps_counter=%d hud_position=%s",
+    LoadRuntimeExperimentConfig();
+    Log("config: windowed=%d width=%d height=%d log=%d skip_intro=%d fps_counter=%d fps_limit=%d vsync=%d frame_counter=%d d3d9on12=%d wireframe=%d effector_debug_draw=%d instance_bounds_debug=%d free_camera_experiment=%d hud_position=%s",
         g_cfg.windowed, g_cfg.width, g_cfg.height, g_cfg.log, g_cfg.skip_intro,
-        g_cfg.fps_counter,
+        g_cfg.fps_counter, g_cfg.frame_limit_fps, g_cfg.vsync, g_cfg.frame_counter, g_cfg.d3d9on12, g_cfg.wireframe_mode,
+        g_cfg.effector_debug_draw, g_cfg.instance_bounds_debug, g_cfg.free_camera_experiment,
         g_cfg.hud_position ? "modern" : "original");
+    Log("HUD diagnostic toggles: cachedReplay=%d replayList=%d cachedMatrix=%d genericMatrix=%d scopedOnly=%d replayFast=%d",
+        g_cfg.hud_cached_replay, g_cfg.hud_cached_replay_list, g_cfg.hud_cached_matrix,
+        g_cfg.hud_matrix_enqueue, g_cfg.hud_matrix_scoped_only, g_cfg.hud_replay_fast);
 }
 
 /* --------------------------------------------------- real library loading */
 
 typedef IDirect3D9*  (WINAPI *PFN_Create9)(UINT);
 typedef IDirect3D9Ex*(WINAPI *PFN_Create9Ex)(UINT);
+typedef struct GzD3D9On12Args {
+    BOOL Enable9On12;
+    IUnknown *pD3D12Device;
+    IUnknown *pD3D12Queues[2];
+    UINT NumQueues;
+    UINT NodeMask;
+} GzD3D9On12Args;
+typedef IDirect3D9 *(WINAPI *PFN_Create9On12)(UINT, GzD3D9On12Args *, UINT);
 
 static void LoadReal(void) {
     if (g_real) return;
@@ -307,6 +419,8 @@ typedef struct Proxy9 {
     IDirect3D9  base;   /* MUST be first: this object *is* the IDirect3D9 */
     IDirect3D9 *real;
     LONG        refs;
+    UINT        sdk_version;
+    BOOL        using_on12;
 } Proxy9;
 
 #define REAL(s) (((Proxy9 *)(s))->real)
@@ -341,7 +455,83 @@ static void NativeSize(IDirect3D9 *real, UINT adapter, UINT *w, UINT *h) {
     }
 }
 
+/* If the opt-in mapping layer cannot create Pitfall's device, retry through the
+ * ordinary system D3D9 driver. The fallback remains windowed, uses the adapter's
+ * current size, disables multisampling, and never retries the game's exclusive
+ * fullscreen request. */
+static HRESULT TryNativeDeviceFallback(Proxy9 *self, UINT adapter, D3DDEVTYPE devType,
+                                       HWND focusWindow, DWORD behaviorFlags,
+                                       D3DPRESENT_PARAMETERS *parameters,
+                                       IDirect3DDevice9 **device) {
+    if (!self || !self->using_on12 || !parameters || !device) return E_FAIL;
+
+    PFN_Create9 createNative = g_real
+        ? (PFN_Create9)GetProcAddress(g_real, "Direct3DCreate9") : NULL;
+    if (!createNative) {
+        Log("   native D3D9 fallback unavailable: Direct3DCreate9 export missing");
+        return E_FAIL;
+    }
+    IDirect3D9 *native = createNative(self->sdk_version);
+    if (!native) {
+        Log("   native D3D9 fallback unavailable: Direct3DCreate9 returned NULL");
+        return E_FAIL;
+    }
+
+    D3DPRESENT_PARAMETERS safe = *parameters;
+    UINT width = 0, height = 0;
+    NativeSize(native, adapter, &width, &height);
+    if (!width || !height) {
+        native->lpVtbl->Release(native);
+        Log("   native D3D9 fallback refused: adapter size unavailable");
+        return E_FAIL;
+    }
+    safe.Windowed = TRUE;
+    safe.FullScreen_RefreshRateInHz = 0;
+    safe.BackBufferWidth = width;
+    safe.BackBufferHeight = height;
+    safe.PresentationInterval = D3DPRESENT_INTERVAL_DEFAULT;
+    safe.MultiSampleType = D3DMULTISAMPLE_NONE;
+    safe.MultiSampleQuality = 0;
+    *device = NULL;
+
+    Log("   retrying mapped-device failure through native D3D9 at %ux%u", width, height);
+    HRESULT hr = native->lpVtbl->CreateDevice(native, adapter, devType, focusWindow,
+                                               behaviorFlags, &safe, device);
+    Log("   -> native D3D9 fallback hr=0x%08lx device=%p",
+        (unsigned long)hr, *device ? (void *)*device : NULL);
+    if (FAILED(hr)) {
+        native->lpVtbl->Release(native);
+        return hr;
+    }
+
+    IDirect3D9 *mapped = self->real;
+    self->real = native;
+    self->using_on12 = FALSE;
+    mapped->lpVtbl->Release(mapped);
+    *parameters = safe;
+    return hr;
+}
+
+static void LogOn12Device(IDirect3DDevice9 *device) {
+    if (!device) return;
+    IUnknown *on12Device = NULL;
+    HRESULT hr = device->lpVtbl->QueryInterface(
+        device, &kIID_IDirect3DDevice9On12, (void **)&on12Device);
+    if (SUCCEEDED(hr) && on12Device) {
+        Log("   backend verification: device exposes IDirect3DDevice9On12");
+        on12Device->lpVtbl->Release(on12Device);
+    } else {
+        Log("   backend verification: IDirect3DDevice9On12 unavailable (hr=0x%08lx)",
+            (unsigned long)hr);
+    }
+}
+
 #include "engine_bridge.h"
+#include "wireframe.h"
+#include "effector_debug_draw.h"
+#include "free_camera.h"
+#include "instance_bounds_debug.h"
+#include "live_debug.h"
 #include "fps_overlay.h"
 #ifdef GIZMO_BINK_DISPLAY_TRACE
 #include "bink_display_mode_trace.h"
@@ -364,15 +554,50 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
         (unsigned)orig.BackBufferWidth, (unsigned)orig.BackBufferHeight,
         FmtName(orig.BackBufferFormat), orig.Windowed ? 1 : 0, (unsigned)orig.SwapEffect,
         orig.BackBufferCount, orig.MultiSampleType ? 1 : 0, (unsigned)orig.MultiSampleQuality);
+    D3DADAPTER_IDENTIFIER9 adapterIdentity;
+    ZeroMemory(&adapterIdentity, sizeof(adapterIdentity));
+    HRESULT adapterIdentityResult = self->real->lpVtbl->GetAdapterIdentifier(
+        self->real, Adapter, 0, &adapterIdentity);
+    if (SUCCEEDED(adapterIdentityResult))
+        Log("   selected D3D adapter: index=%u description=%.*s display=%.*s vendor=%04lX device=%04lX driverVersion=%08lX:%08lX",
+            Adapter, (int)sizeof(adapterIdentity.Description), adapterIdentity.Description,
+            (int)sizeof(adapterIdentity.DeviceName), adapterIdentity.DeviceName,
+            (unsigned long)adapterIdentity.VendorId, (unsigned long)adapterIdentity.DeviceId,
+            (unsigned long)adapterIdentity.DriverVersion.HighPart,
+            (unsigned long)adapterIdentity.DriverVersion.LowPart);
+    else
+        Log("   adapter identity query failed (hr=0x%08lx)", (unsigned long)adapterIdentityResult);
+    D3DDISPLAYMODE desktopMode;
+    ZeroMemory(&desktopMode, sizeof(desktopMode));
+    HRESULT desktopModeResult = self->real->lpVtbl->GetAdapterDisplayMode(self->real, Adapter, &desktopMode);
+    if (SUCCEEDED(desktopModeResult))
+        Log("   adapter desktop mode: %ux%u at %u Hz",
+            (unsigned)desktopMode.Width, (unsigned)desktopMode.Height, (unsigned)desktopMode.RefreshRate);
+    else
+        Log("   adapter desktop mode query failed (hr=0x%08lx)", (unsigned long)desktopModeResult);
 
     if (!g_cfg.configured) {
         /* An installed helper without a readable config must still fail safe. The
          * Gizmo launcher normally blocks this state; this also protects manual runs. */
         mod.Windowed = TRUE;
+        mod.FullScreen_RefreshRateInHz = 0;
         Log("   SAFE DEFAULT: no configuration present; forcing windowed presentation");
         HRESULT hr = self->real->lpVtbl->CreateDevice(self->real, Adapter, DevType,
                                                       hFocusWindow, BehaviorFlags, &mod, ppDevice);
+        if (FAILED(hr) && self->using_on12 && ppDevice) {
+            HRESULT fallbackHr = TryNativeDeviceFallback(self, Adapter, DevType, hFocusWindow,
+                                                          BehaviorFlags, &mod, ppDevice);
+            if (SUCCEEDED(fallbackHr)) hr = fallbackHr;
+            else Log("   native D3D9 retry also failed (hr=0x%08lx)", (unsigned long)fallbackHr);
+        }
+        if (SUCCEEDED(hr)) {
+            bridge_frame_limit_refresh_hz = desktopMode.RefreshRate;
+            bridge_frame_limit_vsync_active =
+                mod.PresentationInterval != D3DPRESENT_INTERVAL_IMMEDIATE;
+        }
         Log("   -> hr=0x%08lx", (unsigned long)hr);
+        if (SUCCEEDED(hr) && self->using_on12 && ppDevice && *ppDevice)
+            LogOn12Device(*ppDevice);
         return hr;
     }
 
@@ -390,11 +615,34 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
     if (!g_cfg.windowed)
         Log("   configured exclusive fullscreen ignored; keeping desktop-safe windowed presentation");
     mod.Windowed = TRUE;
+    mod.FullScreen_RefreshRateInHz = 0;
     if (wantW && wantH) { mod.BackBufferWidth = wantW; mod.BackBufferHeight = wantH; }
+    D3DCAPS9 pacingCaps;
+    ZeroMemory(&pacingCaps, sizeof(pacingCaps));
+    HRESULT pacingCapsResult = self->real->lpVtbl->GetDeviceCaps(self->real, Adapter, DevType, &pacingCaps);
+    if (SUCCEEDED(pacingCapsResult)) {
+        if (g_cfg.vsync) {
+            mod.PresentationInterval = (pacingCaps.PresentationIntervals & D3DPRESENT_INTERVAL_ONE)
+                ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_DEFAULT;
+            if (mod.PresentationInterval == D3DPRESENT_INTERVAL_DEFAULT)
+                Log("   VSync requested; adapter does not advertise interval ONE, using DEFAULT");
+        } else {
+            mod.PresentationInterval = (pacingCaps.PresentationIntervals & D3DPRESENT_INTERVAL_IMMEDIATE)
+                ? D3DPRESENT_INTERVAL_IMMEDIATE : D3DPRESENT_INTERVAL_DEFAULT;
+            if (mod.PresentationInterval != D3DPRESENT_INTERVAL_IMMEDIATE)
+                Log("   VSync OFF requested; adapter does not advertise IMMEDIATE, using DEFAULT");
+        }
+    } else {
+        Log("   presentation interval query failed (hr=0x%08lx); retaining game's requested interval",
+            (unsigned long)pacingCapsResult);
+    }
+    Log("   pacing: fpsLimit=%d vsync=%s presentationInterval=%u",
+        g_cfg.frame_limit_fps, g_cfg.vsync ? "on" : "off", (unsigned)mod.PresentationInterval);
 
-    Log("   applying  %ux%u %s Windowed=%d SwapEffect=%u BackBufferCount=%d",
+    Log("   applying  %ux%u %s Windowed=%d RefreshRate=%u SwapEffect=%u BackBufferCount=%d",
         (unsigned)mod.BackBufferWidth, (unsigned)mod.BackBufferHeight,
         FmtName(mod.BackBufferFormat), mod.Windowed ? 1 : 0,
+        (unsigned)mod.FullScreen_RefreshRateInHz,
         (unsigned)mod.SwapEffect, mod.BackBufferCount);
 
     HRESULT hr = self->real->lpVtbl->CreateDevice(self->real, Adapter, DevType,
@@ -405,6 +653,7 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
         /* Never retry the engine's original Windowed=0 parameters: that switches the
          * desktop into exclusive mode and leaves the taskbar vulnerable to force quit. */
         D3DPRESENT_PARAMETERS safe = mod;
+        safe.PresentationInterval = D3DPRESENT_INTERVAL_DEFAULT;
         UINT safeW = 0, safeH = 0;
         NativeSize(self->real, Adapter, &safeW, &safeH);
         if (!safeW || !safeH) {
@@ -424,9 +673,33 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
             (unsigned long)hr, ppDevice ? (void *)*ppDevice : NULL);
         if (FAILED(hr)) {
             Log("   safe windowed fallback refused; no exclusive-fullscreen fallback attempted");
-            return hr;
+            if (self->using_on12 && ppDevice) {
+                HRESULT nativeHr = TryNativeDeviceFallback(self, Adapter, DevType, hFocusWindow,
+                                                            BehaviorFlags, &safe, ppDevice);
+                if (SUCCEEDED(nativeHr)) {
+                    hr = nativeHr;
+                    mod = safe;
+                } else {
+                    Log("   native D3D9 retry also failed (hr=0x%08lx)", (unsigned long)nativeHr);
+                    return nativeHr;
+                }
+            } else {
+                return hr;
+            }
+        } else {
+            mod = safe;
         }
-        mod = safe;
+    }
+
+    if (self->using_on12 && SUCCEEDED(hr) && ppDevice && *ppDevice)
+        LogOn12Device(*ppDevice);
+
+    if (SUCCEEDED(hr)) {
+        bridge_frame_limit_refresh_hz = desktopMode.RefreshRate;
+        bridge_frame_limit_vsync_active =
+            mod.PresentationInterval != D3DPRESENT_INTERVAL_IMMEDIATE;
+        Log("   pacing state: synchronized=%d adapterRefresh=%u Hz",
+            bridge_frame_limit_vsync_active ? 1 : 0, bridge_frame_limit_refresh_hz);
     }
 
     /* In windowed mode the backbuffer is the render target, so the window's client
@@ -526,7 +799,8 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
         }
     }
 #endif
-    if (SUCCEEDED(hr) && ppDevice && *ppDevice) BridgeInstallUiQuadScale(*ppDevice);
+
+    if (!g_cfg.performance_baseline && SUCCEEDED(hr) && ppDevice && *ppDevice) BridgeInstallUiQuadScale(*ppDevice);
     if (SUCCEEDED(hr) && ppDevice && *ppDevice)
         BridgeInstallFpsOverlay(*ppDevice, mod.BackBufferWidth, mod.BackBufferHeight);
     return hr;
@@ -621,7 +895,7 @@ static IDirect3D9Vtbl *BuildVtbl(IDirect3D9 *real) {
     return &v;
 }
 
-static IDirect3D9 *Wrap9(IDirect3D9 *real) {
+static IDirect3D9 *Wrap9(IDirect3D9 *real, UINT sdk_version, BOOL using_on12) {
     static IDirect3D9Vtbl *vtbl = NULL;
     if (!vtbl) vtbl = BuildVtbl(real);
 
@@ -631,6 +905,8 @@ static IDirect3D9 *Wrap9(IDirect3D9 *real) {
     p->base.lpVtbl = vtbl;
     p->real = real;
     p->refs = 1;
+    p->sdk_version = sdk_version;
+    p->using_on12 = using_on12;
     return (IDirect3D9 *)p;
 }
 
@@ -640,11 +916,32 @@ IDirect3D9 * WINAPI Direct3DCreate9(UINT sdk_version) {
     BridgeTryInstallTaskbarGuard();
     LoadReal();
     if (!g_real) return NULL;
-    PFN_Create9 real = (PFN_Create9)GetProcAddress(g_real, "Direct3DCreate9");
-    if (!real) return NULL;
     Log("Direct3DCreate9(sdkVersion=%u)", (unsigned)sdk_version);
-    IDirect3D9 *r = real(sdk_version);
-    return r ? Wrap9(r) : NULL;
+    IDirect3D9 *r = NULL;
+    BOOL using_on12 = FALSE;
+    if (g_cfg.d3d9on12) {
+        PFN_Create9On12 on12 = (PFN_Create9On12)GetProcAddress(g_real, "Direct3DCreate9On12");
+        if (on12) {
+            GzD3D9On12Args args;
+            ZeroMemory(&args, sizeof(args));
+            args.Enable9On12 = TRUE;
+            r = on12(sdk_version, &args, 1);
+            if (r) {
+                using_on12 = TRUE;
+                Log("Direct3DCreate9On12 selected by runtime experiment config");
+            }
+            else Log("Direct3DCreate9On12 returned NULL; falling back to native D3D9");
+        } else {
+            Log("Direct3DCreate9On12 export unavailable; falling back to native D3D9");
+        }
+    }
+    if (!r) {
+        PFN_Create9 real = (PFN_Create9)GetProcAddress(g_real, "Direct3DCreate9");
+        if (!real) return NULL;
+        r = real(sdk_version);
+        if (r) Log("native Direct3DCreate9 selected");
+    }
+    return r ? Wrap9(r, sdk_version, using_on12) : NULL;
 }
 
 /* The real export takes one argument and returns the object; MinGW's declaration
@@ -711,6 +1008,7 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
         BridgeStartBinkDisplayModeTrace();
 #endif
     } else if (reason == DLL_PROCESS_DETACH) {
+        BridgeFrameLimitStop();
         if (g_log) { CloseHandle(g_log); g_log = NULL; }
         DeleteCriticalSection(&g_lock);
     }

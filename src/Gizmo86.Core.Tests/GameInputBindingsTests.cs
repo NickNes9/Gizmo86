@@ -11,12 +11,13 @@ public sealed class GameInputBindingsTests
 
         IReadOnlyDictionary<int, int> labelled = GameInputBindings.LabelledSlotValues(values);
 
-        Assert.Equal(18, labelled.Count);
+        Assert.Equal(19, labelled.Count);
         Assert.Equal(0, labelled[0]);
         Assert.Equal(16, labelled[16]);
-        Assert.False(labelled.ContainsKey(17));
+        Assert.Equal(17, labelled[17]);
         Assert.Equal(18, labelled[18]);
         Assert.False(labelled.ContainsKey(19));
+        Assert.Equal(18, GameInputBindings.LabelledSlotValues(values, gamepad: true).Count);
     }
 
     [Fact]
@@ -41,7 +42,7 @@ public sealed class GameInputBindingsTests
     [Theory]
     [InlineData(-1, 0x1E)]
     [InlineData(20, 0x1E)]
-    [InlineData(17, 0x1E)]
+    [InlineData(19, 0x1E)]
     [InlineData(0, 999)]
     public void InvalidKeyboardSparseEditIsRejected(int slot, int value)
     {
@@ -54,14 +55,49 @@ public sealed class GameInputBindingsTests
     }
 
     [Fact]
-    public void KeyboardSparseEditCannotDuplicateAnotherAction()
+    public void KeyboardSparseEditCanDuplicateAnotherAction()
     {
         bool valid = GameInputBindings.TryMergeSparseBindings(GameInputBindings.KeyboardDefaults,
             new Dictionary<int, int> { [0] = GameInputBindings.KeyboardDefaults[1] }, gamepad: false,
-            out _, out string? error);
+            out int[] merged, out string? error);
 
-        Assert.False(valid);
-        Assert.Contains("assigned to more than one action", error);
+        Assert.True(valid, error);
+        Assert.Equal(merged[0], merged[1]);
+    }
+
+    [Fact]
+    public void KeyboardMenuBackIsNamedAndDefaultsUnbound()
+    {
+        Assert.Equal("menu back", GameInputBindings.KeyboardActionLabels[17]);
+        Assert.Equal(GameInputBindings.Unbound, GameInputBindings.KeyboardDefaults[17]);
+        Assert.Null(GameInputBindings.ActionLabels[17]);
+    }
+
+    [Fact]
+    public void KeyboardSpaceCanBeAssignedToJumpWhileMenuBackUsesSpace()
+    {
+        int[] current = GameInputBindings.KeyboardDefaults.ToArray();
+        current[17] = 0x39;
+
+        bool valid = GameInputBindings.TryMergeSparseBindings(current,
+            new Dictionary<int, int> { [8] = 0x39 }, gamepad: false,
+            out int[] merged, out string? error);
+
+        Assert.True(valid, error);
+        Assert.Equal(0x39, merged[8]);
+        Assert.Equal(0x39, merged[17]);
+    }
+
+    [Fact]
+    public void KeyboardSpaceCanBeUsedForJumpAfterMenuBackIsUnbound()
+    {
+        bool valid = GameInputBindings.TryMergeSparseBindings(GameInputBindings.KeyboardDefaults,
+            new Dictionary<int, int> { [8] = 0x39, [17] = GameInputBindings.Unbound }, gamepad: false,
+            out int[] merged, out string? error);
+
+        Assert.True(valid, error);
+        Assert.Equal(0x39, merged[8]);
+        Assert.Equal(GameInputBindings.Unbound, merged[17]);
     }
 
     [Fact]
@@ -87,10 +123,22 @@ public sealed class GameInputBindingsTests
     public void UnsupportedGamepadSparseEditIsRejected()
     {
         bool valid = GameInputBindings.TryMergeSparseBindings(new int[GameSettingsVocabulary.BindingSlotCount],
-            new Dictionary<int, int> { [8] = 20 }, gamepad: true,
+            new Dictionary<int, int> { [8] = 31 }, gamepad: true,
             out _, out string? error);
 
         Assert.False(valid);
-        Assert.Contains("supported gamepad button", error);
+        Assert.Contains("supported gamepad input", error);
+    }
+
+    [Theory]
+    [InlineData("LX", true, "Left")]
+    [InlineData("LX", false, "Right")]
+    [InlineData("LY", true, "Up")]
+    [InlineData("LY", false, "Down")]
+    [InlineData("PVX", true, "Left")]
+    [InlineData("PVY", false, "Down")]
+    public void GamepadAxisNamesShowCapturedSignInPlayerTerms(string axis, bool negative, string expected)
+    {
+        Assert.Equal(expected, GameInputBindings.GamepadAxisDirectionName(axis, negative));
     }
 }

@@ -16,8 +16,10 @@ namespace Gizmo86.Core.GameSettings;
 /// in <see cref="GameInputBindings"/>.
 /// </param>
 /// <param name="GamepadBindings">
-/// Raw <c>gp0_0..gp0_19</c> values - DirectInput button indices, on the same row layout.
+/// Raw <c>gp0_0..gp0_19</c> values, on the same row layout. These codes can represent gamepad
+/// inputs; do not assume each value is a physical button number.
 /// </param>
+/// <param name="GamepadDevice">The raw <c>pad0</c> selected DirectInput device name.</param>
 public sealed record GameSettingsSnapshot(
     int ResolutionIndex,
     GameResolution Resolution,
@@ -27,7 +29,8 @@ public sealed record GameSettingsSnapshot(
     int UndecodedOptionBits,
     int Distance,
     IReadOnlyList<int> KeyboardBindings,
-    IReadOnlyList<int> GamepadBindings)
+    IReadOnlyList<int> GamepadBindings,
+    string GamepadDevice = "")
 {
     public bool HasUndecodedOptionBits => UndecodedOptionBits != 0;
 }

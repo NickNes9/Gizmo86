@@ -8,7 +8,14 @@ public sealed record GameSettingsDraft(GameGraphicsOptions Graphics, int Distanc
     IReadOnlyList<int>? KeyboardBindings = null,
     bool ModernHudCorners = true,
     bool ShowFpsCounter = false,
-    IReadOnlyList<int>? GamepadBindings = null);
+    IReadOnlyList<int>? GamepadBindings = null,
+    string? GamepadDevice = null,
+    int FrameLimitFps = 0,
+    bool VSync = true,
+    bool WireframeMode = false,
+    bool EffectorDebugDraw = false,
+    bool FreeCameraExperiment = false,
+    bool InstanceBoundsDebug = false);
 
 /// <summary>One explicit Apply with rollback scoped to the state captured for that Apply.</summary>
 public static class GameSettingsApplication
@@ -26,25 +33,16 @@ public static class GameSettingsApplication
             return GameSettingsWriteResult.Failed("Custom resolution must be between 320 × 240 and 16384 × 16384.");
         if (!Enum.IsDefined(draft.VideoScaling))
             return GameSettingsWriteResult.Failed("Choose a supported video scaling mode.");
-        if (draft.KeyboardBindings is { } bindings)
-        {
-            if (bindings.Count != GameSettingsVocabulary.BindingSlotCount)
-                return GameSettingsWriteResult.Failed("The keyboard binding list is incomplete.");
-
-            var duplicate = bindings.Select((value, slot) => (value, slot))
-                .Where(x => GameInputBindings.ActionLabels[x.slot] is not null &&
-                    x.value is not (GameInputBindings.Unbound or GameInputBindings.NeverAssigned))
-                .GroupBy(x => x.value)
-                .FirstOrDefault(group => group.Count() > 1);
-            if (duplicate is not null)
-                return GameSettingsWriteResult.Failed(
-                    $"{GameInputBindings.KeyboardKeyName(duplicate.Key)} is assigned to more than one action.");
-        }
-        if (draft.GamepadBindings is { } gamepadBindings)
-        {
-            if (gamepadBindings.Count != GameSettingsVocabulary.BindingSlotCount)
-                return GameSettingsWriteResult.Failed("The gamepad binding list is incomplete.");
-        }
+        if (!Enum.IsDefined(draft.Presentation))
+            return GameSettingsWriteResult.Failed("Choose a supported presentation mode.");
+        if (!float.IsFinite(draft.FovScale) || draft.FovScale < DisplayShim.MinimumFovScale ||
+            draft.FovScale > DisplayShim.MaximumFovScale)
+            return GameSettingsWriteResult.Failed(
+                $"FOV scale must be between {DisplayShim.MinimumFovScale:0.0} and {DisplayShim.MaximumFovScale:0.0}.");
+        if (draft.FrameLimitFps is < 0 or > 240)
+            return GameSettingsWriteResult.Failed("FPS limit must be off (0) or between 1 and 240.");
+        GameSettingsWriteResult? bindingFailure = ValidateControls(draft);
+        if (bindingFailure is not null) return bindingFailure;
 
         OwnedDisplayPreparation? files = null;
         GameRegistryCapture? capture = null;
@@ -54,7 +52,8 @@ public static class GameSettingsApplication
             capture = writer.Capture();
             files = OwnedDisplayPreparation.Prepare(gameDirectory, shimSource, draft.Resolution,
                 draft.VideoScaling, recoveryRoot, draft.Presentation, draft.FovScale, draft.SkipIntro,
-                draft.ModernHudCorners, draft.ShowFpsCounter);
+                draft.ModernHudCorners, draft.ShowFpsCounter, draft.FrameLimitFps, draft.VSync,
+                draft.WireframeMode, draft.EffectorDebugDraw, draft.FreeCameraExperiment, draft.InstanceBoundsDebug);
             files.RecordRegistryCapture(capture);
             files.Commit();
             registryAttempted = true;
@@ -62,9 +61,10 @@ public static class GameSettingsApplication
             RequireSuccess(writer.SetDistance(draft.Distance));
             if (draft.KeyboardBindings is not null)
                 RequireSuccess(writer.SetKeyboardBindings(draft.KeyboardBindings));
+            if (draft.GamepadDevice is not null)
+                RequireSuccess(writer.SetGamepadDevice(draft.GamepadDevice));
             if (draft.GamepadBindings is not null)
                 RequireSuccess(writer.SetGamepadBindings(draft.GamepadBindings));
-            // A custom/display-size selection belongs to the helper, never to a made-up registry index.
             int index = Enumerable.Range(0, GameSettingsVocabulary.KnownResolutionCount)
                 .FirstOrDefault(i => GameSettingsVocabulary.Resolutions[i].Width == draft.Resolution.Width &&
                     GameSettingsVocabulary.Resolutions[i].Height == draft.Resolution.Height, -1);
@@ -100,8 +100,89 @@ public static class GameSettingsApplication
         }
     }
 
+    private static GameSettingsWriteResult? ValidateControls(GameSettingsDraft draft)
+    {
+        if (draft.KeyboardBindings is { } bindings)
+        {
+            if (bindings.Count != GameSettingsVocabulary.BindingSlotCount)
+                return GameSettingsWriteResult.Failed("The keyboard binding list is incomplete.");
+            for (int slot = 0; slot < bindings.Count; slot++)
+            {
+                int value = bindings[slot];
+                if (!GameInputBindings.IsSupportedKeyboardValue(value))
+                {
+                    string action = GameInputBindings.KeyboardActionLabels[slot] ?? $"slot {slot}";
+                    return GameSettingsWriteResult.Failed(
+                        $"Keyboard binding for {action} uses an unsupported key ({GameInputBindings.KeyboardKeyName(value)}).");
+                }
+            }
+        }
+        if (draft.GamepadBindings is { } gamepadBindings)
+        {
+            if (gamepadBindings.Count != GameSettingsVocabulary.BindingSlotCount)
+                return GameSettingsWriteResult.Failed("The gamepad binding list is incomplete.");
+            for (int slot = 0; slot < gamepadBindings.Count; slot++)
+            {
+                int value = gamepadBindings[slot];
+                if (!GameInputBindings.IsSupportedGamepadValue(value))
+                {
+                    string action = GameInputBindings.ActionLabels[slot] ?? $"slot {slot}";
+                    return GameSettingsWriteResult.Failed(
+                        $"Gamepad binding for {action} uses an unsupported input ({GameInputBindings.GamepadInputName(value)}).");
+                }
+            }
+        }
+        if (draft.GamepadDevice is { Length: > 259 })
+            return GameSettingsWriteResult.Failed("The selected gamepad identifier cannot exceed 259 characters.");
+
+        return null;
+    }
+
+    public static GameSettingsWriteResult ApplyControls(IGameSettingsWriter writer, GameSettingsDraft draft)
+    {
+        if (!writer.SupportsCapturedRestore)
+            return GameSettingsWriteResult.Failed("This settings writer does not support safe control application.");
+        GameSettingsWriteResult? failure = ValidateControls(draft);
+        if (failure is not null) return failure;
+        GameRegistryCapture? capture = null;
+        try
+        {
+            capture = writer.Capture();
+            if (draft.KeyboardBindings is not null)
+                RequireSuccess(writer.SetKeyboardBindings(draft.KeyboardBindings));
+            if (draft.GamepadDevice is not null)
+                RequireSuccess(writer.SetGamepadDevice(draft.GamepadDevice));
+            if (draft.GamepadBindings is not null)
+                RequireSuccess(writer.SetGamepadBindings(draft.GamepadBindings));
+            return GameSettingsWriteResult.Ok("Controls saved and verified. Restart Pitfall to use the new bindings.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.Security.SecurityException or InvalidOperationException or ArgumentException or System.Text.Json.JsonException)
+        {
+            var recoveryErrors = new List<string>();
+            if (capture is not null)
+            {
+                try
+                {
+                    GameSettingsWriteResult restored = writer.RestoreCaptured(capture);
+                    if (!restored.Success) recoveryErrors.Add(restored.Message);
+                }
+                catch (Exception rollbackEx) when (rollbackEx is IOException or UnauthorizedAccessException or
+                    System.Security.SecurityException or ArgumentException or InvalidOperationException)
+                {
+                    recoveryErrors.Add(rollbackEx.Message);
+                }
+            }
+            string state = recoveryErrors.Count == 0 ? "Previous settings were preserved or restored."
+                : "Some changes could not be restored: " + string.Join(" ", recoveryErrors);
+            return GameSettingsWriteResult.Failed($"Apply failed: {ex.Message} {state}");
+        }
+    }
+
     private static void RequireSuccess(GameSettingsWriteResult result)
     {
         if (!result.Success) throw new IOException(result.Message);
     }
 }
+
+

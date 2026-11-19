@@ -1,0 +1,415 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gizmo86.local/schemas/pc-randomizer-world-model.schema.json",
+  "title": "Gizmo86 PC Randomizer World Model",
+  "description": "Unified, provenance-preserving PC level and route-candidate data. Nothing in this file establishes safe runtime transitions.",
+  "type": "object",
+  "$defs": {
+    "runtimeVerification": {
+      "type": "object",
+      "required": [
+        "executableSha256",
+        "captureSha256",
+        "observedAtUtc",
+        "fromObservedCrc",
+        "toObservedCrc",
+        "transitionTrigger",
+        "captureReference"
+      ],
+      "properties": {
+        "executableSha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+        "captureSha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+        "observedAtUtc": { "type": "string", "format": "date-time" },
+        "fromObservedCrc": { "type": "string", "pattern": "^0x[A-F0-9]{8}$" },
+        "toObservedCrc": { "type": "string", "pattern": "^0x[A-F0-9]{8}$" },
+        "transitionTrigger": { "type": "string", "minLength": 1 },
+        "captureReference": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "generatedAtUtc",
+    "platform",
+    "useStatus",
+    "credit",
+    "sourceUrls",
+    "totals",
+    "sourceFiles",
+    "levels",
+    "routeAssertions"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "generatedAtUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "platform": {
+      "const": "PC"
+    },
+    "useStatus": {
+      "const": "research-candidate-only"
+    },
+    "credit": {
+      "type": "string",
+      "minLength": 1
+    },
+    "totals": {
+      "type": "object",
+      "required": [
+        "levels",
+        "pcNamedLevels",
+        "routeAssertions",
+        "installedPcMapPairs",
+        "userReportedAssertions",
+        "archivedCommunityTransitions",
+        "runtimeEligibleRoutes"
+      ],
+      "properties": {
+        "levels": {
+          "const": 90
+        },
+        "pcNamedLevels": {
+          "const": 62
+        },
+        "routeAssertions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "installedPcMapPairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "userReportedAssertions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "archivedCommunityTransitions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "runtimeEligibleRoutes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "sourceFiles": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "sha256",
+          "use"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "use": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "levels": {
+      "type": "array",
+      "minItems": 90,
+      "maxItems": 90,
+      "items": {
+        "type": "object",
+        "required": [
+          "levelId",
+          "archiveOrder",
+          "archiveOffset",
+          "archiveSizeBytes",
+          "inventoryClassification",
+          "currentLevelCrc",
+          "pcDisplayName",
+          "nameResolution",
+          "communitySourceName",
+          "communityDefaultEntrance",
+          "loadabilityStatus"
+        ],
+        "properties": {
+          "levelId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "archiveOrder": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "archiveOffset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "archiveSizeBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "inventoryClassification": {
+            "type": "string",
+            "minLength": 1
+          },
+          "currentLevelCrc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^0x[A-F0-9]{8}$"
+          },
+          "pcDisplayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nameResolution": {
+            "enum": [
+              "exact-currentlevel-crc",
+              "archive-entry-only"
+            ]
+          },
+          "communitySourceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "communityDefaultEntrance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "levelId",
+                  "currentLevelCrc",
+                  "pcDisplayName",
+                  "source",
+                  "runtimeVerified"
+                ],
+                "properties": {
+                  "levelId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "currentLevelCrc": {
+                    "type": "string",
+                    "pattern": "^0x[A-F0-9]{8}$"
+                  },
+                  "pcDisplayName": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "source": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "runtimeVerified": {
+                    "const": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          },
+          "loadabilityStatus": {
+            "const": "unverified"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "routeAssertions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "recordId",
+          "sourceCollection",
+          "fromEndpointId",
+          "fromEndpointType",
+          "fromNameResolution",
+          "fromLevelId",
+          "fromCurrentLevelCrc",
+          "fromEndpointName",
+          "toEndpointId",
+          "toEndpointType",
+          "toNameResolution",
+          "toLevelId",
+          "toCurrentLevelCrc",
+          "toEndpointName",
+          "directionality",
+          "sourceRequirements",
+          "verification",
+          "traversalEligible",
+          "evidence",
+          "sourceRecord",
+          "sourceCandidateRecord"
+        ],
+        "properties": {
+          "recordId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceCollection": {
+            "enum": [
+              "installed-pc-map-pairs",
+              "user-reported-route-assertions",
+              "archived-community-transition-candidates"
+            ]
+          },
+          "fromEndpointId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fromEndpointType": {
+            "enum": [
+              "level",
+              "map-marker",
+              "unresolved"
+            ]
+          },
+          "fromNameResolution": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fromLevelId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fromCurrentLevelCrc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^0x[A-F0-9]{8}$"
+          },
+          "fromEndpointName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "toEndpointId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "toEndpointType": {
+            "enum": [
+              "level",
+              "map-marker",
+              "unresolved"
+            ]
+          },
+          "toNameResolution": {
+            "type": "string",
+            "minLength": 1
+          },
+          "toLevelId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "toCurrentLevelCrc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^0x[A-F0-9]{8}$"
+          },
+          "toEndpointName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "directionality": {
+            "enum": [
+              "unknown",
+              "directed"
+            ]
+          },
+          "sourceRequirements": {},
+          "verification": {
+            "enum": [
+              "archive-map-pair-only",
+              "user-reported-link-unverified",
+              "user-reported-direction-unverified",
+              "community-candidate-only",
+              "pc-runtime-verified"
+            ]
+          },
+          "traversalEligible": {
+            "type": "boolean"
+          },
+          "runtimeVerification": {
+            "$ref": "#/$defs/runtimeVerification"
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceRecord": {
+            "type": "object"
+          },
+          "sourceCandidateRecord": {
+            "type": "object"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "verification": { "const": "pc-runtime-verified" }
+              },
+              "required": ["verification"]
+            },
+            "then": {
+              "properties": {
+                "traversalEligible": { "const": true }
+              },
+              "required": ["traversalEligible", "runtimeVerification"]
+            },
+            "else": {
+              "properties": {
+                "traversalEligible": { "const": false }
+              },
+              "required": ["traversalEligible"],
+              "not": { "required": ["runtimeVerification"] }
+            }
+          }
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sourceUrls": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uri"
+      }
+    }
+  },
+  "additionalProperties": false
+}

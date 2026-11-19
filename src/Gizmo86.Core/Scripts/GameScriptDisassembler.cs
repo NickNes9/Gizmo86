@@ -1,10 +1,27 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Gizmo86.Core.Assets;
 
 namespace Gizmo86.Core.Scripts;
+
+public sealed record ScriptFunctionCatalogEntry(
+    int TableIndex,
+    int FunctionIndex,
+    string Name,
+    string Signature,
+    int? ScriptReferences,
+    int? CallSites)
+{
+    public string IdText => $"Table/function {TableIndex}/{FunctionIndex}";
+    public string StaticUsageText => ScriptReferences is null || CallSites is null
+        ? "Static caller counts unavailable"
+        : ScriptReferences == 0
+            ? "No decoded script callers in this snapshot"
+            : $"{ScriptReferences.Value:N0} script entries · {CallSites.Value:N0} static calls";
+}
 
 /// <summary>
 /// Reads the packed event-script format used by scripts.arc. This is a bounded disassembler,
@@ -18,18 +35,38 @@ public static class GameScriptDisassembler
     private const int MaximumTypeGroups = 64;
     private const int MaximumInstructions = 2_000_000;
     private const int MaximumArrayItems = 1_000_000;
+    private const int MaximumStaticAnalysisInstructions = 4_096;
+    private const int MaximumStaticAnalysisStackDepth = 1_024;
     private const byte ObjectTerminator = 0xB7;
 
     private static readonly Dictionary<uint, string> TypeNames = BuildTypeNames();
     private static readonly Lazy<IReadOnlyList<IReadOnlyList<ScriptFunction>>> FunctionTables =
         new(ReadFunctionTables, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<FunctionUsageSnapshot> FunctionUsage =
+        new(ReadFunctionUsage, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<IReadOnlyList<ScriptFunctionCatalogEntry>> FunctionCatalog =
+        new(BuildFunctionCatalog, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static string _embeddedFunctionTableSha256 = "";
+
+    /// <summary>
+    /// Returns every entry in the embedded PC script-VM function table. These identifiers are
+    /// disassembly metadata, not native executable addresses or an invocation API.
+    /// </summary>
+    public static IReadOnlyList<ScriptFunctionCatalogEntry> FunctionCatalogEntries => FunctionCatalog.Value;
+
+    /// <summary>Describes the pinned static caller snapshot and its validation state.</summary>
+    public static string FunctionUsageSummaryStatusText => FunctionUsage.Value.StatusText;
 
     /// <summary>
     /// Creates the ordinary payload inspection, replacing its ASCII-string listing with a
     /// disassembly when the script payload validates. The normal Hex view still shows original
     /// bytes, and AssetInspection retains the original SHA-256.
     /// </summary>
-    public static AssetInspection Inspect(Stream source, string entryName, CancellationToken cancellationToken = default)
+    public static AssetInspection Inspect(
+        Stream source,
+        string entryName,
+        CancellationToken cancellationToken = default,
+        ScriptResourceKeyIndex? resourceKeyIndex = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         using var buffer = new MemoryStream();
@@ -46,17 +83,22 @@ public static class GameScriptDisassembler
 
         byte[] bytes = buffer.ToArray();
         AssetInspection inspection = AssetInspection.Read(new MemoryStream(bytes, writable: false), cancellationToken);
-        string text = Disassemble(bytes, entryName);
+        string text = Disassemble(bytes, entryName, resourceKeyIndex);
         return inspection with { Text = text };
     }
 
     /// <summary>Returns a readable partial disassembly or a precise rejection reason.</summary>
-    public static string Disassemble(ReadOnlySpan<byte> bytes, string entryName)
+    public static string Disassemble(
+        ReadOnlySpan<byte> bytes,
+        string entryName,
+        ScriptResourceKeyIndex? resourceKeyIndex = null)
     {
         var output = new StringBuilder();
         output.AppendLine("Pitfall event script · compiled data disassembly");
         output.Append("Entry: ").AppendLine(entryName);
-        output.AppendLine("This is a structured disassembly, not the original editable source. Unknown data is left uninterpreted; the Hex view and raw export retain the original bytes.");
+        output.AppendLine("This is a structured disassembly, not the original editable source.");
+        output.AppendLine("Call inputs are annotated only when a bounded static stack walk resolves the same typed values on every path; conditions are not executed.");
+        output.AppendLine("Unknown data is left uninterpreted; the Hex view and raw export retain the original bytes.");
         output.AppendLine();
 
         try
@@ -91,6 +133,7 @@ public static class GameScriptDisassembler
             }
 
             ScriptPayload script = root.Script;
+            IReadOnlyDictionary<int, IReadOnlyList<string>> callInputAnnotations = AnalyzeCallArguments(script, document);
             output.Append("Script name: ").AppendLine(Quote(script.Name));
             output.Append("Encoded instruction words: ").Append(script.EncodedWordCount)
                 .Append(" · decoded instructions: ").Append(script.Instructions.Count).AppendLine();
@@ -100,11 +143,15 @@ public static class GameScriptDisassembler
             {
                 output.Append(instruction.Index.ToString("D4", CultureInfo.InvariantCulture))
                     .Append("  @0x").Append(instruction.Offset.ToString("X8", CultureInfo.InvariantCulture))
-                    .Append("  ").Append(FormatInstruction(instruction));
+                    .Append("  ").Append(FormatInstruction(instruction, script));
                 output.Append("  [raw ").Append(instruction.Raw.ToString("X8", CultureInfo.InvariantCulture));
                 if (instruction.ExtensionRaw is { } extension)
                     output.Append(' ').Append(extension.ToString("X8", CultureInfo.InvariantCulture));
-                output.AppendLine("]");
+                if (callInputAnnotations.TryGetValue(instruction.Index, out IReadOnlyList<string>? callInputs))
+                    output.Append("]  [static inputs: ").AppendJoin("; ", callInputs);
+                else
+                    output.Append(']');
+                output.AppendLine();
             }
 
             if (script.InitialStack.Count > 0)
@@ -131,6 +178,9 @@ public static class GameScriptDisassembler
                 }
             }
 
+            if (resourceKeyIndex is not null)
+                AppendResourceKeyMatches(output, document, resourceKeyIndex);
+
             if (script.Strings.Count > 0)
             {
                 output.AppendLine();
@@ -147,7 +197,7 @@ public static class GameScriptDisassembler
                     .Append(" starting at 0x").Append(document.ParsedLength.ToString("X8", CultureInfo.InvariantCulture)).AppendLine();
             }
             output.AppendLine();
-            output.AppendLine("Opcode note: engine-call names come from the community function table. Opcodes 0x9–0xF are shown numerically because their meanings are not established here.");
+            output.AppendLine("Opcode note: engine-call names come from the community function table. Opcode 0xC uses Helco's reference enum label NopC only; its runtime effect is unverified. Opcodes 0x9–0xB and 0xD–0xF remain numeric.");
             return output.ToString();
         }
         catch (DecodeException error)
@@ -157,6 +207,52 @@ public static class GameScriptDisassembler
             output.AppendLine("The original payload remains available in the Hex view and raw export.");
             return output.ToString();
         }
+    }
+
+    private static void AppendResourceKeyMatches(
+        StringBuilder output,
+        ScriptDocument document,
+        ScriptResourceKeyIndex resourceKeyIndex)
+    {
+        uint[] resourceKeys = document.Objects
+            .Where(item => string.Equals(item.TypeName, "ESDResource", StringComparison.Ordinal))
+            .Select(item => TryParseResourceKey(item.DisplayValue, out uint key) ? key : (uint?)null)
+            .Where(key => key.HasValue)
+            .Select(key => key!.Value)
+            .Distinct()
+            .Order()
+            .ToArray();
+        if (resourceKeys.Length == 0) return;
+
+        output.AppendLine();
+        output.AppendLine("Archive resource-key matches (exact StoredCrc equality only; VM type and call-site meaning are not inferred):");
+        foreach (uint resourceKey in resourceKeys)
+        {
+            IReadOnlyList<string> matches = resourceKeyIndex.FindMatches(resourceKey);
+            output.Append("  0x").Append(resourceKey.ToString("X8", CultureInfo.InvariantCulture)).Append(": ");
+            if (matches.Count == 0)
+                output.AppendLine("no exact StoredCrc match in readable ARC tables");
+            else
+                output.AppendJoin("; ", matches).AppendLine();
+        }
+
+        output.Append("Readable ARC tables indexed: ")
+            .Append(resourceKeyIndex.ReadableArchiveCount.ToString(CultureInfo.InvariantCulture))
+            .AppendLine();
+        if (resourceKeyIndex.UnreadableArchives.Count > 0)
+        {
+            output.Append("Skipped unreadable ARC tables: ")
+                .AppendJoin(", ", resourceKeyIndex.UnreadableArchives)
+                .AppendLine();
+        }
+    }
+
+    private static bool TryParseResourceKey(string value, out uint resourceKey)
+    {
+        resourceKey = 0;
+        return value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
+            uint.TryParse(value.AsSpan(2), NumberStyles.AllowHexSpecifier,
+                CultureInfo.InvariantCulture, out resourceKey);
     }
 
     private static ScriptDocument Parse(ReadOnlySpan<byte> bytes)
@@ -290,6 +386,7 @@ public static class GameScriptDisassembler
         int wordIndex = 0;
         while (wordIndex < encodedWordCount)
         {
+            int encodedWordIndex = wordIndex;
             int offset = cursor.Position;
             uint raw = cursor.ReadUInt32("instruction word");
             wordIndex++;
@@ -315,7 +412,7 @@ public static class GameScriptDisassembler
                 arg2 = arg & 0xFFFFF;
                 arg1 = arg >> 20;
             }
-            instructions.Add(new Instruction(instructions.Count, offset, raw, extension, opcode, arg1, arg2));
+            instructions.Add(new Instruction(instructions.Count, offset, raw, extension, opcode, arg1, arg2, encodedWordIndex));
         }
 
         int stackCount = cursor.ReadBoundedCount("initial stack count", MaximumArrayItems);
@@ -329,7 +426,240 @@ public static class GameScriptDisassembler
         return new ScriptPayload(name, encodedWordCount, instructions, stack, strings);
     }
 
-    private static string FormatInstruction(Instruction instruction)
+    private static IReadOnlyDictionary<int, IReadOnlyList<string>> AnalyzeCallArguments(
+        ScriptPayload script,
+        ScriptDocument document)
+    {
+        int instructionCount = script.Instructions.Count;
+        if (instructionCount == 0 || instructionCount > MaximumStaticAnalysisInstructions ||
+            script.InitialStack.Count > MaximumStaticAnalysisStackDepth)
+            return new Dictionary<int, IReadOnlyList<string>>();
+
+        var instructionByWord = script.Instructions.ToDictionary(
+            instruction => instruction.EncodedWordIndex,
+            instruction => instruction.Index);
+        var incoming = new StackAnalysisState?[instructionCount];
+        var queued = new bool[instructionCount];
+        var pending = new Queue<int>();
+        var initialStack = script.InitialStack
+            .Select(reference => ResolveInitialStackValue(reference, document))
+            .ToArray();
+        incoming[0] = new StackAnalysisState(true, initialStack);
+        pending.Enqueue(0);
+        queued[0] = true;
+
+        int maximumSteps = Math.Min(32_768, Math.Max(128, instructionCount * 8));
+        int steps = 0;
+        while (pending.Count > 0)
+        {
+            if (++steps > maximumSteps)
+                return new Dictionary<int, IReadOnlyList<string>>();
+
+            int index = pending.Dequeue();
+            queued[index] = false;
+            StackAnalysisState state = incoming[index]!;
+            Instruction instruction = script.Instructions[index];
+            if (instruction.Opcode == 7 &&
+                instruction.Arg2 != (uint)script.EncodedWordCount &&
+                !instructionByWord.ContainsKey((int)instruction.Arg2))
+            {
+                // A reachable branch that does not land on a decoded boundary leaves
+                // an unknown path. Do not infer call inputs while silently dropping it.
+                return new Dictionary<int, IReadOnlyList<string>>();
+            }
+
+            StackAnalysisState outgoing = ApplyStackInstruction(instruction, state);
+            foreach (int successor in GetSuccessors(instruction, instructionCount, instructionByWord))
+            {
+                StackAnalysisState? existing = incoming[successor];
+                StackAnalysisState merged = existing is null
+                    ? outgoing
+                    : MergeStackStates(existing, outgoing);
+                if (existing is not null && StackStatesEqual(existing, merged))
+                    continue;
+
+                incoming[successor] = merged;
+                if (!queued[successor])
+                {
+                    pending.Enqueue(successor);
+                    queued[successor] = true;
+                }
+            }
+        }
+
+        IReadOnlyList<IReadOnlyList<ScriptFunction>> tables = FunctionTables.Value;
+        var annotations = new Dictionary<int, IReadOnlyList<string>>();
+        for (int index = 0; index < instructionCount; index++)
+        {
+            Instruction instruction = script.Instructions[index];
+            StackAnalysisState? state = incoming[index];
+            if (instruction.Opcode != 8 || state is not { IsValid: true } ||
+                instruction.Arg1 >= tables.Count || instruction.Arg2 >= tables[(int)instruction.Arg1].Count)
+                continue;
+
+            ScriptFunction function = tables[(int)instruction.Arg1][(int)instruction.Arg2];
+            if (function.ArgumentTypes.Count == 0 || state.Stack.Count < function.ArgumentTypes.Count)
+                continue;
+
+            var resolved = new string[function.ArgumentTypes.Count];
+            bool allInputsKnown = true;
+            for (int argumentIndex = 0; argumentIndex < function.ArgumentTypes.Count; argumentIndex++)
+            {
+                uint expectedType = function.ArgumentTypes[argumentIndex];
+                StackAnalysisValue value = state.Stack[state.Stack.Count - 1 - argumentIndex];
+                if (!value.IsKnown || value.Type != expectedType)
+                {
+                    allInputsKnown = false;
+                    break;
+                }
+
+                resolved[argumentIndex] = $"arg{argumentIndex + 1} ({FormatDataType(expectedType)}) = {value.DisplayValue}";
+            }
+
+            if (allInputsKnown)
+                annotations.Add(index, Array.AsReadOnly(resolved));
+        }
+
+        return annotations;
+    }
+
+    private static StackAnalysisValue ResolveInitialStackValue(uint reference, ScriptDocument document)
+    {
+        if (reference == 0)
+            return StackAnalysisValue.Unknown(0);
+
+        uint objectIndex = reference - 1;
+        if (objectIndex >= document.Objects.Count)
+            return StackAnalysisValue.Unknown(0);
+
+        StoredObject stored = document.Objects[(int)objectIndex];
+        uint type = GetStoredScriptDataType(stored.TypeName);
+        return type != 0 && stored.DisplayValue.Length > 0
+            ? new StackAnalysisValue(type, stored.DisplayValue, true)
+            : StackAnalysisValue.Unknown(type);
+    }
+
+    private static uint GetStoredScriptDataType(string typeName) => typeName switch
+    {
+        "ESDFloat" => (uint)'f',
+        "ESDInt" => (uint)'i',
+        "ESDMatrix" => (uint)'m',
+        "ESDPointer" => (uint)'p',
+        "ESDString" => (uint)'s',
+        "ESDVector" => (uint)'v',
+        "ESDResource" => (uint)'r',
+        "ESDScript" => (uint)'e',
+        "ESDParticleType" => (uint)'t',
+        "ESDAnimation" => (uint)'a',
+        "ESDModel" => (uint)'w',
+        "ESDShader" => (uint)'h',
+        "ESDSound" => (uint)'o',
+        _ => 0
+    };
+
+    private static StackAnalysisState ApplyStackInstruction(Instruction instruction, StackAnalysisState state)
+    {
+        if (!state.IsValid)
+            return StackAnalysisState.Invalid;
+
+        var stack = new List<StackAnalysisValue>(state.Stack);
+        switch (instruction.Opcode)
+        {
+            case 0: // exit
+            case 7: // branch; stack is unchanged
+                break;
+            case 1: // copy &n, where n is counted from the top (one-based)
+                if (instruction.Arg1 == 0 || instruction.Arg1 > stack.Count)
+                    return StackAnalysisState.Invalid;
+                stack.Add(stack[stack.Count - (int)instruction.Arg1]);
+                break;
+            case 2: // create
+            case 3: // global
+                stack.Add(StackAnalysisValue.Unknown(instruction.Arg1));
+                break;
+            case 5: // pop
+                if (instruction.Arg1 > stack.Count)
+                    return StackAnalysisState.Invalid;
+                stack.RemoveRange(stack.Count - (int)instruction.Arg1, (int)instruction.Arg1);
+                break;
+            case 6: // condition reads a stack slot into the branch flag
+                if (instruction.Arg1 == 0 || instruction.Arg1 > stack.Count)
+                    return StackAnalysisState.Invalid;
+                break;
+            case 8: // call
+                IReadOnlyList<IReadOnlyList<ScriptFunction>> tables = FunctionTables.Value;
+                if (instruction.Arg1 >= tables.Count || instruction.Arg2 >= tables[(int)instruction.Arg1].Count)
+                    return StackAnalysisState.Invalid;
+                ScriptFunction function = tables[(int)instruction.Arg1][(int)instruction.Arg2];
+                if (function.ArgumentTypes.Count > stack.Count)
+                    return StackAnalysisState.Invalid;
+                stack.RemoveRange(stack.Count - function.ArgumentTypes.Count, function.ArgumentTypes.Count);
+                if (function.ReturnType != 0)
+                    stack.Add(StackAnalysisValue.Unknown(function.ReturnType));
+                break;
+            default:
+                // Unknown opcodes may change the stack; do not infer through them.
+                return StackAnalysisState.Invalid;
+        }
+
+        if (stack.Count > MaximumStaticAnalysisStackDepth)
+            return StackAnalysisState.Invalid;
+        return new StackAnalysisState(true, stack);
+    }
+
+    private static IEnumerable<int> GetSuccessors(
+        Instruction instruction,
+        int instructionCount,
+        IReadOnlyDictionary<int, int> instructionByWord)
+    {
+        if (instruction.Opcode == 0)
+            yield break;
+
+        if (instruction.Opcode == 7)
+        {
+            if (instructionByWord.TryGetValue((int)instruction.Arg2, out int target))
+                yield return target;
+
+            // Modes 0/1 are known conditional forms. For any other mode the
+            // branch semantics are not established, so include fall-through too.
+            if (instruction.Index + 1 < instructionCount)
+                yield return instruction.Index + 1;
+            yield break;
+        }
+
+        if (instruction.Index + 1 < instructionCount)
+            yield return instruction.Index + 1;
+    }
+
+    private static StackAnalysisState MergeStackStates(StackAnalysisState left, StackAnalysisState right)
+    {
+        if (!left.IsValid || !right.IsValid || left.Stack.Count != right.Stack.Count)
+            return StackAnalysisState.Invalid;
+
+        var merged = new StackAnalysisValue[left.Stack.Count];
+        for (int index = 0; index < merged.Length; index++)
+        {
+            StackAnalysisValue leftValue = left.Stack[index];
+            StackAnalysisValue rightValue = right.Stack[index];
+            merged[index] = leftValue == rightValue
+                ? leftValue
+                : StackAnalysisValue.Unknown(leftValue.Type == rightValue.Type ? leftValue.Type : 0);
+        }
+
+        return new StackAnalysisState(true, merged);
+    }
+
+    private static bool StackStatesEqual(StackAnalysisState left, StackAnalysisState right)
+    {
+        if (left.IsValid != right.IsValid || left.Stack.Count != right.Stack.Count)
+            return false;
+        for (int index = 0; index < left.Stack.Count; index++)
+            if (left.Stack[index] != right.Stack[index])
+                return false;
+        return true;
+    }
+
+    private static string FormatInstruction(Instruction instruction, ScriptPayload script)
     {
         uint a = instruction.Arg1;
         uint b = instruction.Arg2;
@@ -341,13 +671,39 @@ public static class GameScriptDisassembler
             3 => $"global {FormatDataType(a)} ${b:X8}",
             5 => $"pop {a}",
             6 => $"condition stack[{a}]",
-            7 when a == 0 => $"if-not goto #{b:D4}",
-            7 when a == 1 => $"if goto #{b:D4}",
-            7 => $"goto #{b:D4} (mode {a})",
+            7 when a == 0 => $"if-not goto {FormatJumpTarget(b, script)}",
+            7 when a == 1 => $"if goto {FormatJumpTarget(b, script)}",
+            7 => $"goto {FormatJumpTarget(b, script)} (mode {a})",
             8 => FormatCall(a, b),
             4 => "unexpected GlobalExt without preceding Global",
+            12 => "reference enum NopC · runtime effect unverified",
             _ => $"unknown opcode 0x{instruction.Opcode:X} · operand 0x{(instruction.Raw >> 4):X7}"
         };
+    }
+
+    private static string FormatJumpTarget(uint target, ScriptPayload script)
+    {
+        string word = $"word #{target.ToString("D4", CultureInfo.InvariantCulture)}";
+        if (target == (uint)script.EncodedWordCount)
+            return $"{word} (end of instruction stream)";
+        if (target > (uint)script.EncodedWordCount)
+            return $"{word} (outside instruction stream)";
+
+        int low = 0;
+        int high = script.Instructions.Count - 1;
+        while (low <= high)
+        {
+            int middle = low + ((high - low) >> 1);
+            Instruction candidate = script.Instructions[middle];
+            if ((uint)candidate.EncodedWordIndex == target)
+                return $"{word} → instruction #{candidate.Index.ToString("D4", CultureInfo.InvariantCulture)}";
+            if ((uint)candidate.EncodedWordIndex < target)
+                low = middle + 1;
+            else
+                high = middle - 1;
+        }
+
+        return $"{word} (not an instruction boundary)";
     }
 
     private static string FormatCall(uint tableIndex, uint functionIndex)
@@ -384,12 +740,39 @@ public static class GameScriptDisassembler
         _ => $"type 0x{value:X}"
     };
 
+    private static IReadOnlyList<ScriptFunctionCatalogEntry> BuildFunctionCatalog()
+    {
+        IReadOnlyList<IReadOnlyList<ScriptFunction>> tables = FunctionTables.Value;
+        FunctionUsageSnapshot usage = FunctionUsage.Value;
+        var entries = new List<ScriptFunctionCatalogEntry>(tables.Sum(table => table.Count));
+        for (int tableIndex = 0; tableIndex < tables.Count; tableIndex++)
+        {
+            IReadOnlyList<ScriptFunction> table = tables[tableIndex];
+            for (int functionIndex = 0; functionIndex < table.Count; functionIndex++)
+            {
+                ScriptFunction function = table[functionIndex];
+                string arguments = string.Join(", ", function.ArgumentTypes.Select(FormatDataType));
+                string result = function.ReturnType == 0 ? "" : " -> " + FormatDataType(function.ReturnType);
+                FunctionUsageCounts? counts = usage.ByFunction.TryGetValue(FunctionKey(tableIndex, functionIndex), out var found)
+                    ? found
+                    : usage.IsAvailable ? new FunctionUsageCounts(0, 0) : null;
+                entries.Add(new ScriptFunctionCatalogEntry(tableIndex, functionIndex, function.Name,
+                    $"{function.Name}({arguments}){result}", counts?.ScriptReferences, counts?.CallSites));
+            }
+        }
+        return Array.AsReadOnly(entries.ToArray());
+    }
+
     private static IReadOnlyList<IReadOnlyList<ScriptFunction>> ReadFunctionTables()
     {
         const string resourceName = "Gizmo86.Core.Scripts.ScriptTables.json";
         using Stream stream = typeof(GameScriptDisassembler).Assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidDataException($"Embedded function table '{resourceName}' is missing.");
-        JsonFunction[][] rows = JsonSerializer.Deserialize<JsonFunction[][]>(stream,
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        byte[] bytes = buffer.ToArray();
+        _embeddedFunctionTableSha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        JsonFunction[][] rows = JsonSerializer.Deserialize<JsonFunction[][]>(bytes,
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
             ?? throw new InvalidDataException("The embedded function table is empty.");
         return rows.Select(table => (IReadOnlyList<ScriptFunction>)table.Select(row =>
@@ -398,6 +781,97 @@ public static class GameScriptDisassembler
             uint returnType = row.ReturnType == ' ' ? 0u : (uint)row.ReturnType;
             return new ScriptFunction(row.Name ?? "<unnamed>", args.Select(ch => (uint)ch).ToArray(), returnType);
         }).ToArray()).ToArray();
+    }
+
+    private static FunctionUsageSnapshot ReadFunctionUsage()
+    {
+        try
+        {
+            IReadOnlyList<IReadOnlyList<ScriptFunction>> tables = FunctionTables.Value;
+            const string resourceName = "Gizmo86.Core.Data.pc-script-function-usage-summary.json";
+            using Stream stream = typeof(GameScriptDisassembler).Assembly.GetManifestResourceStream(resourceName)
+                ?? throw new InvalidDataException($"Embedded usage summary '{resourceName}' is missing.");
+            FunctionUsageManifest manifest = JsonSerializer.Deserialize<FunctionUsageManifest>(stream,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? throw new InvalidDataException("The embedded function usage summary is empty.");
+
+            int functionCount = tables.Sum(table => table.Count);
+            if (manifest.SchemaVersion != 1 || manifest.SourceSchemaVersion != 19 ||
+                manifest.FunctionEntries != functionCount || manifest.ScriptEntries <= 0 ||
+                manifest.CalledFunctions != manifest.Functions.Length ||
+                !string.Equals(manifest.ScriptFunctionTableSha256, _embeddedFunctionTableSha256,
+                    StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The caller summary does not match the embedded schema-19 function table.");
+
+            var counts = new Dictionary<long, FunctionUsageCounts>(manifest.Functions.Length);
+            long callSiteTotal = 0;
+            long referenceTotal = 0;
+            foreach (int[] tuple in manifest.Functions)
+            {
+                if (tuple is not { Length: 4 })
+                    throw new InvalidDataException("A function usage row does not have four fields.");
+                int tableIndex = tuple[0];
+                int functionIndex = tuple[1];
+                int callSites = tuple[2];
+                int scriptReferences = tuple[3];
+                if (tableIndex < 0 || tableIndex >= tables.Count ||
+                    functionIndex < 0 || functionIndex >= tables[tableIndex].Count ||
+                    callSites <= 0 || scriptReferences <= 0 || scriptReferences > manifest.ScriptEntries ||
+                    !counts.TryAdd(FunctionKey(tableIndex, functionIndex), new(callSites, scriptReferences)))
+                    throw new InvalidDataException("The caller summary contains an invalid or duplicate function row.");
+                callSiteTotal += callSites;
+                referenceTotal += scriptReferences;
+            }
+
+            if (callSiteTotal != manifest.CallSites || referenceTotal != manifest.ScriptFunctionReferences ||
+                manifest.CallSites <= 0 || manifest.ScriptFunctionReferences <= 0)
+                throw new InvalidDataException("The caller summary totals do not match its rows.");
+
+            string status = $"Pinned static snapshot: {manifest.CallSites:N0} decoded call sites across " +
+                            $"{manifest.ScriptEntries:N0} scripts; counts are not runtime frequency. " +
+                            $"scripts.arc SHA-256 {manifest.ScriptsArchiveSha256}.";
+            return new FunctionUsageSnapshot(true, status, counts);
+        }
+        catch (Exception exception) when (exception is IOException or JsonException)
+        {
+            return new FunctionUsageSnapshot(false,
+                $"Static caller counts unavailable: {exception.Message}",
+                new Dictionary<long, FunctionUsageCounts>());
+        }
+    }
+
+    private static long FunctionKey(int tableIndex, int functionIndex) =>
+        ((long)(uint)tableIndex << 32) | (uint)functionIndex;
+
+    private sealed record FunctionUsageManifest
+    {
+        public int SchemaVersion { get; init; }
+        public int SourceSchemaVersion { get; init; }
+        public string? ScriptsArchiveSha256 { get; init; }
+        public string? ScriptFunctionTableSha256 { get; init; }
+        public int ScriptEntries { get; init; }
+        public int FunctionEntries { get; init; }
+        public int CalledFunctions { get; init; }
+        public int CallSites { get; init; }
+        public int ScriptFunctionReferences { get; init; }
+        public int[][] Functions { get; init; } = [];
+    }
+
+    private sealed record FunctionUsageCounts(int CallSites, int ScriptReferences);
+
+    private sealed record FunctionUsageSnapshot(
+        bool IsAvailable,
+        string StatusText,
+        IReadOnlyDictionary<long, FunctionUsageCounts> ByFunction);
+
+    private sealed record StackAnalysisState(bool IsValid, IReadOnlyList<StackAnalysisValue> Stack)
+    {
+        public static StackAnalysisState Invalid { get; } = new(false, Array.Empty<StackAnalysisValue>());
+    }
+
+    private readonly record struct StackAnalysisValue(uint Type, string DisplayValue, bool IsKnown)
+    {
+        public static StackAnalysisValue Unknown(uint type) => new(type, "", false);
     }
 
     private static Dictionary<uint, string> BuildTypeNames()
@@ -431,7 +905,7 @@ public static class GameScriptDisassembler
         .Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
 
     private sealed record TypeGroup(uint Hash, ushort Version, uint Count, string Name);
-    private sealed record Instruction(int Index, int Offset, uint Raw, uint? ExtensionRaw, byte Opcode, uint Arg1, uint Arg2);
+    private sealed record Instruction(int Index, int Offset, uint Raw, uint? ExtensionRaw, byte Opcode, uint Arg1, uint Arg2, int EncodedWordIndex);
     private sealed record ScriptPayload(string Name, int EncodedWordCount, IReadOnlyList<Instruction> Instructions,
         IReadOnlyList<uint> InitialStack, IReadOnlyList<string> Strings);
     private sealed record ScriptDocument(IReadOnlyList<TypeGroup> Groups, IReadOnlyList<StoredObject> Objects,

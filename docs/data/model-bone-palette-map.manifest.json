@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "generatedAtUtc": "2026-10-25T08:41:49.2048695Z",
+  "sourceLookupPath": "D:\\AI\\Projects\\Gizmo86\\artifacts\\research\\game-asset-lookup-20261025-script-resource-keys\\asset-function-lookup.json",
+  "sourceLookupSha256": "15db1339abf67b226ee98b506c464ac1a1a614ec636ce57c6a494a18fccd16a9",
+  "modelsArcSha256": "f6c29545001decb78b051de6b576524071c465718139d8b995a4b01198a1d963",
+  "characterArcSha256": "222e745eb4603b28be3eaeb5a7ba228df69edd89a0448906adae13ab7dc4e669",
+  "modelCount": 186,
+  "skinnedPartCount": 7379,
+  "paletteSlotRowCount": 19140,
+  "mappedRowCount": 18897,
+  "unresolvedRowCount": 243,
+  "ambiguousRowCount": 0,
+  "emptyPaletteSlotCount": 0,
+  "csvPath": "D:\\AI\\Projects\\Gizmo86\\docs\\data\\model-bone-palette-map.csv",
+  "csvSha256": "196959ec233ad34c8b6ba74e1ee97921ccb14ca5c36bc404ffbdff38d0c9bb46"
+}

@@ -52,6 +52,10 @@ public interface IGameSettingsWriter
     GameSettingsWriteResult SetGamepadBindings(IReadOnlyList<int> bindings) =>
         GameSettingsWriteResult.Failed("This settings writer does not support gamepad binding changes.");
 
+    /// <summary>Sets the DirectInput device selected by the game's own gamepad selector.</summary>
+    GameSettingsWriteResult SetGamepadDevice(string deviceName) =>
+        GameSettingsWriteResult.Failed("This settings writer does not support gamepad device selection.");
+
     GameSettingsWriteResult Restore();
 }
 
@@ -65,7 +69,7 @@ public sealed class AspyrGameSettingsWriter : IGameSettingsWriter
     private static readonly string[] BindingRegistryNames = Enumerable.Range(0, GameSettingsVocabulary.BindingSlotCount)
         .SelectMany(i => new[] { $"k0_{i}", $"gp0_{i}" }).ToArray();
     private static readonly string[] CapturedRegistryNames = new[] { "options", "resolution", "distance" }
-        .Concat(BindingRegistryNames).ToArray();
+        .Concat(BindingRegistryNames).Append("pad0").ToArray();
     private static readonly HashSet<string> SupportedCapturedNames = CapturedRegistryNames.ToHashSet(StringComparer.Ordinal);
 
     public bool SupportsCapturedRestore => true;
@@ -279,7 +283,7 @@ if (next == current)
 
     /// <summary>
     /// Writes the twenty gamepad slots. Existing unknown values are allowed when unchanged;
-    /// changed values must be a known DirectInput button or unbound.
+    /// changed values must be a known game axis, button, none, or unbound code.
     /// </summary>
     public GameSettingsWriteResult SetGamepadBindings(IReadOnlyList<int> bindings)
     {
@@ -298,7 +302,7 @@ if (next == current)
             currentValues[i] = current;
             if (current == wanted) continue;
             if (!GameInputBindings.IsSupportedGamepadValue(wanted))
-                return GameSettingsWriteResult.Failed($"{GameInputBindings.GamepadButtonName(wanted)} is not a supported gamepad button.");
+                return GameSettingsWriteResult.Failed($"{GameInputBindings.GamepadInputName(wanted)} is not a supported gamepad input.");
         }
 
         bool changed = false;
@@ -320,6 +324,31 @@ if (next == current)
         return changed
             ? GameSettingsWriteResult.Ok("Gamepad bindings were written and verified.")
             : GameSettingsWriteResult.Unchanged("Gamepad bindings already match.");
+    }
+
+    /// <summary>
+    /// Writes the selected DirectInput instance GUID string used by the launcher's <c>pad0</c> setting.
+    /// An empty name deliberately disables gamepad selection.
+    /// </summary>
+    public GameSettingsWriteResult SetGamepadDevice(string deviceName)
+    {
+        if (deviceName.Length > 259)
+            return GameSettingsWriteResult.Failed("The gamepad device name must be 259 characters or fewer.");
+
+        using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
+        if (key is null) return failure!;
+
+        string current = key.GetValue("pad0", string.Empty, RegistryValueOptions.DoNotExpandEnvironmentNames) as string
+            ?? string.Empty;
+        if (string.Equals(current, deviceName, StringComparison.Ordinal))
+            return GameSettingsWriteResult.Unchanged("The selected gamepad device already matches.");
+
+        key.SetValue("pad0", deviceName, RegistryValueKind.String);
+        string actual = key.GetValue("pad0", string.Empty, RegistryValueOptions.DoNotExpandEnvironmentNames) as string
+            ?? string.Empty;
+        return string.Equals(actual, deviceName, StringComparison.Ordinal)
+            ? GameSettingsWriteResult.Ok("The selected gamepad device was written and verified.")
+            : GameSettingsWriteResult.Failed("The selected gamepad device did not read back correctly.");
     }
 
     /// <summary>Puts every value back exactly as they were before this session wrote.</summary>

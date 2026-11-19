@@ -121,6 +121,7 @@ public sealed class DisplayShimTests : IDisposable
         Assert.Contains("log=1", config, StringComparison.Ordinal);
         Assert.Contains("skip_intro=0", config, StringComparison.Ordinal);
         Assert.Contains("fps_counter=0", config, StringComparison.Ordinal);
+        Assert.Contains("wireframe_mode=0", config, StringComparison.Ordinal);
         Assert.Contains("hud_position=modern", config, StringComparison.Ordinal);
         Assert.Contains("hud_position_version=2", config, StringComparison.Ordinal);
     }
@@ -165,6 +166,115 @@ public sealed class DisplayShimTests : IDisposable
 
             File.WriteAllText(DisplayShim.ConfigPath(directory), "windowed=1\n");
             Assert.Equal(GameSettingsDefaults.ShowFpsCounter, DisplayShim.ReadShowFpsCounter(directory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WireframeDebugSettingRoundTripsThroughTheConfig()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "gizmo86-wireframe-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            File.WriteAllText(DisplayShim.ConfigPath(directory), DisplayShim.RenderConfig(
+                DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed, wireframeMode: true));
+            Assert.True(DisplayShim.ReadWireframeMode(directory));
+
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "wireframe_mode=0\n");
+            Assert.False(DisplayShim.ReadWireframeMode(directory));
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "windowed=1\n");
+            Assert.False(DisplayShim.ReadWireframeMode(directory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void EffectorDebugDrawSettingRoundTripsThroughTheConfigAndDefaultsOff()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "gizmo86-effector-debug-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string rendered = DisplayShim.RenderConfig(
+                DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed);
+            File.WriteAllText(DisplayShim.ConfigPath(directory), rendered);
+            Assert.Contains("effector_debug_draw=0", rendered);
+            Assert.False(DisplayShim.ReadEffectorDebugDraw(directory));
+
+            File.WriteAllText(DisplayShim.ConfigPath(directory), DisplayShim.RenderConfig(
+                DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed,
+                effectorDebugDraw: true));
+            Assert.True(DisplayShim.ReadEffectorDebugDraw(directory));
+
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "effector_debug_draw=0\n");
+            Assert.False(DisplayShim.ReadEffectorDebugDraw(directory));
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "windowed=1\n");
+            Assert.False(DisplayShim.ReadEffectorDebugDraw(directory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FreeCameraExperimentRoundTripsAndDefaultsOff()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "gizmo86-free-camera-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string rendered = DisplayShim.RenderConfig(
+                DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed);
+            File.WriteAllText(DisplayShim.ConfigPath(directory), rendered);
+            Assert.Contains("free_camera_experiment=0", rendered, StringComparison.Ordinal);
+            Assert.False(DisplayShim.ReadFreeCameraExperiment(directory));
+
+            File.WriteAllText(DisplayShim.ConfigPath(directory), DisplayShim.RenderConfig(
+                DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed,
+                freeCameraExperiment: true));
+            Assert.True(DisplayShim.ReadFreeCameraExperiment(directory));
+
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "free_camera_experiment=0\n");
+            Assert.False(DisplayShim.ReadFreeCameraExperiment(directory));
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "windowed=1\n");
+            Assert.False(DisplayShim.ReadFreeCameraExperiment(directory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void InstanceBoundsDebugRoundTripsAndDefaultsOff()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "gizmo86-instance-bounds-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string rendered = DisplayShim.RenderConfig(
+                DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed);
+            File.WriteAllText(DisplayShim.ConfigPath(directory), rendered);
+            Assert.Contains("instance_bounds_debug=0", rendered, StringComparison.Ordinal);
+            Assert.False(DisplayShim.ReadInstanceBoundsDebug(directory));
+
+            File.WriteAllText(DisplayShim.ConfigPath(directory), DisplayShim.RenderConfig(
+                DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed,
+                instanceBoundsDebug: true));
+            Assert.True(DisplayShim.ReadInstanceBoundsDebug(directory));
+
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "instance_bounds_debug=0\n");
+            Assert.False(DisplayShim.ReadInstanceBoundsDebug(directory));
+            File.WriteAllText(DisplayShim.ConfigPath(directory), "windowed=1\n");
+            Assert.False(DisplayShim.ReadInstanceBoundsDebug(directory));
         }
         finally
         {

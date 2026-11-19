@@ -90,4 +90,9 @@ precisely because it crosses the 64-value threading threshold.
 - **Axes, resolved 2026-10-07:** the user asked for game -Y to become Blender +Z, which is the
   opposite rotation to the first implementation. The mapping is now (x, z, -y), still a proper
   rotation, so no index or winding flip is needed. Exposed as `--fbx-axis stored|zup`.
+- **FBX axis metadata correction, 2026-10-25:** fresh ufbx imports showed that the archived PC
+  character data progresses vertically along +Z, while the legacy `(x, z, -y)` export mode
+  serializes that progression along +Y. `GlobalSettings` now declares the serialized frame
+  accurately (`AsStored`: +Z-up/-Y-front; transformed: +Y-up/+Z-front). The legacy mode name
+  remains unchanged. Blender rejects the ASCII output, so its visual result still needs acceptance.
 - Binary FBX and embedded textures remain unimplemented and unadvertised.

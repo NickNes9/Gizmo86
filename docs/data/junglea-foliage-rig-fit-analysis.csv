@@ -1,0 +1,13 @@
+model,candidate_rig,normalized_weighted_centroid_rms,palette_fits,evidence
+junglea_groundcover_01,__junglea__type2_groundcover,0.0868,true,Exact archive name association used as a control
+junglea_groundcover_01,__junglea__type2,0.0864,true,Near-duplicate branched rig; metric does not distinguish this from the exact-name control
+junglea_groundcover_01,__junglea__type1,0.1574,true,Chain-shaped rig has substantially poorer fit
+junglea_figleaf_01,__junglea__type2,0.0357,true,Best fit among compared rigs; matches the type2 animation family
+junglea_figleaf_01,__junglea__type2_groundcover,0.0364,true,Near-duplicate branched rig; difference is too small to use alone
+junglea_figleaf_01,__junglea__type1,0.1132,true,Chain-shaped rig has substantially poorer fit
+__junglea__palmbush01,__junglea__type2,0.0721,true,Best fit among compared rigs; matches the type2 animation family
+__junglea__palmbush01,__junglea__type2_groundcover,0.0731,true,Near-duplicate branched rig; difference is too small to use alone
+__junglea__palmbush01,__junglea__type1,0.1487,true,Chain-shaped rig has substantially poorer fit
+__junglea__plant01,__junglea__type2,0.0669,true,Best fit among compared rigs; matches the type2 animation family
+__junglea__plant01,__junglea__type2_groundcover,0.0681,true,Near-duplicate branched rig; difference is too small to use alone
+__junglea__plant01,__junglea__type1,0.1433,true,Chain-shaped rig has substantially poorer fit

@@ -60,6 +60,7 @@ public sealed class AspyrGameSettingsStore : IGameSettingsStore
             int resolution = ReadInt(key, "resolution");
             int options = ReadInt(key, "options");
             int distance = ReadInt(key, "distance");
+            string gamepadDevice = ReadString(key, "pad0");
 
             var keyboard = new int[BindingCount];
             var gamepad = new int[BindingCount];
@@ -78,7 +79,8 @@ public sealed class AspyrGameSettingsStore : IGameSettingsStore
                 UndecodedOptionBits: GameSettingsVocabulary.UndecodedBits(options),
                 Distance: distance,
                 KeyboardBindings: keyboard,
-                GamepadBindings: gamepad);
+                GamepadBindings: gamepad,
+                GamepadDevice: gamepadDevice);
 
             return GameSettingsRead.Success(snapshot);
         }
@@ -133,4 +135,7 @@ public sealed class AspyrGameSettingsStore : IGameSettingsStore
             _ => 0,
         };
     }
+
+    private static string ReadString(RegistryKey key, string name) =>
+        key.GetValue(name) as string ?? string.Empty;
 }

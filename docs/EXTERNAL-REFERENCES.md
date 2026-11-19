@@ -10,6 +10,10 @@ Read with [RESEARCH.md](RESEARCH.md) (the index of where each topic lives) and
 [ROADMAP.md](ROADMAP.md) (the stage order this report deliberately does not
 touch).
 
+New or updated research notes follow the repository's [source-attribution
+standard](SOURCE-ATTRIBUTION.md), including direct credit, access date,
+verification method, and limits of each source.
+
 ## Provenance
 
 Everything below was obtained on 2026-10-02 by:
@@ -387,7 +391,7 @@ The [DMW notes](https://github.com/Avasam/ptle-tools/blob/main/Dolphin%20Memory%
 
 [Avasam/Pitfall](https://github.com/Avasam/Pitfall) is an MIT-licensed fork of [Helco/Pitfall](https://github.com/Helco/Pitfall), so matching code or claims between them are not independent confirmation. Its [README](https://github.com/Avasam/Pitfall/blob/master/README.md) describes TexConvert options for image formats (BMP, DDS, GIF, JPEG, PBM, PNG, TGA, TIFF, WebP), vertical flipping, and combining split textures.
 
-The [ERModel parser](https://github.com/Avasam/Pitfall/blob/master/Pitfall/Storables/ERModel.cs) is a useful code-level comparison for model parsing: it reads Vector4 positions and flag-controlled texture coordinates, colors, packed normals, and 16-bit indices. It explicitly rejects the half-precision flag, so it does not cover every model variant. These flags and layouts remain hypotheses for Gizmo86 until checked against our PC samples; this fork inherits its upstream lineage.
+The [ERModel parser](https://github.com/Avasam/Pitfall/blob/master/Pitfall/Storables/ERModel.cs) is a useful code-level comparison for model parsing: it reads Vector4 positions and flag-controlled texture coordinates, colors, packed normals, and 16-bit indices. It labels flag 0x10 "half precision" but explicitly rejects that path, so it does not establish the component encoding. Gizmo86 compared the same `nichole_as_harry` model entry across PC and PS2 archives; the PS2 position and UV values match the PC floats when decoded as signed 16-bit fixed point divided by 4096. See [MODEL-SURFACES.md](MODEL-SURFACES.md#ps2-fixed-point-measurement) for the measured values. This comparison is the evidence for Gizmo86's PS2 decode; it does not prove every model variant shares the same component encoding.
 
 The model export path is expressly [WIP](https://github.com/Avasam/Pitfall/blob/master/ModelConvert/ModelConvert.cs): it hardcodes a developer's local game-data path and filters for explorermodel_type3. The [Unity .pm importer](https://github.com/Avasam/Pitfall/blob/master/ModelViewer/Assets/Scripts/ModelImporter.cs) takes one material supplied in the Unity inspector. Neither path demonstrates a reusable Gizmo86 renderer that discovers and links model textures, materials, rigs, or animations.
 
@@ -405,3 +409,15 @@ Two source-review cautions need disposable validation before relying on its writ
 - The -u path in [Program.cs](https://github.com/Avasam/PitfallARCTool/blob/main/PitfallARCTool/Program.cs#L258-L265) imports and exports index.ind without calling IND.UpdateArchiveInfo(), although that method exists in [IND.cs](https://github.com/Avasam/PitfallARCTool/blob/main/PitfallARCTool/PitfallTLE/FileFormats/IND.cs#L187-L206). Static inspection therefore does not establish that -u refreshes index metadata after archive edits.
 
 **Gizmo86 use:** use the fork as an ARC/index comparison reference. Keep Gizmo86's own reader and writer validation as the basis for the app; do not rely on this fork to write even a disposable archive until round-trip and game-load checks pass. Check GPL-3.0 obligations before copying or linking any code.
+
+## 2026-10-23 follow-up — Avasam world/transition data and DMW
+
+The user supplied links to the [Avasam/ptle-tools repository](https://github.com/Avasam/ptle-tools), its [world_infos.json](https://github.com/Avasam/ptle-tools/blob/main/Various%20technical%20notes/world_infos.json), [transition_infos.json](https://github.com/Avasam/ptle-tools/blob/main/Various%20technical%20notes/transition_infos.json), [Dolphin Memory Watches folder](https://github.com/Avasam/ptle-tools/tree/main/Dolphin%20Memory%20Watches%20%28DMW%29), [PR #51](https://github.com/Avasam/ptle-tools/pull/51), and the [Pitfall TLE Randomizer Logic Mapping spreadsheet](https://docs.google.com/spreadsheets/d/1NKVnWaJ3GNRyg4xnFV_zQFu2xYZjqSfS3P9DpTJUlq4/edit?gid=0#gid=0).
+
+**Credit:** Avasam / Avasam/ptle-tools for the repository data and PR. The spreadsheet was supplied by the user; its author was not identified in the metadata returned during this review.
+
+**Verification:** inspected repository metadata, the JSON files, PR status and diff, spreadsheet tabs and validation columns, and the US DMW watch file. Compared the 90 world_infos.json asset names with docs/PC-LEVEL-LIST.md; all matched case-insensitively. Compared all 62 current Gizmo PC CRC/name entries against the community JSON; each CRC was present. Parsed 113 entries from the US DMW file. The spreadsheet has 33 unchecked and 8 checked entries in one validation column, 75 unchecked and 3 checked in the other, and an unfinished area-logic placeholder after 28 rows.
+
+**Findings and limits:** the world file is a strong archive-name/CRC crosswalk, but display-name variants remain and it does not prove playability. The transition file is a 62-area/132-directed-exit candidate map; its requirements are community data pending PC verification. PR #51 remains open/unmerged and proposes a Dolphin memory scan for previous-area identity; its console-specific addresses are not PC addresses. The DMW README scopes the watch set to NTSC GameCube. Its named concepts (area/loading, position/state, inventory/selection, ability flags, FPS, effectors) can guide a PC telemetry search, but none of its memory addresses or codes should be used against the PC game. No third-party code or data was copied.
+
+**Gizmo86 use:** see [randomizer/level-select research](RANDOMIZER-LEVEL-SELECT-RESEARCH.md). Preserve the PC CRC/name table as the app's current source until individual aliases are intentionally reviewed; verify each candidate transition in PC resources or runtime before using it for randomization.

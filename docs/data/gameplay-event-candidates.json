@@ -1,0 +1,389 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-10-25",
+  "scope": "Static PC script and engine-function evidence only. No event signal in this file is runtime-verified.",
+  "sourceArtifacts": [
+    {
+      "path": "artifacts/research/game-asset-lookup-20261025-script-resource-keys/asset-function-lookup.json",
+      "sha256": "15DB1339ABF67B226EE98B506C464AC1A1A614EC636CE57C6A494A18FCCD16A9",
+      "use": "Current Release schema-19 decoded script calls, engine-function catalog, and exact ARC resource-key cross-references; archive fingerprints match the preceding lookup. Event evidence is static, not runtime-verified."
+    },
+    {
+      "path": "src/Gizmo86.Core/Scripts/ScriptTables.json",
+      "use": "PC VM function names and signatures; provenance is documented in docs/formats/scripts.md.",
+      "sha256": "77BA6042632DD7B697680B0BAD91F9CCC3E86CF9805253C577264F403B5A38C9"
+    }
+  ],
+  "candidates": [
+    {
+      "eventKind": "jumpTakeoff",
+      "label": "Jump takeoffs",
+      "requested": true,
+      "recordRule": "Count one false-to-true takeoff transition, not every frame the jump state remains active.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "IsHarryJumping",
+          "scriptCallers": [
+            "butterfly_chase_loop"
+          ],
+          "limit": "A state predicate used by one chase script, not a completed-jump event."
+        }
+      ],
+      "nextEvidence": "Trace a stable PC state transition through takeoff and landing."
+    },
+    {
+      "eventKind": "punchCommitted",
+      "label": "Punches and strike moves",
+      "requested": true,
+      "recordRule": "Define whether the count means committed attempts or landed hits; do not count a held strike state every frame.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "IsHarryStriking",
+          "scriptCallers": [
+            "butterfly_chase_loop"
+          ],
+          "limit": "State query only."
+        },
+        {
+          "symbol": "IsHarryRisingStrike",
+          "scriptCallers": [],
+          "limit": "No decoded script callers."
+        },
+        {
+          "symbol": "IsHarryJumpStrike",
+          "scriptCallers": [],
+          "limit": "No decoded script callers."
+        },
+        {
+          "symbol": "IsHarryCrouchStrike",
+          "scriptCallers": [],
+          "limit": "No decoded script callers."
+        },
+        {
+          "symbol": "IsHarryHeroicStrike",
+          "scriptCallers": [],
+          "limit": "No decoded script callers."
+        }
+      ],
+      "nextEvidence": "Trace one committed strike and one missed strike to choose a stable event boundary."
+    },
+    {
+      "eventKind": "slingShotFired",
+      "label": "Sling shots fired",
+      "requested": true,
+      "recordRule": "Count one player-owned projectile spawn, not the slinging animation state.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "IsHarrySlinging",
+          "scriptCallers": [],
+          "limit": "State query with no decoded callers."
+        },
+        {
+          "symbol": "ProjGenGetLastShotPos",
+          "scriptCallers": [
+            "c02-eye_shoot"
+          ],
+          "limit": "Only a scripted eye projectile caller was found; it is not player-specific."
+        },
+        {
+          "symbol": "ProjGenGetLastShotDir",
+          "scriptCallers": [
+            "c02-eye_shoot"
+          ],
+          "limit": "Only a scripted eye projectile caller was found; it is not player-specific."
+        }
+      ],
+      "nextEvidence": "Trace a player sling projectile through creation and distinguish it from enemy or scripted projectiles."
+    },
+    {
+      "eventKind": "tntThrown",
+      "label": "TNT thrown",
+      "requested": true,
+      "recordRule": "Count only after the game commits a player TNT projectile spawn.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "HarryIsInInventory",
+          "exampleCallers": ["a100_hint_tnt", "a17-hint_tnt_on", "b03-tnt_hint"],
+          "limit": "These TNT hint scripts check item ownership; they do not observe a committed throw or projectile spawn. The decoded PC script corpus has no calls to ProjGen ammo-type or explicit projectile-spawn APIs."
+        }
+      ],
+      "nextEvidence": "Capture a bounded runtime trace of a player TNT throw and identify the native projectile-creation/activation path; static scripts expose ownership hints and world effects but no player throw commit."
+    },
+    {
+      "eventKind": "enemyDefeated",
+      "label": "Enemies defeated",
+      "requested": true,
+      "recordRule": "Count once at the terminal alive-to-dead transition; subjectId can identify the enemy class.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "SetBeastDead",
+          "scriptCallers": [
+            "set_iam_dead",
+            "puscaminion_dead"
+          ],
+          "limit": "Terminal-state candidate; must exclude scripted despawns and duplicates."
+        },
+        {
+          "symbol": "SetBeastDying",
+          "scriptCallers": [
+            "set_iam_dying",
+            "set_iam_dying_with_particles"
+          ],
+          "limit": "Pre-death transition; do not count alongside SetBeastDead."
+        },
+        {
+          "symbol": "DamageBeast",
+          "scriptCallers": [
+            "a03b-kill_plane_monkeys",
+            "a14_monkeytoattack2"
+          ],
+          "limit": "Damage paths do not prove a defeat."
+        }
+      ],
+      "nextEvidence": "Trace one regular enemy and one scripted despawn, confirming exactly one count only for the defeat."
+    },
+    {
+      "eventKind": "harryDeath",
+      "label": "Deaths",
+      "requested": true,
+      "recordRule": "Record one event per life transition; use subjectId for a known cause such as crocodile or pitfall, without emitting a second total-death record.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "IsHarryDying",
+          "scriptCallers": [
+            "b04-harry caught",
+            "m05_GasDamage"
+          ],
+          "limit": "Partial state paths only; not a universal death signal."
+        },
+        {
+          "symbol": "KillHarry",
+          "scriptCallers": [],
+          "limit": "No decoded script callers; native paths may exist."
+        }
+      ],
+      "nextEvidence": "Trace a full death and respawn for normal, crocodile, and pitfall causes."
+    },
+    {
+      "eventKind": "crocodileDeath",
+      "label": "Deaths by crocodile",
+      "requested": true,
+      "canonicalEventKind": "harryDeath",
+      "canonicalSubjectId": "crocodile",
+      "emissionPolicy": "normalize-to-canonical",
+      "recordRule": "Compatibility alias only: normalize to one harryDeath observation with subjectId crocodile. Do not emit a second total-death observation.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "CrocEatingHarry",
+          "scriptCallers": [],
+          "limit": "Catalog name suggests a cause-specific state, but no script caller was found."
+        }
+      ],
+      "nextEvidence": "Compare crocodile death with an unrelated death and confirm a unique cause transition."
+    },
+    {
+      "eventKind": "pitfallDeath",
+      "label": "Deaths by falling into pits",
+      "requested": true,
+      "canonicalEventKind": "harryDeath",
+      "canonicalSubjectId": "pitfall",
+      "emissionPolicy": "normalize-to-canonical",
+      "recordRule": "Compatibility alias only: normalize to one harryDeath observation with subjectId pitfall. Do not emit a second total-death observation.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "IsHarryFalling",
+          "scriptCallers": [],
+          "limit": "State query only; no pitfall-specific death signal was found."
+        }
+      ],
+      "nextEvidence": "Compare a pitfall death with a crocodile death and an ordinary fall."
+    },
+    {
+      "eventKind": "idolBalanceChanged",
+      "label": "Observed idol balance changes",
+      "requested": false,
+      "recordRule": "Record a signed net balance delta only between samples in the same process session and level visit; quantity is the absolute delta and subjectId is increase or decrease.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "PcRuntimeTelemetrySnapshot.IdolCount / IdolBalanceChangeTracker.Observe",
+          "scriptCallers": [],
+          "limit": "The desktop telemetry path now feeds the core tracker and persists sampled deltas, but no gameplay trace has verified their cause. Polling can merge multiple changes and cannot distinguish pickups, purchases, other game changes, or unobserved transitions."
+        }
+      ],
+      "nextEvidence": "Compare one known idol pickup and one known Shaman purchase in a bounded run, and confirm a Gizmo-edited count is excluded, before labeling increases or decreases as specific causes."
+    },
+    {
+      "eventKind": "idolGained",
+      "label": "Idols gained",
+      "requested": false,
+      "recordRule": "Record each verified gain; subjectId distinguishes regular or golden idols and quantity records the credited amount.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "IncHarryIdolCount",
+          "scriptCallers": [
+            "s58-treasure grab"
+          ],
+          "limit": "Strong pickup/reward lead, but exclusivity and amount semantics are not verified."
+        },
+        {
+          "symbol": "SetHarryIdolCount",
+          "scriptCallers": [],
+          "limit": "No decoded script callers; this is not evidence of a purchase event."
+        }
+      ],
+      "nextEvidence": "Trace a known regular and golden pickup, checking the credited amount and game HUD."
+    },
+    {
+      "eventKind": "idolSpent",
+      "label": "Idols spent",
+      "requested": false,
+      "recordRule": "Record one shaman transaction; subjectId identifies the purchased item or upgrade and quantity stores the verified price.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "SetHarryIdolCount",
+          "scriptCallers": [],
+          "limit": "No decoded script callers; no generic script-side spend function was identified in this audit."
+        }
+      ],
+      "nextEvidence": "Trace a shaman purchase and correlate product confirmation with the idol-balance decrement."
+    },
+    {
+      "eventKind": "itemAcquired",
+      "label": "Items acquired",
+      "requested": false,
+      "recordRule": "Count a false-to-true ownership transition only when tied to a gameplay pickup; subjectId identifies the item.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "HarryAddInventoryItem",
+          "callerCount": 13,
+          "exampleCallers": [
+            "a03b-get_canteen",
+            "m05_getpogo",
+            "a53-cinematic_sling_off",
+            "a63-nicole_rescued"
+          ],
+          "limit": "Mixed pickup, cinematic, and scripted grants; the function alone is not a pickup counter."
+        }
+      ],
+      "nextEvidence": "Separate a world pickup from a scripted grant and a Gizmo inventory edit."
+    },
+    {
+      "eventKind": "itemRemoved",
+      "label": "Items removed",
+      "requested": false,
+      "recordRule": "Count a true-to-false ownership transition and retain the reason when known.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "HarryRemoveInventoryItem",
+          "callerCount": 5,
+          "exampleCallers": [
+            "a02-level_exit",
+            "a53-cinematic_empty_sling_on",
+            "b04",
+            "harry_remove_all"
+          ],
+          "limit": "Includes level-exit and bulk-removal paths, not just item use."
+        }
+      ],
+      "nextEvidence": "Compare a game-owned item removal, a level transition, and a Gizmo removal."
+    },
+    {
+      "eventKind": "itemUsed",
+      "label": "Items used",
+      "requested": false,
+      "recordRule": "Count the committed item action, with subjectId identifying the item; do not count equip or selection changes.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "GetCurrentInventoryItemType",
+          "callerCount": 33,
+          "exampleCallers": [
+            "a03-checking if canteen is equipped",
+            "b15_hint_equip_gas_mask"
+          ],
+          "limit": "Inventory selection/state query, not proof of item use."
+        }
+      ],
+      "nextEvidence": "Trace one successful canteen use and one sling/TNT action after the item action commits."
+    },
+    {
+      "eventKind": "healthLost",
+      "label": "Health lost",
+      "requested": false,
+      "recordRule": "Record only a verified health decrease attributable to damage; quantity can record pips lost.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "HarryDamage",
+          "callerCount": 8,
+          "exampleCallers": [
+            "c02-spikes-burn",
+            "c07_stomper death",
+            "danger_zone_done",
+            "s51"
+          ],
+          "limit": "Hazard and combat damage callers; not a universal event hook."
+        },
+        {
+          "symbol": "SetHarryCurHealth",
+          "callerCount": 14,
+          "limit": "Writes/reset paths need classification before counting as damage."
+        }
+      ],
+      "nextEvidence": "Compare damage, healing, level initialization, and Gizmo health edits."
+    },
+    {
+      "eventKind": "healthRestored",
+      "label": "Health restored",
+      "requested": false,
+      "recordRule": "Record only verified game-owned healing; quantity can record pips restored.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "GetHarryCurHealth",
+          "callerCount": 8,
+          "limit": "State query, not a healing event."
+        },
+        {
+          "symbol": "SetHarryCurHealth",
+          "callerCount": 14,
+          "limit": "Mixed initialization and gameplay writes."
+        }
+      ],
+      "nextEvidence": "Compare a healing pickup with level initialization and a Gizmo health edit."
+    },
+    {
+      "eventKind": "checkpointActivated",
+      "label": "Boss checkpoints activated",
+      "requested": false,
+      "recordRule": "Record a checkpoint identity or level context once when game state changes.",
+      "runtimeStatus": "unverified",
+      "staticEvidence": [
+        {
+          "symbol": "SetMiniBossCheckpoint",
+          "callerCount": 3,
+          "exampleCallers": [
+            "a63-st_clair_defeat_cinema_end",
+            "b15-triggercameraevent",
+            "c09-cinematic_bossfight_begin_start"
+          ],
+          "limit": "Boss/cinematic-specific callers, not a universal save checkpoint signal."
+        }
+      ],
+      "nextEvidence": "Trace a checkpoint activation and distinguish it from save-point UI and boss cinematics."
+    }
+  ]
+}

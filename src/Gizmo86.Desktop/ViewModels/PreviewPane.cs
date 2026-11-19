@@ -148,6 +148,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
     private CharacterRigChoice? _selectedSkeleton;
     private CharacterRig? _sourceSkeleton;
     private CharacterRig? _modelSkeleton;
+    private string? _modelRigResolutionMethod;
     private CharacterRig? _animationRig;
     private CharacterRig? _animationSetRig;
     private CharacterRigChoice? _selectedAnimationSource;
@@ -245,7 +246,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
             _selectedAnimation = value;
             _animationRig = value is null
                 ? null
-                : AnimationRigAssociationResolver.Resolve(value.Name, _availableRigs);
+                : AnimationRigAssociationResolver.Resolve(value.Name, value.BoneChannelCount, _availableRigs);
             OnPropertyChanged();
             ResetAnimationPlayback(clearSurface: false);
             _animationClip = null;
@@ -395,15 +396,17 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
     public void ShowSurface(ModelSurface surface, IReadOnlyList<CharacterRig>? rigs = null,
         string? modelEntryName = null, string? skeletonLoadError = null,
         IReadOnlyList<AnimationClipSummary>? animations = null, string? animationLoadError = null,
-        bool verifiedOriginalSkinPalette = false)
+        bool verifiedOriginalSkinPalette = false, string? previewDescription = null)
     {
         Clear();
         HasSelection = true;
         Kind = PreviewResultKind.Ready;
-        SetSkeletonChoices(rigs ?? [], modelEntryName ?? surface.Name, surface.Parts, verifiedOriginalSkinPalette);
+        SurfacePart[] previewParts = SetSkeletonChoices(rigs ?? [], modelEntryName ?? surface.Name,
+            surface.Parts, verifiedOriginalSkinPalette);
         if (!string.IsNullOrWhiteSpace(skeletonLoadError))
             SkeletonStatus = $"Skeleton archive could not be read: {skeletonLoadError}";
-        _baseSurface = surface with { Skeleton = SelectedSkeleton?.Rig, SourceSkeleton = _sourceSkeleton, PoseSkinningMatrices = null };
+        _baseSurface = surface with { Parts = previewParts, Skeleton = SelectedSkeleton?.Rig,
+            SourceSkeleton = _sourceSkeleton, PoseSkinningMatrices = null };
         Surface = _baseSurface;
         _availableAnimations = animations ?? [];
         BuildAnimationGroups();
@@ -419,23 +422,48 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         Caption = $"{surface.VertexCount:N0} vertices · {surface.TriangleCount:N0} triangles · {surface.Parts.Length:N0} geometry parts";
         Hint = "Left drag: rotate · Wheel: zoom · Right/middle drag: pan · Fit: reset camera";
         int textured = surface.Parts.Count(p => p.Uvs.Length > 0 && surface.Textures.ContainsKey(p.MaterialId));
-        int collision = surface.Parts.Count(p => surface.CollisionMaterialIds.Contains(p.MaterialId));
-        Message = $"{textured:N0} parts have a linked base texture. Unresolved materials are shaded grey." +
-            (collision > 0 ? $" {collision:N0} parts with collision/helper shaders are hidden." : "");
+        int untextured = surface.Parts.Count(p => surface.UntexturedMaterialIds.Contains(p.MaterialId));
+        int unresolved = surface.Parts.Count(p => !surface.Textures.ContainsKey(p.MaterialId) &&
+            !surface.UntexturedMaterialIds.Contains(p.MaterialId));
+        int helpers = surface.Parts.Count(p => surface.HiddenMaterialIds.Contains(p.MaterialId));
+        Message = previewDescription ??
+            ($"{textured:N0} parts have a linked base texture." +
+             (untextured > 0 ? $" {untextured:N0} parts have no base texture by design." : "") +
+             (unresolved > 0 ? $" {unresolved:N0} parts have an unresolved base texture." : "") +
+             (helpers > 0 ? $" {helpers:N0} helper parts are hidden by default." : ""));
     }
 
-    private void SetSkeletonChoices(IReadOnlyList<CharacterRig> rigs, string modelEntryName, SurfacePart[] parts,
+    private SurfacePart[] SetSkeletonChoices(IReadOnlyList<CharacterRig> rigs, string modelEntryName, SurfacePart[] parts,
         bool verifiedOriginalSkinPalette)
     {
         _availableRigs = rigs;
         _modelEntryName = modelEntryName;
-        CharacterRigAssociation? association = CharacterRigAssociationResolver.Resolve(modelEntryName, rigs);
+        int[] paletteBoneIndices = parts.SelectMany(part => part.Skinning?.BonePalette ?? [])
+            .Where(index => index >= 0).Distinct().ToArray();
+        CharacterRigAssociationResult associationResult =
+            CharacterRigAssociationResolver.ResolveDetailed(modelEntryName, rigs, paletteBoneIndices);
+        CharacterRigAssociation? association = associationResult.Association;
+        // Nicole's clothing meshes can reference the player palette's joints 68/69 while
+        // their authored model association is still the 68-joint NPC rig. Keep that known
+        // model-name association so ResolveSkinSource can prove the player-to-NPC name map;
+        // do not apply this fallback to unrelated rigs with genuinely incompatible palettes.
+        string modelKey = NormalizeRigName(modelEntryName);
+        if (association is null && associationResult.ResolutionMethod == "skin-palette-out-of-range" &&
+            (modelKey.StartsWith("nichole", StringComparison.Ordinal) ||
+             modelKey.StartsWith("nicole", StringComparison.Ordinal)))
+        {
+            association = CharacterRigAssociationResolver.ResolveDetailed(modelEntryName, rigs).Association;
+        }
+        _modelRigResolutionMethod = associationResult.ResolutionMethod;
         CharacterRig? associatedRig = association?.Rig;
         _modelSkeleton = associatedRig;
-        _sourceSkeleton = ResolveSkinSource(modelEntryName, parts, associatedRig, rigs, out _sourceRigInference);
+        SurfacePart[] resolvedParts = association is { SkinPaletteOffset: not 0 } paletteAssociation && associatedRig is not null
+            ? ModelSkinPaletteRemapper.Apply(parts, associatedRig, paletteAssociation.SkinPaletteOffset)
+            : parts;
+        _sourceSkeleton = ResolveSkinSource(modelEntryName, resolvedParts, associatedRig, rigs, out _sourceRigInference);
         if (verifiedOriginalSkinPalette && associatedRig is not null)
         {
-            if (ModelSkinning.FindMissingPaletteBone(parts, associatedRig) is null)
+            if (ModelSkinning.FindMissingPaletteBone(resolvedParts, associatedRig) is null)
             {
                 _sourceSkeleton = associatedRig;
                 _sourceRigInference = $"Verified disposable retarget profile: restored original bind palette for {_sourceSkeleton.Name}.";
@@ -471,6 +499,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
             ? NoSkeleton
             : SkeletonChoices.FirstOrDefault(choice => ReferenceEquals(choice.Rig, preferred)) ?? NoSkeleton;
         RefreshSkeletonStatus();
+        return resolvedParts;
     }
 
     private void BuildAnimationGroups()
@@ -479,7 +508,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         AnimationSourceChoices.Clear();
         foreach (AnimationClipSummary animation in _availableAnimations)
         {
-            CharacterRig? rig = AnimationRigAssociationResolver.Resolve(animation.Name, _availableRigs);
+            CharacterRig? rig = AnimationRigAssociationResolver.Resolve(animation.Name, animation.BoneChannelCount, _availableRigs);
             if (rig is null) continue;
             if (!_animationsByRig.TryGetValue(rig, out List<AnimationClipSummary>? group))
                 _animationsByRig.Add(rig, group = []);
@@ -609,16 +638,24 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         }
         if (SelectedSkeleton?.Rig is not { } rig)
         {
-            SkeletonStatus = "No automatic rig match. Choose a rig only if you know this model's association.";
+            SkeletonStatus = _modelRigResolutionMethod switch
+            {
+                "skin-palette-out-of-range" => "Automatic rig binding was withheld: the candidate rig does not contain every joint referenced by this mesh. Choose a rig only when its model association is known.",
+                "skin-palette-range-ambiguous" => "Automatic rig binding was withheld: multiple candidate rigs contain the referenced joints. Choose a rig only when its model association is known.",
+                _ => "No automatic rig match. Choose a rig only if you know this model's association."
+            };
             return;
         }
-        string matchDescription = SelectedSkeleton.AssociationKind switch
-        {
-            CharacterRigAssociationKind.ModelName => "matched to the model name",
-            CharacterRigAssociationKind.KnownAlias => "matched from the character archive mapping",
-            CharacterRigAssociationKind.InferredAlias => "using the documented base-character rig",
-            _ => "selected manually"
-        };
+        string matchDescription = _modelRigResolutionMethod == "unique-skin-palette-range" &&
+            SelectedSkeleton.AssociationKind != CharacterRigAssociationKind.Manual
+            ? "model-name match disambiguated by compatible skin palette"
+            : SelectedSkeleton.AssociationKind switch
+            {
+                CharacterRigAssociationKind.ModelName => "matched to the model name",
+                CharacterRigAssociationKind.KnownAlias => "matched from the character archive mapping",
+                CharacterRigAssociationKind.InferredAlias => "using the documented base-character rig",
+                _ => "selected manually"
+            };
         int? missingBone = _sourceSkeleton is null ? null : ModelSkinning.FindMissingPaletteBone(_surface?.Parts ?? [], _sourceSkeleton);
         string skinning = _sourceSkeleton is null
             ? "Skin binding is unavailable because this mesh has no confirmed source rig."
@@ -700,7 +737,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
 
     public void SetDecodedAnimation(string clipName, AnimationClip clip, AnimationClipChannelData channels)
     {
-        CharacterRig? rig = AnimationRigAssociationResolver.Resolve(clipName, _availableRigs);
+        CharacterRig? rig = AnimationRigAssociationResolver.Resolve(clipName, clip.BoneChannels.Count, _availableRigs);
         string? error = rig is null
             ? "No character rig matches this animation's name."
             : clip.BoneChannels.Count != rig.Bones.Count || channels.Bones.Count != rig.Bones.Count
@@ -721,7 +758,11 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
 
     public void SetAnimationLoadError(string clipName, string error)
     {
-        CharacterRig? rig = AnimationRigAssociationResolver.Resolve(clipName, _availableRigs);
+        AnimationClipSummary? summary = _availableAnimations.FirstOrDefault(animation =>
+            string.Equals(animation.Name, clipName, StringComparison.OrdinalIgnoreCase));
+        CharacterRig? rig = summary is null
+            ? AnimationRigAssociationResolver.Resolve(clipName, _availableRigs)
+            : AnimationRigAssociationResolver.Resolve(clipName, summary.BoneChannelCount, _availableRigs);
         _decodedAnimations[clipName] = new(null, null, rig, error);
         if (string.Equals(SelectedAnimation?.Name, clipName, StringComparison.OrdinalIgnoreCase))
         {
@@ -951,11 +992,23 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
     {
         SkeletonBoneLabels.Clear();
         if (rig is null) return;
-        foreach (CharacterBone bone in rig.Bones)
+        var children = Enumerable.Range(0, rig.Bones.Count).ToLookup(index => rig.Bones[index].ParentIndex);
+        var visited = new HashSet<int>();
+        void AddBranch(int index, int depth)
         {
-            string parent = bone.ParentIndex < 0 ? "root" : rig.Bones[bone.ParentIndex].Name;
-            SkeletonBoneLabels.Add($"{bone.Index,3}  {bone.Name}  ← {parent}");
+            if (!visited.Add(index)) return;
+            CharacterBone bone = rig.Bones[index];
+            string parent = bone.ParentIndex < 0 ? "root"
+                : bone.ParentIndex < rig.Bones.Count ? rig.Bones[bone.ParentIndex].Name : "unresolved parent";
+            string indent = new(' ', depth * 2);
+            SkeletonBoneLabels.Add($"{indent}{(depth == 0 ? "" : "└─ ")}{bone.Index,3}  {bone.Name}  ← {parent}");
+            foreach (int child in children[index]) AddBranch(child, depth + 1);
         }
+        for (int index = 0; index < rig.Bones.Count; index++)
+            if (rig.Bones[index].ParentIndex < 0 || rig.Bones[index].ParentIndex >= rig.Bones.Count)
+                AddBranch(index, 0);
+        // Keep malformed/cyclic components visible too, without recursing forever.
+        for (int index = 0; index < rig.Bones.Count; index++) AddBranch(index, 0);
     }
     private string? _caption;
     private string? _hint;
@@ -989,6 +1042,12 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
     {
         get => _helpersOnly;
         set { if (_helpersOnly != value) { _helpersOnly = value; OnPropertyChanged(); } }
+    }
+    private bool _showPartBounds;
+    public bool ShowPartBounds
+    {
+        get => _showPartBounds;
+        set { if (_showPartBounds != value) { _showPartBounds = value; OnPropertyChanged(); } }
     }
     public IReadOnlyList<PreviewRenderMode> RenderModeItems { get; } = Enum.GetValues<PreviewRenderMode>();
 
@@ -1154,6 +1213,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         AnimationLayers.Clear();
         OnPropertyChanged(nameof(HasAnimationLayers));
         _modelSkeleton = null;
+        _modelRigResolutionMethod = null;
         _availableRigs = [];
         _availableAnimations = [];
         _animationsByRig.Clear();

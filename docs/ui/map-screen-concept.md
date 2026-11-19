@@ -1,6 +1,6 @@
 # Map screen concept
 
-**Status:** Planned product idea from 2026-10-21. This is a feature brief, not a claim that current map data is decoded.
+**Status:** Planned product idea from 2026-10-21. A separate [connection graph prototype](level-connections.html) visualizes QuickData map links; it is not a top-down geometry map and does not prove travel direction.
 
 ## User goal
 

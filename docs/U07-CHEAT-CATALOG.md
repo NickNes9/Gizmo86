@@ -24,6 +24,8 @@ All entries begin by holding E. The remaining keys are copied in the screenshot'
 | Native | E> Z KP8+WADS Z KP8+DWS | User-confirmed; persistent PC flag changed 00 to 01 in whole-process capture |
 | Hyperpunch | E> KP8+AD Z KP8+W Z KP8+DA | User-confirmed; persistent PC flag changed 00 to 01 in whole-process capture |
 | Stink Bombs | E> KP8+A Space Z Ctrl Space KP8+W Space | User-confirmed; persistent PC flag changed 00 to 01 in whole-process capture |
+
+Stink Bomb's memory value was confirmed during cheat-code capture, but Gizmo does not expose it as an independent cheat now. The game-owned live inventory Add/Remove path owns the internal lookup gate; direct bulk cheat writes could disable the item after granting it.
 | Bottomless Canteen | E> KP8+A Ctrl Z KP8+S Ctrl Space Ctrl Z | User-confirmed; persistent PC flag changed 00 to 01 in whole-process capture |
 | SlowMo | E> C Space KP8+W Ctrl Ctrl KP8+W Z Ctrl | User-confirmed; persistent PC flag changed 00 to 01 in whole-process capture |
 | Super SlowMo | E> KP8+W Ctrl KP8+W Ctrl KP8+W Z Z C KP8+WW | User-confirmed; persistent PC flag changed 00 to 01 in whole-process capture |

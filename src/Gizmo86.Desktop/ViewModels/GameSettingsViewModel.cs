@@ -1,12 +1,14 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia.Threading;
 using Gizmo86.Core.Control;
+using Gizmo86.Core.Gameplay;
 using Gizmo86.Core.GameSettings;
 using Gizmo86.Core.Memory;
 
@@ -15,9 +17,45 @@ namespace Gizmo86.Desktop.ViewModels;
 public sealed record DisplayModeOption(DisplayModeChoice Mode, string Text, string Note);
 public sealed record GameResolutionOption(int Index, string Text);
 public sealed record DistanceClipRow(int Value, int Minimum, int Maximum, bool RequiresClipping);
+public sealed record GamepadDeviceOption(string Value, string Name, Guid InstanceGuid = default, bool IsDetected = false)
+{
+    public override string ToString() => Name;
+}
 public sealed record KeyboardBindingOption(int Value, string Name)
 {
     public override string ToString() => Name;
+}
+
+public sealed class GamepadLayoutInputRow(string key, string kind, string name, int? inputCode = null,
+    string friendlyName = "") : INotifyPropertyChanged
+{
+    private string _reading = "Waiting";
+    private string _friendlyName = friendlyName;
+    public int? InputCode { get; } = inputCode;
+    public string FriendlyName
+    {
+        get => _friendlyName;
+        set
+        {
+            if (_friendlyName == value) return;
+            _friendlyName = value;
+            PropertyChanged?.Invoke(this, new(nameof(FriendlyName)));
+        }
+    }
+    public string Key { get; } = key;
+    public string Kind { get; } = kind;
+    public string Name { get; } = name;
+    public string Reading
+    {
+        get => _reading;
+        set
+        {
+            if (string.Equals(_reading, value, StringComparison.Ordinal)) return;
+            _reading = value;
+            PropertyChanged?.Invoke(this, new(nameof(Reading)));
+        }
+    }
+    public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 public sealed class KeyboardBindingRow(
@@ -26,6 +64,17 @@ public sealed class KeyboardBindingRow(
 {
     private int _value = value;
     private KeyboardBindingOption? _selectedKey = options.FirstOrDefault(option => option.Value == value);
+    private bool _hasConflict;
+    public System.Windows.Input.ICommand? CaptureCommand { get; set; }
+    public System.Windows.Input.ICommand? ClearCommand { get; set; }
+    public string CaptureText => SelectedKey?.Name ?? "Click to assign";
+    public string BindingColor => _hasConflict ? "#FF7777" : "#E7EDF5";
+    public void SetConflict(bool value)
+    {
+        if (_hasConflict == value) return;
+        _hasConflict = value;
+        PropertyChanged?.Invoke(this, new(nameof(BindingColor)));
+    }
 
     public int Slot { get; } = slot;
     public string Label { get; } = label;
@@ -43,6 +92,7 @@ public sealed class KeyboardBindingRow(
             _selectedKey = value;
             if (value is not null) _value = value.Value;
             PropertyChanged?.Invoke(this, new(nameof(SelectedKey)));
+            PropertyChanged?.Invoke(this, new(nameof(CaptureText)));
             PropertyChanged?.Invoke(this, new(nameof(Value)));
         }
     }
@@ -55,24 +105,54 @@ public sealed class GamepadBindingRow(
     int value, bool isEditable) : INotifyPropertyChanged
 {
     private int _value = value;
-    private KeyboardBindingOption? _selectedButton = options.FirstOrDefault(option => option.Value == value);
+    private KeyboardBindingOption? _selectedInput = options.FirstOrDefault(option => option.Value == value);
+    private bool _hasConflict;
+    private string? _capturedDirectionLabel;
+    public System.Windows.Input.ICommand? CaptureCommand { get; set; }
+    public string CaptureText => SelectedInput is null ? "Click to assign"
+        : _capturedDirectionLabel is null ? SelectedInput.Name
+        : $"{SelectedInput.Name} · {_capturedDirectionLabel}";
+    public string BindingColor => _hasConflict ? "#FF7777" : "#E7EDF5";
+    public void SetConflict(bool value)
+    {
+        if (_hasConflict == value) return;
+        _hasConflict = value;
+        PropertyChanged?.Invoke(this, new(nameof(BindingColor)));
+    }
 
     public int Slot { get; } = slot;
     public string Label { get; } = label;
     public string RegistryName { get; } = registryName;
     public string SlotText { get; } = registryName;
-    public IReadOnlyList<KeyboardBindingOption> Options { get; } = options;
+    public IReadOnlyList<KeyboardBindingOption> Options { get; private set; } = options;
+    public void RefreshNames(IReadOnlyList<KeyboardBindingOption> options)
+    {
+        Options = options;
+        _selectedInput = options.FirstOrDefault(option => option.Value == _value);
+        _capturedDirectionLabel = null;
+        PropertyChanged?.Invoke(this, new(nameof(Options)));
+        PropertyChanged?.Invoke(this, new(nameof(SelectedInput)));
+        PropertyChanged?.Invoke(this, new(nameof(CaptureText)));
+    }
+    public void SetCapturedDirectionLabel(string? value)
+    {
+        if (string.Equals(_capturedDirectionLabel, value, StringComparison.Ordinal)) return;
+        _capturedDirectionLabel = value;
+        PropertyChanged?.Invoke(this, new(nameof(CaptureText)));
+    }
     public bool IsEditable { get; } = isEditable;
     public int Value => _value;
-    public KeyboardBindingOption? SelectedButton
+    public KeyboardBindingOption? SelectedInput
     {
-        get => _selectedButton;
+        get => _selectedInput;
         set
         {
-            if (ReferenceEquals(_selectedButton, value)) return;
-            _selectedButton = value;
+            if (ReferenceEquals(_selectedInput, value)) return;
+            _selectedInput = value;
+            _capturedDirectionLabel = null;
             if (value is not null) _value = value.Value;
-            PropertyChanged?.Invoke(this, new(nameof(SelectedButton)));
+            PropertyChanged?.Invoke(this, new(nameof(SelectedInput)));
+            PropertyChanged?.Invoke(this, new(nameof(CaptureText)));
             PropertyChanged?.Invoke(this, new(nameof(Value)));
         }
     }
@@ -101,21 +181,48 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private readonly Func<string> _shimSourcePath;
     private readonly IGameSettingsWriter? _writer;
     private readonly Func<string> _backupDirectory;
+    private readonly Func<IReadOnlyList<DirectInputGamepadDevice>> _enumerateGamepadDevices;
+    private readonly Func<IntPtr> _gamepadWindowHandle;
     private readonly Func<MemoryWatchGizmoAction, bool>? _recordGizmoAction;
     private readonly string _cheatPreferencesPath;
     private readonly string _speedrunTimerPath;
     private readonly DispatcherTimer _liveGameMonitor = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _positionMonitor = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private readonly DispatcherTimer _speedrunFrameMonitor = new() { Interval = TimeSpan.FromMilliseconds(4) };
     private readonly DispatcherTimer _characterMonitor = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly DispatcherTimer _speedApplyTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private int? _characterMonitorProcessId;
     private string? _characterMonitorExecutablePath;
     private int? _runtimeTelemetryProcessId;
     private string? _runtimeTelemetryExecutablePath;
+    private int? _resourceUsageProcessId;
+    private TimeSpan? _previousProcessCpuTime;
+    private long _previousResourceSampleTimestamp;
+    private string _gameCpuUsageText = "—";
+    private string _gameGpuUsageText = "—";
+    private string _gameMemoryUsageText = "—";
+    private string _gameFrameWatchdogText = "Waiting for a Pitfall session.";
+    private readonly WindowsGpuEngineUsageMonitor _gpuUsageMonitor = new();
     private int _runtimeTelemetryGeneration;
     private bool _runtimeTelemetryReadPending, _runtimeTelemetryLastReadSucceeded;
     private uint? _currentLevelCrc;
     private DateTimeOffset? _lastRuntimeTelemetryAt;
     private PcRuntimeTelemetrySnapshot? _lastRuntimeTelemetry;
+    private readonly IdolBalanceChangeTracker _idolBalanceChangeTracker = new();
+    private readonly HealthChangeTracker _healthChangeTracker = new();
+    private readonly HealthZeroTransitionTracker _healthZeroTransitionTracker = new();
+    private GameplayEventLedger _gameplayEventLedger = new();
+    private GameplayEventLedger? _lastGameplayEventLedger;
+    private Guid? _lastGameplayEventRunId;
+    private sealed record PendingGameplayEventRun(Guid RunId, DateTimeOffset StartedAtUtc,
+        GameplayEventLedger Ledger);
+    private readonly List<PendingGameplayEventRun> _pendingGameplayEventRuns = [];
+    private Guid _gameplayEventRunId = Guid.NewGuid();
+    private DateTimeOffset _gameplayEventRunStartedAtUtc = DateTimeOffset.UtcNow;
+    private uint? _gameplayEventLevelCrc;
+    private int _gameplayEventLevelVisit;
+    private string? _gameplayEventRunSaveError;
+    private bool _gameplayEventRunNeedsSave;
     private GameSettingsDraft? _appliedDraft;
     private string? _verifiedHelperDirectory;
     private GameSettingsDraft? _baselineDraft;
@@ -129,18 +236,35 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private VideoScalingMode _selectedVideoScalingMode = VideoScalingMode.Fit;
     private PresentationMode _selectedPresentation = PresentationMode.Windowed;
     private float _fovScale = 1.0f;
-    private bool _skipIntro, _showFpsCounter = GameSettingsDefaults.ShowFpsCounter;
+    private bool _skipIntro, _showFpsCounter = GameSettingsDefaults.ShowFpsCounter, _wireframeMode, _effectorDebugDraw,
+        _freeCameraExperiment, _instanceBoundsDebug;
+    private bool _frameLimitEnabled;
+    private int _frameLimitFps = 60;
+    private bool _vSync = true;
     private bool _modernHudCorners = GameSettingsDefaults.ModernHudCorners, _hudPositionMigrationPending;
     private int _customWidth = 1280, _customHeight = 720, _distanceValue = 50;
     private bool _distanceClippingEnabled;
     private string _notice = "", _settingsStatus = "", _shimStatus = "", _memoryStatus = "";
     private string _bindingsText = "—", _undecodedText = "", _resolutionText = "—";
+    private string _gamepadDevice = "", _gamepadDeviceStatus = "No gamepad device selected.";
+    private GamepadDeviceOption? _selectedGamepadDevice;
+    private CancellationTokenSource? _gamepadAutoDetectCancellation;
+    private bool _isGamepadAutoDetecting;
+    private double _gamepadDetectionDeadzone = 20;
+    public double GamepadDetectionDeadzone
+    {
+        get => _gamepadDetectionDeadzone;
+        set => Set(ref _gamepadDetectionDeadzone, Math.Clamp(value, 0, 80));
+    }
+    private string _gamepadAutoDetectStatus = "Map stick axes, D-pad directions, or buttons to game actions, or test the full layout.";
     private string _selectedCharacterCheat = "Pitfall Harry", _selectedSpeedCheat = "Normal (100%)";
+    private string _selectedObjectGravity = "Normal";
     private int _speedPercent = 100;
     private double _stClaireMotionPercent = 100;
-    private bool _bottomlessCanteenCheat, _hyperpunchCheat, _stinkBombsCheat, _pitfall1Cheat, _pitfall2Cheat, _isApplyingLiveCheats;
+    private bool _bottomlessCanteenCheat, _hyperpunchCheat, _pitfall1Cheat, _pitfall2Cheat, _isApplyingLiveCheats;
     private bool _isApplyingLaunchCheats, _liveCheatApplyQueued, _batchingControlCheats;
     private bool _isApplyingLiveSpeed, _liveSpeedApplyQueued, _speedSelectionPending;
+    private bool _isApplyingLiveGravity, _liveGravityApplyQueued;
     private string? _pendingSpeedPreviousChoice;
     private int? _pendingSpeedPreviousPercent;
     private bool _isCheckingSelectedCharacter;
@@ -154,20 +278,29 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private int _healthCurrent = 10, _healthMaximum = 10, _canteenCurrent = 5, _canteenMaximum = 5;
     private bool _liveResourceAmountsLoaded, _isReadingLiveResourceAmounts, _isApplyingLiveResourceAmounts, _liveResourceApplyQueued;
     private CancellationTokenSource? _liveResourceApplyDelay;
-    private bool _liveInventoryLoaded, _isReadingLiveInventory, _isChangingLiveInventoryItem;
+    private bool _liveInventoryLoaded, _isReadingLiveInventory, _isChangingLiveInventoryItem, _isSettingLiveItemSelector;
     private string _liveInventoryStatus = "Start Pitfall and read current inventory before using add or remove.";
+    private string _liveItemSelectorStatus = "The selector unlock is session-only; automatic progression requires five ordinary items.";
     private int _liveIdolCount;
+    private byte? _observedIdolCount;
+    private bool _liveIdolCountDraftDirty;
     private bool _liveIdolCountLoaded, _isReadingLiveIdolCount, _isSettingLiveIdolCount;
     private string _liveIdolCountStatus = "Start Pitfall and read the idol count before editing.";
     private bool _liveMoveUnlocksLoaded, _isReadingLiveMoveUnlocks, _isChangingLiveMoveUnlock;
     private string _liveMoveUnlockStatus = "Start Pitfall and read the player ability flags before changing them.";
     private bool _globalTimerEnabled, _levelSplitsEnabled, _timerWasInGameplay;
+    private bool _autoPauseTimersOnFocusLoss, _timersPausedForFocusLoss;
     private long _globalElapsedTicks, _lastSpeedrunTimestamp;
+    private long? _globalFramesInSecond, _lastPresentedFrameCount;
+    private int? _lastFrameCounterProcessId;
+    private bool _frameCounterAvailable;
+    private readonly PitfallFrameCounterReader _pitfallFrameCounterReader = new();
     private uint? _timerLevelCrc;
     private int? _timerGameProcessId;
     private uint? _pendingResumeLevelCrc;
     private int? _pendingResumeSplitVisit, _pendingResumeGameProcessId;
     private SpeedrunLevelSplit? _activeLevelSplit;
+    private readonly Dictionary<uint, SavedLevelRecord> _levelVisitRecords = [];
     private SpeedrunLevelSplit? _suspendedLevelSplit;
     private uint? _suspendedLevelCrc;
     private int? _suspendedGameProcessId;
@@ -180,11 +313,15 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
 
     public GameSettingsViewModel(IGameSettingsStore store, Func<GameInstallLocation?> locate,
         Func<string> shimSourcePath, IGameSettingsWriter? writer = null, Func<string>? backupDirectory = null,
-        Func<MemoryWatchGizmoAction, bool>? recordGizmoAction = null)
+        Func<MemoryWatchGizmoAction, bool>? recordGizmoAction = null,
+        Func<IReadOnlyList<DirectInputGamepadDevice>>? enumerateGamepadDevices = null,
+        Func<IntPtr>? gamepadWindowHandle = null)
     {
         _store = store; _detectedLocate = locate; _selectedInstallRoot = GameInstallPreferenceStore.Load();
         _shimSourcePath = shimSourcePath; _writer = writer;
         _recordGizmoAction = recordGizmoAction;
+        _enumerateGamepadDevices = enumerateGamepadDevices ?? DirectInputGamepadDiscovery.EnumerateDevices;
+        _gamepadWindowHandle = gamepadWindowHandle ?? (() => IntPtr.Zero);
         _backupDirectory = backupDirectory ?? (() => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86", "backup"));
         _cheatPreferencesPath = ResolveCheatPreferencesPath();
@@ -193,6 +330,12 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         LoadCheatPreferences();
         LoadSpeedrunTimerState();
         ApplySettingsCommand = new Relay(ApplySettings, () => CanApplySettings);
+        RefreshGamepadDevicesCommand = new Relay(RefreshGamepadDevices, () => !IsGamepadAutoDetecting);
+        AutoDetectGamepadBindingsCommand = new Relay(() => _ = AutoDetectGamepadBindingsAsync(),
+            () => CanAutoDetectGamepadBindings);
+        TestGamepadLayoutCommand = new Relay(() => _ = TestGamepadLayoutAsync(), () => CanTestGamepadLayout);
+        CancelGamepadAutoDetectCommand = new Relay(CancelGamepadAutoDetect, () => IsGamepadAutoDetecting);
+        SaveGamepadNamesCommand = new Relay(SaveGamepadNames, () => true);
         RestoreDefaultsCommand = new Relay(RestoreSettings, () => CanRestoreDefaults);
         ApplyGraphicsCommand = ApplyDistanceCommand = ApplyGameResolutionCommand = ApplySettingsCommand;
         RestoreSettingsCommand = RestoreDefaultsCommand;
@@ -200,6 +343,10 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         LaunchGameCommand = new Relay(LaunchGame, () => CanRunLaunchAction);
         ReadLiveResourceAmountsCommand = new Relay(ReadLiveResourceAmounts, () => CanReadLiveResourceAmounts);
         ReadLiveInventoryCommand = new Relay(ReadLiveInventory, () => CanReadLiveInventory);
+        UnlockLiveItemSelectorCommand = new Relay(() => _ = SetLiveItemSelectorAsync(true, "ui"),
+            () => CanSetLiveItemSelector);
+        RestoreLiveItemSelectorProgressionCommand = new Relay(() => _ = SetLiveItemSelectorAsync(false, "ui"),
+            () => CanSetLiveItemSelector);
         ReadLiveIdolCountCommand = new Relay(ReadLiveIdolCount, () => CanReadLiveIdolCount);
         SetLiveIdolCountCommand = new Relay(() => _ = SetLiveIdolCountAsync(), () => CanSetLiveIdolCount);
         ReadLiveMoveUnlocksCommand = new Relay(ReadLiveMoveUnlocks, () => CanReadLiveMoveUnlocks);
@@ -226,6 +373,17 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             RefreshLiveCheatAvailability();
             RefreshSpeedrunTimers();
         };
+        _speedrunFrameMonitor.Tick += (_, _) =>
+        {
+            if (!_hasMatchingRunningGame || (!_globalTimerEnabled && !_levelSplitsEnabled))
+            {
+                _speedrunFrameMonitor.Stop();
+                return;
+            }
+            RefreshSpeedrunTimers(persist: false);
+        };
+        _positionMonitor.Tick += (_, _) =>
+            QueueRuntimeTelemetryRead(_runtimeTelemetryProcessId, _runtimeTelemetryExecutablePath);
         _speedApplyTimer.Tick += (_, _) =>
         {
             _speedApplyTimer.Stop();
@@ -240,17 +398,19 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         _ = CharacterPreview.LoadAsync(SelectedCharacterCheat, GameDataDirectory);
         RefreshLiveCheatAvailability();
         _liveGameMonitor.Start();
+        _positionMonitor.Start();
         _characterMonitor.Start();
     }
 
-    public static GameSettingsViewModel CreateDefault(Func<MemoryWatchGizmoAction, bool>? recordGizmoAction = null)
+    public static GameSettingsViewModel CreateDefault(Func<MemoryWatchGizmoAction, bool>? recordGizmoAction = null,
+        Func<IntPtr>? gamepadWindowHandle = null)
     {
         IGameSettingsStore store = OperatingSystem.IsWindows() ? new AspyrGameSettingsStore() : new UnavailableGameSettingsStore();
         var registry = store as AspyrGameSettingsStore;
         Func<GameInstallLocation?> locate = () => OperatingSystem.IsWindows() && registry is not null ? registry.ReadInstallLocation() : null;
         IGameSettingsWriter? writer = OperatingSystem.IsWindows() && registry is not null ? new AspyrGameSettingsWriter(registry) : null;
         return new(store, locate, () => Path.Combine(AppContext.BaseDirectory, DisplayShim.PackagedShimFileName),
-            writer, recordGizmoAction: recordGizmoAction);
+            writer, recordGizmoAction: recordGizmoAction, gamepadWindowHandle: gamepadWindowHandle);
     }
 
     public string Subtitle => "Display, graphics, video and controls for Pitfall";
@@ -384,6 +544,122 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         get => _showFpsCounter;
         set { if (Set(ref _showFpsCounter, value)) DraftChanged(); }
     }
+    public bool WireframeMode
+    {
+        get => _wireframeMode;
+        set { if (Set(ref _wireframeMode, value)) DraftChanged(); }
+    }
+    public bool EffectorDebugDraw
+    {
+        get => _effectorDebugDraw;
+        set { if (Set(ref _effectorDebugDraw, value)) DraftChanged(); }
+    }
+    public bool InstanceBoundsDebug
+    {
+        get => _instanceBoundsDebug;
+        set { if (Set(ref _instanceBoundsDebug, value)) DraftChanged(); }
+    }
+    public bool FreeCameraExperiment
+    {
+        get => _freeCameraExperiment;
+        set { if (Set(ref _freeCameraExperiment, value)) DraftChanged(); }
+    }
+    private static readonly string[] DebugNames = ["Wireframe", "Trigger volumes", "Instance bounds", "Free camera"];
+    private readonly bool[] _debugRequested = new bool[PcLiveDebug.Count];
+    private static readonly string[] DebugProperties =
+        [nameof(LiveWireframe), nameof(LiveEffectorDebug), nameof(LiveInstanceBounds), nameof(LiveFreeCamera)];
+    private bool _liveDebugAvailable;
+    private string _liveDebugStatus = "Launch Pitfall with the current Gizmo helper to use live debug views.";
+    public bool LiveDebugAvailable { get => _liveDebugAvailable; private set => Set(ref _liveDebugAvailable, value); }
+    public string LiveDebugStatus { get => _liveDebugStatus; private set => Set(ref _liveDebugStatus, value); }
+    public bool LiveWireframe { get => _debugRequested[0]; set => RequestLiveDebug(0, value); }
+    public bool LiveEffectorDebug { get => _debugRequested[1]; set => RequestLiveDebug(1, value); }
+    public bool LiveInstanceBounds { get => _debugRequested[2]; set => RequestLiveDebug(2, value); }
+    public bool LiveFreeCamera { get => _debugRequested[3]; set => RequestLiveDebug(3, value); }
+
+    private void RequestLiveDebug(int feature, bool enabled)
+    {
+        if (_debugRequested[feature] == enabled || !OperatingSystem.IsWindows()) return;
+        string? executable = CurrentExecutablePath();
+        int? pid = executable is null ? null : FindRunningGameProcessId(executable);
+        if (pid is not int processId || !LiveDebugAvailable)
+        {
+            OnPropertyChanged(DebugProperties[feature]);
+            return;
+        }
+        try
+        {
+            if (PcLiveDebug.Request(processId, feature, enabled))
+            {
+                _debugRequested[feature] = enabled;
+                LiveDebugStatus = $"{DebugNames[feature]}: waiting for Pitfall to apply the change.";
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            LiveDebugStatus = $"Could not change {DebugNames[feature]}: {error.Message}";
+        }
+        OnPropertyChanged(DebugProperties[feature]);
+    }
+
+    private void RefreshLiveDebug(int? processId)
+    {
+        if (OperatingSystem.IsWindows() && processId is int pid)
+        {
+            try
+            {
+                if (PcLiveDebug.TryRead(pid, out var requested, out var applied))
+                {
+                    LiveDebugAvailable = true;
+                    for (int index = 0; index < _debugRequested.Length; index++)
+                        SetLiveDebugSelection(index, requested[index] == 1);
+                    var pending = DebugNames.Where((_, index) => requested[index] != applied[index]).ToArray();
+                    var refused = DebugNames.Where((_, index) => applied[index] == -1).ToArray();
+                    LiveDebugStatus = refused.Length > 0 ? $"Unavailable: {string.Join(", ", refused)}."
+                        : pending.Length > 0 ? $"Waiting for Pitfall: {string.Join(", ", pending)}."
+                        : "Debug switches apply while Pitfall is running.";
+                    return;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // The game may have closed or may be using an older helper.
+            }
+        }
+        LiveDebugAvailable = false;
+        for (int index = 0; index < _debugRequested.Length; index++)
+            SetLiveDebugSelection(index, false);
+        LiveDebugStatus = processId is null
+            ? "Launch Pitfall with the current Gizmo helper to use live debug views."
+            : "The running game has not opened the live debug channel. Apply settings with the current build and relaunch if needed.";
+    }
+
+    private void SetLiveDebugSelection(int feature, bool enabled)
+    {
+        if (_debugRequested[feature] == enabled) return;
+        _debugRequested[feature] = enabled;
+        OnPropertyChanged(DebugProperties[feature]);
+    }
+
+    public bool VSync
+    {
+        get => _vSync;
+        set { if (Set(ref _vSync, value)) DraftChanged(); }
+    }
+    public bool FrameLimitEnabled
+    {
+        get => _frameLimitEnabled;
+        set { if (Set(ref _frameLimitEnabled, value)) DraftChanged(); }
+    }
+    public int FrameLimitFps
+    {
+        get => _frameLimitFps;
+        set
+        {
+            int clamped = Math.Clamp(value, 1, 240);
+            if (Set(ref _frameLimitFps, clamped)) DraftChanged();
+        }
+    }
     public bool ModernHudCorners
     {
         get => _modernHudCorners;
@@ -411,14 +687,34 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public bool HasPendingChanges => _hudPositionMigrationPending || HasUnappliedDraftChanges;
     private bool HelperPreparationRequired => _helperNeedsUpdate || !_helperTrusted || _hudPositionMigrationPending ||
         !string.Equals(LocateGameInstall()?.GameDirectory, _verifiedHelperDirectory, StringComparison.OrdinalIgnoreCase);
-    public bool CanApplySettings => SettingsEditable && CanChangeShim && (HasPendingChanges || HelperPreparationRequired) && DraftIsValid;
-    public bool CanRestoreDefaults => SettingsEditable && !_loading;
+    private bool HasOnlyControlChanges
+    {
+        get
+        {
+            GameSettingsDraft? draft = GetDraft();
+            return draft is not null && _baselineDraft is not null && !DraftsEqual(draft, _baselineDraft) &&
+                DraftsEqual(draft with { KeyboardBindings = _baselineDraft.KeyboardBindings,
+                    GamepadBindings = _baselineDraft.GamepadBindings, GamepadDevice = _baselineDraft.GamepadDevice }, _baselineDraft);
+        }
+    }
+    public bool CanApplySettings => SettingsEditable && !IsGamepadAutoDetecting &&
+        (HasOnlyControlChanges || (CanChangeShim && (HasPendingChanges || HelperPreparationRequired) && DraftIsValid));
+    public string SettingsApplyHint => IsGamepadAutoDetecting ? "Stop capture or the controller test before applying."
+        : !SettingsEditable ? "Settings could not be read; check the selected game installation."
+        : HasOnlyControlChanges ? "Duplicate keys are warnings only. Apply controls now, or launch to save them; restart Pitfall to use them."
+        : !CanChangeShim ? "Display helper preparation is unavailable. Controls can be saved separately."
+        : !DraftIsValid ? "Choose a valid resolution and display settings before applying."
+        : !HasPendingChanges && !HelperPreparationRequired ? "No settings have changed."
+        : "Apply settings to save your changes.";
+    public bool CanRestoreDefaults => SettingsEditable && !_loading && !IsGamepadAutoDetecting;
     public bool CanLaunchGame
     {
         get
         {
             GameInstallLocation? location = LocateGameInstall();
-            if (!OperatingSystem.IsWindows() || HasUnappliedDraftChanges || location?.IsPlausible != true ||
+            bool canSaveControlChangesOnLaunch = HasOnlyControlChanges && CanApplySettings;
+            if (!OperatingSystem.IsWindows() || IsGamepadAutoDetecting ||
+                (HasUnappliedDraftChanges && !canSaveControlChangesOnLaunch) || location?.IsPlausible != true ||
                 !string.Equals(location.GameDirectory, _baselineDirectory, StringComparison.OrdinalIgnoreCase))
                 return false;
 
@@ -434,27 +730,62 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         private set
         {
             if (!Set(ref _isPitfallRunning, value)) return;
+            OnPropertyChanged(nameof(IsMatchingGameRunning));
+            if (value && IsGamepadAutoDetecting) CancelGamepadAutoDetect();
             OnPropertyChanged(nameof(CanChangeGameInstall));
+            OnPropertyChanged(nameof(CanAutoDetectGamepadBindings));
+            OnPropertyChanged(nameof(CanTestGamepadLayout));
             OnPropertyChanged(nameof(CanRunLaunchAction));
             OnPropertyChanged(nameof(LaunchButtonText));
             OnPropertyChanged(nameof(LaunchHint));
             ((Relay)LaunchGameCommand).Raise();
             ((Relay)ApplyCharacterModelCommand).Raise();
+            ((Relay)AutoDetectGamepadBindingsCommand).Raise();
+            ((Relay)TestGamepadLayoutCommand).Raise();
         }
     }
-    public bool CanRunLaunchAction => IsPitfallRunning || _hasMatchingRunningGame || CanLaunchGame;
+    // Keep Launch/Exit clickable; LaunchGame reports any unmet setup requirement in the UI.
+    public bool CanRunLaunchAction => true;
     public bool CanApplyCharacterModel => IsPitfallRunning || _hasMatchingRunningGame;
     public string LaunchButtonText => IsPitfallRunning || _hasMatchingRunningGame ? "Exit Pitfall" : "Launch Pitfall";
     public string LaunchHint => IsPitfallRunning || _hasMatchingRunningGame
         ? "Pitfall is running. Exit Pitfall immediately ends the process and releases mouse capture."
-        : HasUnappliedDraftChanges && LocateGameInstall()?.IsPlausible == true
+        : IsGamepadAutoDetecting
+        ? "Stop controller testing or finish control capture before launching."
+        : LocateGameInstall()?.IsPlausible != true
+        ? "Choose a supported PC game installation."
+        : !string.Equals(LocateGameInstall()?.GameDirectory, _baselineDirectory, StringComparison.OrdinalIgnoreCase)
+        ? "Reload settings for the selected installation before launching."
+        : HasOnlyControlChanges && CanApplySettings
+        ? "Control changes will be saved when launching; red duplicate warnings are allowed."
+        : HasUnappliedDraftChanges && !CanApplySettings
+        ? SettingsApplyHint
+        : HasUnappliedDraftChanges
         ? "Apply settings before launching."
-        : HelperPreparationRequired ? "Launch will prepare Gizmo's windowed helper using the current settings."
-        : SelectedLaunchCheatCount > 0 ? "Launch Pitfall with the saved cheat selection."
-        : _helperTrusted ? "Launch with the applied settings."
-        : "Choose a supported PC game installation.";
+        : HelperPreparationRequired && !CanApplySettings && !CanChangeShim
+        ? "Gizmo cannot prepare the display helper for this installation. Check the game install and helper status."
+        : HelperPreparationRequired && !CanApplySettings
+        ? SettingsApplyHint
+        : HelperPreparationRequired
+        ? "Launch will prepare Gizmo's windowed helper using the current settings."
+        : SelectedLaunchCheatCount > 0
+        ? "Launch Pitfall with the saved cheat selection."
+        : _helperTrusted
+        ? "Launch with the applied settings."
+        : "Review the game installation and display helper status before launching.";
     public string ModeNote => SelectedMode?.Note ?? "";
-    public bool SettingsEditable { get => _settingsEditable; private set => Set(ref _settingsEditable, value); }
+    public bool SettingsEditable
+    {
+        get => _settingsEditable;
+        private set
+        {
+            if (!Set(ref _settingsEditable, value)) return;
+            OnPropertyChanged(nameof(CanAutoDetectGamepadBindings));
+            OnPropertyChanged(nameof(CanTestGamepadLayout));
+            ((Relay)AutoDetectGamepadBindingsCommand).Raise();
+            ((Relay)TestGamepadLayoutCommand).Raise();
+        }
+    }
     public bool CanChangeShim { get => _canChangeShim; private set => Set(ref _canChangeShim, value); }
     public string Notice { get => _notice; private set { if (Set(ref _notice, value)) OnPropertyChanged(nameof(ApplyNotice)); } }
     public string ApplyNotice => Notice;
@@ -466,6 +797,18 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public string? CurrentLevel => _currentLevelCrc is uint crc ? $"0x{crc:X8}" : null;
     public string CurrentLevelName => _currentLevelCrc is uint crc ? PcLevelNames.Resolve(crc) : "Waiting for a loaded level";
     public uint? CurrentLevelCrc => _currentLevelCrc;
+    public bool IsMatchingGameRunning => IsPitfallRunning || _hasMatchingRunningGame;
+    public int? RuntimeTelemetryProcessId => _runtimeTelemetryProcessId;
+    public long? RuntimePresentedFrameCount => _lastPresentedFrameCount;
+    public string GameCpuUsageText { get => _gameCpuUsageText; private set => Set(ref _gameCpuUsageText, value); }
+    public string GameMemoryUsageText { get => _gameMemoryUsageText; private set => Set(ref _gameMemoryUsageText, value); }
+    public string GameGpuUsageText { get => _gameGpuUsageText; private set => Set(ref _gameGpuUsageText, value); }
+    public string GameFrameWatchdogText { get => _gameFrameWatchdogText; private set => Set(ref _gameFrameWatchdogText, value); }
+    public string GameResourceUsageNote => "Pitfall process usage: CPU normalized across logical processors, RAM working set, and highest active 3D GPU engine.";
+    public DateTimeOffset? RuntimeTelemetryLastReadAt => _lastRuntimeTelemetryAt;
+    public string? RuntimeCurrentLevelRaw => _lastRuntimeTelemetry?.CurrentLevel;
+    public string? RuntimeActiveCharacter => _lastRuntimeTelemetry?.ActiveCharacter;
+    public float? RuntimePositionW => _lastRuntimeTelemetry?.PositionW;
     public bool CurrentLevelIsFresh => _lastRuntimeTelemetryAt is DateTimeOffset sampled &&
         _runtimeTelemetryLastReadSucceeded && DateTimeOffset.UtcNow - sampled < TimeSpan.FromSeconds(3);
     public bool GlobalTimerEnabled
@@ -478,6 +821,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             if (!Set(ref _globalTimerEnabled, value)) return;
             RefreshSpeedrunTimers(accrue: false);
             SaveSpeedrunTimerState();
+            UpdateSpeedrunFrameMonitor();
             OnPropertyChanged(nameof(GlobalTimerStateText));
         }
     }
@@ -492,23 +836,59 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             if (!value) ClearSuspendedSplit();
             RefreshSpeedrunTimers(accrue: false);
             SaveSpeedrunTimerState();
+            UpdateSpeedrunFrameMonitor();
             OnPropertyChanged(nameof(LevelSplitsStateText));
+        }
+    }
+    public bool AutoPauseTimersOnFocusLoss
+    {
+        get => _autoPauseTimersOnFocusLoss;
+        set
+        {
+            if (_autoPauseTimersOnFocusLoss == value) return;
+            RefreshSpeedrunTimers();
+            if (!Set(ref _autoPauseTimersOnFocusLoss, value)) return;
+            RefreshSpeedrunTimers(accrue: false);
+            SaveSpeedrunTimerState();
         }
     }
     public long GlobalElapsedTicks => _globalElapsedTicks;
     public string GlobalElapsedText => SpeedrunLevelSplit.Format(_globalElapsedTicks);
-    public string GlobalTimerStateText => !_globalTimerEnabled ? "Off" : _timerWasInGameplay ? "Running" : "Waiting for gameplay";
-    public string LevelSplitsStateText => !_levelSplitsEnabled ? "Off" : _activeLevelSplit is not null ? "Current visit running" : "Waiting for gameplay";
+    public string GlobalElapsedWithFramesText => $"{GlobalElapsedText} {GlobalFramesInSecondText}";
+    public long? GlobalFramesInSecond => _globalFramesInSecond;
+    public string GlobalFramesInSecondText => SpeedrunLevelSplit.FormatFrames(_globalFramesInSecond);
+    public string GlobalTimerStateText => !_globalTimerEnabled ? "Off" : _timersPausedForFocusLoss ? "Paused — Pitfall is out of focus" : _timerWasInGameplay ? "Running" : "Waiting for gameplay";
+    public string LevelSplitsStateText => !_levelSplitsEnabled ? "Off" : _timersPausedForFocusLoss ? "Paused — Pitfall is out of focus" : _activeLevelSplit is not null ? "Current visit running" : "Waiting for gameplay";
     public string SpeedrunTimerStatus { get => _speedrunTimerStatus; private set => Set(ref _speedrunTimerStatus, value); }
     public ObservableCollection<SpeedrunLevelSplit> LevelSplits { get; } = [];
+    public IReadOnlyList<SpeedrunLevelSummary> LevelVisitSummaries => _levelVisitRecords.Values
+        .OrderBy(record => record.LevelName, StringComparer.OrdinalIgnoreCase)
+        .Select(record => new SpeedrunLevelSummary(record.LevelCrc, record.LevelName,
+            record.PersonalBestTicks,
+            _activeLevelSplit?.LevelCrc == record.LevelCrc ? _activeLevelSplit.ElapsedTicks : record.LatestTicks,
+            _activeLevelSplit?.LevelCrc == record.LevelCrc ? "Current" : "Latest",
+            record.PersonalBestFramesInSecond,
+            _activeLevelSplit?.LevelCrc == record.LevelCrc ? _activeLevelSplit.FramesInSecond : record.LatestFramesInSecond)).ToArray();
     public bool HasLevelSplits => LevelSplits.Count > 0;
     public bool NoLevelSplits => LevelSplits.Count == 0;
     public System.Windows.Input.ICommand ClearGlobalTimerCommand { get; }
     public System.Windows.Input.ICommand ClearLevelSplitsCommand { get; }
+    public string CreateSpeedrunCsv()
+    {
+        RefreshSpeedrunTimers();
+        UpdateLevelVisitRecords();
+        return SpeedrunCsvExporter.Build(_globalElapsedTicks, LevelSplits, LevelVisitSummaries, _globalFramesInSecond);
+    }
+
+    public void SetSpeedrunExportStatus(string message) => SpeedrunTimerStatus = message;
+
+    public int? RuntimePlayerStateIndex => _lastRuntimeTelemetry?.PlayerStateIndex;
+    public string? RuntimePlayerStateName => _lastRuntimeTelemetry?.PlayerStateName;
     public float? HarryX => _lastRuntimeTelemetry?.HarryX;
     public float? HarryY => _lastRuntimeTelemetry?.HarryY;
     public float? HarryZ => _lastRuntimeTelemetry?.HarryZ;
     public event Action<string?, string>? CurrentLevelChanged;
+    internal event Action<PcRuntimeTelemetrySnapshot, DateTimeOffset>? RuntimeTelemetrySampled;
     public bool IsApplyingLiveCheats
     {
         get => _isApplyingLiveCheats;
@@ -567,12 +947,160 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         set
         {
             if (value is not decimal amount) return;
-            Set(ref _liveIdolCount, (int)Math.Clamp(decimal.Truncate(amount), 0, byte.MaxValue));
+            if (Set(ref _liveIdolCount, (int)Math.Clamp(decimal.Truncate(amount), 0, byte.MaxValue)))
+                _liveIdolCountDraftDirty = true;
             OnPropertyChanged(nameof(CanSetLiveIdolCount));
             ((Relay)SetLiveIdolCountCommand).Raise();
         }
     }
     public string LiveIdolCountStatus { get => _liveIdolCountStatus; private set => Set(ref _liveIdolCountStatus, value); }
+    public byte? ObservedIdolCount => _observedIdolCount;
+    private GameplayEventLedger DisplayedGameplayEventLedger =>
+        _runtimeTelemetryProcessId is null ? _lastGameplayEventLedger ?? _gameplayEventLedger : _gameplayEventLedger;
+    private Guid DisplayedGameplayEventRunId =>
+        _runtimeTelemetryProcessId is null ? _lastGameplayEventRunId ?? _gameplayEventRunId : _gameplayEventRunId;
+    public int GameplayEventObservationCount => DisplayedGameplayEventLedger.SnapshotObservations().Count;
+    public string GameplayEventStatus
+    {
+        get
+        {
+            string summary = _runtimeTelemetryProcessId is not null
+                ? $"{GameplayEventObservationCount} sampled observations in the current run."
+                : _lastGameplayEventLedger is not null
+                    ? $"{GameplayEventObservationCount} sampled observations in the last run."
+                    : "Launch Pitfall to start observing gameplay events.";
+            return _gameplayEventRunSaveError is null
+                ? summary
+                : $"{summary} Some event data is still in memory: {_gameplayEventRunSaveError}.";
+        }
+    }
+    public string GameplayIdolBalanceChangeSummaryText
+    {
+        get
+        {
+            IEnumerable<GameplayEventObservation> observations = DisplayedGameplayEventLedger.SnapshotObservations();
+            long increases = observations.Where(item => item.Kind == GameplayEventKind.IdolBalanceChanged &&
+                string.Equals(item.SubjectId, "increase", StringComparison.OrdinalIgnoreCase)).Sum(item => item.Quantity ?? 0);
+            long decreases = observations.Where(item => item.Kind == GameplayEventKind.IdolBalanceChanged &&
+                string.Equals(item.SubjectId, "decrease", StringComparison.OrdinalIgnoreCase)).Sum(item => item.Quantity ?? 0);
+            if (!observations.Any(item => item.Kind == GameplayEventKind.IdolBalanceChanged))
+                return "Idol balance: no samples yet; changes are unknown.";
+            return $"Observed idol-balance deltas: +{increases} / −{decreases}. Not confirmed pickups or purchases.";
+        }
+    }
+    public string GameplayHealthChangeSummaryText
+    {
+        get
+        {
+            IEnumerable<GameplayEventObservation> observations = DisplayedGameplayEventLedger.SnapshotObservations();
+            long lost = observations.Where(item => item.Kind == GameplayEventKind.HealthLost).Sum(item => item.Quantity ?? 0);
+            long restored = observations.Where(item => item.Kind == GameplayEventKind.HealthRestored).Sum(item => item.Quantity ?? 0);
+            if (!observations.Any(item => item.Kind is GameplayEventKind.HealthLost or GameplayEventKind.HealthRestored))
+                return "Health changes: no samples yet; losses and restorations are unknown.";
+            return $"Sampled health points: {lost} lost · {restored} restored. Causes are unknown.";
+        }
+    }
+    public string GameplayHealthZeroSummaryText
+    {
+        get
+        {
+            IEnumerable<GameplayEventObservation> observations = DisplayedGameplayEventLedger.SnapshotObservations();
+            long transitions = observations.LongCount(item => item.Kind == GameplayEventKind.HealthReachedZero);
+            return transitions == 0
+                ? "Observed health-zero transitions: none yet."
+                : $"Observed health-zero transitions: {transitions}. This sampled signal is not a confirmed death count.";
+        }
+    }
+    public string GameplayVisitSummaryText
+    {
+        get
+        {
+            IGrouping<(string LevelArchiveId, int LevelVisit), GameplayEventObservation>[] visits =
+                DisplayedGameplayEventLedger.SnapshotObservations()
+                    .Where(item => item.LevelVisit is > 0)
+                    .GroupBy(item => (item.LevelArchiveId ?? string.Empty, item.LevelVisit!.Value))
+                    .OrderBy(group => group.Min(item => item.ObservedAtUtc))
+                    .ToArray();
+            if (visits.Length == 0)
+                return "No level visit observations for this run.";
+
+            return string.Join(Environment.NewLine, visits.Select(group =>
+            {
+                string level = ResolveGameplayEventLevelName(group.Key.LevelArchiveId);
+                var details = new List<string>();
+                GameplayEventObservation[] idolChanges = group
+                    .Where(item => item.Kind == GameplayEventKind.IdolBalanceChanged).ToArray();
+                if (idolChanges.Length > 0)
+                {
+                    long gainedBalance = idolChanges
+                        .Where(item => string.Equals(item.SubjectId, "increase", StringComparison.OrdinalIgnoreCase))
+                        .Sum(item => item.Quantity ?? 0);
+                    long spentBalance = idolChanges
+                        .Where(item => string.Equals(item.SubjectId, "decrease", StringComparison.OrdinalIgnoreCase))
+                        .Sum(item => item.Quantity ?? 0);
+                    details.Add($"idol balance +{gainedBalance} / -{spentBalance}");
+                }
+
+                long healthLost = group.Where(item => item.Kind == GameplayEventKind.HealthLost)
+                    .Sum(item => item.Quantity ?? 0);
+                long healthRestored = group.Where(item => item.Kind == GameplayEventKind.HealthRestored)
+                    .Sum(item => item.Quantity ?? 0);
+                if (healthLost + healthRestored > 0)
+                    details.Add($"sampled health {healthLost} lost / {healthRestored} restored");
+
+                long zeroHealthSamples = group.LongCount(item => item.Kind == GameplayEventKind.HealthReachedZero);
+                if (zeroHealthSamples > 0)
+                    details.Add($"possible zero-health clues {zeroHealthSamples}");
+
+                return $"{level} · visit {group.Key.LevelVisit}: {string.Join("; ", details)}";
+            }));
+        }
+    }
+
+    private static string ResolveGameplayEventLevelName(string levelArchiveId)
+    {
+        if (levelArchiveId.Length == 10 && levelArchiveId.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
+            uint.TryParse(levelArchiveId.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint crc))
+            return PcLevelNames.Resolve(crc);
+        return string.IsNullOrWhiteSpace(levelArchiveId) ? "Unknown level" : levelArchiveId;
+    }
+    public string GameplayEventCaptureScopeText =>
+        "Gizmo samples changes to idol balance and current health during gameplay. Try taking damage or changing the idol balance; walking or jumping alone won't add an observation. A drop to zero health is a possible death clue. Brief changes can be missed, and manual edits can also reach zero.";
+    public string GameplayEventExportStatus { get => _gameplayEventExportStatus; private set => Set(ref _gameplayEventExportStatus, value); }
+    private string _gameplayEventExportStatus = "Event history is stored separately from speedrun times.";
+    public void SetGameplayEventExportStatus(string message) => GameplayEventExportStatus = message;
+
+    public string CreateGameplayEventCsv()
+    {
+        RetryGameplayEventRunWrites();
+        var runs = new Dictionary<Guid, GameplayEventRun>();
+        string directory = Path.Combine(Path.GetDirectoryName(_speedrunTimerPath) ?? AppContext.BaseDirectory,
+            "GameplayEvents");
+
+        if (Directory.Exists(directory))
+        {
+            foreach (string path in Directory.EnumerateFiles(directory, "run-*.json", SearchOption.TopDirectoryOnly)
+                         .OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
+            {
+                GameplayEventRun run = GameplayEventRunStore.Load(path);
+                runs[run.RunId] = run;
+            }
+        }
+
+        DateTimeOffset snapshotTime = DateTimeOffset.UtcNow;
+        foreach (PendingGameplayEventRun pending in _pendingGameplayEventRuns)
+        {
+            runs[pending.RunId] = new GameplayEventRun(pending.RunId, pending.StartedAtUtc,
+                snapshotTime, pending.Ledger);
+        }
+        if (_gameplayEventLedger.SnapshotObservations().Count > 0)
+        {
+            runs[_gameplayEventRunId] = new GameplayEventRun(_gameplayEventRunId,
+                _gameplayEventRunStartedAtUtc, snapshotTime, _gameplayEventLedger);
+        }
+
+        return GameplayEventCsvExporter.Build(runs.Values);
+    }
     public bool CanReadLiveIdolCount => _hasMatchingRunningGame && !_isReadingLiveIdolCount && !_isSettingLiveIdolCount;
     public bool CanEditLiveIdolCount => _hasMatchingRunningGame && _liveIdolCountLoaded && !_isReadingLiveIdolCount && !_isSettingLiveIdolCount;
     public bool CanSetLiveIdolCount => CanEditLiveIdolCount;
@@ -581,6 +1109,9 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public bool CanReadLiveInventory => _hasMatchingRunningGame && !_isReadingLiveInventory && !_isChangingLiveInventoryItem;
     public bool CanChangeLiveInventory => _hasMatchingRunningGame && _liveInventoryLoaded &&
         !_isReadingLiveInventory && !_isChangingLiveInventoryItem;
+    public string LiveItemSelectorStatus { get => _liveItemSelectorStatus; private set => Set(ref _liveItemSelectorStatus, value); }
+    public bool CanSetLiveItemSelector => _hasMatchingRunningGame && !_isReadingLiveInventory &&
+        !_isChangingLiveInventoryItem && !_isSettingLiveItemSelector;
     public ObservableCollection<LiveMoveUnlockRow> LiveMoveUnlocks { get; } = [];
     public string LiveMoveUnlockStatus { get => _liveMoveUnlockStatus; private set => Set(ref _liveMoveUnlockStatus, value); }
     public bool CanReadLiveMoveUnlocks => _hasMatchingRunningGame &&
@@ -590,6 +1121,72 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public string BindingsText { get => _bindingsText; private set => Set(ref _bindingsText, value); }
     public ObservableCollection<KeyboardBindingRow> KeyboardBindingRows { get; } = [];
     public ObservableCollection<GamepadBindingRow> GamepadBindingRows { get; } = [];
+    private static readonly int[] BindingDisplayOrder = [0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15, 18, 16];
+    private static readonly int[] KeyboardBindingDisplayOrder = BindingDisplayOrder.Append(17).ToArray();
+    public IEnumerable<KeyboardBindingRow> KeyboardDisplayRows => KeyboardBindingDisplayOrder
+        .Select(slot => KeyboardBindingRows.FirstOrDefault(row => row.Slot == slot)).OfType<KeyboardBindingRow>();
+    public IEnumerable<GamepadBindingRow> GamepadDisplayRows => BindingDisplayOrder
+        .Select(slot => GamepadBindingRows.FirstOrDefault(row => row.Slot == slot)).OfType<GamepadBindingRow>();
+    public ObservableCollection<GamepadLayoutInputRow> GamepadLayoutInputs { get; } = [];
+    public ObservableCollection<GamepadDeviceOption> GamepadDeviceOptions { get; } = [];
+    public GamepadDeviceOption? SelectedGamepadDevice
+    {
+        get => _selectedGamepadDevice;
+        set
+        {
+            if (ReferenceEquals(_selectedGamepadDevice, value)) return;
+            if (IsGamepadAutoDetecting) CancelGamepadAutoDetect();
+            GamepadLayoutInputs.Clear();
+            _selectedGamepadDevice = value;
+            _gamepadDevice = value?.Value ?? string.Empty;
+            LoadGamepadNames();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(GamepadDevice));
+            OnPropertyChanged(nameof(CanAutoDetectGamepadBindings));
+            ((Relay)AutoDetectGamepadBindingsCommand).Raise();
+            OnPropertyChanged(nameof(CanTestGamepadLayout));
+            ((Relay)TestGamepadLayoutCommand).Raise();
+            DraftChanged();
+        }
+    }
+    public string GamepadDevice => _gamepadDevice;
+    public string GamepadDeviceStatus { get => _gamepadDeviceStatus; private set => Set(ref _gamepadDeviceStatus, value); }
+    public bool IsGamepadAutoDetecting
+    {
+        get => _isGamepadAutoDetecting;
+        private set
+        {
+            if (!Set(ref _isGamepadAutoDetecting, value)) return;
+            OnPropertyChanged(nameof(CanAutoDetectGamepadBindings));
+            OnPropertyChanged(nameof(CanTestGamepadLayout));
+            OnPropertyChanged(nameof(CanApplySettings));
+            OnPropertyChanged(nameof(CanRestoreDefaults));
+            OnPropertyChanged(nameof(SettingsApplyHint));
+            OnPropertyChanged(nameof(CanLaunchGame));
+            OnPropertyChanged(nameof(CanRunLaunchAction));
+            OnPropertyChanged(nameof(LaunchHint));
+            ((Relay)AutoDetectGamepadBindingsCommand).Raise();
+            ((Relay)TestGamepadLayoutCommand).Raise();
+            ((Relay)CancelGamepadAutoDetectCommand).Raise();
+            ((Relay)ApplySettingsCommand).Raise();
+            ((Relay)RestoreDefaultsCommand).Raise();
+            ((Relay)LaunchGameCommand).Raise();
+        }
+    }
+    public bool CanAutoDetectGamepadBindings => SettingsEditable && !IsPitfallRunning && !_hasMatchingRunningGame &&
+        !IsGamepadAutoDetecting &&
+        ((SelectedGamepadDevice is { IsDetected: true } selected && selected.InstanceGuid != Guid.Empty) ||
+         GamepadDeviceOptions.Count(option => option.IsDetected && option.InstanceGuid != Guid.Empty) == 1) &&
+        GamepadBindingRows.Any(row => row.IsEditable);
+    public bool CanTestGamepadLayout => SettingsEditable && !IsPitfallRunning && !_hasMatchingRunningGame &&
+        !IsGamepadAutoDetecting &&
+        ((SelectedGamepadDevice is { IsDetected: true } selected && selected.InstanceGuid != Guid.Empty) ||
+         GamepadDeviceOptions.Count(option => option.IsDetected && option.InstanceGuid != Guid.Empty) == 1);
+    public string GamepadAutoDetectStatus
+    {
+        get => _gamepadAutoDetectStatus;
+        private set => Set(ref _gamepadAutoDetectStatus, value);
+    }
     public string UndecodedText { get => _undecodedText; private set => Set(ref _undecodedText, value); }
     public string ResolutionText { get => _resolutionText; private set => Set(ref _resolutionText, value); }
     public IReadOnlyList<string> CharacterCheatOptions { get; } =
@@ -639,6 +1236,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     };
     public IReadOnlyList<string> SpeedCheatOptions { get; } =
         ["Super Slow Motion (33%)", "Slow Motion (50%)", "Normal (100%)", "Fast Motion (150%)", "Custom"];
+    public IReadOnlyList<string> ObjectGravityOptions { get; } =
+        ["Normal", "Low Gravity Objects", "No Gravity Objects"];
 
     private const int MinimumSpeedPercent = 10;
     private const int MaximumSpeedPercent = 700;
@@ -676,6 +1275,15 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             "Global Slow Motion" or "Slow Motion (50%)" or
             "Global Super Slow Motion" or "Super Slow Motion (33%)" or
             "Global Fast Motion" or "Fast Motion (150%)";
+    private static bool IsKnownObjectGravityChoice(string? choice) =>
+        choice is "Normal" or "Low Gravity Objects" or "No Gravity Objects";
+
+    private static string NormalizeObjectGravityChoice(string? value) => value?.Trim() switch
+    {
+        "Low Gravity Objects" => "Low Gravity Objects",
+        "No Gravity Objects" => "No Gravity Objects",
+        _ => "Normal"
+    };
     public string SelectedCharacterCheat
     {
         get => _selectedCharacterCheat;
@@ -727,6 +1335,24 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             QueueSettledSpeedApply(previousChoice, previousPercent);
         }
     }
+    public string SelectedObjectGravity
+    {
+        get => _selectedObjectGravity;
+        set
+        {
+            string choice = NormalizeObjectGravityChoice(value);
+            string previous = _selectedObjectGravity;
+            if (!Set(ref _selectedObjectGravity, choice)) return;
+            RecordGizmoAction("launch_cheat_selection", "changed", CheatSelectionOutcome(), Guid.NewGuid().ToString("N"),
+                CurrentExecutablePath(), null, new { field = "objectGravity", previousValue = previous,
+                    selectedValue = choice, selection = CreateLaunchCheatSelection() });
+            SaveCheatPreferences();
+            OnPropertyChanged(nameof(SelectedLaunchCheatCount));
+            OnPropertyChanged(nameof(LaunchHint));
+            if (_batchingControlCheats) return;
+            _ = ApplyLiveGravityAsync();
+        }
+    }
     public double StClaireMotionPercent
     {
         get => _stClaireMotionPercent;
@@ -745,12 +1371,14 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     }
     public bool BottomlessCanteenCheat { get => _bottomlessCanteenCheat; set => SetLaunchCheat(ref _bottomlessCanteenCheat, value); }
     public bool HyperpunchCheat { get => _hyperpunchCheat; set => SetLaunchCheat(ref _hyperpunchCheat, value); }
-    public bool StinkBombsCheat { get => _stinkBombsCheat; set => SetLaunchCheat(ref _stinkBombsCheat, value); }
+
     public bool Pitfall1Cheat { get => _pitfall1Cheat; set => SetLaunchCheat(ref _pitfall1Cheat, value); }
     public bool Pitfall2Cheat { get => _pitfall2Cheat; set => SetLaunchCheat(ref _pitfall2Cheat, value); }
     public int SelectedLaunchCheatCount => CreateLaunchCheatSelection().SelectedCount;
     public System.Windows.Input.ICommand ReadLiveResourceAmountsCommand { get; }
     public System.Windows.Input.ICommand ReadLiveInventoryCommand { get; }
+    public System.Windows.Input.ICommand UnlockLiveItemSelectorCommand { get; }
+    public System.Windows.Input.ICommand RestoreLiveItemSelectorProgressionCommand { get; }
     public System.Windows.Input.ICommand ReadLiveIdolCountCommand { get; }
     public System.Windows.Input.ICommand SetLiveIdolCountCommand { get; }
     public System.Windows.Input.ICommand ReadLiveMoveUnlocksCommand { get; }
@@ -768,7 +1396,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private string DescribeGamepadBindings(GameSettingsSnapshot snapshot)
     {
         IReadOnlyList<GameControlBinding> slots = GameSettingsVocabulary.ControlBindings(gamepad: true);
-        var lines = new List<string> { "Gamepad bindings are shown for reference; editing is waiting for a physical-device mapping check." };
+        var lines = new List<string> { "Gamepad actions accept Pitfall axis, D-pad, and button codes. Button labels are controller-neutral and may differ by driver." };
         int gamepadCount = snapshot.GamepadBindings.Count;
         for (int i = 0; i < slots.Count && i < gamepadCount; i++)
             lines.Add(GameInputBindings.Describe(slots[i], snapshot.GamepadBindings[i], gamepad: true));
@@ -789,22 +1417,398 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         return options;
     }
 
-    private static IReadOnlyList<KeyboardBindingOption> GamepadOptionsFor(int currentValue)
+    private Dictionary<string, string> _gamepadNames = new();
+    private string GamepadNamesPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86", "Settings",
+        $"controller-names-{SelectedGamepadDevice?.InstanceGuid ?? Guid.Empty:N}.json");
+
+    private void LoadGamepadNames()
+    {
+        try
+        {
+            _gamepadNames = File.Exists(GamepadNamesPath)
+                ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(GamepadNamesPath)) ?? new()
+                : new();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _gamepadNames = new();
+        }
+        foreach (GamepadBindingRow row in GamepadBindingRows) row.RefreshNames(GamepadOptionsFor(row.Value));
+    }
+
+    private string NamedGamepadInput(int code)
+    {
+        string raw = GameInputBindings.GamepadInputName(code);
+        if (_gamepadNames.TryGetValue(code.ToString(), out string? name) && !string.IsNullOrWhiteSpace(name))
+            return $"{name} · {raw}";
+        return code switch
+        {
+            4 => "D-pad horizontal · Axis PVX",
+            5 => "D-pad vertical · Axis PVY",
+            _ => raw,
+        };
+    }
+
+    private void SaveGamepadNames()
+    {
+        if (SelectedGamepadDevice is not { IsDetected: true })
+        {
+            GamepadAutoDetectStatus = "Select a detected controller and use Test full layout before naming inputs.";
+            return;
+        }
+        var names = new Dictionary<string, string>(_gamepadNames);
+        foreach (GamepadLayoutInputRow row in GamepadLayoutInputs)
+        {
+            string key = row.InputCode?.ToString() ?? row.Key;
+            if (string.IsNullOrWhiteSpace(row.FriendlyName)) names.Remove(key);
+            else names[key] = row.FriendlyName.Trim();
+        }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(GamepadNamesPath)!);
+            File.WriteAllText(GamepadNamesPath, JsonSerializer.Serialize(names));
+            _gamepadNames = names;
+            foreach (GamepadBindingRow row in GamepadBindingRows) row.RefreshNames(GamepadOptionsFor(row.Value));
+            GamepadAutoDetectStatus = "Controller names saved. The binding lists now use your names.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            GamepadAutoDetectStatus = $"Could not save controller names: {error.Message}";
+        }
+    }
+
+    private IReadOnlyList<KeyboardBindingOption> GamepadOptionsFor(int currentValue)
     {
         var options = new List<KeyboardBindingOption>
         {
             new(GameInputBindings.Unbound, "Unbound"),
+            new(GameInputBindings.GamepadNone, "(none)"),
         };
-        options.AddRange(Enumerable.Range(0, 20).Select(value => new KeyboardBindingOption(value,
-            value == GameInputBindings.NeverAssigned
-                ? "A (0; existing 0 may also mean unassigned)"
-                : $"{GameInputBindings.GamepadButtonName(value)} ({value})")));
+        options.AddRange(Enumerable.Range(GameInputBindings.GamepadAxisCodeFirst,
+                GameInputBindings.GamepadAxisCodeLast - GameInputBindings.GamepadAxisCodeFirst + 1)
+            .Select(value => new KeyboardBindingOption(value,
+                $"{NamedGamepadInput(value)} ({value})")));
+        options.AddRange(Enumerable.Range(GameInputBindings.GamepadButtonCodeFirst,
+                GameInputBindings.GamepadButtonCodeLast - GameInputBindings.GamepadButtonCodeFirst + 1)
+            .Select(value => new KeyboardBindingOption(value,
+                $"{NamedGamepadInput(value)} ({value})")));
         if (options.All(option => option.Value != currentValue))
-            options.Add(new(currentValue, $"{GameInputBindings.GamepadButtonName(currentValue)} ({currentValue}; preserved)"));
+            options.Add(new(currentValue, $"{GameInputBindings.GamepadInputName(currentValue)} ({currentValue}; preserved)"));
         return options;
     }
 
-    private void BindingChanged(object? sender, PropertyChangedEventArgs e) => DraftChanged();
+    private void BindingChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is KeyboardBindingRow && e.PropertyName == nameof(KeyboardBindingRow.Value))
+            UpdateKeyboardConflicts();
+        if (sender is GamepadBindingRow && e.PropertyName == nameof(GamepadBindingRow.Value))
+            UpdateGamepadConflicts();
+        DraftChanged();
+    }
+
+    private void UpdateGamepadConflicts()
+    {
+        foreach (GamepadBindingRow row in GamepadBindingRows)
+        {
+            bool conflict = row.IsEditable && row.Value > 0 && GamepadBindingRows.Any(other =>
+                other != row && other.IsEditable && other.Value == row.Value &&
+                !(row.Value is >= 1 and <= 10 &&
+                  (Math.Min(row.Slot, other.Slot), Math.Max(row.Slot, other.Slot)) is
+                      (0, 1) or (2, 3) or (4, 5) or (6, 7) or (14, 15)));
+            row.SetConflict(conflict);
+        }
+    }
+
+    private void UpdateKeyboardConflicts()
+    {
+        foreach (KeyboardBindingRow row in KeyboardBindingRows)
+            row.SetConflict(row.IsEditable && row.Value > 0 && KeyboardBindingRows.Any(other =>
+                other != row && other.IsEditable && other.Value == row.Value &&
+                !((row.Slot == 16 && other.Slot == 17) || (row.Slot == 17 && other.Slot == 16))));
+    }
+
+    private string _keyboardCaptureStatus = "Click an action, then press a key. Red duplicates are warnings; Pause and Menu Back may share a key.";
+    public string KeyboardCaptureStatus
+    {
+        get => _keyboardCaptureStatus;
+        private set => Set(ref _keyboardCaptureStatus, value);
+    }
+
+    private async Task CaptureKeyboardBindingAsync(KeyboardBindingRow row)
+    {
+        if (!OperatingSystem.IsWindows() || !SettingsEditable || IsGamepadAutoDetecting) return;
+        IntPtr window = _gamepadWindowHandle();
+        if (window == IntPtr.Zero) return;
+        _gamepadAutoDetectCancellation?.Dispose();
+        _gamepadAutoDetectCancellation = new CancellationTokenSource();
+        CancellationToken token = _gamepadAutoDetectCancellation.Token;
+        IsGamepadAutoDetecting = true;
+        KeyboardCaptureStatus = $"Press a key for {row.Label}. Use Stop to cancel; Escape can be assigned.";
+        try
+        {
+            int scan = await Task.Run(() => KeyboardKeyCapture.Capture(window, token), CancellationToken.None);
+            row.SelectedKey = row.Options.First(option => option.Value == scan);
+            KeyboardCaptureStatus = KeyboardBindingRows.Any(other => other != row && other.IsEditable && other.Value == scan)
+                ? $"{row.CaptureText} is already assigned to another action. Choose a different key before applying."
+                : $"{row.Label}: {row.CaptureText}. Choose Apply settings to save.";
+        }
+        catch (OperationCanceledException)
+        {
+            KeyboardCaptureStatus = "Key capture canceled.";
+        }
+        finally
+        {
+            IsGamepadAutoDetecting = false;
+            _gamepadAutoDetectCancellation?.Dispose();
+            _gamepadAutoDetectCancellation = null;
+        }
+    }
+
+    public void RefreshGamepadDevices()
+    {
+        string savedSelection = _gamepadDevice;
+        string? discoveryError = null;
+        GamepadDeviceOptions.Clear();
+        GamepadDeviceOptions.Add(new(string.Empty, "No gamepad selected"));
+        IReadOnlyList<DirectInputGamepadDevice> devices;
+        try
+        {
+            devices = _enumerateGamepadDevices();
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or
+            COMException or MarshalDirectiveException or InvalidOperationException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            devices = Array.Empty<DirectInputGamepadDevice>();
+            discoveryError = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            devices = Array.Empty<DirectInputGamepadDevice>();
+            discoveryError = ex.Message;
+        }
+
+        foreach (DirectInputGamepadDevice device in devices)
+        {
+            string displayName = devices.Count(other => string.Equals(other.Name, device.Name,
+                StringComparison.OrdinalIgnoreCase)) > 1
+                ? $"{device.Name} ({device.InstanceGuid.ToString("N")[..8]})"
+                : device.Name;
+            GamepadDeviceOptions.Add(new(device.InstanceGuid.ToString("D").ToUpperInvariant(), displayName,
+                device.InstanceGuid, IsDetected: true));
+        }
+
+        GamepadDeviceOption? selected = GamepadDeviceOptions.FirstOrDefault(option =>
+            string.Equals(option.Value, savedSelection, StringComparison.OrdinalIgnoreCase));
+        if (selected is null)
+        {
+            DirectInputGamepadDevice[] legacyMatches = devices.Where(device =>
+                string.Equals(device.Name, savedSelection, StringComparison.Ordinal)).ToArray();
+            if (legacyMatches.Length == 1)
+                selected = GamepadDeviceOptions.First(option => option.InstanceGuid == legacyMatches[0].InstanceGuid);
+        }
+        if (selected is null && !string.IsNullOrEmpty(savedSelection))
+        {
+            selected = new(savedSelection, $"{savedSelection} (saved; not detected)");
+            GamepadDeviceOptions.Add(selected);
+        }
+        SelectedGamepadDevice = selected ?? GamepadDeviceOptions[0];
+
+        GamepadDeviceStatus = discoveryError is not null
+            ? $"Could not enumerate DirectInput controllers: {discoveryError}"
+            : devices.Count > 0
+                ? $"{devices.Count} DirectInput controller(s) detected. Choose the controller Pitfall should use."
+                : "No DirectInput controllers detected. Connect a controller and refresh.";
+    }
+
+    private async Task AutoDetectGamepadBindingsAsync(GamepadBindingRow? onlyRow = null)
+    {
+        if (!CanAutoDetectGamepadBindings)
+        {
+            GameInstallLocation? location = LocateGameInstall();
+            bool gameRunning = IsPitfallRunning || _hasMatchingRunningGame ||
+                (location?.IsPlausible == true && GameIsRunning(location.GameDirectory));
+            GamepadAutoDetectStatus = gameRunning
+                ? "Close Pitfall before starting gamepad capture."
+                : "Select a detected DirectInput controller first.";
+            return;
+        }
+
+        GamepadDeviceOption? selected = SelectedGamepadDevice is { IsDetected: true } current
+            ? current
+            : GamepadDeviceOptions.SingleOrDefault(option => option.IsDetected && option.InstanceGuid != Guid.Empty);
+        if (selected is null)
+        {
+            GamepadAutoDetectStatus = "Choose the controller Pitfall should use, then start auto-detect.";
+            return;
+        }
+        if (!ReferenceEquals(SelectedGamepadDevice, selected))
+            SelectedGamepadDevice = selected;
+
+        GameControlBinding[] actions = GameSettingsVocabulary.ControlBindings(gamepad: true)
+            .Where(binding => binding.IsLabelled && (onlyRow is null || binding.Slot == onlyRow.Slot))
+            .OrderBy(binding => binding.Slot)
+            .ToArray();
+        if (actions.Length == 0)
+        {
+            GamepadAutoDetectStatus = "No labeled gamepad actions are available to capture.";
+            return;
+        }
+
+        IntPtr windowHandle = _gamepadWindowHandle();
+        if (windowHandle == IntPtr.Zero)
+        {
+            GamepadAutoDetectStatus = "The Gizmo window is not ready for controller capture.";
+            return;
+        }
+
+        _gamepadAutoDetectCancellation?.Dispose();
+        _gamepadAutoDetectCancellation = new CancellationTokenSource();
+        CancellationToken token = _gamepadAutoDetectCancellation.Token;
+        IsGamepadAutoDetecting = true;
+        GamepadAutoDetectStatus = $"Starting full-input capture for {selected.Name}…";
+        try
+        {
+            CapturedGamepadInput[] values = await Task.Run(() => DirectInputGamepadCapture.CaptureGamepadInputs(
+                selected.InstanceGuid, windowHandle, actions.Length,
+                step => Dispatcher.UIThread.Post(() =>
+                {
+                    if (!IsGamepadAutoDetecting || step < 1 || step > actions.Length) return;
+                    string action = actions[step - 1].Label!;
+                    GamepadAutoDetectStatus = $"Move or press the control for {action} ({step} of {actions.Length}); center/release it before the next action.";
+                }),
+                (step, input) => Dispatcher.UIThread.Post(() =>
+                {
+                    if (!IsGamepadAutoDetecting || step < 1 || step > actions.Length) return;
+                    string action = actions[step - 1].Label!;
+                    string namedInput = NamedGamepadInput(input.GamepadInputCode);
+                    if (input.DirectionLabel is not null) namedInput += $" · {input.DirectionLabel}";
+                    GamepadAutoDetectStatus = $"Detected {namedInput} for {action}. Center/release it for the next action.";
+                }),
+                message => Dispatcher.UIThread.Post(() =>
+                {
+                    if (!IsGamepadAutoDetecting) return;
+                    GamepadAutoDetectStatus = $"Could not assign that movement: {message}. For the D-pad, press one cardinal direction at a time.";
+                }), token, GamepadDetectionDeadzone / 100), CancellationToken.None);
+
+            int unsupported = values.Select(value => value.GamepadInputCode)
+                .FirstOrDefault(value => !GameInputBindings.IsSupportedGamepadValue(value), -1);
+            if (unsupported >= 0)
+                throw new InvalidOperationException(
+                    $"The controller reported {GameInputBindings.GamepadInputName(unsupported)}, which is outside the game's supported binding codes. No bindings were changed.");
+
+            for (int index = 0; index < actions.Length; index++)
+            {
+                GamepadBindingRow row = GamepadBindingRows.First(item => item.Slot == actions[index].Slot);
+                row.SelectedInput = row.Options.FirstOrDefault(option => option.Value == values[index].GamepadInputCode);
+                row.SetCapturedDirectionLabel(values[index].DirectionLabel);
+            }
+            GamepadAutoDetectStatus = $"Captured and staged {actions.Length} gamepad inputs for {selected.Name}. Review them, then choose Apply settings.";
+        }
+        catch (OperationCanceledException)
+        {
+            GamepadAutoDetectStatus = "Gamepad capture canceled. No bindings were changed.";
+        }
+        catch (Exception error) when (error is COMException or MarshalDirectiveException or DllNotFoundException or EntryPointNotFoundException or
+                                      InvalidOperationException or UnauthorizedAccessException or ArgumentException or
+                                      PlatformNotSupportedException or System.Security.SecurityException)
+        {
+            GamepadAutoDetectStatus = $"Gamepad capture stopped safely. No bindings were changed. {error.Message}";
+        }
+        catch (Exception error)
+        {
+            GamepadAutoDetectStatus = $"Gamepad capture stopped safely. No bindings were changed. Unexpected error: {error.Message}";
+        }
+        finally
+        {
+            IsGamepadAutoDetecting = false;
+            _gamepadAutoDetectCancellation?.Dispose();
+            _gamepadAutoDetectCancellation = null;
+        }
+    }
+
+    private void CancelGamepadAutoDetect()
+    {
+        if (!IsGamepadAutoDetecting) return;
+        GamepadAutoDetectStatus = "Canceling gamepad capture…";
+        _gamepadAutoDetectCancellation?.Cancel();
+    }
+
+    private async Task TestGamepadLayoutAsync()
+    {
+        if (!CanTestGamepadLayout)
+        {
+            GamepadAutoDetectStatus = IsPitfallRunning || _hasMatchingRunningGame
+                ? "Close Pitfall before starting the full controller test."
+                : "Select a detected controller first.";
+            return;
+        }
+
+        GamepadDeviceOption? selected = SelectedGamepadDevice is { IsDetected: true } current
+            ? current
+            : GamepadDeviceOptions.SingleOrDefault(option => option.IsDetected && option.InstanceGuid != Guid.Empty);
+        if (selected is null) return;
+        if (!ReferenceEquals(SelectedGamepadDevice, selected)) SelectedGamepadDevice = selected;
+
+        IntPtr windowHandle = _gamepadWindowHandle();
+        if (windowHandle == IntPtr.Zero)
+        {
+            GamepadAutoDetectStatus = "The Gizmo window is not ready for controller testing.";
+            return;
+        }
+
+        _gamepadAutoDetectCancellation?.Dispose();
+        _gamepadAutoDetectCancellation = new CancellationTokenSource();
+        CancellationToken token = _gamepadAutoDetectCancellation.Token;
+        IsGamepadAutoDetecting = true;
+        GamepadLayoutInputs.Clear();
+        GamepadAutoDetectStatus = $"Reading all controls on {selected.Name}…";
+        try
+        {
+            await Task.Run(() => DirectInputGamepadCapture.MonitorInputs(
+                selected.InstanceGuid, windowHandle,
+                layout => Dispatcher.UIThread.Post(() =>
+                {
+                    GamepadLayoutInputs.Clear();
+                    foreach (DirectInputGamepadInput input in layout)
+                    {
+                        _gamepadNames.TryGetValue(input.GamepadInputCode?.ToString() ?? input.Key, out string? name);
+                        GamepadLayoutInputs.Add(new(input.Key, input.Kind, input.Name, input.GamepadInputCode, name ?? ""));
+                    }
+                    GamepadAutoDetectStatus = $"Found {layout.Count(input => input.Kind == "Button")} buttons, " +
+                        $"{layout.Count(input => input.Kind == "Axis")} axes, and " +
+                        $"{layout.Count(input => input.Kind == "D-pad")} D-pad hats. Move or press a control to see it update.";
+                }),
+                readings => Dispatcher.UIThread.Post(() =>
+                {
+                    foreach (DirectInputGamepadInputReading reading in readings)
+                    {
+                        GamepadLayoutInputRow? row = GamepadLayoutInputs.FirstOrDefault(input => input.Key == reading.Key);
+                        if (row is not null) row.Reading = reading.Value;
+                    }
+                }), token), CancellationToken.None);
+        }
+        catch (OperationCanceledException)
+        {
+            GamepadAutoDetectStatus = "Full controller test stopped.";
+        }
+        catch (Exception error) when (error is COMException or MarshalDirectiveException or DllNotFoundException or EntryPointNotFoundException or
+                                      InvalidOperationException or UnauthorizedAccessException or ArgumentException or
+                                      PlatformNotSupportedException or System.Security.SecurityException)
+        {
+            GamepadAutoDetectStatus = $"Controller test stopped safely. {error.Message}";
+        }
+        catch (Exception error)
+        {
+            GamepadAutoDetectStatus = $"Controller test stopped safely. Unexpected error: {error.Message}";
+        }
+        finally
+        {
+            IsGamepadAutoDetecting = false;
+            _gamepadAutoDetectCancellation?.Dispose();
+            _gamepadAutoDetectCancellation = null;
+        }
+    }
 
     public void SetDisplaySize(int width, int height)
     {
@@ -967,6 +1971,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                     : "Apply settings to install Gizmo's windowed helper before launching Pitfall.";
             if (!ownership.Success) { ShimStatus = ownership.Message; Notice = ownership.Message; }
             GameSettingsSnapshot? snapshot = read.Snapshot;
+            _gamepadDevice = snapshot?.GamepadDevice ?? string.Empty;
+            RefreshGamepadDevices();
             foreach (KeyboardBindingRow row in KeyboardBindingRows) row.PropertyChanged -= BindingChanged;
             KeyboardBindingRows.Clear();
             foreach (GamepadBindingRow row in GamepadBindingRows) row.PropertyChanged -= BindingChanged;
@@ -992,9 +1998,14 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                     var row = new KeyboardBindingRow(binding.Slot, label, binding.RegistryName,
                         KeyboardOptionsFor(snapshot.KeyboardBindings[i]), snapshot.KeyboardBindings[i],
                         binding.IsLabelled && SettingsEditable);
+                    row.CaptureCommand = new Relay(() => _ = CaptureKeyboardBindingAsync(row), () => row.IsEditable);
+                    row.ClearCommand = new Relay(
+                        () => row.SelectedKey = row.Options.First(option => option.Value == GameInputBindings.Unbound),
+                        () => row.IsEditable);
                     row.PropertyChanged += BindingChanged;
                     KeyboardBindingRows.Add(row);
                 }
+                UpdateKeyboardConflicts();
                 IReadOnlyList<GameControlBinding> gamepadSlots = GameSettingsVocabulary.ControlBindings(gamepad: true);
                 for (int i = 0; i < gamepadSlots.Count && i < snapshot.GamepadBindings.Count; i++)
                 {
@@ -1003,12 +2014,16 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                     var row = new GamepadBindingRow(binding.Slot, label, binding.RegistryName,
                         GamepadOptionsFor(snapshot.GamepadBindings[i]), snapshot.GamepadBindings[i],
                         binding.IsLabelled && SettingsEditable);
+                    row.CaptureCommand = new Relay(() => _ = AutoDetectGamepadBindingsAsync(row), () => row.IsEditable);
                     row.PropertyChanged += BindingChanged;
                     GamepadBindingRows.Add(row);
                 }
+                UpdateGamepadConflicts();
                 UndecodedText = snapshot.HasUndecodedOptionBits ? $"Unidentified graphics bits: 0x{snapshot.UndecodedOptionBits:X}" : "";
             }
             DisplayModeChoice? actual = status.IsInstalled && location is not null ? DisplayShim.ReadMode(location.GameDirectory) : null;
+            OnPropertyChanged(nameof(KeyboardDisplayRows));
+            OnPropertyChanged(nameof(GamepadDisplayRows));
             if (actual is null && snapshot?.ResolutionIsKnown == true)
                 actual = new(snapshot.Resolution.Name, snapshot.Resolution.Width, snapshot.Resolution.Height, "", false);
             _selectedMode = actual is null ? Modes.FirstOrDefault(m => m.Mode.Width == 1280 && m.Mode.Height == 720)
@@ -1026,12 +2041,27 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             _skipIntro = status.IsInstalled && location is not null && DisplayShim.ReadSkipIntro(location.GameDirectory);
             _showFpsCounter = status.IsInstalled && location is not null
                 ? DisplayShim.ReadShowFpsCounter(location.GameDirectory) : GameSettingsDefaults.ShowFpsCounter;
+            _wireframeMode = status.IsInstalled && location is not null &&
+                DisplayShim.ReadWireframeMode(location.GameDirectory);
+            _effectorDebugDraw = status.IsInstalled && location is not null &&
+                DisplayShim.ReadEffectorDebugDraw(location.GameDirectory);
+            _freeCameraExperiment = status.IsInstalled && location is not null &&
+                DisplayShim.ReadFreeCameraExperiment(location.GameDirectory);
+            _instanceBoundsDebug = status.IsInstalled && location is not null &&
+                DisplayShim.ReadInstanceBoundsDebug(location.GameDirectory);
+            int installedFrameLimit = status.IsInstalled && location is not null
+                ? DisplayShim.ReadFrameLimitFps(location.GameDirectory) : 0;
+            _frameLimitEnabled = installedFrameLimit > 0;
+            if (installedFrameLimit > 0) _frameLimitFps = installedFrameLimit;
+            _vSync = status.IsInstalled && location is not null ? DisplayShim.ReadVSync(location.GameDirectory) : true;
             _modernHudCorners = status.IsInstalled && location is not null && DisplayShim.ReadModernHudCorners(location.GameDirectory);
             _hudPositionMigrationPending = status.IsInstalled && location is not null &&
                 DisplayShim.NeedsHudPositionMigration(location.GameDirectory);
             _appliedDraft = _helperTrusted && snapshot is not null ? GetDraft() : null;
             _verifiedHelperDirectory = _helperTrusted ? location?.GameDirectory : null;
             _baselineDraft = GetDraft();
+            if (_baselineDraft is not null && snapshot is not null)
+                _baselineDraft = _baselineDraft with { GamepadDevice = snapshot.GamepadDevice };
             _baselineDirectory = location?.GameDirectory;
             RefreshMemory(); RebuildModeNotes(); _loaded = true; OnPropertyChanged("");
         }
@@ -1049,7 +2079,9 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         DisplayModeChoice mode = IsCustomResolution ? new($"{CustomWidth} x {CustomHeight}", CustomWidth, CustomHeight, "custom", false) : SelectedMode.Mode;
         return new(ReadRows(), DistanceValue, mode, SelectedVideoScalingMode, SelectedPresentation, FovScale, SkipIntro,
             KeyboardBindingRows.Select(row => row.Value).ToArray(), ModernHudCorners, ShowFpsCounter,
-            GamepadBindingRows.Select(row => row.Value).ToArray());
+            GamepadBindingRows.Select(row => row.Value).ToArray(), _gamepadDevice,
+            FrameLimitEnabled ? FrameLimitFps : 0, VSync, WireframeMode, EffectorDebugDraw,
+            FreeCameraExperiment, InstanceBoundsDebug);
     }
 
     private static bool DraftsEqual(GameSettingsDraft? left, GameSettingsDraft? right)
@@ -1059,9 +2091,14 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             left.Resolution == right.Resolution && left.VideoScaling == right.VideoScaling &&
             left.Presentation == right.Presentation && left.FovScale.Equals(right.FovScale) &&
             left.SkipIntro == right.SkipIntro && left.ModernHudCorners == right.ModernHudCorners &&
-            left.ShowFpsCounter == right.ShowFpsCounter &&
+            left.ShowFpsCounter == right.ShowFpsCounter && left.FrameLimitFps == right.FrameLimitFps && left.VSync == right.VSync &&
+            left.WireframeMode == right.WireframeMode &&
+            left.EffectorDebugDraw == right.EffectorDebugDraw &&
+            left.FreeCameraExperiment == right.FreeCameraExperiment &&
+            left.InstanceBoundsDebug == right.InstanceBoundsDebug &&
             (left.KeyboardBindings ?? Array.Empty<int>()).SequenceEqual(right.KeyboardBindings ?? Array.Empty<int>()) &&
-            (left.GamepadBindings ?? Array.Empty<int>()).SequenceEqual(right.GamepadBindings ?? Array.Empty<int>());
+            (left.GamepadBindings ?? Array.Empty<int>()).SequenceEqual(right.GamepadBindings ?? Array.Empty<int>()) &&
+            string.Equals(left.GamepadDevice, right.GamepadDevice, StringComparison.Ordinal);
     }
     private GameGraphicsOptions ReadRows() => new(Flag("full screen anti-aliasing"), Flag("Detailed Shadows"), Flag("Enable hi-res water"),
         Flag("Enable fog"), Flag("Particles"), Flag("High quality models"), DistanceClippingEnabled);
@@ -1074,6 +2111,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private void DraftChanged()
     {
         if (_loading) return;
+        OnPropertyChanged(nameof(SettingsApplyHint));
         OnPropertyChanged(nameof(HasPendingChanges)); OnPropertyChanged(nameof(CanApplySettings)); OnPropertyChanged(nameof(CanLaunchGame)); OnPropertyChanged(nameof(CanRunLaunchAction)); OnPropertyChanged(nameof(LaunchHint));
         ((Relay)ApplySettingsCommand).Raise(); ((Relay)LaunchGameCommand).Raise(); ((Relay)RestoreDefaultsCommand).Raise();
     }
@@ -1109,6 +2147,20 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         string correlationId = Guid.NewGuid().ToString("N");
         RecordGizmoAction("game_settings_apply", "started", "pending", correlationId,
             executablePath, null, new { requestedSettings = draft });
+        if (HasOnlyControlChanges && CanApplySettings && draft is not null && _writer is not null)
+        {
+            GameSettingsWriteResult controlsResult = GameSettingsApplication.ApplyControls(_writer, draft);
+            Notice = controlsResult.Message;
+            RecordGizmoAction("game_settings_apply", "completed", controlsResult.Success ? "applied" : "failed",
+                correlationId, executablePath, null, new { message = Notice, controlsOnly = true });
+            if (controlsResult.Success)
+            {
+                _baselineDraft = draft;
+                if (_appliedDraft is not null) _appliedDraft = draft;
+            }
+            DraftChanged();
+            return;
+        }
         if (!CanApplySettings || draft is null || _writer is null || location?.IsPlausible != true)
         {
             Notice = "Choose valid settings and a supported game installation before applying.";
@@ -1159,6 +2211,13 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         SelectedPresentation = PresentationMode.Windowed;
         SkipIntro = false;
         ShowFpsCounter = GameSettingsDefaults.ShowFpsCounter;
+        WireframeMode = false;
+        EffectorDebugDraw = false;
+        FreeCameraExperiment = false;
+        InstanceBoundsDebug = false;
+        FrameLimitEnabled = false;
+        FrameLimitFps = 60;
+        VSync = true;
         ModernHudCorners = GameSettingsDefaults.ModernHudCorners;
         Notice = $"Defaults staged: {r.Name}, distance {GameSettingsDefaults.Distance}, video {GameSettingsDefaults.VideoScaling}, widescreen HUD placement, windowed presentation. " +
             GameSettingsDefaults.GraphicsBoundaryText + " Apply settings to commit, or keep editing to adjust.";
@@ -1179,20 +2238,23 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                     character = SelectedCharacterCheat,
                     speed = SelectedSpeedCheat,
                     speedPercent = SpeedPercent,
+                    objectGravity = SelectedObjectGravity,
                     launchCheatCount = SelectedLaunchCheatCount,
                     liveCheatStatus = LiveCheatStatus,
                     currentLevel = CurrentLevel,
                     currentLevelName = CurrentLevelName,
                     currentLevelCrc = CurrentLevelCrc,
                     currentLevelFresh = CurrentLevelIsFresh,
+                    idolCount = _lastRuntimeTelemetry?.IdolCount,
                     speedrunTimers = CreateSpeedrunTimerStatus(),
+                    playerState = new { index = _lastRuntimeTelemetry?.PlayerStateIndex, name = _lastRuntimeTelemetry?.PlayerStateName },
                     harryX = _lastRuntimeTelemetry?.HarryX,
                     harryY = _lastRuntimeTelemetry?.HarryY,
                     harryZ = _lastRuntimeTelemetry?.HarryZ,
                     keyboardBindings = GameInputBindings.LabelledSlotValues(
-                        KeyboardBindingRows.Select(row => row.Value).ToArray()),
+                        KeyboardBindingRows.Select(row => row.Value).ToArray(), gamepad: false),
                     gamepadBindings = GameInputBindings.LabelledSlotValues(
-                        GamepadBindingRows.Select(row => row.Value).ToArray())
+                        GamepadBindingRows.Select(row => row.Value).ToArray(), gamepad: true)
                 });
             case "apply":
                 return ApplyControlConfiguration(request.Configuration);
@@ -1216,8 +2278,10 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public async Task<GizmoControlResponse> HandleLiveInventoryControlRequestAsync(GizmoControlRequest request)
     {
         string operation = request.InventoryOperation?.Trim().ToLowerInvariant() ?? "";
+        if (operation is "selector-unlock" or "selector-auto")
+            return await SetLiveItemSelectorAsync(operation == "selector-unlock", "cli");
         if (operation is not ("read" or "add" or "remove"))
-            return new(false, "Inventory operation must be read, add, or remove.");
+            return new(false, "Inventory operation must be read, add, remove, selector-unlock, or selector-auto.");
 
         string? executablePath = CurrentExecutablePath();
         int? processId = executablePath is null ? null : FindRunningGameProcessId(executablePath);
@@ -1246,7 +2310,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
 
         GizmoInventoryItem? item = GizmoInventoryProtocol.FindItem(request.InventoryItemId ?? "");
         if (item is null)
-            return new(false, "Use one of the supported item IDs: canteen, sling, torch, shield, gas-mask, raft, pickaxes, tnt.");
+            return new(false, "Use one of the supported item IDs: canteen, sling, torch, shield, gas-mask, raft, pickaxes, tnt, stink-bomb.");
 
         PcLiveInventoryResult before = await PcLiveResourceAmountService.ReadInventoryAsync(processId.Value, executablePath);
         if (!before.Success || before.OwnedItems is not { } ownership || !ownership.TryGetValue(item.Id, out bool wasOwned))
@@ -1286,6 +2350,118 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             resultState = result.State?.Status });
     }
 
+    public async Task<GizmoControlResponse> HandleLiveHealthControlRequestAsync(GizmoControlRequest request)
+    {
+        string operation = request.ResourceOperation?.Trim().ToLowerInvariant() ?? "";
+        if (operation is not ("read" or "set" or "watch"))
+            return new(false, "Health operation must be read, set, or watch.");
+
+        int watchSeconds = request.DurationSeconds ?? 2;
+        if (operation == "watch" && watchSeconds is < 1 or > 10)
+            return new(false, "Health watch duration must be from 1 to 10 seconds.");
+
+        string? executablePath = CurrentExecutablePath();
+        int? processId = executablePath is null ? null : FindRunningGameProcessId(executablePath);
+        if (processId is null || executablePath is null)
+            return new(false, "No matching Pitfall process is running.");
+
+        string correlationId = Guid.NewGuid().ToString("N");
+        PcLiveResourceAmountResult before = await PcLiveResourceAmountService.ReadAsync(processId.Value, executablePath);
+        if (!before.Success || before.Amounts is not { } current)
+            return new(false, before.Message);
+
+        if (operation == "watch")
+        {
+            var timer = Stopwatch.StartNew();
+            var samples = new List<(long ElapsedMilliseconds, PcLiveResourceAmounts Amounts)> { (0, current) };
+            while (timer.Elapsed < TimeSpan.FromSeconds(watchSeconds))
+            {
+                await Task.Delay(100);
+                PcLiveResourceAmountResult sample = await PcLiveResourceAmountService.ReadAsync(processId.Value, executablePath);
+                if (!sample.Success || sample.Amounts is not { } observed)
+                {
+                    var partial = samples.Select(item => new
+                    {
+                        elapsedMilliseconds = item.ElapsedMilliseconds,
+                        healthCurrent = item.Amounts.HealthCurrent,
+                        healthMaximum = item.Amounts.HealthMaximum
+                    }).ToArray();
+                    return new(false, $"Health watch stopped after {samples.Count} reads: {sample.Message}",
+                        new { processId, durationMilliseconds = timer.ElapsedMilliseconds, samples = partial });
+                }
+                samples.Add((timer.ElapsedMilliseconds, observed));
+            }
+
+            PcLiveResourceAmounts final = samples[^1].Amounts;
+            bool maximumStayedStable = samples.All(item => item.Amounts.HealthMaximum == samples[0].Amounts.HealthMaximum);
+            var history = samples.Select(item => new
+            {
+                elapsedMilliseconds = item.ElapsedMilliseconds,
+                healthCurrent = item.Amounts.HealthCurrent,
+                healthMaximum = item.Amounts.HealthMaximum
+            }).ToArray();
+            string summary = maximumStayedStable
+                ? $"Health maximum stayed at {final.HealthMaximum} for {timer.ElapsedMilliseconds} ms across {samples.Count} reads."
+                : $"Health maximum changed from {samples[0].Amounts.HealthMaximum} to {final.HealthMaximum} during {timer.ElapsedMilliseconds} ms.";
+            SetLiveResourceAmountValues(final);
+            _liveResourceAmountsLoaded = true;
+            OnPropertyChanged(nameof(CanEditLiveResourceAmounts));
+            LiveResourceStatus = summary;
+            RecordGizmoAction("live_resource_health_watch", "completed", maximumStayedStable ? "stable" : "changed",
+                correlationId, executablePath, processId,
+                new { source = "cli", durationMilliseconds = timer.ElapsedMilliseconds, maximumStayedStable, samples = history });
+            return new(true, summary, new { processId, executablePath, durationMilliseconds = timer.ElapsedMilliseconds,
+                maximumStayedStable, samples = history });
+        }
+        if (operation == "read")
+        {
+            SetLiveResourceAmountValues(current);
+            _liveResourceAmountsLoaded = true;
+            OnPropertyChanged(nameof(CanEditLiveResourceAmounts));
+            RecordGizmoAction("live_resource_amounts_read", "completed", "read", correlationId,
+                executablePath, processId, new { source = "cli", before.Message, amounts = current });
+            return new(true, before.Message, new { processId, executablePath, amounts = current });
+        }
+
+        if (request.HealthCurrent is not int healthCurrent || request.HealthMaximum is not int healthMaximum)
+            return new(false, "Set both health current and health maximum, for example: control health set 1 1.");
+
+        var requested = new PcLiveResourceAmounts(healthCurrent, healthMaximum,
+            current.CanteenCurrent, current.CanteenMaximum);
+        if (!requested.IsValid)
+            return new(false, "Health maximum must be 1–10, and current health must be from 0 through that maximum.");
+
+        RecordGizmoAction("live_resource_amounts_apply", "started", "pending", correlationId,
+            executablePath, processId, new { source = "cli", requested });
+        PcLiveResourceAmountResult result = await PcLiveResourceAmountService.ApplyAsync(
+            processId.Value, executablePath, _shimSourcePath(), requested);
+        if (result.Amounts is { } actual)
+        {
+            SetLiveResourceAmountValues(actual);
+            _liveResourceAmountsLoaded = true;
+            OnPropertyChanged(nameof(CanEditLiveResourceAmounts));
+        }
+        LiveResourceStatus = result.Message;
+        RecordGizmoAction("live_resource_amounts_apply", "completed", result.Success ? "applied" : "failed",
+            correlationId, executablePath, processId,
+            new { source = "cli", requested, result.Message, actual = result.Amounts });
+        return new(result.Success, result.Message, new { processId, executablePath, amounts = result.Amounts });
+    }
+
+    public async Task<GizmoControlResponse> HandleLevelEntitiesControlRequestAsync(string source = "cli")
+    {
+        string? executablePath = CurrentExecutablePath();
+        int? processId = executablePath is null ? null : FindRunningGameProcessId(executablePath);
+        if (processId is null || executablePath is null) return new(false, "No matching Pitfall process is running.");
+        string correlationId = Guid.NewGuid().ToString("N");
+        RecordGizmoAction("level_entities_read", "started", "pending", correlationId,
+            executablePath, processId, new { source });
+        GizmoControlResponse response = await PcLaunchCheatService.ReadLevelEntitiesAsync(processId.Value, executablePath);
+        RecordGizmoAction("level_entities_read", "completed", response.Success ? "read" : "failed", correlationId,
+            executablePath, processId, new { source, response.Message });
+        return response;
+    }
+
     public async Task<GizmoControlResponse> HandleRuntimeTelemetryControlRequestAsync()
     {
         string? executablePath = CurrentExecutablePath();
@@ -1304,6 +2480,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 currentLevel = telemetry?.CurrentLevel,
                 currentLevelName = telemetry is null ? null : PcLevelNames.Resolve(telemetry.CurrentLevelCrc),
                 currentLevelCrc = telemetry?.CurrentLevelCrc,
+                idolCount = telemetry?.IdolCount,
                 harryX = telemetry?.HarryX, harryY = telemetry?.HarryY, harryZ = telemetry?.HarryZ,
                 positionW = telemetry?.PositionW, activeCharacter = telemetry?.ActiveCharacter });
         return new(result.Success, result.Message, telemetry is null ? null : new
@@ -1312,11 +2489,13 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             currentLevel = telemetry.CurrentLevel,
             currentLevelName = PcLevelNames.Resolve(telemetry.CurrentLevelCrc),
             currentLevelCrc = telemetry.CurrentLevelCrc,
+            idolCount = telemetry.IdolCount,
             levelSource = "guarded ERLevel resource CRC",
             harryPosition = new { x = telemetry.HarryX, y = telemetry.HarryY, z = telemetry.HarryZ,
                 rawW = telemetry.PositionW },
             positionSource = "EIPlayer::m_positionPlayer at actor +0x320",
             positionRuntimeValidated = false,
+            playerState = new { index = telemetry.PlayerStateIndex, name = telemetry.PlayerStateName },
             activeCharacter = telemetry.ActiveCharacter
         });
     }
@@ -1372,7 +2551,10 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             if (!IsPitfallRunning) return new(false, Notice);
         }
 
-        return new(true, "Gizmo configuration applied.", new
+        string responseMessage = configuration.Cheats?.StinkBombs is null
+            ? "Gizmo configuration applied."
+            : "Gizmo configuration applied. The legacy stinkBombs cheat field was ignored; use live inventory Add/Remove instead.";
+        return new(true, responseMessage, new
         {
             gameExecutable = GameInstallExecutablePath,
             gameRunning = IsPitfallRunning || _hasMatchingRunningGame,
@@ -1380,6 +2562,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             character = SelectedCharacterCheat,
             speed = SelectedSpeedCheat,
             speedPercent = SpeedPercent,
+            objectGravity = SelectedObjectGravity,
             liveCheatStatus = LiveCheatStatus
         });
     }
@@ -1429,6 +2612,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             if (settings.FovScale is float fovScale &&
                 (!float.IsFinite(fovScale) || fovScale < DisplayShim.MinimumFovScale || fovScale > DisplayShim.MaximumFovScale))
                 return $"FOV scale must be between {DisplayShim.MinimumFovScale} and {DisplayShim.MaximumFovScale}.";
+            if (settings.FrameLimitFps is int fps && fps is < 0 or > 240)
+                return "FPS limit must be 0 (off) or between 1 and 240.";
         }
 
         if (configuration.Cheats is { } cheats)
@@ -1439,11 +2624,22 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 return "Speed must be Normal, Super Slow Motion, Slow Motion, Fast Motion, or Custom.";
             if (cheats.SpeedPercent is int speedPercent && speedPercent is < MinimumSpeedPercent or > MaximumSpeedPercent)
                 return $"Speed must be between {MinimumSpeedPercent}% and {MaximumSpeedPercent}%.";
+            if (cheats.ObjectGravity is { } objectGravity && !IsKnownObjectGravityChoice(objectGravity))
+                return "Object gravity must be Normal, Low Gravity Objects, or No Gravity Objects.";
         }
         return null;
     }
     private string? StageControlSettings(GizmoControlGameSettings settings)
     {
+        if (settings.GamepadDevice is { } gamepadDevice)
+        {
+            GamepadDeviceOption? selected = GamepadDeviceOptions.FirstOrDefault(option =>
+                string.Equals(option.Value, gamepadDevice, StringComparison.Ordinal));
+            if (selected is null)
+                return "That gamepad device is not currently detected. Refresh the controller list and choose a listed device.";
+            SelectedGamepadDevice = selected;
+        }
+
         int[]? mergedKeyboardBindings = null;
         if (settings.KeyboardBindings is { } keyboardEdits)
         {
@@ -1518,6 +2714,12 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         if (settings.SkipIntro is bool skipIntro) SkipIntro = skipIntro;
         if (settings.ModernHudCorners is bool modernHudCorners) ModernHudCorners = modernHudCorners;
         if (settings.ShowFpsCounter is bool showFpsCounter) ShowFpsCounter = showFpsCounter;
+        if (settings.VSync is bool vSync) VSync = vSync;
+        if (settings.FrameLimitFps is int fpsLimit)
+        {
+            FrameLimitEnabled = fpsLimit > 0;
+            if (fpsLimit > 0) FrameLimitFps = fpsLimit;
+        }
 
         if (settings.Graphics is { } graphics)
         {
@@ -1540,7 +2742,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             foreach (int slot in settings.GamepadBindings!.Keys)
             {
                 GamepadBindingRow row = GamepadBindingRows.First(item => item.Slot == slot);
-                row.SelectedButton = row.Options.FirstOrDefault(option => option.Value == mergedGamepadBindings[slot]);
+                row.SelectedInput = row.Options.FirstOrDefault(option => option.Value == mergedGamepadBindings[slot]);
             }
 
         return null;
@@ -1548,12 +2750,17 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
 
     private string? StageControlCheats(GizmoControlCheats cheats)
     {
+        bool objectGravityOnly = cheats.ObjectGravity is not null && cheats.Character is null && cheats.Speed is null &&
+            cheats.BottomlessCanteen is null && cheats.Hyperpunch is null && cheats.StinkBombs is null &&
+            cheats.Pitfall1 is null && cheats.Pitfall2 is null && cheats.SpeedPercent is null;
         if (cheats.Character is { } character && !CharacterCheatOptions.Contains(character, StringComparer.Ordinal))
             return $"Unknown character '{character}'. Use an exact character choice from Gizmo.";
         if (cheats.Speed is { } speed && !IsKnownSpeedChoice(speed))
             return "Speed must be Normal, Super Slow Motion, Slow Motion, Fast Motion, or Custom.";
         if (cheats.SpeedPercent is int requestedSpeedPercent && requestedSpeedPercent is < MinimumSpeedPercent or > MaximumSpeedPercent)
             return $"Speed must be between {MinimumSpeedPercent}% and {MaximumSpeedPercent}%.";
+        if (cheats.ObjectGravity is { } gravity && !IsKnownObjectGravityChoice(gravity))
+            return "Object gravity must be Normal, Low Gravity Objects, or No Gravity Objects.";
 
         _batchingControlCheats = true;
         try
@@ -1561,9 +2768,10 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             if (cheats.Character is not null) SelectedCharacterCheat = cheats.Character;
             if (cheats.Speed is not null) SelectedSpeedCheat = cheats.Speed;
             if (cheats.SpeedPercent is int speedPercent) SpeedPercent = speedPercent;
+            if (cheats.ObjectGravity is not null) SelectedObjectGravity = cheats.ObjectGravity;
             if (cheats.BottomlessCanteen is bool canteen) BottomlessCanteenCheat = canteen;
             if (cheats.Hyperpunch is bool hyperpunch) HyperpunchCheat = hyperpunch;
-            if (cheats.StinkBombs is bool stinkBombs) StinkBombsCheat = stinkBombs;
+
             if (cheats.Pitfall1 is bool pitfall1) Pitfall1Cheat = pitfall1;
             if (cheats.Pitfall2 is bool pitfall2) Pitfall2Cheat = pitfall2;
         }
@@ -1572,7 +2780,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             _batchingControlCheats = false;
         }
 
-        LaunchCheatSelectionChanged();
+        if (objectGravityOnly) _ = ApplyLiveGravityAsync();
+        else LaunchCheatSelectionChanged();
         return null;
     }
     private void LaunchGame()
@@ -1582,6 +2791,11 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         {
             ExitPitfall();
             return;
+        }
+        if (HasOnlyControlChanges && CanApplySettings)
+        {
+            ApplySettings();
+            if (HasUnappliedDraftChanges) return;
         }
         if (!CanLaunchGame) { Notice = LaunchHint; return; }
         GameInstallLocation? location = LocateGameInstall();
@@ -1870,13 +3084,14 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 _isApplyingLaunchCheats = false;
                 StartQueuedLiveCheatApply();
                 StartQueuedLiveSpeedApply();
+                StartQueuedLiveGravityApply();
             });
         }
     }
 
     private async Task ApplyLiveCheatsAsync()
     {
-        if (_isApplyingLaunchCheats || IsApplyingLiveCheats || _isApplyingLiveSpeed)
+        if (_isApplyingLaunchCheats || IsApplyingLiveCheats || _isApplyingLiveSpeed || _isApplyingLiveGravity)
         {
             _liveCheatApplyQueued = true;
             return;
@@ -1943,12 +3158,13 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             IsApplyingLiveCheats = false;
             StartQueuedLiveCheatApply();
             StartQueuedLiveSpeedApply();
+            StartQueuedLiveGravityApply();
         }
     }
 
     private async Task ApplyLiveSpeedAsync()
     {
-        if (_isApplyingLaunchCheats || IsApplyingLiveCheats || _isApplyingLiveSpeed)
+        if (_isApplyingLaunchCheats || IsApplyingLiveCheats || _isApplyingLiveSpeed || _isApplyingLiveGravity)
         {
             _liveSpeedApplyQueued = true;
             return;
@@ -2010,6 +3226,75 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             _isApplyingLiveSpeed = false;
             StartQueuedLiveCheatApply();
             StartQueuedLiveSpeedApply();
+            StartQueuedLiveGravityApply();
+        }
+    }
+
+    private async Task ApplyLiveGravityAsync()
+    {
+        if (_isApplyingLaunchCheats || IsApplyingLiveCheats || _isApplyingLiveSpeed || _isApplyingLiveGravity)
+        {
+            _liveGravityApplyQueued = true;
+            return;
+        }
+
+        GameInstallLocation? location = LocateGameInstall();
+        if (location?.IsPlausible != true)
+        {
+            LiveCheatStatus = "Object gravity choice saved for the next launch; the selected game install was not found.";
+            return;
+        }
+
+        string executablePath = Path.Combine(location.GameDirectory, GameInstallLocation.ExecutableName);
+        int processId;
+        try
+        {
+            if (_launchedGameProcess is { HasExited: false } launched)
+                processId = launched.Id;
+            else if (FindRunningGameProcessId(executablePath) is int detectedProcessId)
+                processId = detectedProcessId;
+            else
+            {
+                LiveCheatStatus = "Object gravity choice saved for the next launch; Pitfall is not running.";
+                return;
+            }
+        }
+        catch (Exception error) when (error is InvalidOperationException or Win32Exception)
+        {
+            LiveCheatStatus = $"Gizmo could not attach to the running Pitfall process: {error.Message}";
+            return;
+        }
+
+        PcLaunchCheatSelection selection = CreateLaunchCheatSelection();
+        string objectGravity = selection.ObjectGravity;
+        string correlationId = Guid.NewGuid().ToString("N");
+        RecordGizmoAction("live_object_gravity_apply", "started", "pending", correlationId,
+            executablePath, processId, new { objectGravity });
+        _isApplyingLiveGravity = true;
+        LiveCheatStatus = $"Applying object gravity: {objectGravity}…";
+        try
+        {
+            LiveCheatStatus = await PcLaunchCheatService.ApplyLiveCheatsAsync(
+                processId, executablePath, _shimSourcePath(), selection,
+                (int)StClaireMotionPercent, gravityOnly: true);
+            RecordGizmoAction("live_object_gravity_apply", "completed",
+                LiveCheatStatus.StartsWith("Applied and verified object gravity", StringComparison.OrdinalIgnoreCase)
+                    ? "applied" : "failed",
+                correlationId, executablePath, processId, new { objectGravity, result = LiveCheatStatus });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
+                                      Win32Exception or ArgumentException or System.Security.SecurityException)
+        {
+            LiveCheatStatus = $"Live object-gravity change failed safely: {error.Message}";
+            RecordGizmoAction("live_object_gravity_apply", "completed", "failed", correlationId,
+                executablePath, processId, new { objectGravity, error = error.Message });
+        }
+        finally
+        {
+            _isApplyingLiveGravity = false;
+            StartQueuedLiveCheatApply();
+            StartQueuedLiveSpeedApply();
+            StartQueuedLiveGravityApply();
         }
     }
 
@@ -2095,6 +3380,10 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             if (result.Success && result.Count is byte count)
             {
                 _liveIdolCount = count;
+                _liveIdolCountDraftDirty = false;
+                _observedIdolCount = count;
+                _idolBalanceChangeTracker.ResetBaseline();
+                OnPropertyChanged(nameof(ObservedIdolCount));
                 _liveIdolCountLoaded = true;
                 OnPropertyChanged(nameof(LiveIdolCount));
                 OnPropertyChanged(nameof(CanEditLiveIdolCount));
@@ -2150,6 +3439,9 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             if (result.Success && result.Count is byte actual)
             {
                 _liveIdolCount = actual;
+                _liveIdolCountDraftDirty = false;
+                _observedIdolCount = actual;
+                OnPropertyChanged(nameof(ObservedIdolCount));
                 OnPropertyChanged(nameof(LiveIdolCount));
             }
             else
@@ -2171,6 +3463,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         }
         finally
         {
+            _idolBalanceChangeTracker.ResetBaseline();
             _isSettingLiveIdolCount = false;
             OnPropertyChanged(nameof(CanReadLiveIdolCount));
             OnPropertyChanged(nameof(CanEditLiveIdolCount));
@@ -2323,6 +3616,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         _isReadingLiveInventory = true;
         OnPropertyChanged(nameof(CanReadLiveInventory));
         OnPropertyChanged(nameof(CanChangeLiveInventory));
+        OnPropertyChanged(nameof(CanSetLiveItemSelector));
         ((Relay)ReadLiveInventoryCommand).Raise();
         RaiseLiveInventoryCommands();
         string correlationId = Guid.NewGuid().ToString("N");
@@ -2355,6 +3649,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             _isReadingLiveInventory = false;
             OnPropertyChanged(nameof(CanReadLiveInventory));
             OnPropertyChanged(nameof(CanChangeLiveInventory));
+            OnPropertyChanged(nameof(CanSetLiveItemSelector));
             ((Relay)ReadLiveInventoryCommand).Raise();
             RaiseLiveInventoryCommands();
         }
@@ -2374,6 +3669,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         _isChangingLiveInventoryItem = true;
         OnPropertyChanged(nameof(CanReadLiveInventory));
         OnPropertyChanged(nameof(CanChangeLiveInventory));
+        OnPropertyChanged(nameof(CanSetLiveItemSelector));
         ((Relay)ReadLiveInventoryCommand).Raise();
         RaiseLiveInventoryCommands();
         string action = owned ? "live_inventory_item_add" : "live_inventory_item_remove";
@@ -2410,6 +3706,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             _isChangingLiveInventoryItem = false;
             OnPropertyChanged(nameof(CanReadLiveInventory));
             OnPropertyChanged(nameof(CanChangeLiveInventory));
+            OnPropertyChanged(nameof(CanSetLiveItemSelector));
             ((Relay)ReadLiveInventoryCommand).Raise();
             RaiseLiveInventoryCommands();
         }
@@ -2418,6 +3715,52 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private void RaiseLiveInventoryCommands()
     {
         foreach (LiveInventoryItemRow row in LiveInventoryItems) row.RaiseCommands();
+        ((Relay)UnlockLiveItemSelectorCommand).Raise();
+        ((Relay)RestoreLiveItemSelectorProgressionCommand).Raise();
+    }
+
+    private async Task<GizmoControlResponse> SetLiveItemSelectorAsync(bool unlockImmediately, string source)
+    {
+        if (!CanSetLiveItemSelector) return new(false, "Pitfall must be running in stable gameplay before changing the item selector.");
+        string? executablePath = CurrentExecutablePath();
+        int? processId = executablePath is null ? null : FindRunningGameProcessId(executablePath);
+        if (processId is null || executablePath is null)
+            return new(false, "No matching Pitfall process is available to change the item selector.");
+
+        _isSettingLiveItemSelector = true;
+        OnPropertyChanged(nameof(CanSetLiveItemSelector));
+        RaiseLiveInventoryCommands();
+        string operation = unlockImmediately ? "live_item_selector_unlock" : "live_item_selector_auto";
+        string correlationId = Guid.NewGuid().ToString("N");
+        RecordGizmoAction(operation, "started", "pending", correlationId, executablePath, processId,
+            new { source, unlockImmediately });
+        try
+        {
+            PcLiveInventoryGrantResult result = await PcLiveInventoryGrantService.SetItemSelectorAsync(
+                processId.Value, executablePath, _shimSourcePath(), unlockImmediately);
+            LiveItemSelectorStatus = result.Message;
+            LiveInventoryStatus = result.Message;
+            RecordGizmoAction(operation, "completed", result.Success ? "applied" : "failed",
+                correlationId, executablePath, processId, new
+                {
+                    source,
+                    result.Message,
+                    actualUnlocked = result.State?.ItemSelectorUnlocked,
+                    resultState = result.State?.Status
+                });
+            return new(result.Success, result.Message, new
+            {
+                processId,
+                itemSelectorUnlocked = result.State?.ItemSelectorUnlocked,
+                resultState = result.State?.Status
+            });
+        }
+        finally
+        {
+            _isSettingLiveItemSelector = false;
+            OnPropertyChanged(nameof(CanSetLiveItemSelector));
+            RaiseLiveInventoryCommands();
+        }
     }
 
     private void QueueLiveResourceAmountApply()
@@ -2470,9 +3813,11 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             return;
         }
 
+        _healthChangeTracker.ResetBaseline();
+        _healthZeroTransitionTracker.ResetBaseline();
         _isApplyingLiveResourceAmounts = true;
         OnPropertyChanged(nameof(CanEditLiveResourceAmounts));
-        LiveResourceStatus = "Applying the changed amounts and refreshing the in-game HUD…";
+        LiveResourceStatus = "Applying the amounts and collecting a HUD snapshot…";
         string correlationId = Guid.NewGuid().ToString("N");
         RecordGizmoAction("live_resource_amounts_apply", "started", "pending", correlationId,
             executablePath, processId, new { requested });
@@ -2502,8 +3847,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     }
 
     private PcLaunchCheatSelection CreateLaunchCheatSelection() => new(
-        SelectedCharacterCheat, SelectedSpeedCheat, SpeedPercent, BottomlessCanteenCheat, HyperpunchCheat,
-        StinkBombsCheat, Pitfall1Cheat, Pitfall2Cheat);
+        SelectedCharacterCheat, SelectedSpeedCheat, SpeedPercent, SelectedObjectGravity, BottomlessCanteenCheat, HyperpunchCheat,
+        Pitfall1Cheat, Pitfall2Cheat);
 
     private void RecordGizmoAction(string action, string stage, string outcome, string correlationId,
         string? targetPath, int? targetProcessId, object? details)
@@ -2566,7 +3911,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         if (!IsPitfallRunning && !_hasMatchingRunningGame) return;
 
         LiveCheatStatus = "Selection changed. Applying it automatically to the running game…";
-        if (_isApplyingLaunchCheats || IsApplyingLiveCheats)
+        if (_isApplyingLaunchCheats || IsApplyingLiveCheats || _isApplyingLiveGravity)
         {
             _liveCheatApplyQueued = true;
             return;
@@ -2581,7 +3926,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
 
     private void StartQueuedLiveCheatApply()
     {
-        if (!_liveCheatApplyQueued || _isApplyingLaunchCheats || IsApplyingLiveCheats) return;
+        if (!_liveCheatApplyQueued || _isApplyingLaunchCheats || IsApplyingLiveCheats || _isApplyingLiveGravity) return;
         _liveCheatApplyQueued = false;
         if (!IsPitfallRunning && !_hasMatchingRunningGame) return;
         LiveCheatStatus = "Applying the latest selected cheats automatically to the running game…";
@@ -2590,10 +3935,19 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
 
     private void StartQueuedLiveSpeedApply()
     {
-        if (!_liveSpeedApplyQueued || _isApplyingLaunchCheats || IsApplyingLiveCheats || _isApplyingLiveSpeed) return;
+        if (!_liveSpeedApplyQueued || _isApplyingLaunchCheats || IsApplyingLiveCheats ||
+            _isApplyingLiveSpeed || _isApplyingLiveGravity) return;
         _liveSpeedApplyQueued = false;
         if (!IsPitfallRunning && !_hasMatchingRunningGame) return;
         _ = ApplyLiveSpeedAsync();
+    }
+
+    private void StartQueuedLiveGravityApply()
+    {
+        if (!_liveGravityApplyQueued || _isApplyingLaunchCheats || IsApplyingLiveCheats ||
+            _isApplyingLiveSpeed || _isApplyingLiveGravity) return;
+        _liveGravityApplyQueued = false;
+        _ = ApplyLiveGravityAsync();
     }
 
     private void QueueSettledSpeedApply(string previousChoice, int previousPercent)
@@ -2657,21 +4011,28 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             SavedCheatPreferences saved = JsonSerializer.Deserialize<SavedCheatPreferences>(File.ReadAllText(_cheatPreferencesPath)) ?? new();
             bool migratedNativeLabel = saved.Character == "Native Outfit";
             bool migratedCharacterLabel = CharacterChoiceLabelMigrations.TryGetValue(saved.Character, out string? migratedLabel);
+            bool migratedStinkBombToggle = saved.StinkBombs;
             string savedCharacter = migratedNativeLabel ? "Native Athlete" : migratedCharacterLabel ? migratedLabel! : saved.Character;
             _selectedCharacterCheat = savedCharacter == "None" ? "Pitfall Harry" : CharacterCheatOptions.Contains(savedCharacter) ? savedCharacter : "Pitfall Harry";
             string savedSpeedChoice = NormalizeSpeedChoice(saved.Speed);
+            string savedObjectGravity = NormalizeObjectGravityChoice(saved.ObjectGravity);
+            bool migratedObjectGravity = !IsKnownObjectGravityChoice(saved.ObjectGravity);
             _speedPercent = Math.Clamp(saved.SpeedPercent ?? PresetSpeedPercent(savedSpeedChoice) ?? 100,
                 MinimumSpeedPercent, MaximumSpeedPercent);
             _selectedSpeedCheat = savedSpeedChoice == "Custom" && saved.SpeedPercent is null
                 ? "Custom" : SpeedChoiceForPercent(_speedPercent);
+            _selectedObjectGravity = savedObjectGravity;
             _stClaireMotionPercent = Math.Clamp(saved.StClaireMotionPercent, 0, 100);
             _bottomlessCanteenCheat = saved.BottomlessCanteen;
             _hyperpunchCheat = saved.Hyperpunch;
-            _stinkBombsCheat = saved.StinkBombs;
+
             _pitfall1Cheat = saved.Pitfall1;
             _pitfall2Cheat = saved.Pitfall2;
-            if (migratedNativeLabel || migratedCharacterLabel) SaveCheatPreferences();
-            CheatPreferencesStatus = migratedNativeLabel
+            if (migratedNativeLabel || migratedCharacterLabel || migratedStinkBombToggle || migratedObjectGravity)
+                SaveCheatPreferences();
+            CheatPreferencesStatus = migratedStinkBombToggle
+                ? "Stink Bomb is now managed by the live inventory Add/Remove controls."
+                : migratedNativeLabel
                 ? "Saved Native Outfit selection migrated to Native Athlete."
                 : migratedCharacterLabel
                     ? "Saved character selection updated to the rig-retarget test option."
@@ -2692,15 +4053,16 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 Character = _selectedCharacterCheat,
                 Speed = _selectedSpeedCheat,
                 SpeedPercent = _speedPercent,
+                ObjectGravity = _selectedObjectGravity,
                 StClaireMotionPercent = (int)_stClaireMotionPercent,
                 BottomlessCanteen = _bottomlessCanteenCheat,
                 Hyperpunch = _hyperpunchCheat,
-                StinkBombs = _stinkBombsCheat,
+                // The legacy Stink Bomb cheat field is read for migration, but never persisted.
                 Pitfall1 = _pitfall1Cheat,
                 Pitfall2 = _pitfall2Cheat
             };
             File.WriteAllText(_cheatPreferencesPath, JsonSerializer.Serialize(saved, new JsonSerializerOptions { WriteIndented = true }));
-            CheatPreferencesStatus = "Cheat selections saved beside Gizmo 86.";
+            CheatPreferencesStatus = "Cheat selections saved beside Gizmo86.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
@@ -2717,21 +4079,35 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 File.ReadAllText(_speedrunTimerPath)) ?? new();
             _globalTimerEnabled = saved.GlobalEnabled;
             _levelSplitsEnabled = saved.LevelSplitsEnabled;
+            _autoPauseTimersOnFocusLoss = saved.AutoPauseOnFocusLoss;
             _globalElapsedTicks = Math.Max(0, saved.GlobalElapsedTicks);
+            _globalFramesInSecond = saved.GlobalFramesInSecond is long globalFrames ? Math.Max(0, globalFrames) : null;
             _pendingResumeLevelCrc = saved.ActiveLevelCrc;
             _pendingResumeSplitVisit = saved.ActiveSplitVisitNumber;
             _pendingResumeGameProcessId = saved.GameProcessId;
+            foreach (SavedLevelRecord record in saved.LevelRecords ?? [])
+                if (record.LevelCrc != 0 && record.LatestTicks >= 0 &&
+                    (record.PersonalBestTicks is null || record.PersonalBestTicks > 0) &&
+                    (record.LatestFramesInSecond is null or >= 0) &&
+                    (record.PersonalBestFramesInSecond is null or >= 0))
+                    _levelVisitRecords[record.LevelCrc] = record;
             foreach (SavedLevelSplit split in saved.Splits ?? [])
             {
                 if (split.LevelCrc == 0) continue;
                 LevelSplits.Add(new SpeedrunLevelSplit(LevelSplits.Count + 1, split.LevelCrc,
                     string.IsNullOrWhiteSpace(split.LevelName) ? PcLevelNames.Resolve(split.LevelCrc) : split.LevelName,
-                    Math.Max(0, split.ElapsedTicks)));
+                    Math.Max(0, split.ElapsedTicks),
+                    split.FramesInSecond is long frames ? Math.Max(0, frames) : null));
             }
             OnPropertyChanged(nameof(GlobalTimerEnabled));
+            UpdateLevelVisitRecords();
             OnPropertyChanged(nameof(LevelSplitsEnabled));
+            OnPropertyChanged(nameof(AutoPauseTimersOnFocusLoss));
             OnPropertyChanged(nameof(GlobalElapsedTicks));
             OnPropertyChanged(nameof(GlobalElapsedText));
+            OnPropertyChanged(nameof(GlobalFramesInSecond));
+            OnPropertyChanged(nameof(GlobalFramesInSecondText));
+            OnPropertyChanged(nameof(GlobalElapsedWithFramesText));
             OnPropertyChanged(nameof(HasLevelSplits));
             OnPropertyChanged(nameof(NoLevelSplits));
             OnPropertyChanged(nameof(GlobalTimerStateText));
@@ -2755,15 +4131,19 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             {
                 GlobalEnabled = _globalTimerEnabled,
                 LevelSplitsEnabled = _levelSplitsEnabled,
+                AutoPauseOnFocusLoss = _autoPauseTimersOnFocusLoss,
                 GlobalElapsedTicks = Math.Max(0, _globalElapsedTicks),
+                GlobalFramesInSecond = _globalFramesInSecond,
                 ActiveLevelCrc = resumeSplit?.LevelCrc,
                 ActiveSplitVisitNumber = resumeSplit?.VisitNumber,
                 GameProcessId = _activeLevelSplit is not null ? _timerGameProcessId : _suspendedGameProcessId,
+                LevelRecords = UpdateLevelVisitRecords(),
                 Splits = LevelSplits.Select(split => new SavedLevelSplit
                 {
                     LevelCrc = split.LevelCrc,
                     LevelName = split.LevelName,
-                    ElapsedTicks = split.ElapsedTicks
+                    ElapsedTicks = split.ElapsedTicks,
+                    FramesInSecond = split.FramesInSecond
                 }).ToList()
             };
             File.WriteAllText(temporaryPath, JsonSerializer.Serialize(saved,
@@ -2778,15 +4158,86 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         UpdateSpeedrunTimerStatus();
     }
 
-    private void RefreshSpeedrunTimers(bool accrue = true)
+    private void UpdateSpeedrunFrameMonitor()
+    {
+        bool shouldRun = _hasMatchingRunningGame && (_globalTimerEnabled || _levelSplitsEnabled);
+        if (shouldRun == _speedrunFrameMonitor.IsEnabled) return;
+        if (shouldRun) _speedrunFrameMonitor.Start();
+        else _speedrunFrameMonitor.Stop();
+    }
+
+    private void RefreshSpeedrunTimers(bool accrue = true, bool persist = true)
     {
         long now = Stopwatch.GetTimestamp();
         bool inGameplay = _hasMatchingRunningGame && _runtimeTelemetryLastReadSucceeded &&
             _currentLevelCrc is not null && CurrentLevelIsFresh;
-        bool changed = false;
+        bool gameOutOfFocus = _autoPauseTimersOnFocusLoss && _hasMatchingRunningGame &&
+            _runtimeTelemetryProcessId is int focusProcessId && !WindowsDesktopRecovery.IsProcessForeground(focusProcessId);
+        bool pauseForFocusLoss = gameOutOfFocus && (_timerWasInGameplay || inGameplay);
+        long? presentCount = _runtimeTelemetryProcessId is int framePid &&
+            _pitfallFrameCounterReader.TryRead(framePid, out long observedFrames) ? observedFrames : null;
+        long frameDelta = 0;
+        bool frameAvailabilityChanged = false;
+        if (presentCount is long currentFrames)
+        {
+            if (_lastFrameCounterProcessId == _runtimeTelemetryProcessId &&
+                _lastPresentedFrameCount is long previousFrames && currentFrames >= previousFrames)
+                frameDelta = currentFrames - previousFrames;
+            _lastFrameCounterProcessId = _runtimeTelemetryProcessId;
+            _lastPresentedFrameCount = currentFrames;
+            _frameCounterAvailable = true;
+            if (_globalFramesInSecond is null)
+            {
+                _globalFramesInSecond = 0;
+                OnPropertyChanged(nameof(GlobalFramesInSecond));
+                OnPropertyChanged(nameof(GlobalFramesInSecondText));
+                OnPropertyChanged(nameof(GlobalElapsedWithFramesText));
+            }
+            _activeLevelSplit?.MarkFramesAvailable();
+            _suspendedLevelSplit?.MarkFramesAvailable();
+        }
+        else
+        {
+            _lastFrameCounterProcessId = null;
+            _lastPresentedFrameCount = null;
+            _frameCounterAvailable = false;
+            if (_globalFramesInSecond is not null)
+            {
+                _globalFramesInSecond = null;
+                OnPropertyChanged(nameof(GlobalFramesInSecond));
+                OnPropertyChanged(nameof(GlobalFramesInSecondText));
+                OnPropertyChanged(nameof(GlobalElapsedWithFramesText));
+                frameAvailabilityChanged = true;
+            }
+            frameAvailabilityChanged |= _activeLevelSplit?.MarkFramesUnavailable() ?? false;
+            frameAvailabilityChanged |= _suspendedLevelSplit?.MarkFramesUnavailable() ?? false;
+        }
+        bool changed = frameAvailabilityChanged;
 
         if (!inGameplay)
         {
+            bool hasRecentSample = _lastRuntimeTelemetryAt is DateTimeOffset sampledAt &&
+                DateTimeOffset.UtcNow - sampledAt < TimeSpan.FromSeconds(3);
+            if (pauseForFocusLoss && _timerWasInGameplay)
+            {
+                if (accrue && _lastSpeedrunTimestamp != 0 && hasRecentSample)
+                {
+                    long delta = Math.Max(0, Stopwatch.GetElapsedTime(_lastSpeedrunTimestamp, now).Ticks);
+                    changed |= AccrueSpeedrunTimerInterval(delta, frameDelta);
+                }
+                _lastSpeedrunTimestamp = 0;
+                _timersPausedForFocusLoss = true;
+                UpdateSpeedrunTimerStatus();
+                OnPropertyChanged(nameof(GlobalTimerStateText));
+                OnPropertyChanged(nameof(LevelSplitsStateText));
+                if (changed) SaveSpeedrunTimerState();
+                return;
+            }
+            if (accrue && _timerWasInGameplay && _lastSpeedrunTimestamp != 0 && hasRecentSample)
+            {
+                long delta = Math.Max(0, Stopwatch.GetElapsedTime(_lastSpeedrunTimestamp, now).Ticks);
+                changed |= AccrueSpeedrunTimerInterval(delta, frameDelta);
+            }
             if (_activeLevelSplit is not null)
             {
                 _activeLevelSplit.IsActive = false;
@@ -2799,6 +4250,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             }
             if (_timerWasInGameplay || _lastSpeedrunTimestamp != 0) changed = true;
             _timerWasInGameplay = false;
+            _timersPausedForFocusLoss = false;
             _timerLevelCrc = null;
             _timerGameProcessId = null;
             _lastSpeedrunTimestamp = 0;
@@ -2811,16 +4263,31 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
 
         uint levelCrc = _currentLevelCrc!.Value;
         bool enteredOrChangedLevel = !_timerWasInGameplay || _timerLevelCrc != levelCrc;
+        bool crossedLevelBoundary = enteredOrChangedLevel;
         if (enteredOrChangedLevel)
         {
+            SpeedrunLevelSplit? previousVisit = _activeLevelSplit ?? _suspendedLevelSplit;
+            int? previousProcess = _activeLevelSplit is not null ? _timerGameProcessId : _suspendedGameProcessId;
             if (_activeLevelSplit is not null) _activeLevelSplit.IsActive = false;
             _activeLevelSplit = null;
             _timerWasInGameplay = true;
             _timerLevelCrc = levelCrc;
             _timerGameProcessId = _runtimeTelemetryProcessId;
             _lastSpeedrunTimestamp = now;
-            if (_levelSplitsEnabled && !TryResumeSavedSplit(levelCrc) && !TryResumeSuspendedSplit(levelCrc))
-                StartLevelSplit(levelCrc);
+            bool resumedVisit = _levelSplitsEnabled &&
+                (TryResumeSavedSplit(levelCrc) || TryResumeSuspendedSplit(levelCrc));
+            if (previousVisit is not null && !ReferenceEquals(previousVisit, _activeLevelSplit) &&
+                previousProcess == _runtimeTelemetryProcessId && previousVisit.ElapsedTicks > 0)
+            {
+                SavedLevelRecord record = GetLevelVisitRecord(previousVisit.LevelCrc, previousVisit.LevelName);
+                if (record.PersonalBestTicks is null || previousVisit.ElapsedTicks < record.PersonalBestTicks)
+                {
+                    record.PersonalBestTicks = previousVisit.ElapsedTicks;
+                    record.PersonalBestFramesInSecond = previousVisit.FramesInSecond;
+                }
+            }
+            if (_levelSplitsEnabled && !resumedVisit)
+                StartLevelSplit(levelCrc, _frameCounterAvailable);
             else if (!_levelSplitsEnabled)
                 ClearSuspendedSplit();
             _pendingResumeLevelCrc = null;
@@ -2833,24 +4300,12 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             if (accrue && _lastSpeedrunTimestamp != 0)
             {
                 long delta = Math.Max(0, Stopwatch.GetElapsedTime(_lastSpeedrunTimestamp, now).Ticks);
-                if (_globalTimerEnabled && delta > 0)
-                {
-                    _globalElapsedTicks = _globalElapsedTicks > long.MaxValue - delta
-                        ? long.MaxValue : _globalElapsedTicks + delta;
-                    changed = true;
-                    OnPropertyChanged(nameof(GlobalElapsedTicks));
-                    OnPropertyChanged(nameof(GlobalElapsedText));
-                }
-                if (_levelSplitsEnabled && _activeLevelSplit is not null && delta > 0)
-                {
-                    _activeLevelSplit.AddElapsed(delta);
-                    changed = true;
-                }
+                changed |= AccrueSpeedrunTimerInterval(delta, frameDelta);
             }
 
             if (_levelSplitsEnabled && _activeLevelSplit is null)
             {
-                StartLevelSplit(levelCrc);
+                StartLevelSplit(levelCrc, _frameCounterAvailable);
                 changed = true;
             }
             else if (!_levelSplitsEnabled && _activeLevelSplit is not null)
@@ -2863,19 +4318,71 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             _lastSpeedrunTimestamp = now;
         }
 
+        if (pauseForFocusLoss)
+            _lastSpeedrunTimestamp = 0;
+        _timersPausedForFocusLoss = pauseForFocusLoss;
+
         UpdateSpeedrunTimerStatus();
         OnPropertyChanged(nameof(GlobalTimerStateText));
         OnPropertyChanged(nameof(LevelSplitsStateText));
-        if (changed) SaveSpeedrunTimerState();
+        if (changed && (persist || crossedLevelBoundary)) SaveSpeedrunTimerState();
     }
 
-    private void StartLevelSplit(uint levelCrc)
+    private bool AccrueSpeedrunTimerInterval(long delta, long frameDelta)
+    {
+        if (delta <= 0) return false;
+        bool changed = false;
+        if (_globalTimerEnabled)
+        {
+            long before = _globalElapsedTicks;
+            _globalElapsedTicks = before > long.MaxValue - delta ? long.MaxValue : before + delta;
+            _globalFramesInSecond = AdvanceFramesInSecond(_globalFramesInSecond, before, delta, frameDelta, _frameCounterAvailable);
+            changed = true;
+            OnPropertyChanged(nameof(GlobalElapsedTicks));
+            OnPropertyChanged(nameof(GlobalElapsedText));
+            OnPropertyChanged(nameof(GlobalFramesInSecond));
+            OnPropertyChanged(nameof(GlobalFramesInSecondText));
+            OnPropertyChanged(nameof(GlobalElapsedWithFramesText));
+        }
+        if (_levelSplitsEnabled && _activeLevelSplit is not null)
+        {
+            long before = _activeLevelSplit.ElapsedTicks;
+            long? framesInSecond = AdvanceFramesInSecond(_activeLevelSplit.FramesInSecond, before, delta, frameDelta, _frameCounterAvailable);
+            _activeLevelSplit.AddElapsed(delta, framesInSecond);
+            changed = true;
+            OnPropertyChanged(nameof(LevelVisitSummaries));
+        }
+        return changed;
+    }
+
+    private void StartLevelSplit(uint levelCrc, bool frameCounterAvailable)
     {
         _activeLevelSplit = new SpeedrunLevelSplit(LevelSplits.Count + 1, levelCrc,
-            PcLevelNames.Resolve(levelCrc)) { IsActive = true };
+            PcLevelNames.Resolve(levelCrc), 0, frameCounterAvailable ? 0 : null) { IsActive = true };
         LevelSplits.Add(_activeLevelSplit);
+        GetLevelVisitRecord(levelCrc, _activeLevelSplit.LevelName);
         OnPropertyChanged(nameof(HasLevelSplits));
         OnPropertyChanged(nameof(NoLevelSplits));
+    }
+
+    private static long? AdvanceFramesInSecond(long? existingFrames, long previousTicks,
+        long deltaTicks, long frameDelta, bool frameCounterAvailable)
+    {
+        if (!frameCounterAvailable) return existingFrames;
+        if (deltaTicks <= 0) return existingFrames ?? 0;
+        long nextTicks = previousTicks > long.MaxValue - deltaTicks ? long.MaxValue : previousTicks + deltaTicks;
+        long beforeSecond = previousTicks / TimeSpan.TicksPerSecond;
+        long afterSecond = nextTicks / TimeSpan.TicksPerSecond;
+        if (beforeSecond == afterSecond)
+        {
+            long previous = existingFrames ?? 0;
+            long safeDelta = Math.Max(0, frameDelta);
+            return previous > long.MaxValue - safeDelta ? long.MaxValue : previous + safeDelta;
+        }
+        long remainderTicks = nextTicks % TimeSpan.TicksPerSecond;
+        if (remainderTicks == 0) return 0;
+        return Math.Max(0, (long)Math.Round((double)Math.Max(0, frameDelta) * remainderTicks / deltaTicks,
+            MidpointRounding.AwayFromZero));
     }
 
     private bool TryResumeSavedSplit(uint levelCrc)
@@ -2917,8 +4424,12 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     {
         RefreshSpeedrunTimers();
         _globalElapsedTicks = 0;
+        _globalFramesInSecond = _frameCounterAvailable ? 0 : null;
         OnPropertyChanged(nameof(GlobalElapsedTicks));
         OnPropertyChanged(nameof(GlobalElapsedText));
+        OnPropertyChanged(nameof(GlobalFramesInSecond));
+        OnPropertyChanged(nameof(GlobalFramesInSecondText));
+        OnPropertyChanged(nameof(GlobalElapsedWithFramesText));
         SaveSpeedrunTimerState();
     }
 
@@ -2932,7 +4443,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(NoLevelSplits));
         if (_levelSplitsEnabled && _timerWasInGameplay && _timerLevelCrc is uint crc)
         {
-            StartLevelSplit(crc);
+            StartLevelSplit(crc, _frameCounterAvailable);
             _lastSpeedrunTimestamp = Stopwatch.GetTimestamp();
         }
         SaveSpeedrunTimerState();
@@ -2943,6 +4454,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         string status = _speedrunTimerSaveError ??
             (!_globalTimerEnabled && !_levelSplitsEnabled
                 ? "Timers are off. Existing totals and splits remain saved until you clear them."
+                : _timersPausedForFocusLoss
+                    ? "Timers are paused because Pitfall is out of focus. They resume on return without starting a new level visit."
                 : !_timerWasInGameplay
                     ? "Enabled timers are saved. They pause during loading and wait for a loaded level."
                     : _globalTimerEnabled && _levelSplitsEnabled
@@ -2956,18 +4469,44 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private object CreateSpeedrunTimerStatus() => new
     {
         globalEnabled = _globalTimerEnabled,
+        autoPauseOnFocusLoss = _autoPauseTimersOnFocusLoss,
+        pausedForFocusLoss = _timersPausedForFocusLoss,
         globalElapsed = GlobalElapsedText,
+        globalElapsedWithFrames = GlobalElapsedWithFramesText,
         globalElapsedTicks = _globalElapsedTicks,
+        globalFramesInSecond = _globalFramesInSecond,
         splitsEnabled = _levelSplitsEnabled,
         currentLevel = CurrentLevelName,
         currentLevelCrc = CurrentLevelCrc,
         currentLevelFresh = CurrentLevelIsFresh,
+        gameplayEvents = new
+        {
+            status = GameplayEventStatus,
+            runId = DisplayedGameplayEventRunId,
+            count = GameplayEventObservationCount,
+            pendingRuns = _pendingGameplayEventRuns.Count,
+            file = GameplayEventObservationCount > 0 ? GameplayEventRunPathFor(DisplayedGameplayEventRunId) : null,
+            observations = DisplayedGameplayEventLedger.SnapshotObservations()
+        },
+        levelSummaries = LevelVisitSummaries.Select(summary => new
+        {
+            level = summary.LevelName,
+            personalBest = summary.PersonalBestText,
+            personalBestWithFrames = summary.PersonalBestWithFramesText,
+            personalBestFramesInSecond = summary.PersonalBestFramesInSecond,
+            latest = summary.LatestText,
+            latestWithFrames = summary.LatestWithFramesText,
+            latestFramesInSecond = summary.LatestFramesInSecond,
+            state = summary.StateText
+        }).ToArray(),
         splits = LevelSplits.Select(split => new
         {
             visit = split.VisitNumber,
             level = split.LevelName,
             levelCrc = split.CrcLabel,
             elapsed = split.ElapsedText,
+            elapsedWithFrames = split.ElapsedWithFramesText,
+            framesInSecond = split.FramesInSecond,
             active = split.IsActive
         }).ToArray()
     };
@@ -3012,9 +4551,12 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         public string Character { get; init; } = "Pitfall Harry";
         public string Speed { get; init; } = "Normal (100%)";
         public int? SpeedPercent { get; init; }
+        public string ObjectGravity { get; init; } = "Normal";
         public int StClaireMotionPercent { get; init; } = 100;
         public bool BottomlessCanteen { get; init; }
         public bool Hyperpunch { get; init; }
+        // Read old files but omit the retired field when writing preferences.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
         public bool StinkBombs { get; init; }
         public bool Pitfall1 { get; init; }
         public bool Pitfall2 { get; init; }
@@ -3023,17 +4565,47 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     {
         public bool GlobalEnabled { get; init; }
         public bool LevelSplitsEnabled { get; init; }
+        public bool AutoPauseOnFocusLoss { get; init; }
         public long GlobalElapsedTicks { get; init; }
+        public long? GlobalFramesInSecond { get; init; }
         public uint? ActiveLevelCrc { get; init; }
         public int? ActiveSplitVisitNumber { get; init; }
         public int? GameProcessId { get; init; }
         public List<SavedLevelSplit> Splits { get; init; } = [];
+        public List<SavedLevelRecord> LevelRecords { get; init; } = [];
+    }
+    private sealed class SavedLevelRecord
+    {
+        public uint LevelCrc { get; init; }
+        public string LevelName { get; init; } = "";
+        public long? PersonalBestTicks { get; set; }
+        public long? PersonalBestFramesInSecond { get; set; }
+        public long LatestTicks { get; set; }
+        public long? LatestFramesInSecond { get; set; }
+    }
+    private SavedLevelRecord GetLevelVisitRecord(uint crc, string name)
+    {
+        if (!_levelVisitRecords.TryGetValue(crc, out SavedLevelRecord? record))
+            _levelVisitRecords[crc] = record = new SavedLevelRecord { LevelCrc = crc, LevelName = name };
+        return record;
+    }
+    private List<SavedLevelRecord> UpdateLevelVisitRecords()
+    {
+        foreach (SpeedrunLevelSplit split in LevelSplits)
+        {
+            SavedLevelRecord record = GetLevelVisitRecord(split.LevelCrc, split.LevelName);
+            record.LatestTicks = split.ElapsedTicks;
+            record.LatestFramesInSecond = split.FramesInSecond;
+        }
+        OnPropertyChanged(nameof(LevelVisitSummaries));
+        return _levelVisitRecords.Values.ToList();
     }
     private sealed class SavedLevelSplit
     {
         public uint LevelCrc { get; init; }
         public string LevelName { get; init; } = "";
         public long ElapsedTicks { get; init; }
+        public long? FramesInSecond { get; init; }
     }
     private static bool GameIsRunning(string directory)
     {
@@ -3080,17 +4652,49 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             !string.Equals(executablePath, _runtimeTelemetryExecutablePath, StringComparison.OrdinalIgnoreCase);
         if (targetChanged)
         {
+            PersistGameplayEventRun();
+            if (_runtimeTelemetryProcessId is not null)
+            {
+                _lastGameplayEventLedger = _gameplayEventLedger;
+                _lastGameplayEventRunId = _gameplayEventRunId;
+            }
+            if (_gameplayEventRunNeedsSave && _gameplayEventLedger.SnapshotObservations().Count > 0)
+            {
+                _pendingGameplayEventRuns.Add(new(_gameplayEventRunId,
+                    _gameplayEventRunStartedAtUtc, _gameplayEventLedger));
+                _gameplayEventRunNeedsSave = false;
+            }
+            _gameplayEventRunId = Guid.NewGuid();
+            _gameplayEventRunStartedAtUtc = DateTimeOffset.UtcNow;
+            _gameplayEventLedger = new GameplayEventLedger();
+            _gameplayEventLevelCrc = null;
+            _gameplayEventLevelVisit = 0;
+            if (_pendingGameplayEventRuns.Count == 0)
+                _gameplayEventRunSaveError = null;
+            _idolBalanceChangeTracker.ResetBaseline();
+            _healthChangeTracker.ResetBaseline();
+            _healthZeroTransitionTracker.ResetBaseline();
             _runtimeTelemetryProcessId = processId;
             _runtimeTelemetryExecutablePath = executablePath;
+            NotifyGameplayEventStatusChanged();
             _runtimeTelemetryGeneration++;
             _runtimeTelemetryLastReadSucceeded = false;
             _currentLevelCrc = null;
             _lastRuntimeTelemetry = null;
             _lastRuntimeTelemetryAt = null;
+            _observedIdolCount = null;
+            _liveIdolCountDraftDirty = false;
+            _liveIdolCountLoaded = false;
+            OnPropertyChanged(nameof(ObservedIdolCount));
             OnPropertyChanged(nameof(CurrentLevel));
             OnPropertyChanged(nameof(CurrentLevelName));
             OnPropertyChanged(nameof(CurrentLevelCrc));
             OnPropertyChanged(nameof(CurrentLevelIsFresh));
+            OnPropertyChanged(nameof(RuntimeTelemetryProcessId));
+            OnPropertyChanged(nameof(RuntimeTelemetryLastReadAt));
+            OnPropertyChanged(nameof(RuntimeCurrentLevelRaw));
+            OnPropertyChanged(nameof(RuntimeActiveCharacter));
+            OnPropertyChanged(nameof(RuntimePositionW));
             OnPropertyChanged(nameof(HarryX));
             OnPropertyChanged(nameof(HarryY));
             OnPropertyChanged(nameof(HarryZ));
@@ -3111,10 +4715,15 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             PcRuntimeTelemetryResult result = await PcLaunchCheatService.ReadRuntimeTelemetryAsync(processId, executablePath);
             if (generation != _runtimeTelemetryGeneration)
                 return;
+            UpdateLiveIdolCountFromTelemetry(result.ObservedIdolCount ?? result.Telemetry?.IdolCount);
             if (!result.Success || result.Telemetry is not { } telemetry)
             {
+                _idolBalanceChangeTracker.ResetBaseline();
+                _healthChangeTracker.ResetBaseline();
+                _healthZeroTransitionTracker.ResetBaseline();
                 _runtimeTelemetryLastReadSucceeded = false;
                 OnPropertyChanged(nameof(CurrentLevelIsFresh));
+                RefreshSpeedrunTimers();
                 return;
             }
 
@@ -3122,6 +4731,11 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             _runtimeTelemetryLastReadSucceeded = true;
             _lastRuntimeTelemetry = telemetry;
             _lastRuntimeTelemetryAt = DateTimeOffset.UtcNow;
+            OnPropertyChanged(nameof(RuntimeTelemetryProcessId));
+            OnPropertyChanged(nameof(RuntimeTelemetryLastReadAt));
+            OnPropertyChanged(nameof(RuntimeCurrentLevelRaw));
+            OnPropertyChanged(nameof(RuntimeActiveCharacter));
+            OnPropertyChanged(nameof(RuntimePositionW));
             if (_currentLevelCrc != telemetry.CurrentLevelCrc)
             {
                 _currentLevelCrc = telemetry.CurrentLevelCrc;
@@ -3137,11 +4751,181 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(HarryX));
             OnPropertyChanged(nameof(HarryY));
             OnPropertyChanged(nameof(HarryZ));
+            RefreshSpeedrunTimers(persist: false);
+            ObserveIdolBalanceFromTelemetry(telemetry.IdolCount ?? result.ObservedIdolCount);
+            ObserveHealthChangeFromTelemetry(telemetry.Health);
+            RuntimeTelemetrySampled?.Invoke(telemetry, _lastRuntimeTelemetryAt.Value);
         }
         finally
         {
             _runtimeTelemetryReadPending = false;
             OnPropertyChanged(nameof(CurrentLevelIsFresh));
+        }
+    }
+
+    private void UpdateLiveIdolCountFromTelemetry(byte? idolCount)
+    {
+        if (idolCount is not byte idols || _isSettingLiveIdolCount || _isReadingLiveIdolCount)
+            return;
+
+        if (_observedIdolCount != idols)
+        {
+            _observedIdolCount = idols;
+            OnPropertyChanged(nameof(ObservedIdolCount));
+        }
+        if (!_liveIdolCountDraftDirty && _liveIdolCount != idols)
+        {
+            _liveIdolCount = idols;
+            OnPropertyChanged(nameof(LiveIdolCount));
+        }
+        if (_liveIdolCountLoaded)
+            return;
+
+        _liveIdolCountLoaded = true;
+        OnPropertyChanged(nameof(CanEditLiveIdolCount));
+        OnPropertyChanged(nameof(CanSetLiveIdolCount));
+        ((Relay)SetLiveIdolCountCommand).Raise();
+        LiveIdolCountStatus = "Idol count follows gameplay automatically. Edited values stay pending until Set count.";
+    }
+
+    private void ObserveIdolBalanceFromTelemetry(byte? idolCount)
+    {
+        if (idolCount is not byte balance || _isSettingLiveIdolCount || _isReadingLiveIdolCount)
+        {
+            _idolBalanceChangeTracker.ResetBaseline();
+            RetryGameplayEventRunWrites();
+            return;
+        }
+
+        if (!_hasMatchingRunningGame || !_runtimeTelemetryLastReadSucceeded ||
+            !CurrentLevelIsFresh || _currentLevelCrc is not uint levelCrc)
+        {
+            _idolBalanceChangeTracker.ResetBaseline();
+            return;
+        }
+
+        int levelVisit = GetGameplayEventLevelVisit(levelCrc);
+        GameplayEventObservation? observation = _idolBalanceChangeTracker.Observe(
+            _gameplayEventRunId.ToString("N"), $"0x{levelCrc:X8}", levelVisit,
+            balance, DateTimeOffset.UtcNow);
+        if (observation is not null && _gameplayEventLedger.TryRecord(observation))
+        {
+            _gameplayEventRunNeedsSave = true;
+            NotifyGameplayEventStatusChanged();
+        }
+
+        // Retry both a dirty current run and any prior session whose save failed. Fresh
+        // telemetry arrives regularly, so recovery does not depend on another idol change.
+        RetryGameplayEventRunWrites();
+    }
+
+    private int GetGameplayEventLevelVisit(uint levelCrc)
+    {
+        if (_gameplayEventLevelCrc != levelCrc)
+        {
+            _gameplayEventLevelCrc = levelCrc;
+            _gameplayEventLevelVisit = checked(_gameplayEventLevelVisit + 1);
+        }
+        return _gameplayEventLevelVisit;
+    }
+
+    private void ObserveHealthChangeFromTelemetry(PcLiveHealthSnapshot? health)
+    {
+        if (health is null || _isApplyingLiveResourceAmounts || !_hasMatchingRunningGame ||
+            !_runtimeTelemetryLastReadSucceeded || !CurrentLevelIsFresh || _currentLevelCrc is not uint levelCrc)
+        {
+            _healthChangeTracker.ResetBaseline();
+            _healthZeroTransitionTracker.ResetBaseline();
+            return;
+        }
+
+        int levelVisit = GetGameplayEventLevelVisit(levelCrc);
+        DateTimeOffset observedAtUtc = DateTimeOffset.UtcNow;
+        GameplayEventObservation?[] observations =
+        [
+            _healthChangeTracker.Observe(
+                _gameplayEventRunId.ToString("N"), $"0x{levelCrc:X8}", levelVisit,
+                health.Current, health.Maximum, observedAtUtc),
+            _healthZeroTransitionTracker.Observe(
+                _gameplayEventRunId.ToString("N"), $"0x{levelCrc:X8}", levelVisit,
+                health.Current, health.Maximum, observedAtUtc)
+        ];
+        bool recorded = false;
+        foreach (GameplayEventObservation? observation in observations)
+        {
+            if (observation is not null && _gameplayEventLedger.TryRecord(observation)) recorded = true;
+        }
+        if (recorded)
+        {
+            _gameplayEventRunNeedsSave = true;
+            NotifyGameplayEventStatusChanged();
+        }
+        RetryGameplayEventRunWrites();
+    }
+
+    private void RetryGameplayEventRunWrites()
+    {
+        string? previousError = _gameplayEventRunSaveError;
+        PersistGameplayEventRun();
+        if (!string.Equals(previousError, _gameplayEventRunSaveError, StringComparison.Ordinal))
+            NotifyGameplayEventStatusChanged();
+    }
+
+    private void NotifyGameplayEventStatusChanged()
+    {
+        OnPropertyChanged(nameof(GameplayEventStatus));
+        OnPropertyChanged(nameof(GameplayEventObservationCount));
+        OnPropertyChanged(nameof(GameplayIdolBalanceChangeSummaryText));
+        OnPropertyChanged(nameof(GameplayHealthChangeSummaryText));
+        OnPropertyChanged(nameof(GameplayHealthZeroSummaryText));
+        OnPropertyChanged(nameof(GameplayVisitSummaryText));
+    }
+
+    private string GameplayEventRunPathFor(Guid runId) => Path.Combine(
+        Path.GetDirectoryName(_speedrunTimerPath) ?? AppContext.BaseDirectory,
+        "GameplayEvents", $"run-{runId:N}.json");
+
+    private void PersistGameplayEventRun()
+    {
+        string? lastSaveError = null;
+        for (int index = _pendingGameplayEventRuns.Count - 1; index >= 0; index--)
+        {
+            PendingGameplayEventRun pending = _pendingGameplayEventRuns[index];
+            if (TrySaveGameplayEventRun(pending.RunId, pending.StartedAtUtc, pending.Ledger,
+                    out string? saveError))
+                _pendingGameplayEventRuns.RemoveAt(index);
+            else
+                lastSaveError = saveError;
+        }
+
+        if (_gameplayEventRunNeedsSave && _gameplayEventLedger.SnapshotObservations().Count > 0)
+        {
+            if (TrySaveGameplayEventRun(_gameplayEventRunId, _gameplayEventRunStartedAtUtc,
+                    _gameplayEventLedger, out string? saveError))
+                _gameplayEventRunNeedsSave = false;
+            else
+                lastSaveError = saveError;
+        }
+
+        _gameplayEventRunSaveError = _pendingGameplayEventRuns.Count > 0 || _gameplayEventRunNeedsSave
+            ? lastSaveError ?? _gameplayEventRunSaveError ?? "the run file could not be written"
+            : null;
+    }
+
+    private bool TrySaveGameplayEventRun(Guid runId, DateTimeOffset startedAtUtc,
+        GameplayEventLedger ledger, out string? saveError)
+    {
+        try
+        {
+            GameplayEventRunStore.Save(GameplayEventRunPathFor(runId), runId, startedAtUtc, ledger);
+            saveError = null;
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                                      System.Security.SecurityException or ArgumentException or InvalidOperationException)
+        {
+            saveError = error.Message;
+            return false;
         }
     }
 
@@ -3154,6 +4938,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         int? processId = executablePath is null ? null : FindRunningGameProcessId(executablePath);
         bool found = processId is not null;
         QueueRuntimeTelemetryRead(processId, executablePath);
+        RefreshGameResourceUsage(processId);
+        RefreshLiveDebug(processId);
         if (processId is int runningProcessId && executablePath is not null)
         {
             _characterMonitorProcessId = runningProcessId;
@@ -3165,8 +4951,17 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             _characterMonitorExecutablePath = null;
             ResetCharacterMismatch();
         }
-        if (!Set(ref _hasMatchingRunningGame, found)) return;
+        if (!Set(ref _hasMatchingRunningGame, found))
+        {
+            UpdateSpeedrunFrameMonitor();
+            return;
+        }
+        UpdateSpeedrunFrameMonitor();
+        OnPropertyChanged(nameof(IsMatchingGameRunning));
         OnPropertyChanged(nameof(CanChangeGameInstall));
+        OnPropertyChanged(nameof(CanAutoDetectGamepadBindings));
+        ((Relay)AutoDetectGamepadBindingsCommand).Raise();
+        if (found && IsGamepadAutoDetecting) CancelGamepadAutoDetect();
         OnPropertyChanged(nameof(CanRunLaunchAction));
         OnPropertyChanged(nameof(LaunchButtonText));
         OnPropertyChanged(nameof(LaunchHint));
@@ -3213,11 +5008,172 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         }
         UpdateLiveMoveUnlockControls();
         OnPropertyChanged(nameof(CanChangeLiveInventory));
+        OnPropertyChanged(nameof(CanSetLiveItemSelector));
         RaiseLiveInventoryCommands();
         if (!IsPitfallRunning && !_isApplyingLiveCheats)
             LiveCheatStatus = found
                 ? "Pitfall is running. Cheat selection changes apply automatically."
                 : "No matching Pitfall process is running. Saved cheat selections will be applied at the next Gizmo launch.";
+    }
+
+    private void RefreshGameResourceUsage(int? processId)
+    {
+        if (processId is not int targetProcessId)
+        {
+            _resourceUsageProcessId = null;
+            _previousProcessCpuTime = null;
+            _previousResourceSampleTimestamp = 0;
+            _gpuUsageMonitor.Reset();
+            GameCpuUsageText = "—";
+            GameGpuUsageText = "—";
+            GameMemoryUsageText = "—";
+            GameFrameWatchdogText = "Pitfall is not running.";
+            return;
+        }
+
+        try
+        {
+            using Process process = Process.GetProcessById(targetProcessId);
+            RefreshGameFrameWatchdog(process.Id);
+            TimeSpan cpuTime = process.TotalProcessorTime;
+            long workingSet = process.WorkingSet64;
+            long sampleTimestamp = Stopwatch.GetTimestamp();
+            string cpuText = "Sampling…";
+
+            if (_resourceUsageProcessId == targetProcessId &&
+                _previousProcessCpuTime is TimeSpan previousCpuTime &&
+                _previousResourceSampleTimestamp > 0)
+            {
+                double elapsedSeconds = (sampleTimestamp - _previousResourceSampleTimestamp) /
+                    (double)Stopwatch.Frequency;
+                double cpuSeconds = (cpuTime - previousCpuTime).TotalSeconds;
+                if (elapsedSeconds > 0 && cpuSeconds >= 0)
+                {
+                    double percent = Math.Clamp(cpuSeconds / elapsedSeconds /
+                        Math.Max(1, Environment.ProcessorCount) * 100d, 0d, 100d);
+                    cpuText = $"{percent:0.0}%";
+                }
+            }
+
+            _resourceUsageProcessId = targetProcessId;
+            _previousProcessCpuTime = cpuTime;
+            _previousResourceSampleTimestamp = sampleTimestamp;
+            GameCpuUsageText = cpuText;
+            double? gpuPercent = _gpuUsageMonitor.ReadMax3DEnginePercent(targetProcessId);
+            GameGpuUsageText = gpuPercent is double gpuValue
+                ? $"{gpuValue:0}%"
+                : _gpuUsageMonitor.Status;
+            GameMemoryUsageText = $"{workingSet / (1024d * 1024d):0} MB";
+        }
+        catch (ArgumentException)
+        {
+            ResetGameResourceUsage();
+        }
+        catch (InvalidOperationException)
+        {
+            ResetGameResourceUsage();
+        }
+        catch (Win32Exception)
+        {
+            ResetGameResourceUsage();
+        }
+    }
+
+    private void ResetGameResourceUsage()
+    {
+        _resourceUsageProcessId = null;
+        _previousProcessCpuTime = null;
+        _previousResourceSampleTimestamp = 0;
+        _gpuUsageMonitor.Reset();
+        GameCpuUsageText = "Unavailable";
+        GameGpuUsageText = "Unavailable";
+        GameMemoryUsageText = "Unavailable";
+        GameFrameWatchdogText = "Pitfall resource data is unavailable.";
+    }
+
+    private void RefreshGameFrameWatchdog(int processId)
+    {
+        GameInstallLocation? location = LocateGameInstall();
+        if (location?.IsPlausible != true)
+        {
+            GameFrameWatchdogText = "No detected Pitfall install.";
+            return;
+        }
+
+        string logPath = DisplayShim.LogPath(location.GameDirectory);
+        if (!File.Exists(logPath))
+        {
+            GameFrameWatchdogText = "No helper log for this run. Enable helper logging and the FPS counter, speedrun frame counter, or an FPS cap to collect frame diagnostics.";
+            return;
+        }
+
+        try
+        {
+            using var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length == 0)
+            {
+                GameFrameWatchdogText = "Waiting for the current Pitfall helper log.";
+                return;
+            }
+
+            byte[] headerBytes = new byte[(int)Math.Min(stream.Length, 512)];
+            int headerRead = 0;
+            while (headerRead < headerBytes.Length)
+            {
+                int read = stream.Read(headerBytes, headerRead, headerBytes.Length - headerRead);
+                if (read == 0) break;
+                headerRead += read;
+            }
+            string header = System.Text.Encoding.UTF8.GetString(headerBytes, 0, headerRead);
+            int pidMarker = header.IndexOf("pid=", StringComparison.OrdinalIgnoreCase);
+            int pidStart = pidMarker >= 0 ? pidMarker + 4 : -1;
+            int pidEnd = pidStart;
+            while (pidEnd >= 0 && pidEnd < header.Length && char.IsDigit(header[pidEnd])) pidEnd++;
+            if (pidStart < 0 || pidEnd == pidStart ||
+                !int.TryParse(header.AsSpan(pidStart, pidEnd - pidStart), out int loggedProcessId) ||
+                loggedProcessId != processId)
+            {
+                GameFrameWatchdogText = "The helper log does not belong to the current Pitfall process yet.";
+                return;
+            }
+
+            const int maximumTailBytes = 64 * 1024;
+            long tailStart = Math.Max(0, stream.Length - maximumTailBytes);
+            stream.Position = tailStart;
+            byte[] tailBytes = new byte[(int)(stream.Length - tailStart)];
+            int tailRead = 0;
+            while (tailRead < tailBytes.Length)
+            {
+                int read = stream.Read(tailBytes, tailRead, tailBytes.Length - tailRead);
+                if (read == 0) break;
+                tailRead += read;
+            }
+            string tail = System.Text.Encoding.UTF8.GetString(tailBytes, 0, tailRead);
+            if (tailStart > 0)
+            {
+                int firstNewline = tail.IndexOf('\n');
+                tail = firstNewline >= 0 ? tail[(firstNewline + 1)..] : string.Empty;
+            }
+            string? latestReport = tail.Split(new[] { '\r', '\n' },
+                    StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .LastOrDefault(line => line.StartsWith("frame watchdog:", StringComparison.OrdinalIgnoreCase) ||
+                    line.StartsWith("frame diagnostics: low throughput:", StringComparison.OrdinalIgnoreCase));
+            GameFrameWatchdogText = latestReport ??
+                "No stall or low-throughput report in this run yet. Enable logging and the FPS counter, speedrun frame counter, or a frame cap.";
+        }
+        catch (IOException)
+        {
+            GameFrameWatchdogText = "The helper log is temporarily unavailable.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            GameFrameWatchdogText = "Windows did not allow Gizmo to read the helper log.";
+        }
+        catch (ArgumentException)
+        {
+            GameFrameWatchdogText = "The helper log path is invalid.";
+        }
     }
 
     private async Task MonitorSelectedCharacterAsync(int processId, string executablePath)
@@ -3324,10 +5280,14 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
 
     public void Dispose()
     {
+        _gamepadAutoDetectCancellation?.Cancel();
         RefreshSpeedrunTimers();
         SaveSpeedrunTimerState();
         CharacterPreview.Dispose();
+        _pitfallFrameCounterReader.Dispose();
         _liveGameMonitor.Stop();
+        _positionMonitor.Stop();
+        _speedrunFrameMonitor.Stop();
         _characterMonitor.Stop();
         _speedApplyTimer.Stop();
         if (_speedSelectionPending) ApplySettledSpeedSelection();
@@ -3357,6 +5317,11 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     }
 
     public System.Windows.Input.ICommand ApplySettingsCommand { get; }
+    public System.Windows.Input.ICommand RefreshGamepadDevicesCommand { get; }
+    public System.Windows.Input.ICommand AutoDetectGamepadBindingsCommand { get; }
+    public System.Windows.Input.ICommand TestGamepadLayoutCommand { get; }
+    public System.Windows.Input.ICommand CancelGamepadAutoDetectCommand { get; }
+    public System.Windows.Input.ICommand SaveGamepadNamesCommand { get; }
     public System.Windows.Input.ICommand RestoreDefaultsCommand { get; }
     public System.Windows.Input.ICommand ApplyGraphicsCommand { get; }
     public System.Windows.Input.ICommand ApplyDistanceCommand { get; }
@@ -3573,6 +5538,15 @@ internal static class WindowsDesktopRecovery
     [DllImport("user32.dll", EntryPoint = "GetForegroundWindow", ExactSpelling = true)]
     private static extern IntPtr GetForegroundWindow();
 
+    public static bool IsProcessForeground(int processId)
+    {
+        if (!OperatingSystem.IsWindows()) return true;
+        IntPtr foregroundWindow = GetForegroundWindow();
+        if (foregroundWindow == IntPtr.Zero) return false;
+        _ = GetWindowThreadProcessId(foregroundWindow, out uint foregroundProcessId);
+        return foregroundProcessId == (uint)processId;
+    }
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", ExactSpelling = true, SetLastError = true)]
     private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
 
@@ -3703,3 +5677,4 @@ public sealed class UnavailableGameSettingsStore : IGameSettingsStore
 {
     public GameSettingsRead Read() => GameSettingsRead.Unsupported("This build cannot read the game's settings on this platform.");
 }
+

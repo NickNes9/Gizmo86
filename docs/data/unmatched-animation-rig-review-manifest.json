@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "generatedAtUtc": "2026-10-25T08:19:25.0778869+00:00",
+  "platform": "PC",
+  "sourceLookup": "artifacts/research/game-asset-lookup-20261025-script-resource-keys/asset-function-lookup.json",
+  "sourceLookupSha256": "15db1339abf67b226ee98b506c464ac1a1a614ec636ce57c6a494a18fccd16a9",
+  "sourceArchives": [
+    {
+      "name": "scripts.arc",
+      "size": 1452829,
+      "sha256": "ce331f516a50801187642072eb01d063fbd731eb8a5850014fb5e108200ffa61"
+    },
+    {
+      "name": "models.arc",
+      "size": 236917119,
+      "sha256": "f6c29545001decb78b051de6b576524071c465718139d8b995a4b01198a1d963"
+    },
+    {
+      "name": "shaders.arc",
+      "size": 370021,
+      "sha256": "48ec80e008af974074dc88c60a9c3dfe5c97ffed45a4776dae1d365284a0fd74"
+    },
+    {
+      "name": "textures.arc",
+      "size": 39496516,
+      "sha256": "71eba80e6c86ebc53c7716cfb9779b2a15c821a5e350ba462ae53fa47301055a"
+    },
+    {
+      "name": "animatio.arc",
+      "size": 32860890,
+      "sha256": "d3424b1f5aaefcd7f50aa01e3000e737629c8d0dfcb5fb2de529d73357f7becd"
+    },
+    {
+      "name": "characte.arc",
+      "size": 821871,
+      "sha256": "222e745eb4603b28be3eaeb5a7ba228df69edd89a0448906adae13ab7dc4e669"
+    },
+    {
+      "name": "sounds.arc",
+      "size": 402101,
+      "sha256": "d6554109e07668b6f2b9528dcd39757cfac38643f00d3ede1ad717b2f04f7502"
+    },
+    {
+      "name": "samples.arc",
+      "size": 40519391,
+      "sha256": "54dcc3cd47fa2ca6af4a1ca1eacc3a33e0f0c9eef893a6d85a68b8dc376b93fc"
+    },
+    {
+      "name": "audiostr.arc",
+      "size": 141576,
+      "sha256": "8ccc7063bd0246d4fff8b2375a9e631065d0f596995427ba7e9207f670a826d5"
+    }
+  ],
+  "unmatchedClipCount": 205,
+  "sameChannelRigsAreCandidatesOnly": true,
+  "resolvedScenePeersAreContextOnly": true,
+  "reportAssignsRigAssociations": false,
+  "evidenceLimit": "Same-channel matches and resolved scene peers are context only; the report does not assign animation rigs.",
+  "csv": "unmatched-animation-rig-review.csv"
+}

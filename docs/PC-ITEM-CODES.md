@@ -25,7 +25,7 @@ Function table hash: 77ba6042632dd7b697680b0bad91f9ccc3e86cf9805253c577264f403b5
 
 ### Game-owned item grant hook
 
-The preserved PC mod source intercepts the script grant call at `0x4E9E51` and the natural pickup route at `0x598036`, both through `_CollectItem_custom`. That wrapper receives the game object and item hash, invokes the mod event, then calls the original game `CollectItem(self, itemHash)` when the event is not cancelled. This is direct evidence that grants flow through a game-owned routine on the game thread. The 2026-10-21 source audit below resolves the hotbar `self`, all eight hashes, and the native removal route from the saved unpacked image. The guarded game-thread request and eight-item Add/Remove UI are implemented and source-verified; gameplay usability remains pending. Direct ownership-byte controls stay removed.
+The preserved PC mod source intercepts the script grant call at `0x4E9E51` and the natural pickup route at `0x598036`, both through `_CollectItem_custom`. That wrapper receives the game object and item hash, invokes the mod event, then calls the original game `CollectItem(self, itemHash)` when the event is not cancelled. This is direct evidence that grants flow through a game-owned routine on the game thread. The 2026-10-21 source audit below resolves the hotbar `self`, eight original hashes, and the native removal route from the saved unpacked image. The guarded game-thread request now exposes those eight rows plus the 2026-10-24 Stink Bomb candidate as a ninth Add/Remove option; gameplay usability remains pending. Direct ownership-byte controls stay removed.
 
 ## All decoded inventory-add call sites
 
@@ -64,7 +64,9 @@ These stored CRCs identify named model/archive entries, not confirmed inventory 
 | IcePick | DB3C7D1C |
 | StinkBomb | 2086ED70 |
 
-Sling has separate entries (weapons_sling, icon_Sling, slingphysics); none is selected as the inventory resource without a runtime match. StinkBomb is not yet linked to an inventory-add argument in the decoded catalog.
+The archive CRC above is not the runtime inventory key. The preserved PC Randomizer item list separately labels candidate Stink Bomb inventory hash `0x55A51DAB`; the matching ninth table row's owned field is RVA `0x4EEC84`. Gizmo has a guarded Add/Remove candidate for this row. The native lookup routine checks the Stink Bomb gate at RVA `0x50DA22`; the candidate helper synchronizes it with row ownership instead of requiring a separate toggle. Runtime ownership, wheel selection, and use still need confirmation. Source: [DaveUltra/ptle Randomizer item list](https://github.com/DaveUltra/ptle/blob/main/Mods/PTLE_Mods/src/Randomizer/rando/item_rando.cpp).
+
+Sling has separate entries (weapons_sling, icon_Sling, slingphysics); none is selected as the inventory resource without a runtime match. StinkBomb is not yet linked to a decoded script `HarryAddInventoryItem` argument; the ninth-row candidate above comes from the preserved PC Randomizer item list and the unpacked inventory table, not from that script catalog.
 
 ## Cheats and candidate PC fields
 
@@ -73,9 +75,9 @@ Sling has separate entries (weapons_sling, icon_Sling, slingphysics); none is se
 | Stink Bombs | E, KP8+A, Space, Z, Ctrl, Space, KP8+W, Space | User saw no effect after Gizmo toggle or manual entry, although the cheat flag reached 1 |
 | Bottomless Canteen | E, KP8+A, Ctrl, Z, KP8+S, Ctrl, Space, Ctrl, Z | User reported it works |
 
-The helper's separate cheat bytes are Stink Bombs RVA 0x0050DA22, Bottomless Canteen RVA 0x0050DA23, and Hyperpunch RVA 0x0050DA24. They are cheat flags, not item grants. Manual Hyperpunch worked while its direct Gizmo toggle did not. A separate PC ownership field for Stink Bombs has not been identified.
+The helper's separate cheat bytes are Stink Bombs RVA 0x0050DA22, Bottomless Canteen RVA 0x0050DA23, and Hyperpunch RVA 0x0050DA24. They are cheat/lookup flags, not item grants. Manual Hyperpunch worked while its direct Gizmo toggle did not. **Historical status (before 2026-10-24):** a separate Stink Bomb ownership field had not been identified. The later candidate maps row 8 at RVA `0x4EEC84`; the helper treats `0x50DA22` as an internal lookup gate synchronized with that row. This mapping and live usability remain pending acceptance.
 
-The PC AutoSplitter reads the following module offsets as item booleans. The first three are independently confirmed by named natural-pickup captures; the remaining five share the same source and are likely consistent, pending pickup captures. Gizmo checks the supported PC executable hash, reads each byte as 0/1, and provides direct set/clear writes with readback and rollback. A direct write still needs a live check in the inventory wheel and through item use. These are not the Dolphin addresses shown in the 2026-10-20 memory-engine screenshot.
+The PC AutoSplitter reads the following module offsets as item booleans. The first three are independently confirmed by named natural-pickup captures; the remaining five share the same source and are likely consistent, pending pickup captures. **Historical implementation note:** Gizmo's earlier direct set/clear controls for these observed bytes were removed because they did not reproduce game-owned acquisition/equipment behavior. The current Add/Remove path uses the game-owned inventory methods and verifies ownership and quick-slot readback. These PC offsets are not the Dolphin addresses shown in the 2026-10-20 memory-engine screenshot.
 
 | PC item | Module offset | Evidence |
 |---|---:|---|
@@ -138,6 +140,8 @@ Ordinary Dash/Run availability is a separate movement action gate. A user-provid
 The six handbook-move toggles change learned-move flags; they do not perform Shaman purchases or change the idol count. The user identifies Power Gloves as Super Harry mode, which lets him punch pillars and send them flying in the final boss fight. The preserved EIHarry.h declares `m_powerGloves` at derived player offset `+0x19B4`, and `HarryTogglePowerGloves(int)` appears in story scripts.
 
 The saved `LAUNCH`, `CAN CROUCH - GAME START`, and later item/skill captures show the raw DWORD `0xCDCDCD00` at `player + 0x19B4`. The preserved `EIHarry.h` declares `m_powerGloves` as a 32-bit `int`, so the earlier byte-only control could leave the upper three bytes at the allocator fill pattern and fail to represent a valid integer flag. The updated Gizmo build reads/writes the full DWORD, accepts only the observed `0xCDCDCD00` sentinel as the off state, verifies the complete write, and can restore the exact prior value if readback fails. This is source and build verified; the live toggle and pillar-punch effect still need a gameplay test.
+
+The generated caller index reports `HarryTogglePowerGloves(1)` in `a02-scene_74_turnongloves`, and `HarryTogglePowerGloves(0)` in `a02-scene_74_startscript` and `a62-turn_off_powergloves`. Those per-call labels are provisional because their annotated lookup source is missing from the checkout. If reproduced, the script names would support `1 = on`, `0 = off`; this remains a static inference and does not replace the live transition/pillar-punch check.
 
 The user thinks Fast Runner is Dash. The decoded a03-fast_runner_init_override script assigns an animation through SetMoveAnim, consistent with an animation alias rather than a separate learned flag. Heroic Dash remains listed as a handbook move. Ordinary Dash/Run is a separate availability question; bit 4 is only a platform-unverified lead, not a confirmed PC address or mask.
 

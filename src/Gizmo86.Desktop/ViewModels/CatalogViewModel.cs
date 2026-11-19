@@ -121,6 +121,9 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     // and make the file undeletable for as long as the browser was open.
     private readonly object _tableGate = new();
     private readonly Dictionary<string, CachedTable> _tables = [];
+    private readonly object _scriptResourceKeyIndexGate = new();
+    private string? _scriptResourceKeyIndexDirectory;
+    private ScriptResourceKeyIndex? _scriptResourceKeyIndex;
 
     private IPreviewProvider _provider;
     private int _maxEdge;
@@ -155,6 +158,9 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     private CatalogEntryRow[] _allEntries = [];
     private string _searchText = "";
     private CatalogEntryRow? _selectedEntry;
+    private bool _showPcJbspPartitions;
+    private PreviewRenderMode _renderModeBeforeJbsp = PreviewRenderMode.Textured;
+    private string _selectedEntryMetadataText = "";
     private CancellationTokenSource? _exportCts;
     private bool _isExporting;
     private string _metadataText = "Choose an asset to inspect it.";
@@ -636,6 +642,15 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     {
         get => _selectedNode;
         private set { if (!ReferenceEquals(_selectedNode, value)) { _selectedNode = value; OnPropertyChanged(); } }
+    }
+
+    public bool CanTogglePcJbspPartitions => _selectedEntry is not null && IsLevelEntry(_selectedEntry);
+    public string PcJbspPreviewToggleLabel => _showPcJbspPartitions ? "Show level model" : "Show JBSP partitions";
+
+    private void RefreshPcJbspPreviewProperties()
+    {
+        OnPropertyChanged(nameof(CanTogglePcJbspPartitions));
+        OnPropertyChanged(nameof(PcJbspPreviewToggleLabel));
     }
 
     public PreviewPane Preview { get; } = new();
@@ -1134,6 +1149,11 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         int generation = ++_selectionGeneration;
         Renew(ref _previewCts);
         SelectedNode = node;
+        if (_showPcJbspPartitions) Preview.RenderMode = _renderModeBeforeJbsp;
+        _selectedEntry = null;
+        _showPcJbspPartitions = false;
+        _selectedEntryMetadataText = "";
+        RefreshPcJbspPreviewProperties();
         ClearInspection();
         SetArchiveRows([]);
         NoteText = node.Note;
@@ -1203,7 +1223,11 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         IPreviewProvider provider = ProviderFor(format);
         Preview.Clear();
         ClearAudioPreview();
+        if (_showPcJbspPartitions) Preview.RenderMode = _renderModeBeforeJbsp;
         _selectedEntry = row;
+        _showPcJbspPartitions = false;
+        _selectedEntryMetadataText = "";
+        RefreshPcJbspPreviewProperties();
         RefreshExportAvailability();
         MetadataText = $"Name: {row.Name}\nCategory: {row.Entry.Category}\nArchive: {row.Entry.Archive}\nFormat: {row.FormatText}\nSize: {row.SizeText}\nOffset: {row.OffsetText}\nStored CRC: {row.CrcText}";
         HexText = "Reading…";
@@ -1232,6 +1256,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             if (generation != _selectionGeneration) return;
             HexText = TextPreview = $"Inspection unavailable: {error.Message}";
         }
+
+        _selectedEntryMetadataText = MetadataText;
 
         string audioArchive = row.LoosePath is null ? Path.GetFileName(row.Entry.Archive).ToLowerInvariant() : "";
         if (audioArchive is "sounds.arc" or "audiostr.arc" or "samples.arc")
@@ -1306,8 +1332,9 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             {
                 ModelSurface surface = await Task.Run(() => LoadLevelMesh(row.Name, directory, token), token);
                 if (generation != _selectionGeneration) return;
-                Preview.ShowSurface(surface);
-                MetadataText += "\nPreview source: matching models.arc mesh; level instances are not yet assembled.";
+                Preview.ShowSurface(surface, previewDescription:
+                    "Matching models.arc static level mesh. Placed object instances are not assembled.");
+                MetadataText = _selectedEntryMetadataText + "\n\nPreview source: matching models.arc static mesh; level instances are not assembled.";
                 Status = $"{row.Name}: textured level mesh • placed objects not yet included.";
             }
             catch (OperationCanceledException) { }
@@ -1318,6 +1345,22 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                 Status = $"{row.Name}: {error.Message}";
             }
             return;
+        }
+
+        if (row.Entry.Archive.Equals("fonts.arc", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                if (await TryShowPcFontAtlasPreviewAsync(row, generation, token)) return;
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception error) when (IsPayloadFailure(error))
+            {
+                if (generation != _selectionGeneration) return;
+                Preview.Show(new PreviewResult(PreviewResultKind.Failed, null, null, null, error.Message), format);
+                Status = $"{row.Name}: font atlas preview unavailable. {error.Message}";
+                return;
+            }
         }
 
         if (!provider.CanPreview(format))
@@ -1343,6 +1386,15 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                 string sourceDirectory = _dataDirectory;
                 try
                 {
+                    if (format.Name == Ps2IconReader.FormatName)
+                    {
+                        Ps2IconAsset icon = await Task.Run(() => Ps2IconReader.Read(bytes, token), token);
+                        if (generation != _selectionGeneration) return;
+                        Preview.ShowSurface(icon.Surface);
+                        Status = $"{row.Name}: PS2 save icon · {icon.Surface.TriangleCount:N0} triangles · static shape 0 preview.";
+                        return;
+                    }
+
                     ModelSurface surface = await Task.Run(() => ModelSurfaceReader.Load(bytes, sourceDirectory, token), token);
                     if (generation != _selectionGeneration) return;
                     if (surface.TriangleCount > 0)
@@ -1417,6 +1469,24 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
         Preview.Show(result, format, modelBytes);
         Status = Describe(row, result);
+    }
+
+    private async Task<bool> TryShowPcFontAtlasPreviewAsync(CatalogEntryRow row, int generation, CancellationToken token)
+    {
+        byte[] fontBytes = await Task.Run(() => ReadEitherPayload(row), token);
+        if (!Gizmo86.Core.Fonts.PcGameFontMetadataReader.TryRead(fontBytes, out var font, out _) || font is null)
+            return false;
+        var atlas = await Task.Run(() => Gizmo86.Core.Fonts.PcGameFontAtlasReader.Read(_dataDirectory, font, token), token);
+        var format = new AssetFormat(AssetKind.Texture, "TXFL texture",
+            $"{atlas.Texture.Header.Width}x{atlas.Texture.Header.Height} font atlas · stored ID {atlas.StoredCrc:X8}");
+        IPreviewProvider atlasProvider = ProviderFor(format);
+        PreviewResult result = await atlasProvider.LoadAsync(
+            new PreviewRequest(atlas.RawTextureBytes, atlas.TextureEntryName, format), token);
+        if (generation != _selectionGeneration) return true;
+        Preview.Show(result, format);
+        MetadataText += $"\nFont atlas: textures.arc/{atlas.TextureEntryName} · stored ID {atlas.StoredCrc:X8} · {atlas.Texture.Header.Width} × {atlas.Texture.Header.Height}";
+        Status = $"{row.Name}: font atlas {atlas.Texture.Header.Width} × {atlas.Texture.Header.Height}.";
+        return true;
     }
 
     // The four files behind .arc names are read from the data directory, not from an archive: the
@@ -1638,6 +1708,61 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
+    public async Task TogglePcJbspPartitionPreviewAsync()
+    {
+        CatalogEntryRow? row = _selectedEntry;
+        if (row is null || !IsLevelEntry(row)) return;
+
+        bool previousMode = _showPcJbspPartitions;
+        if (!previousMode) _renderModeBeforeJbsp = Preview.RenderMode;
+        _showPcJbspPartitions = !previousMode;
+        RefreshPcJbspPreviewProperties();
+        int generation = ++_selectionGeneration;
+        Renew(ref _previewCts);
+        CancellationToken token = _previewCts.Token;
+        string directory = _dataDirectory;
+
+        try
+        {
+            if (_showPcJbspPartitions)
+            {
+                PcJbspPartitionPreview partitionPreview = await Task.Run(() =>
+                {
+                    byte[] payload = ReadEitherPayload(row);
+                    return PcJbspLevelReader.ReadPartitionSurface(payload, token);
+                }, token);
+                if (generation != _selectionGeneration) return;
+                Preview.ShowSurface(partitionPreview.Surface, previewDescription:
+                    "JBSP spatial-partition polygons reconstructed from measured PC level records. This is not the rendered level surface or Havok collision geometry.");
+                Preview.RenderMode = PreviewRenderMode.Wireframe;
+                MetadataText = _selectedEntryMetadataText +
+                    "\n\nPreview source: JBSP partition polygons (empirically reconstructed). " +
+                    "Not the rendered level surface or Havok collision geometry.";
+                Status = $"{row.Name}: {partitionPreview.PolygonCount:N0} JBSP partition polygons · " +
+                    $"{partitionPreview.Surface.TriangleCount:N0} preview triangles. Spatial partition only; not terrain or exact collision.";
+            }
+            else
+            {
+                ModelSurface surface = await Task.Run(() => LoadLevelMesh(row.Name, directory, token), token);
+                if (generation != _selectionGeneration) return;
+                Preview.ShowSurface(surface, previewDescription:
+                    "Matching models.arc static level mesh. Placed object instances are not assembled.");
+                Preview.RenderMode = _renderModeBeforeJbsp;
+                MetadataText = _selectedEntryMetadataText +
+                    "\n\nPreview source: matching models.arc static mesh; level instances are not assembled.";
+                Status = $"{row.Name}: textured level mesh · placed objects not included.";
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (IsPayloadFailure(error))
+        {
+            if (generation != _selectionGeneration) return;
+            _showPcJbspPartitions = previousMode;
+            RefreshPcJbspPreviewProperties();
+            Status = $"{row.Name}: preview switch failed; the current preview is still shown. {error.Message}";
+        }
+    }
+
     private async Task<PreviewResult> ProduceThumbnailAsync(CatalogEntryRow row, IPreviewProvider provider, CancellationToken token, int epoch)
     {
         await _thumbnailWork.WaitAsync(token).ConfigureAwait(false);
@@ -1650,12 +1775,21 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                 {
                     PreviewResult meshResult = await Task.Run(() =>
                     {
-                        ModelSurface surface = IsLevelEntry(row)
-                            ? LoadLevelMesh(row.Name, directory, token)
-                            : ModelSurfaceReader.Load(ReadEitherPayload(row), directory, token);
+                        ModelSurface surface;
+                        if (IsLevelEntry(row))
+                        {
+                            surface = LoadLevelMesh(row.Name, directory, token);
+                        }
+                        else
+                        {
+                            byte[] payload = ReadEitherPayload(row);
+                            surface = row.Format.Name == Ps2IconReader.FormatName
+                                ? Ps2IconReader.Read(payload, token).Surface
+                                : ModelSurfaceReader.Load(payload, directory, token);
+                        }
                         if (surface.TriangleCount == 0) throw new InvalidDataException("No mesh triangles available.");
                         int edge = TexturePreviewProvider.ThumbnailEdge;
-                        byte[] rgba = ModelSurfaceRasterizer.Render(surface, edge, -.25f, .12f, token);
+                        byte[] rgba = ModelSurfaceRasterizer.Render(surface, edge, surface.PreferredPreviewYaw ?? -.25f, surface.PreferredPreviewPitch ?? .12f, token);
                         using var png = new MemoryStream();
                         PngWriter.WritePng(png, edge, edge, rgba);
                         return new PreviewResult(PreviewResultKind.Ready, png.ToArray(), edge, edge, null);
@@ -1759,6 +1893,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
             // The entry's own name travels with the probe because some payload families lead with it.
             AssetFormat format = entry.Archive.ToLowerInvariant() switch
             {
+                "levels.arc" => new AssetFormat(AssetKind.Data, "Pitfall PC level",
+                    "Level resource package. Select Text for the bounded JBSP block map; full display geometry, Havok data and entity records remain undecoded."),
                 "scripts.arc" => new AssetFormat(AssetKind.Script, "Pitfall event script",
                     "Compiled ERScript data. Select Text for a readable partial disassembly; original bytes remain in Hex and raw export."),
                 "shaders.arc" => new AssetFormat(AssetKind.Data, "Pitfall shader definition",
@@ -1784,12 +1920,69 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
 
     private AssetInspection InspectEntry(AssetCatalogEntry entry, string dataDirectory, CancellationToken token)
     {
+        ScriptResourceKeyIndex? scriptResourceKeyIndex =
+            string.Equals(entry.Archive, "scripts.arc", StringComparison.OrdinalIgnoreCase)
+                ? GetScriptResourceKeyIndex(dataDirectory, token)
+                : null;
         OpenArchive archive = OpenArchiveFile(entry.Archive);
         using FileStream stream = archive.Stream;
         ArcEntry arcEntry = MatchEntry(archive.Cached, entry);
         using Stream payload = archive.Reader.OpenEntry(arcEntry);
-        if (string.Equals(entry.Archive, "scripts.arc", StringComparison.OrdinalIgnoreCase))
-            return GameScriptDisassembler.Inspect(payload, entry.EntryName, token);
+        if (scriptResourceKeyIndex is not null)
+            return GameScriptDisassembler.Inspect(payload, entry.EntryName, token, scriptResourceKeyIndex);
+        if (string.Equals(entry.Archive, "fonts.arc", StringComparison.OrdinalIgnoreCase) && arcEntry.Size is 8563 or 10000)
+        {
+            token.ThrowIfCancellationRequested();
+            using var copy = new MemoryStream();
+            payload.CopyTo(copy);
+            byte[] bytes = copy.ToArray();
+            copy.Position = 0;
+            AssetInspection inspection = AssetInspection.Read(copy, token);
+            if (Gizmo86.Core.Fonts.PcGameFontMetadataReader.TryRead(bytes, out var font, out _))
+                return inspection with { Text = System.Text.Json.JsonSerializer.Serialize(font,
+                    new System.Text.Json.JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }) };
+            return inspection;
+        }
+        if (string.Equals(entry.Archive, "datasets.arc", StringComparison.OrdinalIgnoreCase) && arcEntry.Size > 0 && arcEntry.Size <= 64 * 1024 * 1024)
+        {
+            token.ThrowIfCancellationRequested();
+            using var copy = new MemoryStream();
+            payload.CopyTo(copy);
+            byte[] bytes = copy.ToArray();
+            copy.Position = 0;
+            AssetInspection inspection = AssetInspection.Read(copy, token);
+            var sections = PcDatasetFirstSectionReader.ReadSupportedSections(bytes);
+            if (sections.Count == 0) return inspection;
+            uint declared = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(9));
+            var report = new { status = sections.Count == declared ? "All declared section headers parsed; payloads remain raw." : "Partial: parsing stopped at an unsupported or invalid section.",
+                declaredSections = declared, parsedSections = sections.Count, sections };
+            return inspection with { Text = System.Text.Json.JsonSerializer.Serialize(report,
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }) };
+        }
+        if (string.Equals(entry.Archive, "quickdat.arc", StringComparison.OrdinalIgnoreCase) && arcEntry.Size > 0 && arcEntry.Size <= 64 * 1024 * 1024)
+        {
+            token.ThrowIfCancellationRequested();
+            using var copy = new MemoryStream();
+            payload.CopyTo(copy);
+            byte[] bytes = copy.ToArray();
+            copy.Position = 0;
+            AssetInspection inspection = AssetInspection.Read(copy, token);
+            if (!PcQuickDataStructureMapReader.TryRead(bytes, out var map) || map is null) return inspection;
+            return inspection with { Text = PcQuickDataStructureMapReader.DescribePreview(map) + "\n" + inspection.Text };
+        }
+        if (string.Equals(entry.Archive, "levels.arc", StringComparison.OrdinalIgnoreCase) &&
+            arcEntry.Size > 0 && arcEntry.Size <= PcJbspLevelReader.MaximumPayloadBytes)
+        {
+            token.ThrowIfCancellationRequested();
+            using var copy = new MemoryStream();
+            payload.CopyTo(copy);
+            byte[] bytes = copy.ToArray();
+            copy.Position = 0;
+            AssetInspection inspection = AssetInspection.Read(copy, token);
+            if (!PcJbspLevelReader.TryRead(bytes, out PcJbspLevelMap? map, out _, token) || map is null)
+                return inspection;
+            return inspection with { Text = PcJbspLevelReader.DescribePreview(bytes, map) };
+        }
         if (string.Equals(entry.Archive, "shaders.arc", StringComparison.OrdinalIgnoreCase))
             return ShaderDefinitionReader.Inspect(payload, entry.EntryName, token);
         if (string.Equals(entry.Archive, "particle.arc", StringComparison.OrdinalIgnoreCase))
@@ -1803,6 +1996,25 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         if (string.Equals(entry.Archive, "audiostr.arc", StringComparison.OrdinalIgnoreCase))
             return PcAudioDefinitionTextReader.InspectStream(payload, entry.EntryName, arcEntry.StoredCrc, dataDirectory, token);
         return AssetInspection.Read(payload, token);
+    }
+
+    private ScriptResourceKeyIndex GetScriptResourceKeyIndex(string dataDirectory, CancellationToken token)
+    {
+        string fullDirectory = Path.GetFullPath(dataDirectory);
+        lock (_scriptResourceKeyIndexGate)
+        {
+            if (string.Equals(_scriptResourceKeyIndexDirectory, fullDirectory, StringComparison.OrdinalIgnoreCase) &&
+                _scriptResourceKeyIndex is not null)
+                return _scriptResourceKeyIndex;
+        }
+
+        ScriptResourceKeyIndex index = ScriptResourceKeyIndex.ReadFromDirectory(fullDirectory, token);
+        lock (_scriptResourceKeyIndexGate)
+        {
+            _scriptResourceKeyIndexDirectory = fullDirectory;
+            _scriptResourceKeyIndex = index;
+        }
+        return index;
     }
 
     // A loose search result is read from the file itself. It has no archive and no entry table, which

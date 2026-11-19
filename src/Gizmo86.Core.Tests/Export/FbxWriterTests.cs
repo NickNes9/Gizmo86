@@ -58,7 +58,7 @@ public sealed class FbxWriterTests
     }
 
     private static string Write(ModelSurface surface, CharacterRig rig,
-        IReadOnlyList<FbxAnimationSource>? animations = null, Action<string>? note = null,
+        IEnumerable<FbxAnimationSource>? animations = null, Action<string>? note = null,
         FbxExportOptions? options = null)
     {
         string directory = Path.Combine(Path.GetTempPath(), "gizmo86-fbx-rig-" + Guid.NewGuid().ToString("N"));
@@ -224,6 +224,40 @@ public sealed class FbxWriterTests
     }
 
     [Fact]
+    public void StandaloneRigExportWritesTheHierarchyWithoutInventingMeshGeometry()
+    {
+        var surface = new ModelSurface("TestRig", [], new Dictionary<uint, SurfaceTexture>());
+        string text = Write(surface, TwoBoneRig());
+
+        Assert.Contains("Model::TestRig_skeleton", text);
+        Assert.Contains("Model::Root", text);
+        Assert.Contains("Model::Hand", text);
+        Assert.Contains("ObjectType: \"Geometry\" {\n        Count: 0", text);
+        Assert.DoesNotContain("    Geometry:", text);
+        Assert.DoesNotContain("Deformer:", text);
+        Assert.DoesNotContain("Pose:", text);
+        Assert.Equal(text.Count(c => c == '{'), text.Count(c => c == '}'));
+    }
+
+    [Fact]
+    public void EmptyMeshWithoutAValidRigIsRejectedBeforeWriting()
+    {
+        var surface = new ModelSurface("NoGeometry", [], new Dictionary<uint, SurfaceTexture>());
+        string directory = Path.Combine(Path.GetTempPath(), "gizmo86-fbx-empty-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            Assert.Throws<InvalidDataException>(() => FbxWriter.Write(surface,
+                Path.Combine(directory, "empty.fbx"), directory));
+            Assert.False(File.Exists(Path.Combine(directory, "empty.fbx")));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void BlenderBoneAimingPreservesJointPositionsAndPointsLocalYAtChildren()
     {
         var rig = new CharacterRig("AimRig",
@@ -254,7 +288,7 @@ public sealed class FbxWriterTests
     }
 
     [Fact]
-    public void BlenderOrientedRigUsesAimedBindMatricesAndOmitsIncompatibleAnimation()
+    public void BlenderOrientedRigUsesAimedBindMatricesAndKeepsEmptyChannelsEmpty()
     {
         var rig = new CharacterRig("AimRig",
         [
@@ -282,7 +316,7 @@ public sealed class FbxWriterTests
         Assert.InRange(link[13], -1e-5f, 1e-5f);
         Assert.InRange(link[14], -1e-5f, 1e-5f);
         Assert.DoesNotContain("AnimationStack:", text);
-        Assert.Contains("animation was omitted", string.Join("\n", notes));
+        Assert.DoesNotContain("animation was omitted", string.Join("\n", notes));
     }
 
     private static float[] FirstTransformLink(string text)
@@ -322,6 +356,79 @@ public sealed class FbxWriterTests
         Assert.Contains("AnimationCurveNode:", text);
         Assert.Contains("AnimationCurve:", text);
         Assert.Contains("KeyValueFloat: *2", text);
+    }
+
+    [Fact]
+    public void AnimationSourcesCanBeConsumedLazilyAndSpoolCountsStayAccurate()
+    {
+        var rig = TwoBoneRig();
+        var track = new AnimationQuaternionTrack(0, 2, 0, 0, 0, 0, 10,
+            [new AnimationQuaternionKey(0, 0, Quaternion.Identity),
+             new AnimationQuaternionKey(10, 0, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2))]);
+        var absentRotation = new AnimationChannelValue<Vector4>(AnimationChannelStorage.Absent, 0, null, null);
+        var absentVector = new AnimationChannelValue<Vector3>(AnimationChannelStorage.Absent, 0, null, null);
+        var rootRotation = new AnimationChannelValue<Vector4>(AnimationChannelStorage.CompressedBitstream,
+            -1, 0, null, track);
+        var channels = new AnimationClipChannelData(
+        [
+            new AnimationBoneChannelValues(rootRotation, absentVector, absentVector),
+            new AnimationBoneChannelValues(absentRotation, absentVector, absentVector)
+        ]);
+        var clip = new AnimationClip("TestRig_walk", 0, 1,
+            [new AnimationBoneChannels(1, 0, 0), new AnimationBoneChannels(0, 0, 0)],
+            1, [], 1, [], Vector3.Zero, false, Vector4.Zero, false, false, [], 0);
+        var source = new FbxAnimationSource(clip, channels, rig);
+        int yielded = 0;
+        IEnumerable<FbxAnimationSource> Sources()
+        {
+            yielded++;
+            yield return source;
+            yielded++;
+            yield return source with { Clip = clip with { Name = "TestRig_run" } };
+        }
+        var notes = new List<string>();
+
+        string text = Write(Grid(), rig, Sources(), notes.Add);
+
+        Assert.Equal(2, yielded);
+        Assert.Equal(2, text.Split("AnimationStack:", StringSplitOptions.None).Length - 1);
+        Assert.Equal(2, text.Split("AnimationLayer:", StringSplitOptions.None).Length - 1);
+        Assert.Contains("ObjectType: \"AnimationStack\" {\n        Count: 2", text);
+        Assert.Contains(notes, message => message.Contains("2 decoded, 2 exported", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void OversizedAnimationClipIsSkippedBeforeEnumeratingItsKeys()
+    {
+        var rig = TwoBoneRig();
+        var track = new AnimationVectorTrack(0, 250_001, 0, 0, 0, 0, 10,
+            Vector3.One, Vector3.Zero, new CountOnlyList<AnimationVectorKey>(250_001));
+        var absentRotation = new AnimationChannelValue<Vector4>(AnimationChannelStorage.Absent, 0, null, null);
+        var absentVector = new AnimationChannelValue<Vector3>(AnimationChannelStorage.Absent, 0, null, null);
+        var translation = new AnimationChannelValue<Vector3>(AnimationChannelStorage.CompressedBitstream,
+            -1, 0, null, track);
+        var channels = new AnimationClipChannelData(
+        [
+            new AnimationBoneChannelValues(absentRotation, absentVector, absentVector),
+            new AnimationBoneChannelValues(absentRotation, absentVector, translation)
+        ]);
+        var clip = new AnimationClip("TestRig_extreme", 0, 1,
+            [new AnimationBoneChannels(0, 0, 0), new AnimationBoneChannels(0, 1, 0)],
+            1, [], 1, [], Vector3.Zero, false, Vector4.Zero, false, false, [], 0);
+        var notes = new List<string>();
+
+        string text = Write(Grid(), rig, [new FbxAnimationSource(clip, channels, rig)], notes.Add);
+
+        Assert.DoesNotContain("AnimationStack:", text);
+        Assert.Contains(notes, message => message.Contains("per-clip key limit", StringComparison.Ordinal));
+    }
+
+    private sealed class CountOnlyList<T>(int count) : IReadOnlyList<T>
+    {
+        public int Count { get; } = count;
+        public T this[int index] => throw new InvalidOperationException("The guarded export must not enumerate an oversized key list.");
+        public IEnumerator<T> GetEnumerator() => throw new InvalidOperationException("The guarded export must not enumerate an oversized key list.");
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
     private static IEnumerable<(string Label, string Values)> Arrays(string text)
     {
