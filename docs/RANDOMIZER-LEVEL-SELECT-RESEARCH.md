@@ -123,8 +123,8 @@ Read-only analysis of the installed PC `Game/data` and the generated 2026-10-25 
 
 - The PC loader call observed in `docs/PC-LOAD-REQUEST-TRACE-2026-11-16.md` takes a destination value and a byte transition option. It does **not** take two level CRCs; the previous-area CRC described by the archived mod source is not an argument established for this PC call site. The observer preserves both arguments and forwards them unchanged.
 - The community `defaultEntranceCrc` is a **previous-area** link. For example, Crash Site's candidate default entrance points to Plane Cutscene, and Jungle Canyon's points to Crash Site. It does not identify a specific door or spawn marker inside the destination.
-- The installed PC `levels.arc` table contains 90 entries. Comparing the caller index's 130 `LoadLevel` rows against `StoredCrc` values from the 15 ordinary PC ARC archives found 60 static resource arguments matching an archive entry, 50 static values with no matching archive entry, and 20 calls without a static target. The 60 matches collapse to 33 distinct archive-entry CRCs. The unmatched values remain unresolved; they may be stale/unused script targets, alternate identifiers, or another resource path, and must not be presented as loadable levels yet.
-- Several script records carry a route name plus a second `GetMarkerPos(resource)` argument. For example, `a03_exit_a03b_to_a60a` targets `0xDEDA69BC`, which matches `levels.arc:a100` (Jungle Canyon), and also calls `GetMarkerPos` with `0xD33711E2`. `a03_exit_a03c_to_a60d` targets `0x38C7AE7D` (`levels.arc:a70`, Punchau Shrine) and calls `GetMarkerPos` with `0x4A3E4058` (Plane Cockpit/a03b). The distinct marker/resource argument is a useful **entrance candidate**, but its role and timing have not been runtime-verified.
+- The first caller-index pass found 130 `LoadLevel` rows. A fresh typed-stack pass on 2026-11-19 found 133 call sites: 110 resource arguments resolve statically, of which 60 match the current-level catalog and 50 do not; 23 inputs remain unresolved. The installed `levels.arc` contains 90 entries. Matching a CRC to the level catalog still does not prove that the destination can be loaded safely.
+- A corrected typed-stack pass resolves the separate `GetMarkerPos` resource inputs. For example, `a03_exit_a03b_to_a60a` requests Jungle Canyon (`0xDEDA69BC`) and calls `GetMarkerPos` with `0x1F53D4D8`; `a03_exit_a03c_to_a60d` requests Punchau Shrine (`0x38C7AE7D`) and calls it with `0x865A8562`. These replace the earlier provisional marker values in this note. The marker CRCs are **entrance candidates**, not runtime-verified arrival positions.
 - `a03_exit_a03a_to_a50a` is an important unresolved case: its caller index labels the `LoadLevel` input `0x6854E44E`, which has no matching entry in the installed PC ARC index, despite the script name suggesting `a50a`. This is not sufficient evidence that an `a50a` level exists or is loadable.
 
 For later routing, use a stable authored-route key such as `(source script entry, LoadLevel instruction offset)` and retain the exact requested resource CRC. Store any `GetMarkerPos` resource separately as an unverified arrival-marker candidate. Do not use `defaultEntranceCrc` as that marker ID, and do not mark any route eligible until a live capture correlates the requested resource, marker lookup, post-load `CurrentLevel`, and arrival position.
@@ -181,3 +181,42 @@ proving a game-thread dispatch route and a correct marker contract. The next
 useful evidence is one controlled natural transition from the published game
 build with the request trace enabled; that evidence can decide whether Stage A
 is ready to implement without conflating it with Stage B.
+
+### Typed PC entrance-candidate index — 2026-11-19
+
+The current installed PC archives were re-indexed with Gizmo's bounded typed
+stack walker, producing the local lookup at
+`artifacts/research/game-asset-lookup-20261119/asset-function-lookup.json`.
+It decoded all 3,584 script entries without a script decode error. The pinned
+`scripts.arc` SHA-256 is
+`CE331F516A50801187642072EB01D063FBD731EB8A5850014FB5E108200FFA61`; the
+lookup SHA-256 is
+`A05373DB574A5DF87D26678CB954DE01A65C9B2105DE739E4C466C26468521FB`.
+
+[`pc-load-script-candidates.json`](data/pc-load-script-candidates.json) records
+each of the 133 `LoadLevel` call sites by a stable script-CRC plus instruction-
+offset key. The typed stack walk resolves 110 destination resource inputs;
+60 calls match Gizmo's PC current-level catalog, while 50 statically resolved
+resource IDs have no catalog name. The remaining 23 calls have no single static
+input proven across the decoded paths. It also finds 90 `GetMarkerPos` call
+sites and resolves 86 marker resources. Seventy-eight entries contain exactly
+one statically resolved `LoadLevel` input and one statically resolved
+`GetMarkerPos` input in the same script, so they are useful paired candidates
+for review. Four scripts contain multiple load/marker calls and need their
+individual control flow reviewed before pairing.
+
+The candidate generator is
+[`Export-PcLoadScriptCandidates.ps1`](../scripts/research/Export-PcLoadScriptCandidates.ps1).
+The table keeps destination and marker CRCs in separate fields, stores the
+instruction offsets, and leaves every route `runtimeVerified: false` and
+`traversalEligible: false`. Static stack resolution means the same typed value
+was known on every decoded reachable path; the decoder does not run the game or
+evaluate conditions. The marker values must not be mislabeled as previous-area
+CRCs or as proven spawn locations.
+
+This is the first useful entrance-ID inventory for a manual-load prototype. It
+does not make an immediate load safe: a prototype must still dispatch through
+the game thread, load a catalog-backed destination, use the paired marker when
+one exists, and correlate the actual post-load `CurrentLevel` and Harry XYZ in
+a runtime capture. Resource IDs without a catalog name and scripts with
+ambiguous call pairs stay out of the first allowlist.

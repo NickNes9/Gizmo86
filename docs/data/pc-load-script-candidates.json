@@ -1,0 +1,2674 @@
+{
+  "format": "gizmo86-pc-load-script-candidates",
+  "schemaVersion": 1,
+  "generatedAtUtc": "2026-11-19T02:04:47.5335809+00:00",
+  "platform": "PC",
+  "useStatus": "Static call-input candidates only; no route or manual load is runtime verified.",
+  "source": {
+    "lookupPath": "artifacts/research/game-asset-lookup-20261119/asset-function-lookup.json",
+    "lookupSha256": "A05373DB574A5DF87D26678CB954DE01A65C9B2105DE739E4C466C26468521FB",
+    "scriptsArchiveSha256": "CE331F516A50801187642072EB01D063FBD731EB8A5850014FB5E108200FFA61",
+    "worldModelPath": "docs/data/pc-randomizer-world-model.json",
+    "worldModelSha256": "7B4DD89BF6E9940765FCADCAE60B730EC26B1187EA007170D3763C5CC28EF1B1",
+    "functionTableProvenance": "See docs/formats/scripts.md; community function names are metadata, not a game invocation API."
+  },
+  "totals": {
+    "scriptEntriesInLookup": 3584,
+    "loadLevelCallSites": 133,
+    "loadInputsResolvedByTypedStaticStackWalk": 110,
+    "resolvedDestinationsMatchingPcLevelCatalog": 60,
+    "resolvedDestinationsWithoutPcLevelCatalogName": 50,
+    "getMarkerPosCallSites": 90,
+    "getMarkerPosInputsResolvedByTypedStaticStackWalk": 86,
+    "singleLoadSingleMarkerStaticPairCandidates": 78,
+    "scriptEntriesWithMultipleLoadOrMarkerCallSites": 4,
+    "runtimeVerifiedRoutes": 0,
+    "traversalEligibleRoutes": 0
+  },
+  "candidates": [
+    {
+      "recordId": "script-DECB82FC-load-0000005B",
+      "scriptName": "a01-exit",
+      "scriptStoredCrc": "0xDECB82FC",
+      "loadLevelInstructionOffset": "0x0000005B",
+      "destinationResourceCrc": "0xDEDA69BC",
+      "destinationLevelName": "Jungle Canyon",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000067",
+          "resourceCrc": "0xC21C1745",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xC21C1745",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-585FF052-load-000000CF",
+      "scriptName": "a02-exit",
+      "scriptStoredCrc": "0x585FF052",
+      "loadLevelInstructionOffset": "0x000000CF",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "multiple-call-sites-review-before-pairing",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-585FF052-load-000000DB",
+      "scriptName": "a02-exit",
+      "scriptStoredCrc": "0x585FF052",
+      "loadLevelInstructionOffset": "0x000000DB",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "multiple-call-sites-review-before-pairing",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-42F270B5-load-00000079",
+      "scriptName": "a02-exita62a",
+      "scriptStoredCrc": "0x42F270B5",
+      "loadLevelInstructionOffset": "0x00000079",
+      "destinationResourceCrc": "0xCFD2FE10",
+      "destinationLevelName": "Ancient El Dorado (Pusca)",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-2E2395F0-load-00000066",
+      "scriptName": "a02b-endintrocinema",
+      "scriptStoredCrc": "0x2E2395F0",
+      "loadLevelInstructionOffset": "0x00000066",
+      "destinationResourceCrc": "0xEE8F6900",
+      "destinationLevelName": "Crash Site",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-9377AAA9-load-00000080",
+      "scriptName": "a03_exit_a03a_to_a50a",
+      "scriptStoredCrc": "0x9377AAA9",
+      "loadLevelInstructionOffset": "0x00000080",
+      "destinationResourceCrc": "0x6854E44E",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000006C",
+          "resourceCrc": "0x6854E44E",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x6854E44E",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-A8BC2835-load-00000068",
+      "scriptName": "a03_exit_a03b_to_a60a",
+      "scriptStoredCrc": "0xA8BC2835",
+      "loadLevelInstructionOffset": "0x00000068",
+      "destinationResourceCrc": "0xDEDA69BC",
+      "destinationLevelName": "Jungle Canyon",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000074",
+          "resourceCrc": "0x1F53D4D8",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x1F53D4D8",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-CFADC8F9-load-0000007C",
+      "scriptName": "a03_exit_a03c_to_a60d",
+      "scriptStoredCrc": "0xCFADC8F9",
+      "loadLevelInstructionOffset": "0x0000007C",
+      "destinationResourceCrc": "0x38C7AE7D",
+      "destinationLevelName": "Punchau Shrine",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000088",
+          "resourceCrc": "0x865A8562",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x865A8562",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-7EADC19B-load-00000069",
+      "scriptName": "a03_exit_rising_strike",
+      "scriptStoredCrc": "0x7EADC19B",
+      "loadLevelInstructionOffset": "0x00000069",
+      "destinationResourceCrc": "0x4A3E4058",
+      "destinationLevelName": "Plane Cockpit",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000075",
+          "resourceCrc": "0xFC61D09B",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xFC61D09B",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-66512B03-load-0000006F",
+      "scriptName": "a03-start_cinema",
+      "scriptStoredCrc": "0x66512B03",
+      "loadLevelInstructionOffset": "0x0000006F",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-1728DAC3-load-0000006A",
+      "scriptName": "a03b_exit_rising_strike",
+      "scriptStoredCrc": "0x1728DAC3",
+      "loadLevelInstructionOffset": "0x0000006A",
+      "destinationResourceCrc": "0xEE8F6900",
+      "destinationLevelName": "Crash Site",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000076",
+          "resourceCrc": "0xF63071ED",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xF63071ED",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-9ABAE336-load-00000076",
+      "scriptName": "a04-exita14",
+      "scriptStoredCrc": "0x9ABAE336",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0x33FEB258",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0x33FEB258",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x33FEB258",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-F9BBE22B-load-00000076",
+      "scriptName": "a04-exita50",
+      "scriptStoredCrc": "0xF9BBE22B",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0x50FFB345",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0x50FFB345",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x50FFB345",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-17B58307-load-000000A8",
+      "scriptName": "a04-exita52",
+      "scriptStoredCrc": "0x17B58307",
+      "loadLevelInstructionOffset": "0x000000A8",
+      "destinationResourceCrc": "0xBEF1D269",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000094",
+          "resourceCrc": "0xBEF1D269",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xBEF1D269",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-D4A3EF11-load-00000095",
+      "scriptName": "a04-exita52b",
+      "scriptStoredCrc": "0xD4A3EF11",
+      "loadLevelInstructionOffset": "0x00000095",
+      "destinationResourceCrc": "0x7E00E71F",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000081",
+          "resourceCrc": "0x7E00E71F",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x7E00E71F",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-89D116A4-load-000000A8",
+      "scriptName": "a04-exita55",
+      "scriptStoredCrc": "0x89D116A4",
+      "loadLevelInstructionOffset": "0x000000A8",
+      "destinationResourceCrc": "0x209547CA",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000094",
+          "resourceCrc": "0x209547CA",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x209547CA",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-45B97AF7-load-00000075",
+      "scriptName": "a05-exit_e",
+      "scriptStoredCrc": "0x45B97AF7",
+      "loadLevelInstructionOffset": "0x00000075",
+      "destinationResourceCrc": "0xAFCA855D",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000061",
+          "resourceCrc": "0xAFCA855D",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xAFCA855D",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-14DC5D9C-load-00000076",
+      "scriptName": "a05-exit_ne",
+      "scriptStoredCrc": "0x14DC5D9C",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0x22356495",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0x22356495",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x22356495",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-EBB03180-load-00000076",
+      "scriptName": "a05-exit_se",
+      "scriptStoredCrc": "0xEBB03180",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0xDD590889",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0xDD590889",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xDD590889",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-180940C8-load-00000096",
+      "scriptName": "a05-exit_sw",
+      "scriptStoredCrc": "0x180940C8",
+      "loadLevelInstructionOffset": "0x00000096",
+      "destinationResourceCrc": "0x2EE079C1",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000082",
+          "resourceCrc": "0x2EE079C1",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x2EE079C1",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-2AC970DC-load-0000007A",
+      "scriptName": "a100-exit_north",
+      "scriptStoredCrc": "0x2AC970DC",
+      "loadLevelInstructionOffset": "0x0000007A",
+      "destinationResourceCrc": "0xF5EE82E3",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000066",
+          "resourceCrc": "0xF5EE82E3",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xF5EE82E3",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-05AFF7F6-load-0000007E",
+      "scriptName": "a100-exit_northwest",
+      "scriptStoredCrc": "0x05AFF7F6",
+      "loadLevelInstructionOffset": "0x0000007E",
+      "destinationResourceCrc": "0xD70EC59F",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000006A",
+          "resourceCrc": "0xD70EC59F",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xD70EC59F",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-B7F6356A-load-0000007A",
+      "scriptName": "a100-exit_south",
+      "scriptStoredCrc": "0xB7F6356A",
+      "loadLevelInstructionOffset": "0x0000007A",
+      "destinationResourceCrc": "0x68D1C755",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000066",
+          "resourceCrc": "0x68D1C755",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x68D1C755",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-9D876C5E-load-0000007E",
+      "scriptName": "a100-exit_southwest",
+      "scriptStoredCrc": "0x9D876C5E",
+      "loadLevelInstructionOffset": "0x0000007E",
+      "destinationResourceCrc": "0x4F265E37",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000006A",
+          "resourceCrc": "0x4F265E37",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x4F265E37",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-0A24E61C-load-0000008E",
+      "scriptName": "a14-exit a04_02",
+      "scriptStoredCrc": "0x0A24E61C",
+      "loadLevelInstructionOffset": "0x0000008E",
+      "destinationResourceCrc": "0x69F0CDE2",
+      "destinationLevelName": "Battered Bridge",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000005E",
+          "resourceCrc": "0x2AE58319",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x2AE58319",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-B2988179-load-0000008E",
+      "scriptName": "a14-exit a05_02",
+      "scriptStoredCrc": "0xB2988179",
+      "loadLevelInstructionOffset": "0x0000008E",
+      "destinationResourceCrc": "0x69F0CDE2",
+      "destinationLevelName": "Battered Bridge",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000005E",
+          "resourceCrc": "0x5DE2B38F",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x5DE2B38F",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-26D2F960-load-0000007D",
+      "scriptName": "a17-exiteast01 run",
+      "scriptStoredCrc": "0x26D2F960",
+      "loadLevelInstructionOffset": "0x0000007D",
+      "destinationResourceCrc": "0xF0F99C58",
+      "destinationLevelName": "Fire-bombed Towers",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000005D",
+          "resourceCrc": "0xDFB1F0C2",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xDFB1F0C2",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-617283B0-load-0000007D",
+      "scriptName": "a17-exiteast02 run",
+      "scriptStoredCrc": "0x617283B0",
+      "loadLevelInstructionOffset": "0x0000007D",
+      "destinationResourceCrc": "0xF0F99C58",
+      "destinationLevelName": "Fire-bombed Towers",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000005D",
+          "resourceCrc": "0xA82F2232",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xA82F2232",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-BBC7CB87-load-0000007D",
+      "scriptName": "a202-Exit_a202",
+      "scriptStoredCrc": "0xBBC7CB87",
+      "loadLevelInstructionOffset": "0x0000007D",
+      "destinationResourceCrc": "0xA85A2793",
+      "destinationLevelName": "Statues of Ayar",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000059",
+          "resourceCrc": "0x28B064EA",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x28B064EA",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-39B71E79-load-0000007E",
+      "scriptName": "a202-Exit_a202b",
+      "scriptStoredCrc": "0x39B71E79",
+      "loadLevelInstructionOffset": "0x0000007E",
+      "destinationResourceCrc": "0x3292B6C9",
+      "destinationLevelName": "Great Tree",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000005A",
+          "resourceCrc": "0x0A277433",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x0A277433",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-CDC952C0-load-0000007A",
+      "scriptName": "a202-exit_e",
+      "scriptStoredCrc": "0xCDC952C0",
+      "loadLevelInstructionOffset": "0x0000007A",
+      "destinationResourceCrc": "0xA85A2793",
+      "destinationLevelName": "Statues of Ayar",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000056",
+          "resourceCrc": "0x4F61478B",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x4F61478B",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-3E702388-load-0000007A",
+      "scriptName": "a202-exit_w",
+      "scriptStoredCrc": "0x3E702388",
+      "loadLevelInstructionOffset": "0x0000007A",
+      "destinationResourceCrc": "0x3292B6C9",
+      "destinationLevelName": "Great Tree",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000056",
+          "resourceCrc": "0xBCD836C3",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xBCD836C3",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-3A86087E-load-0000008A",
+      "scriptName": "a50-exitnorth",
+      "scriptStoredCrc": "0x3A86087E",
+      "loadLevelInstructionOffset": "0x0000008A",
+      "destinationResourceCrc": "0x8086D4E3",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000076",
+          "resourceCrc": "0x8086D4E3",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x8086D4E3",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-A7B94DC8-load-00000078",
+      "scriptName": "a50-exitsouth",
+      "scriptStoredCrc": "0xA7B94DC8",
+      "loadLevelInstructionOffset": "0x00000078",
+      "destinationResourceCrc": "0x198F8559",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000064",
+          "resourceCrc": "0x198F8559",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x198F8559",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-A3646E7F-load-00000060",
+      "scriptName": "a53-exitnorth",
+      "scriptStoredCrc": "0xA3646E7F",
+      "loadLevelInstructionOffset": "0x00000060",
+      "destinationResourceCrc": "0xF0F99C58",
+      "destinationLevelName": "Fire-bombed Towers",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000006C",
+          "resourceCrc": "0x8086D4E3",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x8086D4E3",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-3E5B2BC9-load-00000078",
+      "scriptName": "a53-exitsouth",
+      "scriptStoredCrc": "0x3E5B2BC9",
+      "loadLevelInstructionOffset": "0x00000078",
+      "destinationResourceCrc": "0x3BAC1252",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000064",
+          "resourceCrc": "0x3BAC1252",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x3BAC1252",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-2B448BC8-load-00000076",
+      "scriptName": "a55_a04exit",
+      "scriptStoredCrc": "0x2B448BC8",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0xB7D82479",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0xB7D82479",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xB7D82479",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-0DE7DF69-load-00000097",
+      "scriptName": "a55_a57bexit",
+      "scriptStoredCrc": "0x0DE7DF69",
+      "loadLevelInstructionOffset": "0x00000097",
+      "destinationResourceCrc": "0x735D1064",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000083",
+          "resourceCrc": "0x735D1064",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x735D1064",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-BE7A553C-load-0000005F",
+      "scriptName": "a55-exit_b03",
+      "scriptStoredCrc": "0xBE7A553C",
+      "loadLevelInstructionOffset": "0x0000005F",
+      "destinationResourceCrc": "0xECC9D759",
+      "destinationLevelName": "Flooded Courtyard",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-ECBF5839-load-0000008B",
+      "scriptName": "a62-cinematic_micay_awakes_end",
+      "scriptStoredCrc": "0xECBF5839",
+      "loadLevelInstructionOffset": "0x0000008B",
+      "destinationResourceCrc": "0x93F89D45",
+      "destinationLevelName": "Gates of El Dorado",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-AE31268D-load-00000086",
+      "scriptName": "a63-exit a63a to a58b",
+      "scriptStoredCrc": "0xAE31268D",
+      "loadLevelInstructionOffset": "0x00000086",
+      "destinationResourceCrc": "0x70EBFCA3",
+      "destinationLevelName": "Altar of Huitaca",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000092",
+          "resourceCrc": "0xF4C50CAB",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xF4C50CAB",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-843057F7-load-00000086",
+      "scriptName": "a63-exit a63b to a52d",
+      "scriptStoredCrc": "0x843057F7",
+      "loadLevelInstructionOffset": "0x00000086",
+      "destinationResourceCrc": "0x70EBFCA3",
+      "destinationLevelName": "Altar of Huitaca",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000092",
+          "resourceCrc": "0xE7494114",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xE7494114",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-A1A01F16-load-00000078",
+      "scriptName": "a70_exit_east",
+      "scriptStoredCrc": "0xA1A01F16",
+      "loadLevelInstructionOffset": "0x00000078",
+      "destinationResourceCrc": "0x2AA85F73",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000064",
+          "resourceCrc": "0x2AA85F73",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x2AA85F73",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-5CB928DE-load-0000008C",
+      "scriptName": "a70_exit_west",
+      "scriptStoredCrc": "0x5CB928DE",
+      "loadLevelInstructionOffset": "0x0000008C",
+      "destinationResourceCrc": "0x44292B0F",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000078",
+          "resourceCrc": "0x44292B0F",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x44292B0F",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-B161DF1A-load-000000D0",
+      "scriptName": "b01-bossfight won",
+      "scriptStoredCrc": "0xB161DF1A",
+      "loadLevelInstructionOffset": "0x000000D0",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-602BF5C1-load-00000074",
+      "scriptName": "b01a-exit",
+      "scriptStoredCrc": "0x602BF5C1",
+      "loadLevelInstructionOffset": "0x00000074",
+      "destinationResourceCrc": "0xF3B4DC8E",
+      "destinationLevelName": "Monkey Temple (Harry)",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000054",
+          "resourceCrc": "0x68D1C755",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x68D1C755",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-7A503E1F-load-00000087",
+      "scriptName": "b01a-start the fight",
+      "scriptStoredCrc": "0x7A503E1F",
+      "loadLevelInstructionOffset": "0x00000087",
+      "destinationResourceCrc": "0xF3B4DC8E",
+      "destinationLevelName": "Monkey Temple (Harry)",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-5E8840A5-load-000000F5",
+      "scriptName": "b03-exit a05",
+      "scriptStoredCrc": "0x5E8840A5",
+      "loadLevelInstructionOffset": "0x000000F5",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000005D",
+          "resourceCrc": "0x5792775C",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x5792775C",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "destination-input-unresolved",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-2BC9CE6A-load-0000010B",
+      "scriptName": "b03-exit b04",
+      "scriptStoredCrc": "0x2BC9CE6A",
+      "loadLevelInstructionOffset": "0x0000010B",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000067",
+          "resourceCrc": "0x25BE3D8A",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x25BE3D8A",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "destination-input-unresolved",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-2BB2B932-load-000000D0",
+      "scriptName": "b03-exit b19_01",
+      "scriptStoredCrc": "0x2BB2B932",
+      "loadLevelInstructionOffset": "0x000000D0",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-A33A5078-load-000000F8",
+      "scriptName": "b03-exit b50_01",
+      "scriptStoredCrc": "0xA33A5078",
+      "loadLevelInstructionOffset": "0x000000F8",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000060",
+          "resourceCrc": "0x52B90D1C",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x52B90D1C",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "destination-input-unresolved",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-093398F3-load-000000F8",
+      "scriptName": "b03-exit b52_01",
+      "scriptStoredCrc": "0x093398F3",
+      "loadLevelInstructionOffset": "0x000000F8",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000060",
+          "resourceCrc": "0xBCB76C30",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xBCB76C30",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "destination-input-unresolved",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-F22FF846-load-000000BD",
+      "scriptName": "b04_stclairedeathend_cinematic",
+      "scriptStoredCrc": "0xF22FF846",
+      "loadLevelInstructionOffset": "0x000000BD",
+      "destinationResourceCrc": "0xBA9370DF",
+      "destinationLevelName": "St. Claire's Excavation Camp (Day)",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-B6745DB6-load-0000007E",
+      "scriptName": "b05-exit_b05_to_b60",
+      "scriptStoredCrc": "0xB6745DB6",
+      "loadLevelInstructionOffset": "0x0000007E",
+      "destinationResourceCrc": "0x68D1C755",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000006A",
+          "resourceCrc": "0x68D1C755",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x68D1C755",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-DCC3DA50-load-0000007D",
+      "scriptName": "b09-exit_northwest",
+      "scriptStoredCrc": "0xDCC3DA50",
+      "loadLevelInstructionOffset": "0x0000007D",
+      "destinationResourceCrc": "0xD70EC59F",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000069",
+          "resourceCrc": "0xD70EC59F",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xD70EC59F",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-E33A29AB-load-0000005E",
+      "scriptName": "b09-exitb55",
+      "scriptStoredCrc": "0xE33A29AB",
+      "loadLevelInstructionOffset": "0x0000005E",
+      "destinationResourceCrc": "0x3A811024",
+      "destinationLevelName": "Flooded Cave",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-7A337811-load-00000076",
+      "scriptName": "b09-exitb56",
+      "scriptStoredCrc": "0x7A337811",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0xBBDAA829",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0xBBDAA829",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xBBDAA829",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-A166BFA6-load-0000005E",
+      "scriptName": "b09-exitb70",
+      "scriptStoredCrc": "0xA166BFA6",
+      "loadLevelInstructionOffset": "0x0000005E",
+      "destinationResourceCrc": "0x3A811024",
+      "destinationLevelName": "Flooded Cave",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-B2BD7906-load-0000007B",
+      "scriptName": "b15-exitwest run",
+      "scriptStoredCrc": "0xB2BD7906",
+      "loadLevelInstructionOffset": "0x0000007B",
+      "destinationResourceCrc": "0x1CB1432D",
+      "destinationLevelName": "Renegade Headquarters",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000005B",
+          "resourceCrc": "0x71489909",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x71489909",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-CB1E4C5F-load-000000A4",
+      "scriptName": "b52-exit_via_well",
+      "scriptStoredCrc": "0xCB1E4C5F",
+      "loadLevelInstructionOffset": "0x000000A4",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "multiple-call-sites-review-before-pairing",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-CB1E4C5F-load-000000BC",
+      "scriptName": "b52-exit_via_well",
+      "scriptStoredCrc": "0xCB1E4C5F",
+      "loadLevelInstructionOffset": "0x000000BC",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "multiple-call-sites-review-before-pairing",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-DF20DD71-load-0000006C",
+      "scriptName": "b52-exitnorth",
+      "scriptStoredCrc": "0xDF20DD71",
+      "loadLevelInstructionOffset": "0x0000006C",
+      "destinationResourceCrc": "0x5D2DC175",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000058",
+          "resourceCrc": "0x5D2DC175",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x5D2DC175",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-421F98C7-load-00000078",
+      "scriptName": "b52-exitsouth",
+      "scriptStoredCrc": "0x421F98C7",
+      "loadLevelInstructionOffset": "0x00000078",
+      "destinationResourceCrc": "0xE6B9138A",
+      "destinationLevelName": "Twin Outposts",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000058",
+          "resourceCrc": "0xF612F24D",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xF612F24D",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-B8D22846-load-00000055",
+      "scriptName": "b52a_exit_evil",
+      "scriptStoredCrc": "0xB8D22846",
+      "loadLevelInstructionOffset": "0x00000055",
+      "destinationResourceCrc": "0xE6B9138A",
+      "destinationLevelName": "Twin Outposts",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-59AD5786-load-00000055",
+      "scriptName": "b52a_exit_good",
+      "scriptStoredCrc": "0x59AD5786",
+      "loadLevelInstructionOffset": "0x00000055",
+      "destinationResourceCrc": "0xE6B9138A",
+      "destinationLevelName": "Twin Outposts",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-F0097D87-load-0000007A",
+      "scriptName": "b60-exit_to_b05",
+      "scriptStoredCrc": "0xF0097D87",
+      "loadLevelInstructionOffset": "0x0000007A",
+      "destinationResourceCrc": "0x16FFDDFB",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000066",
+          "resourceCrc": "0x16FFDDFB",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x16FFDDFB",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-131A1C61-load-0000007A",
+      "scriptName": "b60-exit_to_b52",
+      "scriptStoredCrc": "0x131A1C61",
+      "loadLevelInstructionOffset": "0x0000007A",
+      "destinationResourceCrc": "0x4B9F0268",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000066",
+          "resourceCrc": "0x4B9F0268",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x4B9F0268",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-38374FA2-load-00000062",
+      "scriptName": "b60-exit_to_b62",
+      "scriptStoredCrc": "0x38374FA2",
+      "loadLevelInstructionOffset": "0x00000062",
+      "destinationResourceCrc": "0xCD944049",
+      "destinationLevelName": "Butterfly Glade",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-68C2460A-load-0000007A",
+      "scriptName": "b60-exit_to_c06",
+      "scriptStoredCrc": "0x68C2460A",
+      "loadLevelInstructionOffset": "0x0000007A",
+      "destinationResourceCrc": "0x8FF68C41",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000066",
+          "resourceCrc": "0x8FF68C41",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x8FF68C41",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-123E3F89-load-00000077",
+      "scriptName": "b62-exiteast",
+      "scriptStoredCrc": "0x123E3F89",
+      "loadLevelInstructionOffset": "0x00000077",
+      "destinationResourceCrc": "0x1200EE0E",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000063",
+          "resourceCrc": "0x1200EE0E",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x1200EE0E",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-EF270841-load-0000006B",
+      "scriptName": "b62-exitwest",
+      "scriptStoredCrc": "0xEF270841",
+      "loadLevelInstructionOffset": "0x0000006B",
+      "destinationResourceCrc": "0x18702ADD",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000057",
+          "resourceCrc": "0x18702ADD",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x18702ADD",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-6930D041-load-000000A4",
+      "scriptName": "b63-exitnorth",
+      "scriptStoredCrc": "0x6930D041",
+      "loadLevelInstructionOffset": "0x000000A4",
+      "destinationResourceCrc": "0x2656AEEB",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000090",
+          "resourceCrc": "0x2656AEEB",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x2656AEEB",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-F2F9A8AD-load-000000AD",
+      "scriptName": "b63-load_b04",
+      "scriptStoredCrc": "0xF2F9A8AD",
+      "loadLevelInstructionOffset": "0x000000AD",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-1FEAF87C-load-00000070",
+      "scriptName": "b70-east exit",
+      "scriptStoredCrc": "0x1FEAF87C",
+      "loadLevelInstructionOffset": "0x00000070",
+      "destinationResourceCrc": "0x0EF63551",
+      "destinationLevelName": "Bittenbinder's Camp",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-19969C71-load-00000070",
+      "scriptName": "b70-west exit",
+      "scriptStoredCrc": "0x19969C71",
+      "loadLevelInstructionOffset": "0x00000070",
+      "destinationResourceCrc": "0x0C1C3E47",
+      "destinationLevelName": "Renegade Fort",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-36C71459-load-000000B8",
+      "scriptName": "c01-bossfight won",
+      "scriptStoredCrc": "0x36C71459",
+      "loadLevelInstructionOffset": "0x000000B8",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-19140CE0-load-00000075",
+      "scriptName": "c01a-exit2",
+      "scriptStoredCrc": "0x19140CE0",
+      "loadLevelInstructionOffset": "0x00000075",
+      "destinationResourceCrc": "0x2FF66E7C",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000061",
+          "resourceCrc": "0x2FF66E7C",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x2FF66E7C",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-1F370559-load-000000FB",
+      "scriptName": "c01a-start the fight",
+      "scriptStoredCrc": "0x1F370559",
+      "loadLevelInstructionOffset": "0x000000FB",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-D5E2BAEF-load-00000076",
+      "scriptName": "c02-exitC09",
+      "scriptStoredCrc": "0xD5E2BAEF",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0xBC3A425C",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0xBC3A425C",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xBC3A425C",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-D149F60E-load-00000076",
+      "scriptName": "c02-exitC50",
+      "scriptStoredCrc": "0xD149F60E",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0xB8910EBD",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0xB8910EBD",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xB8910EBD",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-4840A7B4-load-00000076",
+      "scriptName": "c02-exitC53",
+      "scriptStoredCrc": "0x4840A7B4",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0x21985F07",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0x21985F07",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x21985F07",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-F6BF975E-load-00000076",
+      "scriptName": "c06-exitc04",
+      "scriptStoredCrc": "0xF6BF975E",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0x29615777",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0x29615777",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x29615777",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-6FB6C6E4-load-00000076",
+      "scriptName": "c06-exitc07",
+      "scriptStoredCrc": "0x6FB6C6E4",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0xB06806CD",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0xB06806CD",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xB06806CD",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-FF09DB75-load-00000076",
+      "scriptName": "c06-exitc08",
+      "scriptStoredCrc": "0xFF09DB75",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0x20D71B5C",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0x20D71B5C",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x20D71B5C",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-E1C4831D-load-0000007A",
+      "scriptName": "c07-exitc04",
+      "scriptStoredCrc": "0xE1C4831D",
+      "loadLevelInstructionOffset": "0x0000007A",
+      "destinationResourceCrc": "0x29615777",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0x29615777",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x29615777",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-0FCAE231-load-0000007A",
+      "scriptName": "c07-exitc06",
+      "scriptStoredCrc": "0x0FCAE231",
+      "loadLevelInstructionOffset": "0x0000007A",
+      "destinationResourceCrc": "0xC76F365B",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0xC76F365B",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xC76F365B",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-C065FDBA-load-00000076",
+      "scriptName": "c09-exitc02",
+      "scriptStoredCrc": "0xC065FDBA",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0x19B240EA",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0x19B240EA",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x19B240EA",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-B00F0935-load-00000076",
+      "scriptName": "c09-exitc07",
+      "scriptStoredCrc": "0xB00F0935",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0xB06806CD",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0xB06806CD",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xB06806CD",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-9685DCF5-load-00000074",
+      "scriptName": "c53-exita",
+      "scriptStoredCrc": "0x9685DCF5",
+      "loadLevelInstructionOffset": "0x00000074",
+      "destinationResourceCrc": "0xD51F0581",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000060",
+          "resourceCrc": "0xD51F0581",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xD51F0581",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-2A105442-load-000000B7",
+      "scriptName": "exit_warp_b_master",
+      "scriptStoredCrc": "0x2A105442",
+      "loadLevelInstructionOffset": "0x000000B7",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000007B",
+          "resourceCrc": "0x26E4E50B",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x26E4E50B",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "destination-input-unresolved",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-E6BA54DC-load-000000B7",
+      "scriptName": "exit_warp_c_master",
+      "scriptStoredCrc": "0xE6BA54DC",
+      "loadLevelInstructionOffset": "0x000000B7",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000007B",
+          "resourceCrc": "0x51E3D59D",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x51E3D59D",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "destination-input-unresolved",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-9A0165F7-load-000000B7",
+      "scriptName": "exit_warp_s_master",
+      "scriptStoredCrc": "0x9A0165F7",
+      "loadLevelInstructionOffset": "0x000000B7",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000007B",
+          "resourceCrc": "0x4C54C5F9",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x4C54C5F9",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "destination-input-unresolved",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-ADE50699-load-00000063",
+      "scriptName": "m01_exit_to_m01a",
+      "scriptStoredCrc": "0xADE50699",
+      "loadLevelInstructionOffset": "0x00000063",
+      "destinationResourceCrc": "0xABD7CCD8",
+      "destinationLevelName": "Altar of Ages",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-896497B3-load-0000005B",
+      "scriptName": "m01-exit",
+      "scriptStoredCrc": "0x896497B3",
+      "loadLevelInstructionOffset": "0x0000005B",
+      "destinationResourceCrc": "0x0EF63551",
+      "destinationLevelName": "Bittenbinder's Camp",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-BF923A10-load-0000005C",
+      "scriptName": "m01a_exit",
+      "scriptStoredCrc": "0xBF923A10",
+      "loadLevelInstructionOffset": "0x0000005C",
+      "destinationResourceCrc": "0x099BF148",
+      "destinationLevelName": "Mysterious Temple",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-044EFD80-load-0000013D",
+      "scriptName": "m01a-after-movie-player-pt-set",
+      "scriptStoredCrc": "0x044EFD80",
+      "loadLevelInstructionOffset": "0x0000013D",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-2505563D-load-00000081",
+      "scriptName": "m05_exit_m50",
+      "scriptStoredCrc": "0x2505563D",
+      "loadLevelInstructionOffset": "0x00000081",
+      "destinationResourceCrc": "0x0EF63551",
+      "destinationLevelName": "Bittenbinder's Camp",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000061",
+          "resourceCrc": "0xF5EE82E3",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xF5EE82E3",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-520266AB-load-0000005F",
+      "scriptName": "m05_exit_m51",
+      "scriptStoredCrc": "0x520266AB",
+      "loadLevelInstructionOffset": "0x0000005F",
+      "destinationResourceCrc": "0x099BF148",
+      "destinationLevelName": "Mysterious Temple",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-BB61C39E-load-00000097",
+      "scriptName": "m05_exit_m57",
+      "scriptStoredCrc": "0xBB61C39E",
+      "loadLevelInstructionOffset": "0x00000097",
+      "destinationResourceCrc": "0x0EF63551",
+      "destinationLevelName": "Bittenbinder's Camp",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000077",
+          "resourceCrc": "0xB93FDD36",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xB93FDD36",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-21968D24-load-0000009A",
+      "scriptName": "s01-bossfight won",
+      "scriptStoredCrc": "0x21968D24",
+      "loadLevelInstructionOffset": "0x0000009A",
+      "destinationResourceCrc": "0x1B11EC74",
+      "destinationLevelName": "Penguin Temple (Harry)",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-E055B4AA-load-0000005B",
+      "scriptName": "s01-exit",
+      "scriptStoredCrc": "0xE055B4AA",
+      "loadLevelInstructionOffset": "0x0000005B",
+      "destinationResourceCrc": "0x1B11EC74",
+      "destinationLevelName": "Penguin Temple (Harry)",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-DB90A3F3-load-0000005C",
+      "scriptName": "s01a-exit",
+      "scriptStoredCrc": "0xDB90A3F3",
+      "loadLevelInstructionOffset": "0x0000005C",
+      "destinationResourceCrc": "0x6F498BBD",
+      "destinationLevelName": "Viracocha Monoliths",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-FFF1AE7C-load-000000FB",
+      "scriptName": "s01a-start the fight",
+      "scriptStoredCrc": "0xFFF1AE7C",
+      "loadLevelInstructionOffset": "0x000000FB",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-AD42DCEB-load-0000005F",
+      "scriptName": "s04-exit s06",
+      "scriptStoredCrc": "0xAD42DCEB",
+      "loadLevelInstructionOffset": "0x0000005F",
+      "destinationResourceCrc": "0x08E3C641",
+      "destinationLevelName": "Valley of the Spirits",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-3E3B4982-load-0000005F",
+      "scriptName": "s04-exit s54",
+      "scriptStoredCrc": "0x3E3B4982",
+      "loadLevelInstructionOffset": "0x0000005F",
+      "destinationResourceCrc": "0x7652BAFC",
+      "destinationLevelName": "Spinja Lair",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-7B6E74F6-load-00000060",
+      "scriptName": "s04-exit s56b",
+      "scriptStoredCrc": "0x7B6E74F6",
+      "loadLevelInstructionOffset": "0x00000060",
+      "destinationResourceCrc": "0x1B11EC74",
+      "destinationLevelName": "Penguin Temple (Harry)",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-401001BB-load-00000079",
+      "scriptName": "s06-exit_south",
+      "scriptStoredCrc": "0x401001BB",
+      "loadLevelInstructionOffset": "0x00000079",
+      "destinationResourceCrc": "0x8147EA91",
+      "destinationLevelName": "Copacanti Lake",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000059",
+          "resourceCrc": "0x68D1C755",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x68D1C755",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-0BF0CC3B-load-0000007D",
+      "scriptName": "s06-exit_southwest",
+      "scriptStoredCrc": "0x0BF0CC3B",
+      "loadLevelInstructionOffset": "0x0000007D",
+      "destinationResourceCrc": "0x8147EA91",
+      "destinationLevelName": "Copacanti Lake",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000005D",
+          "resourceCrc": "0x4F265E37",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x4F265E37",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-0BEA1E15-load-0000009B",
+      "scriptName": "s13-exit",
+      "scriptStoredCrc": "0x0BEA1E15",
+      "loadLevelInstructionOffset": "0x0000009B",
+      "destinationResourceCrc": "0x6F498BBD",
+      "destinationLevelName": "Viracocha Monoliths",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-EC820317-load-00000089",
+      "scriptName": "s14-exit_north",
+      "scriptStoredCrc": "0xEC820317",
+      "loadLevelInstructionOffset": "0x00000089",
+      "destinationResourceCrc": "0x7652BAFC",
+      "destinationLevelName": "Spinja Lair",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000061",
+          "resourceCrc": "0xFD7AEF62",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xFD7AEF62",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "multiple-call-sites-review-before-pairing",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-EC820317-load-00000095",
+      "scriptName": "s14-exit_north",
+      "scriptStoredCrc": "0xEC820317",
+      "loadLevelInstructionOffset": "0x00000095",
+      "destinationResourceCrc": "0x6F498BBD",
+      "destinationLevelName": "Viracocha Monoliths",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000061",
+          "resourceCrc": "0xFD7AEF62",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xFD7AEF62",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "multiple-call-sites-review-before-pairing",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-71BD46A1-load-00000079",
+      "scriptName": "s14-exit_south",
+      "scriptStoredCrc": "0x71BD46A1",
+      "loadLevelInstructionOffset": "0x00000079",
+      "destinationResourceCrc": "0x049F93B6",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000065",
+          "resourceCrc": "0x049F93B6",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x049F93B6",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-678DCC22-load-0000007D",
+      "scriptName": "s19-exit_northeast",
+      "scriptStoredCrc": "0x678DCC22",
+      "loadLevelInstructionOffset": "0x0000007D",
+      "destinationResourceCrc": "0x08E3C641",
+      "destinationLevelName": "Valley of the Spirits",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000005D",
+          "resourceCrc": "0x85D391DC",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x85D391DC",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-9A94FBEA-load-0000007D",
+      "scriptName": "s19-exit_northwest",
+      "scriptStoredCrc": "0x9A94FBEA",
+      "loadLevelInstructionOffset": "0x0000007D",
+      "destinationResourceCrc": "0x08E3C641",
+      "destinationLevelName": "Valley of the Spirits",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000005D",
+          "resourceCrc": "0xF24D432C",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xF24D432C",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-EF12474F-load-00000079",
+      "scriptName": "s19-exit_south",
+      "scriptStoredCrc": "0xEF12474F",
+      "loadLevelInstructionOffset": "0x00000079",
+      "destinationResourceCrc": "0x08E3C641",
+      "destinationLevelName": "Valley of the Spirits",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000059",
+          "resourceCrc": "0x6DEFDC50",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x6DEFDC50",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-9B129988-load-00000074",
+      "scriptName": "s50-exitn",
+      "scriptStoredCrc": "0x9B129988",
+      "loadLevelInstructionOffset": "0x00000074",
+      "destinationResourceCrc": "0xF5EE82E3",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000060",
+          "resourceCrc": "0xF5EE82E3",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xF5EE82E3",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-F814F551-load-00000074",
+      "scriptName": "s50-exits",
+      "scriptStoredCrc": "0xF814F551",
+      "loadLevelInstructionOffset": "0x00000074",
+      "destinationResourceCrc": "0x68D1C755",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000060",
+          "resourceCrc": "0x68D1C755",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x68D1C755",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-9B30EC19-load-00000062",
+      "scriptName": "s51_geyser_done",
+      "scriptStoredCrc": "0x9B30EC19",
+      "loadLevelInstructionOffset": "0x00000062",
+      "destinationResourceCrc": "0x1B8833D3",
+      "destinationLevelName": "Mountain Sled Run",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-584E4DD8-load-00000078",
+      "scriptName": "s51-exit_east",
+      "scriptStoredCrc": "0x584E4DD8",
+      "loadLevelInstructionOffset": "0x00000078",
+      "destinationResourceCrc": "0x2AA85F73",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000064",
+          "resourceCrc": "0x2AA85F73",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x2AA85F73",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-AE28EA9D-load-00000077",
+      "scriptName": "s51-exit_s50",
+      "scriptStoredCrc": "0xAE28EA9D",
+      "loadLevelInstructionOffset": "0x00000077",
+      "destinationResourceCrc": "0x4F5DC45B",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000063",
+          "resourceCrc": "0x4F5DC45B",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x4F5DC45B",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-DF3C6729-load-00000076",
+      "scriptName": "s51-exits14",
+      "scriptStoredCrc": "0xDF3C6729",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0xC7B6ACD0",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0xC7B6ACD0",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0xC7B6ACD0",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-2259F397-load-0000005E",
+      "scriptName": "s51-exits57",
+      "scriptStoredCrc": "0x2259F397",
+      "loadLevelInstructionOffset": "0x0000005E",
+      "destinationResourceCrc": "0x8B372E42",
+      "destinationLevelName": "Cavern Lake",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-B2E6EE06-load-00000076",
+      "scriptName": "s51-exits58",
+      "scriptStoredCrc": "0xB2E6EE06",
+      "loadLevelInstructionOffset": "0x00000076",
+      "destinationResourceCrc": "0x341DF0FB",
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000062",
+          "resourceCrc": "0x341DF0FB",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x341DF0FB",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-FA258342-load-00000060",
+      "scriptName": "s57-exita100e",
+      "scriptStoredCrc": "0xFA258342",
+      "loadLevelInstructionOffset": "0x00000060",
+      "destinationResourceCrc": "0xDEDA69BC",
+      "destinationLevelName": "Jungle Canyon",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-08DA7772-load-0000005F",
+      "scriptName": "s57-exits51c",
+      "scriptStoredCrc": "0x08DA7772",
+      "loadLevelInstructionOffset": "0x0000005F",
+      "destinationResourceCrc": "0x62548B77",
+      "destinationLevelName": "White Valley",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-8ED61C69-load-000000DF",
+      "scriptName": "s58-exits51b",
+      "scriptStoredCrc": "0x8ED61C69",
+      "loadLevelInstructionOffset": "0x000000DF",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x000000CB",
+          "resourceCrc": null,
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "unresolved"
+        }
+      ],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "destination-input-unresolved",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-7E30C0D1-load-000000D8",
+      "scriptName": "s58-exits51bb",
+      "scriptStoredCrc": "0x7E30C0D1",
+      "loadLevelInstructionOffset": "0x000000D8",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x000000C4",
+          "resourceCrc": null,
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "unresolved"
+        }
+      ],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "destination-input-unresolved",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-099729BD-load-000000A2",
+      "scriptName": "s58-leavingonraft",
+      "scriptStoredCrc": "0x099729BD",
+      "loadLevelInstructionOffset": "0x000000A2",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000008E",
+          "resourceCrc": null,
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "unresolved"
+        },
+        {
+          "instructionOffset": "0x000000D6",
+          "resourceCrc": null,
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "unresolved"
+        }
+      ],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "multiple-call-sites-review-before-pairing",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-099729BD-load-000000EA",
+      "scriptName": "s58-leavingonraft",
+      "scriptStoredCrc": "0x099729BD",
+      "loadLevelInstructionOffset": "0x000000EA",
+      "destinationResourceCrc": null,
+      "destinationLevelName": null,
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x0000008E",
+          "resourceCrc": null,
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "unresolved"
+        },
+        {
+          "instructionOffset": "0x000000D6",
+          "resourceCrc": null,
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "unresolved"
+        }
+      ],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "multiple-call-sites-review-before-pairing",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-91C9293D-load-00000063",
+      "scriptName": "s58b_geyser_done",
+      "scriptStoredCrc": "0x91C9293D",
+      "loadLevelInstructionOffset": "0x00000063",
+      "destinationResourceCrc": "0x62548B77",
+      "destinationLevelName": "White Valley",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-2F81A53B-load-00000091",
+      "scriptName": "s60-exiteast run",
+      "scriptStoredCrc": "0x2F81A53B",
+      "loadLevelInstructionOffset": "0x00000091",
+      "destinationResourceCrc": "0x3E7EE822",
+      "destinationLevelName": "Ekkeko Ice Cavern",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000065",
+          "resourceCrc": "0x17E1502D",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x17E1502D",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-7AB7C6E4-load-00000080",
+      "scriptName": "save_a3-exitn",
+      "scriptStoredCrc": "0x7AB7C6E4",
+      "loadLevelInstructionOffset": "0x00000080",
+      "destinationResourceCrc": "0x1553BBE1",
+      "destinationLevelName": "Penguin Den",
+      "getMarkerPosCalls": [],
+      "singleMarkerResourceCrc": null,
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "no-GetMarkerPos-call-in-script",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    },
+    {
+      "recordId": "script-19B1AA3D-load-00000078",
+      "scriptName": "save_a3-exits",
+      "scriptStoredCrc": "0x19B1AA3D",
+      "loadLevelInstructionOffset": "0x00000078",
+      "destinationResourceCrc": "0x619E1126",
+      "destinationLevelName": "Ladder of Miles",
+      "getMarkerPosCalls": [
+        {
+          "instructionOffset": "0x00000058",
+          "resourceCrc": "0x27C72C38",
+          "levelNameIfCrcMatchesLevelCatalog": null,
+          "inputResolution": "static-typed-stack-input"
+        }
+      ],
+      "singleMarkerResourceCrc": "0x27C72C38",
+      "singleMarkerLevelNameIfCrcMatchesLevelCatalog": null,
+      "pairAssessment": "static-pair-candidate-runtime-unverified",
+      "runtimeVerified": false,
+      "traversalEligible": false,
+      "evidence": "PC scripts.arc disassembly; typed stack walk resolves the call input only when the same value is known on every decoded reachable path. It does not execute branch conditions or prove a runtime transition."
+    }
+  ]
+}
