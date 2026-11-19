@@ -201,17 +201,11 @@ sealed class GpuModelPreviewControl : GLControl
 
     void DrawParts(ModelSurface model)
     {
-        Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
-        for (int partIndex = 0; partIndex < model.Parts.Length; partIndex++)
-        {
-            SurfacePart part = model.Parts[partIndex];
-            if (!ModelSurfacePreviewVisibility.IsPartVisible(model, part.MaterialId, showHelpers, helpersOnly: false)) continue;
-            foreach (Vector3 point in posed[partIndex]) { min = Vector3.Min(min, point); max = Vector3.Max(max, point); }
-        }
-        if (!float.IsFinite(min.X) || !float.IsFinite(max.X)) return;
-        Vector3 center = (min + max) * .5f;
-        float radius = (max - min).Length() * .5f;
-        if (!float.IsFinite(radius) || radius < 1e-6f) return;
+        // Frame the same triangle-referenced geometry as the CPU renderer. Some ARC meshes
+        // contain unused outlier vertices; including them makes the actual model shrink to a
+        // nearly invisible speck in the GPU viewport.
+        if (!ModelSurfacePreviewVisibility.TryGetFramingSphere(model, posed, showHelpers,
+            helpersOnly: false, out Vector3 center, out float radius) || radius < 1e-6f) return;
         float scale = Math.Min(ClientSize.Width, ClientSize.Height) / (2 * radius) * Math.Clamp(zoom, .1f, 10f);
         Matrix4x4 rotation = Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateRotationX(pitch);
         int width = ClientSize.Width, height = ClientSize.Height;

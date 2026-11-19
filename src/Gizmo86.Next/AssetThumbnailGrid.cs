@@ -7,6 +7,7 @@ sealed class AssetThumbnailGrid : ListView
     readonly ImageList images;
     readonly Func<string, string, ArcEntry, CancellationToken, Bitmap?> loadThumbnail;
     readonly Dictionary<string, int> cache = new(StringComparer.Ordinal);
+    readonly Dictionary<string, int> visibleIndices = new(StringComparer.Ordinal);
     readonly HashSet<string> pending = new(StringComparer.Ordinal);
     readonly string?[] slotKeys = new string?[CacheCapacity];
     readonly SemaphoreSlim workers = new(2, 2);
@@ -90,6 +91,9 @@ sealed class AssetThumbnailGrid : ListView
         }
 
         entries = visibleEntries;
+        visibleIndices.Clear();
+        for (int index = 0; index < entries.Count; index++)
+            visibleIndices[Key(archivePath, entries[index])] = index;
         VirtualListSize = entries.Count;
         SelectedIndices.Clear();
         if (entries.Count > 0) SelectedIndices.Add(0);
@@ -132,7 +136,8 @@ sealed class AssetThumbnailGrid : ListView
                 slotKeys[slot] = key;
                 cache[key] = slot;
                 images.Images[slot] = bitmap;
-                Invalidate();
+                if (visibleIndices.TryGetValue(key, out int itemIndex) && itemIndex < VirtualListSize)
+                    RedrawItems(itemIndex, itemIndex, invalidateOnly: false);
             }, requestGeneration, bitmap);
         });
     }

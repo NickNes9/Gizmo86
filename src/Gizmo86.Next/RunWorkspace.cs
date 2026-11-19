@@ -65,7 +65,9 @@ sealed partial class Workspace
             runId = retained.RunId;
             runStart = retained.StartedAtUtc;
             runLedger = retained.Ledger;
-            var kinds = runLedger.SnapshotCounters().Select(counter => counter.Kind).ToHashSet();
+            // SnapshotCounters intentionally includes every known kind, even when its total is
+            // zero. Availability must reflect observations that were actually captured.
+            var kinds = runLedger.SnapshotObservations().Select(observation => observation.Kind).ToHashSet();
             healthAvailable = kinds.Contains(GameplayEventKind.HealthLost) || kinds.Contains(GameplayEventKind.HealthRestored);
             playerStateAvailable = kinds.Contains(GameplayEventKind.JumpTakeoff) ||
                 kinds.Contains(GameplayEventKind.PunchCommitted) || kinds.Contains(GameplayEventKind.PlayerHitReaction);

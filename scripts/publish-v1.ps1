@@ -15,6 +15,7 @@ $archivePath = Join-Path $packageRoot "$packageName.zip"
 $stageRoot = [IO.Path]::GetFullPath((Join-Path (Join-Path $repoRoot 'artifacts/.release-staging') $packageName))
 $payload = Join-Path $stageRoot 'payload'
 $shimOutput = Join-Path $stageRoot 'shim'
+$buildOutput = Join-Path $stageRoot 'build-output'
 
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw 'The V1 release package must be built on Windows.'
@@ -46,6 +47,8 @@ try {
         '--runtime', 'win-x64',
         '--self-contained', 'true',
         '--output', $payload,
+        "-p:Version=$Version",
+        "-p:BaseOutputPath=$($buildOutput.TrimEnd('\') + '\')",
         '-p:PublishSingleFile=false',
         '-p:PublishTrimmed=false',
         '-p:DebugType=none',

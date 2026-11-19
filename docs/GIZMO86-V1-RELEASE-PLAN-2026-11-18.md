@@ -46,3 +46,21 @@ The release ZIP itself does not install or modify Pitfall. Applying a display se
 - SHA-256: `E86D413366817B42814D747EE3B721A367099D569B33E9E98239B3BD156FA19D`.
 - Source commit on `main`: `7012fbe`.
 - This proves a successful Windows publish and archive integrity. It does not prove the GPU is selected on this computer or replace user visual/gameplay acceptance.
+
+## Current preview follow-up — 2026-11-19
+
+- The virtual thumbnail grid now explicitly redraws the affected item after its asynchronous thumbnail is installed, closing a stale-virtual-item display path in source.
+- The OpenGL model viewport now frames the same triangle-referenced geometry as the CPU renderer. Unused outlier vertices no longer push otherwise valid meshes down to an invisible speck in the GPU view.
+- Restored statistics now infer source availability from captured event observations. The zero-filled summary rows no longer make uncaptured metrics look available after restarting Gizmo.
+- A source Release build before the GPU and statistics follow-ups compiled with zero warnings and errors; the V1.0.1 publish below completed after those changes. Live visual acceptance remains pending because this app session cannot access its window through the available desktop inspector.
+- This follow-up is not included in the `1.0.0` ZIP above. Do not describe the old archive as containing the fixes.
+
+## Windows V1.0.1 package — 2026-11-19
+
+- Release package: `artifacts/releases/Gizmo86-v1.0.1-win-x64/Gizmo86-v1.0.1-win-x64.zip`.
+- ZIP size: 59,346,256 bytes; SHA-256: `8A21DC5BD16BD156A7EDAF0F2D7841D4D6BF4E37F403701811BC47575D666EB6`.
+- Archive audit: 293 entries; manifest version `1.0.1`; all 292 checksum rows matched; Windows PE machine `0x8664`; app host, runtime configuration, and optional display helper present; no PDB files; release staging removed.
+- Includes the virtual thumbnail redraw, triangle-referenced GPU framing with the CPU fallback, and the saved-statistics availability correction.
+- The five statistic displays remain observational samples: jumps and strikes can be missed below the 100 ms polling cadence, health is a net sampled change, hit counts are recognized reactions, and enemy defeat transitions do not prove Harry caused the defeat.
+- The archive is a build and integrity verified package. A live visual check of thumbnails/GPU rendering and a gameplay pass for the new counters are still pending; previously accepted runtime features are not reopened by this release.
+- GitHub publication and removal of the superseded `1.0.0` release artifact remain pending until the new remote release can be verified.
