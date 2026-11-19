@@ -208,7 +208,8 @@ individual control flow reviewed before pairing.
 The candidate generator is
 [`Export-PcLoadScriptCandidates.ps1`](../scripts/research/Export-PcLoadScriptCandidates.ps1).
 The table keeps destination and marker CRCs in separate fields, stores the
-instruction offsets, and leaves every route `runtimeVerified: false` and
+instruction offsets, and includes a source-level name only as a script-name
+prefix clue. It leaves every route `runtimeVerified: false` and
 `traversalEligible: false`. Static stack resolution means the same typed value
 was known on every decoded reachable path; the decoder does not run the game or
 evaluate conditions. The marker values must not be mislabeled as previous-area

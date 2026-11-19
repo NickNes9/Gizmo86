@@ -42,6 +42,9 @@ foreach ($level in $worldModel.levels) {
         $levelNamesByCrc[$level.currentLevelCrc] = $level.pcDisplayName
     }
 }
+$sourceLevelCandidates = @($worldModel.levels |
+    Where-Object { -not [string]::IsNullOrWhiteSpace($_.levelId) } |
+    Sort-Object { $_.levelId.Length } -Descending)
 
 $callPattern = [regex]'^\s*(?<index>\d{4})\s+@0x(?<offset>[0-9A-F]{8})\s+call (?<function>LoadLevel|GetMarkerPos)\('
 $argumentPattern = [regex]'static inputs: arg1 \(resource\) = 0x(?<crc>[0-9A-F]{8})'
@@ -74,6 +77,15 @@ foreach ($script in $lookup.scripts) {
     $loadCalls = @($calls | Where-Object Function -eq 'LoadLevel')
     if ($loadCalls.Count -eq 0) { continue }
     $markerCalls = @($calls | Where-Object Function -eq 'GetMarkerPos')
+    $sourceLevel = $null
+    foreach ($candidateLevel in $sourceLevelCandidates) {
+        if ($script.name.Length -gt $candidateLevel.levelId.Length -and
+            $script.name.StartsWith($candidateLevel.levelId, [StringComparison]::OrdinalIgnoreCase) -and
+            $script.name[$candidateLevel.levelId.Length] -in @('-', '_')) {
+            $sourceLevel = $candidateLevel
+            break
+        }
+    }
     $markerCallCount += $markerCalls.Count
     $markerInputCount += @($markerCalls | Where-Object ResourceCrc).Count
     if ($loadCalls.Count -gt 1 -or $markerCalls.Count -gt 1) { $multipleCallEntryCount++ }
@@ -112,6 +124,9 @@ foreach ($script in $lookup.scripts) {
             recordId = ('script-{0}-load-{1}' -f $scriptCrc.Substring(2), $loadCall.InstructionOffset.Substring(2))
             scriptName = $script.name
             scriptStoredCrc = $scriptCrc
+            sourceLevelIdFromScriptName = if ($sourceLevel) { $sourceLevel.levelId } else { $null }
+            sourceLevelNameFromScriptName = if ($sourceLevel) { $sourceLevel.pcDisplayName } else { $null }
+            sourceLevelResolution = if ($sourceLevel) { 'script-name-prefix-candidate-only' } else { 'unresolved' }
             loadLevelInstructionOffset = $loadCall.InstructionOffset
             destinationResourceCrc = $loadCall.ResourceCrc
             destinationLevelName = $destinationName
