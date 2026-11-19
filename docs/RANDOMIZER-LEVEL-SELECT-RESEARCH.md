@@ -132,3 +132,52 @@ For later routing, use a stable authored-route key such as `(source script entry
 The most promising game-owned load path in DaveUltra's Ghidra database is `Script_LoadLevel` (`0053e0e0`), which pops a script resource and calls the game's loader helper; `Script_GetMarkerPos` is catalogued at `0053e350`. That database is not the installed executable and those addresses are research labels only. The current helper observer only records/forwards existing transitions. Neither it nor the randomized-order preview provides a manual level-load control.
 
 **Next step:** compare those VM functions and the native loader against a fingerprinted loaded image of the supported PC executable, then capture one natural transition with requested CRC, transition byte, marker resource, resulting `CurrentLevel`, and arrival XYZ. Only after that should a game-thread dispatch prototype be considered. Directly calling the loader from Gizmo's UI thread is not a safe manual-load design.
+
+### Post-V1 manual-load prototype kickoff — 2026-11-19
+
+V1.0.1 is now published. The current Randomizer workspace remains an offline
+seed/order preview; it has no runtime load action. The native PC bridge has a
+build-fingerprinted observation hook at the natural `LoadLevel` call site. It
+records the requested destination and transition byte, then forwards both
+unchanged. This is a useful game-thread rendezvous point for a *next-transition
+override* prototype, but it cannot by itself start an immediate load while the
+player is standing in a level.
+
+The current evidence supports three different values, which must remain
+separate in any manual-load design:
+
+1. **Area resource** — the destination argument seen by the native loader.
+2. **Transition option** — the loader's byte argument; its exact gameplay
+   meaning is still unknown.
+3. **Arrival marker candidate** — a separate resource used by a route script's
+   `GetMarkerPos` call. It is not the community `defaultEntranceCrc`, which is
+   a previous-area link.
+
+The first executable prototype should be split into two stages. Stage A can
+queue a one-shot destination override and consume it only inside the existing
+fingerprint-validated game-thread loader hook. It should be opt-in, pass
+through untouched when no request is queued, and reject any resource that is
+not in a separately reviewed loadable-resource allowlist. This would test the
+core randomizer behavior at the next ordinary transition; it is not the same as
+an immediate level jump. Stage B, the requested immediate manual load, needs a
+verified game-thread dispatch point for a game-owned script/load request plus
+an independently validated arrival marker. No UI-thread call to `LoadLevel`
+should be made.
+
+Before either stage is exposed in Gizmo, collect one natural PC transition for
+the exact supported executable and correlate: executable fingerprint, source
+`CurrentLevel`, loader destination, transition byte, any marker lookup,
+post-load `CurrentLevel`, and arrival XYZ. First prove vanilla pass-through,
+then one known destination with its known route marker, recovery after a failed
+request, and that the request is consumed once. Keep the current 90-level
+catalog as a display catalog: only 33 distinct archive resources presently
+match static script targets, while 50 caller values are unmatched and 20 have
+no static target. None of those counts makes a level loadable by itself.
+
+**Prototype result so far:** the load interception point and one-shot
+next-transition strategy are identified in source, but no manual-load code or
+control has been added. Immediate level loading remains blocked on finding and
+proving a game-thread dispatch route and a correct marker contract. The next
+useful evidence is one controlled natural transition from the published game
+build with the request trace enabled; that evidence can decide whether Stage A
+is ready to implement without conflating it with Stage B.
