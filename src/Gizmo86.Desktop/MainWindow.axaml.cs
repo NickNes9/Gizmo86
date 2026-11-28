@@ -95,9 +95,12 @@ public partial class MainWindow : Window
         _memoryWatch = new MemoryWatchViewModel();
         _gameSettings = GameSettingsViewModel.CreateDefault(_memoryWatch.RecordGizmoAction,
             () => TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
+        _gameMessageOverlay.WatchItemChooserPages(() => _gameSettings.GameInstallExecutablePath);
         _developerTools = new DeveloperToolsViewModel(_gameSettings, _memoryWatch);
         _startupPath = startupPath;
         InitializeComponent();
+        AudioWaveform.SeekRequested += fraction =>
+            _catalog.Audio.SeekAndPlay(_catalog.Audio.DurationSeconds * Math.Clamp(fraction, 0, 1));
         DataContext = _model;
         _catalog.Browser = _model;
         GameRoot.DataContext = _gameSettings;
@@ -131,6 +134,8 @@ public partial class MainWindow : Window
         MemoryWatchMarkButton.Click += (_, _) => _memoryWatch.MarkSelectedAddress();
         MemoryWatchChooseTableButton.Click += async (_, _) => await ChooseMemoryTableAsync();
         ExportSpeedrunCsvButton.Click += async (_, _) => await ExportSpeedrunCsvAsync();
+        ImportSpeedrunCsvButton.Click += async (_, _) => await ImportSpeedrunComparisonCsvAsync();
+        ClearSpeedrunComparisonButton.Click += (_, _) => _gameSettings.ClearSpeedrunComparison();
         ExportGameplayEventsCsvButton.Click += async (_, _) => await ExportGameplayEventsCsvAsync();
         ReadLevelEntitiesButton.Click += async (_, _) => await _developerTools.ReadLevelEntitiesAsync();
         StartRouteTraceButton.Click += (_, _) => _developerTools.StartRouteRecording();
@@ -173,15 +178,9 @@ public partial class MainWindow : Window
             if (_inventoryRoot is null) { _catalog.Status = "Choose a folder first."; return; }
             new InventoryWindow(_inventoryRoot).Show(this);
         };
-        ExportSelectedButton.Click += async (_, _) => await ExportCatalogAsync("selected");
-        ExportArchiveButton.Click += async (_, _) => await ExportCatalogAsync("archive");
-        ExportAllButton.Click += async (_, _) => await ExportCatalogAsync("all");
+        CatalogExportButton.Click += async (_, _) => await ExportCurrentCatalogScopeAsync();
         ExtractCinematicsButton.Click += async (_, _) => await ExtractBinkCinematicsAsync();
         CancelExportButton.Click += (_, _) => _catalog.CancelExport();
-        BrowseAnimationsButton.Click += (_, _) => _catalog.SearchText = "animatio.arc";
-        BrowseSoundCuesButton.Click += (_, _) => _catalog.SearchText = "sounds.arc";
-        BrowsePcmSamplesButton.Click += (_, _) => _catalog.SearchText = "samples.arc";
-        BrowseAudioStreamsButton.Click += (_, _) => _catalog.SearchText = "audiostr.arc";
 
         // Both middle panes select entries, and both have to: the details list and the thumbnail grid
         // are the same rows shown two ways, and choosing an entry in either one is what the preview
@@ -253,12 +252,27 @@ public partial class MainWindow : Window
         // the wheel was turned.
         _catalog.PropertyChanged += (_, change) =>
         {
+            if (change.PropertyName is nameof(CatalogViewModel.ThumbnailCardWidth) or
+                nameof(CatalogViewModel.ThumbnailCardHeight) or
+                nameof(CatalogViewModel.ThumbnailContentWidth) or
+                nameof(CatalogViewModel.ThumbnailImageHeight))
+            {
+                Resources["ThumbnailCardWidth"] = _catalog.ThumbnailCardWidth;
+                Resources["ThumbnailCardHeight"] = _catalog.ThumbnailCardHeight;
+                Resources["ThumbnailContentWidth"] = _catalog.ThumbnailContentWidth;
+                Resources["ThumbnailImageHeight"] = _catalog.ThumbnailImageHeight;
+            }
             if (change.PropertyName == nameof(CatalogViewModel.IsThumbnailsMode) && _catalog.IsThumbnailsMode)
             {
                 // Switching modes rebinds nothing - the bands are cut from the same entries and land
                 // on the same range - but MaxEdge changes with the mode, and its setter empties the
                 // thumbnail cache. Without the null, a range recorded at the other bound would be
                 // suppressed and those rows would never be re-decoded at this one.
+                _lastThumbnailRequest = null;
+                RequestThumbnailsOnceLaidOut();
+            }
+            else if (change.PropertyName == nameof(CatalogViewModel.ThumbnailCardWidth) && _catalog.IsThumbnailsMode)
+            {
                 _lastThumbnailRequest = null;
                 RequestThumbnailsOnceLaidOut();
             }
@@ -577,6 +591,40 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task ImportSpeedrunComparisonCsvAsync()
+    {
+        if (StorageProvider is not { } storage)
+        {
+            _gameSettings.SetSpeedrunComparisonStatus("This window cannot open a file picker.");
+            return;
+        }
+
+        try
+        {
+            IReadOnlyList<IStorageFile> files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                AllowMultiple = false,
+                Title = "Import a runner's speedrun CSV",
+                FileTypeFilter = [new FilePickerFileType("CSV files") { Patterns = ["*.csv"] }]
+            });
+            if (files.Count == 0) return;
+
+            await using Stream input = await files[0].OpenReadAsync();
+            if (input.CanSeek && input.Length > 8 * 1024 * 1024)
+                throw new InvalidDataException("Speedrun CSV files must be 8 MB or smaller.");
+            using var buffer = new MemoryStream();
+            await input.CopyToAsync(buffer);
+            if (buffer.Length > 8 * 1024 * 1024)
+                throw new InvalidDataException("Speedrun CSV files must be 8 MB or smaller.");
+            _gameSettings.LoadSpeedrunComparisonCsv(System.Text.Encoding.UTF8.GetString(buffer.ToArray()), files[0].Name);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                                      ArgumentException or System.Security.SecurityException)
+        {
+            _gameSettings.SetSpeedrunComparisonStatus($"Could not import speedrun CSV: {error.Message}");
+        }
+    }
+
     private async Task ExportGameplayEventsCsvAsync()
     {
         if (StorageProvider is not { } storage)
@@ -811,13 +859,20 @@ public partial class MainWindow : Window
             var options = await dialog.ShowDialog<ExportOptions?>(this);
             if (options is null) return;
             var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            { AllowMultiple = false, Title = "Choose where to create a new export folder" });
+            { AllowMultiple = false, Title = "Choose the export folder" });
             if (folders.Count == 0) return;
-            string output = Path.Combine(folders[0].Path.LocalPath,
-                $"Gizmo86-export-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}");
+            string output = folders[0].Path.LocalPath;
             await _catalog.ExportAsync(output, options, scope);
         }
         catch (Exception error) { _catalog.Status = $"Export failed: {error.Message}"; }
+    }
+
+    private Task ExportCurrentCatalogScopeAsync()
+    {
+        string scope = _catalog.CanExportSelected ? "selected"
+            : _catalog.CanExportArchive ? "archive"
+            : "all";
+        return ExportCatalogAsync(scope);
     }
 
     private async Task ExtractBinkCinematicsAsync()
@@ -867,7 +922,10 @@ public partial class MainWindow : Window
         // Nothing declared leaves the model where it was - one card per band - rather than dividing
         // by a default that might be the wrong number.
         if (ThumbnailBandLayout.DeclaredWidth(this) is { } cardWidth)
+        {
             _catalog.CardsPerRow = Math.Max(1, (int)Math.Floor(viewer.Viewport.Width / cardWidth));
+            SnapThumbnailPaneToCards(viewer, cardWidth);
+        }
 
         (int First, int Count) range = VisibleBandRange(viewer);
         if (range.Count <= 0)
@@ -891,6 +949,25 @@ public partial class MainWindow : Window
         // with nothing in the status line. A range that was actually delivered is the only one worth
         // suppressing.
         _lastThumbnailRequest = range;
+    }
+
+    // Keep the resizable thumbnail pane tight to the number of cards that fit. The splitter still
+    // controls how many columns are shown: dragging it across the next card-width threshold grows
+    // or shrinks the pane by one card instead of leaving a wide empty strip beside the last tile.
+    private void SnapThumbnailPaneToCards(ScrollViewer viewer, double cardWidth)
+    {
+        if (!_catalog.IsThumbnailsMode || CatalogPanes.ColumnDefinitions.Count < 3 ||
+            !double.IsFinite(cardWidth) || cardWidth <= 0)
+            return;
+
+        ColumnDefinition column = CatalogPanes.ColumnDefinitions[2];
+        double paneChrome = Math.Max(0, CatalogGrid.Bounds.Width - viewer.Viewport.Width);
+        double desiredWidth = (_catalog.CardsPerRow * cardWidth) + paneChrome;
+        if (!double.IsFinite(desiredWidth) || desiredWidth <= 0 ||
+            Math.Abs(column.ActualWidth - desiredWidth) < 1)
+            return;
+
+        column.Width = new GridLength(desiredWidth, GridUnitType.Pixel);
     }
 
     // The last band range asked for, and the reason the LayoutUpdated net is not a busy loop.

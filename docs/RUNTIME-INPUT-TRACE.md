@@ -59,3 +59,13 @@ Auto-detect now takes each axis center from the midpoint of its reported DirectI
 This changes Gizmo's input-capture sensitivity only. It does not change Pitfall's stored binding codes or prove that the game responds to a captured binding. Recheck the sticks, D-pad, and stick-click distinction in the UI and then verify game response in a later authorized run.
 
 **Source:** Microsoft Learn, [IDirectInputDevice8::GetProperty](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee417908%28v%3Dvs.85%29), accessed 2026-10-24.
+
+### First-person mouse animates the player head — 2026-11-28
+
+The earlier input-injection route was superseded. First-person no longer holds Pitfall's Look key, synthesizes Look Left / Right keys, or edits the controller state returned by `0x6E8660`. With first-person enabled, Gizmo captures the mouse and accumulates bounded yaw and pitch offsets for the active player's animated face bone. The player matrix-build hook applies the quaternion offset only while building that frame's pose, then restores the original animation channel. The first-person camera reads the resulting face-bone matrix, so the rendered head and view share the same pose. The existing mouse-look control-channel slot mirrors first-person state for compatibility; it is not a separate mode. Free camera keeps its own mouse camera movement.
+
+The head pose is restricted to the verified 76-bone Harry/Nicole head index or the selected retarget profile's declared source face index. The hook is attached only to the current player component and only after the existing EIDY callback and matrix-builder signatures are verified. Unrecognized rigs and inactive rotation channels are left unchanged.
+
+First-person camera smoothing still affects only vertical head position. Mouse capture is enabled automatically by first-person and released when the mode is disabled or the game loses focus. Vertical mouse input is inverted so moving the mouse down tilts the view up. The first-person poller reads mouse deltas only; it does not synthesize Q/E or alter controller movement state. Straight movement with first-person enabled still needs live confirmation.
+
+**Runtime status:** source change; gameplay acceptance is still needed for mouse direction, head articulation, camera tracking, and actor/animation stability. Build and package status are recorded with the candidate that contains this change; the source implementation is not runtime proof.

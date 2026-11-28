@@ -64,4 +64,11 @@ public sealed class HealthChangeTracker
         _previousCurrent = null;
         _previousMaximum = null;
     }
+
+    /// <summary>Continue event IDs after observations restored from a saved session.</summary>
+    public void ResumeSequenceAfter(long previousSequence)
+    {
+        if (previousSequence < 0) throw new ArgumentOutOfRangeException(nameof(previousSequence));
+        _sequence = Math.Max(_sequence, previousSequence);
+    }
 }

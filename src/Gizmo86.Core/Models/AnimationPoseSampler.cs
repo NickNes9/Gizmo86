@@ -32,6 +32,8 @@ public sealed record AnimationPoseLayer(
 /// </summary>
 public static class AnimationPoseSampler
 {
+    public const int PreviewTicksPerSecond = 30;
+
     // A profile depends only on the immutable source/target rig pair, so playback reuses it instead
     // of rebuilding bone-name and segment mappings on every preview frame.
     private static readonly ConditionalWeakTable<CharacterRig,
@@ -59,6 +61,19 @@ public static class AnimationPoseSampler
 
         long span = GetTickSpan(channels);
         return span > 0 ? Math.Clamp(span / 30d, 0.25d, 30d) : 1d;
+    }
+
+    /// <summary>
+    /// Estimates preview playback length from decoded key times. The stored header float is not
+    /// verified as a duration and can inflate the preview timeline by an order of magnitude.
+    /// </summary>
+    public static double GetPreviewDurationSeconds(AnimationClipChannelData channels)
+    {
+        ArgumentNullException.ThrowIfNull(channels);
+        long span = GetTickSpan(channels);
+        return span > 0
+            ? Math.Clamp(span / (double)PreviewTicksPerSecond, 1d / PreviewTicksPerSecond, 60d)
+            : 1d;
     }
 
     public static AnimationPoseSample Sample(AnimationClip clip, AnimationClipChannelData channels,
@@ -143,8 +158,7 @@ public static class AnimationPoseSampler
             foreach (AnimationBoneRetargetMapping retarget in profile.Bones)
             {
                 BoneIndexMapping boneMap = retarget.Bone;
-                if (boneMap.SourceIndex >= layer.Channels.Bones.Count ||
-                    boneMap.Reason is not ("same bone name" or "same name and parent"))
+                if (boneMap.SourceIndex >= layer.Channels.Bones.Count || !boneMap.IsDirectNameMatch)
                     continue;
 
                 AnimationBoneChannelValues channels = layer.Channels.Bones[boneMap.SourceIndex];

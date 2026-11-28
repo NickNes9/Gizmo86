@@ -249,10 +249,27 @@ public static class ModelSurfaceReader
         PreviewArchiveCatalog catalog = GetPreviewCatalog(data);
         using var shaderFile = File.OpenRead(catalog.Shaders.Path);
         using var textureFile = File.OpenRead(catalog.Textures.Path);
-        var shaders = new ArcArchiveReader(shaderFile, catalog.Shaders.Layout.ByteOrder, catalog.Shaders.Layout.TablePosition);
-        var textures = new ArcArchiveReader(textureFile, catalog.Textures.Layout.ByteOrder, catalog.Textures.Layout.TablePosition);
-        var shaderIds = catalog.Shaders.Entries;
-        var textureIds = catalog.Textures.Entries;
+        return ResolveMaterials(model, new ArcArchiveReader(shaderFile), catalog.Shaders.Entries,
+            new ArcArchiveReader(textureFile), catalog.Textures.Entries, token);
+    }
+
+    public static ModelSurface LoadMaterials(ModelSurface model, Stream shaderArchive, Stream textureArchive,
+        CancellationToken token = default)
+    {
+        var shaders = new ArcArchiveReader(shaderArchive, allowUnsortedEntries: true);
+        var textures = new ArcArchiveReader(textureArchive, allowUnsortedEntries: true);
+        return ResolveMaterials(model, shaders, UniqueIds(shaders.Read().Entries), textures,
+            UniqueIds(textures.Read().Entries), token);
+    }
+
+    static Dictionary<uint, ArcEntry> UniqueIds(IReadOnlyList<ArcEntry> entries) => entries
+        .GroupBy(entry => entry.StoredCrc).Where(group => group.Count() == 1)
+        .ToDictionary(group => group.Key, group => group.Single());
+
+    static ModelSurface ResolveMaterials(ModelSurface model, ArcArchiveReader shaders,
+        IReadOnlyDictionary<uint, ArcEntry> shaderIds, ArcArchiveReader textures,
+        IReadOnlyDictionary<uint, ArcEntry> textureIds, CancellationToken token)
+    {
         var resolved = new Dictionary<uint, SurfaceTexture>();
         var collision = new HashSet<uint>();
         var hidden = new HashSet<uint>();
@@ -304,18 +321,20 @@ public static class ModelSurfaceReader
                 resolved[id] = sharedTexture;
                 continue;
             }
-            if (!textureIds.TryGetValue(textureId, out ArcEntry? texture)) continue;
+            if (!textureIds.TryGetValue(textureId, out ArcEntry? texture) || texture.Size > 32 * 1024 * 1024) continue;
             using Stream payload = textures.OpenEntry(texture);
             byte[] textureBytes = new byte[checked((int)texture.Size)];
             payload.ReadExactly(textureBytes);
             try
             {
-                TxflTexture decoded = TxflCodec.Decode(textureBytes);
+                TxflTexture decoded = XboxXprTextureReader.HasMagic(textureBytes)
+                    ? XboxXprTextureReader.Read(textureBytes).Decode()
+                    : TxflCodec.Decode(textureBytes);
                 var surfaceTexture = new SurfaceTexture(texture.Name, decoded.Header.Width, decoded.Header.Height, decoded.Rgba32);
                 decodedTextures[textureId] = surfaceTexture;
                 resolved[id] = surfaceTexture;
             }
-            catch (TxflException)
+            catch (Exception error) when (error is TxflException or InvalidDataException)
             {
                 // Unsupported textures leave a visible grey mesh rather than losing its geometry.
             }
@@ -361,9 +380,7 @@ public static class ModelSurfaceReader
             var info = new FileInfo(path);
             using var file = File.OpenRead(path);
             ArcArchive archive = new ArcArchiveReader(file).Read();
-            var uniqueEntries = archive.Entries.GroupBy(entry => entry.StoredCrc)
-                .Where(group => group.Count() == 1)
-                .ToDictionary(group => group.Key, group => group.Single());
+            var uniqueEntries = UniqueIds(archive.Entries);
             info.Refresh();
             return new ArchiveIndex(path, info.Length, info.LastWriteTimeUtc,
                 new ArcFileLayout(archive.ByteOrder, archive.TablePosition), uniqueEntries);

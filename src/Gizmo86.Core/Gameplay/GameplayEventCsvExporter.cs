@@ -6,7 +6,7 @@ namespace Gizmo86.Core.Gameplay;
 /// <summary>Builds flat CSV exports of saved gameplay-event observations.</summary>
 public static class GameplayEventCsvExporter
 {
-    private const string Header = "run_id,run_started_utc,run_saved_utc,observation_id,event_kind,observed_at_utc,level_archive_id,level_visit,game_frame,subject_id,quantity";
+    private const string Header = "run_id,run_started_utc,run_saved_utc,observation_id,event_kind,observed_at_utc,level_archive_id,level_visit,game_frame,subject_id,quantity,details";
 
     public static string Build(GameplayEventRun run)
     {
@@ -44,7 +44,8 @@ public static class GameplayEventCsvExporter
                     observation.LevelVisit?.ToString(CultureInfo.InvariantCulture),
                     observation.GameFrame?.ToString(CultureInfo.InvariantCulture),
                     observation.SubjectId,
-                    observation.Quantity?.ToString(CultureInfo.InvariantCulture));
+                    observation.Quantity?.ToString(CultureInfo.InvariantCulture),
+                    observation.Details);
             }
         }
 

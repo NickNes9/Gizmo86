@@ -25,6 +25,12 @@ public static class AnimationRuntimeRetargetPacketBuilder
     public const ushort NativeRigBonePlacementRootFlag = 64;
     public const ushort NativeRigBoneRootMotionFlag = 128;
     public const ushort NativeRigBoneCenterPivotFlag = 256;
+    public const ushort NativeRigBoneFacingToeLeftFlag = 512;
+    public const ushort NativeRigBoneFacingToeRightFlag = 1024;
+    public const ushort NativeRigBoneFacingClavicleLeftFlag = 2048;
+    public const ushort NativeRigBoneFacingClavicleRightFlag = 4096;
+    public const ushort NativeRigBoneFacingThighLeftFlag = 8192;
+    public const ushort NativeRigBoneFacingThighRightFlag = 16384;
 
 
     /// <summary>Creates a valid no-retarget packet, clearing any earlier live profile.</summary>
@@ -48,9 +54,8 @@ public static class AnimationRuntimeRetargetPacketBuilder
 
         AnimationRigRetargetProfile profile = AnimationRigRetargetProfileBuilder.Build(sourceRig, targetRig);
         AnimationBoneRetargetMapping[] candidates = profile.Bones
-            .Where(mapping => mapping.ParentCompatible &&
-                mapping.Bone.Reason is "same bone name" or "same name and parent")
-            .OrderBy(mapping => mapping.Bone.Reason == "same name and parent" ? 0 : 1)
+            .Where(mapping => mapping.ParentCompatible && mapping.Bone.IsDirectNameMatch)
+            .OrderBy(mapping => mapping.Bone.IsParentQualifiedNameMatch ? 0 : 1)
             .ThenBy(mapping => mapping.Bone.SourceIndex)
             .ToArray();
 
@@ -80,28 +85,33 @@ public static class AnimationRuntimeRetargetPacketBuilder
     }
 
     /// <summary>
-    /// Builds a v2-v5 packet for rendering Harry's pose through a model's own rig. Compatible joints
+    /// Builds a v2-v7 packet for rendering an animation through a model's own rig. Compatible joints
     /// carry hierarchy metadata for target-parent local solving; v3 adds the idle-relative source-root
     /// reference so animated root channels can transfer without changing idle. V4 adds
     /// the mesh-derived vertical sole offset; v5 adds weighted skinned sole anchors for dynamic grounded-pose correction.
+    /// V6 carries the target rig resource CRC. V7 combines that CRC with a static mesh-derived sole offset
+    /// and bilateral toe, clavicle, and thigh landmarks for facing alignment.
     /// </summary>
     public static byte[] BuildForNativeRenderRig(uint targetResourceKey,
         CharacterRig sourceRig, CharacterRig targetRig, int motionPercent = 100,
         AnimationRootMotionReference? rootMotionReference = null,
         float? groundContactOffsetZ = null,
-        ModelSurface? sourceContactModel = null, ModelSurface? targetContactModel = null)
+        ModelSurface? sourceContactModel = null, ModelSurface? targetContactModel = null,
+        uint targetRigResourceKey = 0, ushort? sourceFaceBoneIndex = null)
     {
         ArgumentNullException.ThrowIfNull(sourceRig);
         ArgumentNullException.ThrowIfNull(targetRig);
         if (sourceRig.Bones.Count is 0 or > MaximumBones || targetRig.Bones.Count is 0 or > MaximumBones)
             throw new InvalidDataException($"Retarget rigs must each contain 1 to {MaximumBones} bones.");
+        if (targetRigResourceKey != 0 && rootMotionReference is not null)
+            throw new InvalidDataException("A roster rig packet uses the game's live actor root.");
         if (rootMotionReference is not null &&
             (!IsFinite(rootMotionReference.NeutralRotation) ||
              rootMotionReference.NeutralRotation.LengthSquared() <= 1e-12f ||
              !IsFinite(rootMotionReference.NeutralTranslation)))
             throw new InvalidDataException("The root-motion reference must contain a finite rotation and translation.");
-        if (groundContactOffsetZ is not null && rootMotionReference is null)
-            throw new InvalidDataException("A mesh-derived ground offset requires an animated root-motion reference.");
+        if (groundContactOffsetZ is not null && rootMotionReference is null && targetRigResourceKey == 0)
+            throw new InvalidDataException("A mesh-derived ground offset requires a root-motion reference outside roster rig packets.");
         if (groundContactOffsetZ is float contactOffset && !float.IsFinite(contactOffset))
             throw new InvalidDataException("The mesh-derived ground offset must be finite.");
         if ((sourceContactModel is null) != (targetContactModel is null))
@@ -242,14 +252,18 @@ public static class AnimationRuntimeRetargetPacketBuilder
             directChannelTargets.Add(mapping.Bone.TargetIndex);
 
         int metadataOffset = checked(HeaderBytes + selected.Count * EntryBytes);
-        ushort packetVersion = contactPoints is not null ? (ushort)5
+        ushort packetVersion = targetRigResourceKey != 0
+            ? sourceFaceBoneIndex is not null ? (ushort)9 : contactPoints is not null ? (ushort)8 : groundContactOffsetZ is not null ? (ushort)7 : (ushort)6
+            : contactPoints is not null ? (ushort)5
             : rootMotionReference is null ? (ushort)2
             : groundContactOffsetZ is null ? (ushort)3 : (ushort)4;
         byte[] packet = new byte[checked(metadataOffset +
             (sourceRig.Bones.Count + targetRig.Bones.Count) * NativeRigBoneBytes +
             (rootMotionReference is null ? 0 : NativeRootMotionReferenceBytes) +
             (groundContactOffsetZ is null ? 0 : NativeGroundContactOffsetBytes) +
-            (contactPoints is null ? 0 : NativeGroundContactDataBytes))];
+            (contactPoints is null ? 0 : NativeGroundContactDataBytes) +
+            (targetRigResourceKey == 0 ? 0 : sizeof(uint)) +
+            (packetVersion == 9 ? sizeof(ushort) : 0))];
         int clampedMotionPercent = Math.Clamp(motionPercent, 0, 100);
         WriteHeader(packet, targetResourceKey, sourceRig.Bones.Count, targetRig.Bones.Count,
             selected.Count, version: packetVersion,
@@ -267,9 +281,10 @@ public static class AnimationRuntimeRetargetPacketBuilder
         offset = metadataOffset;
         WriteRigMetadata(packet, ref offset, sourceRig, isSourceRig: true,
             directChannelTargets: null, collapsedSegmentRootBoneIndices,
-            collapsedSegmentEndBoneIndices, includeRootMotion: rootMotionReference is not null);
+            collapsedSegmentEndBoneIndices, includeRootMotion: rootMotionReference is not null,
+            includeFacingLandmarks: packetVersion >= 7);
         WriteRigMetadata(packet, ref offset, targetRig, isSourceRig: false,
-            directChannelTargets: directChannelTargets);
+            directChannelTargets: directChannelTargets, includeFacingLandmarks: packetVersion >= 7);
         if (rootMotionReference is not null)
         {
             Quaternion neutralRotation = Quaternion.Normalize(rootMotionReference.NeutralRotation);
@@ -287,6 +302,15 @@ public static class AnimationRuntimeRetargetPacketBuilder
             offset += sizeof(float);
             foreach (NativeContactPoint contactPoint in contactPoints)
                 WriteContactPoint(packet, ref offset, contactPoint);
+        }
+        if (targetRigResourceKey != 0)
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(offset, sizeof(uint)), targetRigResourceKey);
+        offset += targetRigResourceKey == 0 ? 0 : sizeof(uint);
+        if (packetVersion == 9)
+        {
+            if (sourceFaceBoneIndex is not ushort faceBoneIndex || faceBoneIndex >= sourceRig.Bones.Count)
+                throw new InvalidDataException("A roster face anchor must identify a source rig bone.");
+            BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(offset, sizeof(ushort)), faceBoneIndex);
         }
         return packet;
     }
@@ -471,7 +495,7 @@ public static class AnimationRuntimeRetargetPacketBuilder
         foreach (AnimationBoneRetargetMapping mapping in profile.Bones)
         {
             if (!mapping.ParentCompatible ||
-                mapping.Bone.Reason is not ("same bone name" or "same name and parent") ||
+                !mapping.Bone.IsDirectNameMatch ||
                 IsHandOrFingerBone(mapping.Bone.SourceName) ||
                 IsHandOrFingerBone(mapping.Bone.TargetName))
                 continue;
@@ -530,7 +554,8 @@ public static class AnimationRuntimeRetargetPacketBuilder
         bool isSourceRig, HashSet<int>? directChannelTargets,
         HashSet<int>? collapsedSegmentRootBoneIndices = null,
         HashSet<int>? collapsedSegmentEndBoneIndices = null,
-        bool includeRootMotion = false)
+        bool includeRootMotion = false,
+        bool includeFacingLandmarks = false)
     {
         foreach (CharacterBone bone in rig.Bones)
         {
@@ -559,6 +584,19 @@ public static class AnimationRuntimeRetargetPacketBuilder
             if (string.Equals(normalizedName, "Bip01 L Toe0", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(normalizedName, "Bip01 R Toe0", StringComparison.OrdinalIgnoreCase))
                 flags |= NativeRigBoneContactFlag;
+            if (includeFacingLandmarks)
+            {
+                flags |= normalizedName switch
+                {
+                    "Bip01 L Toe0" => NativeRigBoneFacingToeLeftFlag,
+                    "Bip01 R Toe0" => NativeRigBoneFacingToeRightFlag,
+                    "Bip01 L Clavicle" => NativeRigBoneFacingClavicleLeftFlag,
+                    "Bip01 R Clavicle" => NativeRigBoneFacingClavicleRightFlag,
+                    "Bip01 L Thigh" => NativeRigBoneFacingThighLeftFlag,
+                    "Bip01 R Thigh" => NativeRigBoneFacingThighRightFlag,
+                    _ => (ushort)0
+                };
+            }
             if (!isSourceRig && string.Equals(normalizedName, "Bip01", StringComparison.OrdinalIgnoreCase))
                 flags |= NativeRigBonePlacementRootFlag;
             if (!isSourceRig && string.Equals(normalizedName, "Bip01 Pelvis", StringComparison.OrdinalIgnoreCase))

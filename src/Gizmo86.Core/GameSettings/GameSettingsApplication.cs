@@ -15,7 +15,8 @@ public sealed record GameSettingsDraft(GameGraphicsOptions Graphics, int Distanc
     bool WireframeMode = false,
     bool EffectorDebugDraw = false,
     bool FreeCameraExperiment = false,
-    bool InstanceBoundsDebug = false);
+    bool InstanceBoundsDebug = false,
+    bool SkipAllCutscenes = false, int EngineTickRate = 0);
 
 /// <summary>One explicit Apply with rollback scoped to the state captured for that Apply.</summary>
 public static class GameSettingsApplication
@@ -41,6 +42,8 @@ public static class GameSettingsApplication
                 $"FOV scale must be between {DisplayShim.MinimumFovScale:0.0} and {DisplayShim.MaximumFovScale:0.0}.");
         if (draft.FrameLimitFps is < 0 or > 240)
             return GameSettingsWriteResult.Failed("FPS limit must be off (0) or between 1 and 240.");
+        if (draft.EngineTickRate is < 0 or > 500)
+            return GameSettingsWriteResult.Failed("Engine rate must be Automatic or between 1 and 500 Hz.");
         GameSettingsWriteResult? bindingFailure = ValidateControls(draft);
         if (bindingFailure is not null) return bindingFailure;
 
@@ -53,7 +56,8 @@ public static class GameSettingsApplication
             files = OwnedDisplayPreparation.Prepare(gameDirectory, shimSource, draft.Resolution,
                 draft.VideoScaling, recoveryRoot, draft.Presentation, draft.FovScale, draft.SkipIntro,
                 draft.ModernHudCorners, draft.ShowFpsCounter, draft.FrameLimitFps, draft.VSync,
-                draft.WireframeMode, draft.EffectorDebugDraw, draft.FreeCameraExperiment, draft.InstanceBoundsDebug);
+                draft.WireframeMode, draft.EffectorDebugDraw, draft.FreeCameraExperiment, draft.InstanceBoundsDebug,
+                draft.SkipAllCutscenes, draft.EngineTickRate);
             files.RecordRegistryCapture(capture);
             files.Commit();
             registryAttempted = true;

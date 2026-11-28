@@ -3,10 +3,11 @@ using System.ComponentModel;
 namespace Gizmo86.Desktop.ViewModels;
 
 public sealed class SpeedrunLevelSplit(int visitNumber, uint levelCrc, string levelName,
-    long elapsedTicks = 0, long? framesInSecond = null) : INotifyPropertyChanged
+    long elapsedTicks = 0, long? framesInSecond = null, long? totalFrames = null) : INotifyPropertyChanged
 {
     private long _elapsedTicks = Math.Max(0, elapsedTicks);
     private long? _framesInSecond = framesInSecond is long frames ? Math.Max(0, frames) : null;
+    private long? _totalFrames = totalFrames is long total ? Math.Max(0, total) : null;
     private bool _isActive;
 
     public int VisitNumber { get; } = visitNumber;
@@ -16,6 +17,7 @@ public sealed class SpeedrunLevelSplit(int visitNumber, uint levelCrc, string le
     public string CrcLabel => $"0x{LevelCrc:X8}";
     public long ElapsedTicks => _elapsedTicks;
     public long? FramesInSecond => _framesInSecond;
+    public long? TotalFrames => _totalFrames;
     public string ElapsedText => Format(_elapsedTicks);
     public string FramesInSecondText => FormatFrames(_framesInSecond);
     public string ElapsedWithFramesText => $"{ElapsedText} {FramesInSecondText}";
@@ -32,13 +34,18 @@ public sealed class SpeedrunLevelSplit(int visitNumber, uint levelCrc, string le
     }
     public string StateText => IsActive ? "Current visit" : "Saved";
 
-    internal void AddElapsed(long ticks, long? framesInSecond)
+    internal void AddElapsed(long ticks, long? framesInSecond) =>
+        AddElapsed(ticks, framesInSecond, _totalFrames);
+
+    internal void AddElapsed(long ticks, long? framesInSecond, long? totalFrames)
     {
         bool ticksChanged = ticks > 0;
         if (ticksChanged)
             _elapsedTicks = _elapsedTicks > long.MaxValue - ticks ? long.MaxValue : _elapsedTicks + ticks;
         bool framesChanged = framesInSecond is long frames && (_framesInSecond != frames || _framesInSecond is null);
         if (framesInSecond is long value) _framesInSecond = Math.Max(0, value);
+        bool totalFramesChanged = _totalFrames != totalFrames;
+        _totalFrames = totalFrames is long count ? Math.Max(0, count) : null;
         if (ticksChanged)
         {
             PropertyChanged?.Invoke(this, new(nameof(ElapsedTicks)));
@@ -51,6 +58,7 @@ public sealed class SpeedrunLevelSplit(int visitNumber, uint levelCrc, string le
             PropertyChanged?.Invoke(this, new(nameof(FramesInSecondText)));
             PropertyChanged?.Invoke(this, new(nameof(ElapsedWithFramesText)));
         }
+        if (totalFramesChanged) PropertyChanged?.Invoke(this, new(nameof(TotalFrames)));
     }
 
     internal void MarkFramesAvailable()
@@ -62,13 +70,24 @@ public sealed class SpeedrunLevelSplit(int visitNumber, uint levelCrc, string le
         PropertyChanged?.Invoke(this, new(nameof(ElapsedWithFramesText)));
     }
 
+    internal bool MarkTotalFramesAvailable()
+    {
+        if (_totalFrames is not null || _elapsedTicks != 0) return false;
+        _totalFrames = 0;
+        PropertyChanged?.Invoke(this, new(nameof(TotalFrames)));
+        return true;
+    }
+
     internal bool MarkFramesUnavailable()
     {
-        if (_framesInSecond is null) return false;
+        bool changed = _framesInSecond is not null || _totalFrames is not null;
+        if (!changed) return false;
         _framesInSecond = null;
+        _totalFrames = null;
         PropertyChanged?.Invoke(this, new(nameof(FramesInSecond)));
         PropertyChanged?.Invoke(this, new(nameof(FramesInSecondText)));
         PropertyChanged?.Invoke(this, new(nameof(ElapsedWithFramesText)));
+        PropertyChanged?.Invoke(this, new(nameof(TotalFrames)));
         return true;
     }
 

@@ -1,4 +1,4 @@
-/* Translation-only widescreen HUD placement plus read-only player-health/LifeMeter diagnostics. */
+/* Widescreen HUD placement plus player-health diagnostics and guarded LifeMeter refresh. */
 typedef void (__thiscall *BridgeHudPositionRenderFn)(void *, void *, void *);
 typedef void (__thiscall *BridgeHudPositionMatrixFn)(void *, const float *, int, int);
 typedef void (__fastcall *BridgeHudPositionRenderHookFn)(void *, void *, void *, void *);
@@ -20,7 +20,7 @@ static volatile LONG bridge_hud_position_logs;
 static volatile LONG bridge_hud_position_main_calls;
 static volatile LONG bridge_hud_position_life_calls;
 static volatile LONG bridge_hud_position_inventory_calls;
-static volatile LONG bridge_hud_inventory_hidden_empty_logged;
+static volatile LONG bridge_hud_inventory_hidden_empty;
 static volatile LONG bridge_hud_position_scoped_candidates;
 static volatile LONG bridge_hud_position_matrices_adjusted;
 static volatile LONG bridge_hud_position_matrices_passthrough;
@@ -315,11 +315,133 @@ static void __fastcall BridgeHudPositionMain(void *owner, void *unused,
 typedef void (__thiscall *BridgeLifeTickFn)(void *);
 static BridgeLifeTickFn bridge_life_tick_original;
 static volatile LONG bridge_life_max_dirty_logs;
+/* Bound rendering observations to recent maximum-health changes. */
+static __thread void *life_trace_owner;
+static __thread DWORD life_trace_start;
+static __thread BOOL life_trace_has_sample;
+static __thread unsigned life_trace_budget;
+static __thread LONG life_trace_id;
+static __thread unsigned life_trace_render_budget;
+static __thread unsigned life_trace_replay_budget;
+static volatile LONG life_trace_sequence;
+
+static void BridgeLifeTraceMatrix(void *owner, const char *path, const float *matrix) {
+    if (!life_trace_budget || owner != life_trace_owner) return;
+    if (life_trace_has_sample && GetTickCount() - life_trace_start > 500u) {
+        life_trace_budget = 0;
+        return;
+    }
+    if (!BridgeRange(matrix, 16 * sizeof(float), FALSE)) return;
+    if (!life_trace_has_sample) {
+        life_trace_start = GetTickCount();
+        life_trace_has_sample = TRUE;
+    }
+    --life_trace_budget;
+    Log("LifeMeter trace #%ld %s owner=%p matrix=%p xyz=%.3f,%.3f,%.3f",
+        (long)life_trace_id, path, owner, matrix, matrix[12], matrix[13], matrix[14]);
+}
+
+/* RC55 matched each slot's child to its submitted matrix at child +0xF0.
+ * Extend the measured row for newly active children left at a placeholder pose. */
+static void BridgeLifePlaceNewSlots(void *owner, DWORD previous, DWORD maximum) {
+    if (previous < 1 || maximum <= previous || maximum > 10 ||
+        !BridgeRange(owner, 0x38c, FALSE)) return;
+    float *matrices[10];
+    DWORD firstRequired = previous >= 2 ? previous - 2 : 0;
+    for (DWORD i = firstRequired; i < maximum; ++i) {
+        BYTE *child = *(BYTE **)((BYTE *)owner + 0x364 + i * 4);
+        if (!child || !BridgeRange(child, 0x130, i >= previous) ||
+            *(DWORD *)child != 0x89f608) return;
+        matrices[i] = (float *)(child + 0xf0);
+    }
+    const float *last = matrices[previous - 1];
+    float spacing = 21.5f;
+    if (previous >= 2) spacing = last[12] - matrices[previous - 2][12];
+    if (!isfinite(last[12]) || !isfinite(spacing) || fabsf(spacing - 21.5f) > 0.05f ||
+        !isfinite(last[13]) || fabsf(last[13]) > 0.05f ||
+        !isfinite(last[14]) || fabsf(last[14] - 178.693f) > 0.1f) return;
+    for (DWORD i = previous; i < maximum; ++i) {
+        float *matrix = matrices[i];
+        float expectedX = last[12] + spacing * (float)(i - previous + 1);
+        if (isfinite(matrix[12]) && isfinite(matrix[13]) && isfinite(matrix[14]) &&
+            fabsf(matrix[12] - expectedX) <= 0.05f &&
+            fabsf(matrix[13] - last[13]) <= 0.05f &&
+            fabsf(matrix[14] - last[14]) <= 0.1f) continue;
+        memcpy(matrix, last, 12 * sizeof(float));
+        matrix[12] = expectedX;
+        matrix[13] = last[13];
+        matrix[14] = last[14];
+        Log("LifeMeter corrected new pip row pose: slot=%lu xyz=%.3f,%.3f,%.3f",
+            (unsigned long)(i + 1), matrix[12], matrix[13], matrix[14]);
+    }
+}
+
+/* The normal player meter sets track +0x120 to clip 4, then passes
+ * (maximum - 1) / 9 to its native animation seek. */
+static void BridgeLifeResizeHolder(BYTE *owner, DWORD maximum) {
+    static const BYTE seek[] = {
+        0x55,0x8b,0xec,0x83,0xec,0x0c,0x89,0x4d,0xf4,0x8d,0x45,0xf8,0x50,0x8b,
+        0x4d,0x08,0x51,0x8b,0x4d,0xf4,0x83,0xc1,0x2c,0xe8,0x74,0x6b,0x0d,0x00,
+        0x89,0x45,0xfc,0x83,0x7d,0xfc,0x00,0x74,0x12,0x6a,0x01,0x8b,0x55,0x0c,
+        0x52,0x8b,0x45,0xf8,0x50,0x8b,0x4d,0xf4,0xe8,0x09,0x00,0x00,0x00,
+        0x8b,0xe5,0x5d,0xc2,0x08,0x00
+    };
+    static const BYTE callsite[] = {
+        0x8b,0x45,0xf8,0x50,0x8b,0x4d,0x94,0x8b,0x91,0x20,0x01,0x00,0x00,0x52,
+        0x8b,0x4d,0x94,0x81,0xc1,0xb8,0x00,0x00,0x00,0xe8,0x5b,0xdd,0x04,0x00
+    };
+    typedef void (__thiscall *LifeAnimationSeek)(void *, DWORD, float);
+    const void *target = (const void *)(uintptr_t)0x61cec0;
+    const void *caller = (const void *)(uintptr_t)0x5cf149;
+    DWORD state = *(DWORD *)(owner + 0x124);
+    if (maximum < 1 || maximum > 10 || (state != 1 && state != 2) ||
+        *(DWORD *)(owner + 0x120) != 4 ||
+        !BridgeRange(target, sizeof(seek), FALSE) || memcmp(target, seek, sizeof(seek)) ||
+        !BridgeRange(caller, sizeof(callsite), FALSE) || memcmp(caller, callsite, sizeof(callsite))) {
+        if (bridge_life_max_dirty_logs <= 16)
+            Log("LifeMeter holder seek skipped: max=%lu state=%lu clip=%lu seekMatch=%d callerMatch=%d",
+                (unsigned long)maximum, (unsigned long)*(DWORD *)(owner + 0x124),
+                (unsigned long)*(DWORD *)(owner + 0x120),
+                BridgeRange(target, sizeof(seek), FALSE) && !memcmp(target, seek, sizeof(seek)),
+                BridgeRange(caller, sizeof(callsite), FALSE) && !memcmp(caller, callsite, sizeof(callsite)));
+        return;
+    }
+    float position = (float)(maximum - 1) / 9.0f;
+    ((LifeAnimationSeek)(uintptr_t)target)(owner + 0xb8, 4, position);
+    Log("LifeMeter holder seek: maximum=%lu position=%.3f",
+        (unsigned long)maximum, position);
+}
+
+/* The retail LifeMeter layout has an entrance branch that initializes every
+ * active child. Request it only from the settled, normal player meter. */
+static BOOL BridgeLifeRequestNativeEntrance(BYTE *owner) {
+    static const BYTE entranceGate[] = {
+        0x8b,0x4d,0x94,0x0f,0xb6,0x91,0xa1,0x01,0x00,0x00,0x85,0xd2,0x0f,0x85,
+        0x29,0x03,0x00,0x00,0x0f,0xb6,0x05,0x2c,0x2b,0x91,0x00,0x85,0xc0,0x75,
+        0x0e,0x8b,0x4d,0x94,0x0f,0xb6,0x91,0x34,0x01,0x00,0x00,0x85,0xd2,0x74,0x2f
+    };
+    const void *gate = (const void *)(uintptr_t)0x5ceebe;
+    const BYTE *mode = (const BYTE *)(uintptr_t)0x912b2c;
+    if (*(DWORD *)(owner + 0x124) != 2 || owner[0x1a1] != 0 ||
+        !BridgeRange(gate, sizeof(entranceGate), FALSE) ||
+        memcmp(gate, entranceGate, sizeof(entranceGate)) ||
+        !BridgeRange(mode, 1, FALSE) || (*mode == 0 && owner[0x134] != 0))
+        return FALSE;
+    *(DWORD *)(owner + 0x124) = 0;
+    return TRUE;
+}
+
 static void __fastcall BridgeLifeTickMaximumChange(void *owner, void *unused) {
     (void)unused;
     BYTE *base = (BYTE *)GetModuleHandleW(NULL);
     BOOL invalidated = FALSE;
+    BOOL nativeEntrance = FALSE;
+    BOOL forcedNativeRefreshBranch = FALSE;
     DWORD requestedMaximum = 0;
+    DWORD previousMaximum = 0;
+    DWORD requestedCurrent = 0;
+    DWORD cachedCurrentBefore = 0;
+    DWORD cachedCurrentSentinel = 0;
     if (BridgeLivePlayerReady(base) && BridgeRange(owner, 0x199, TRUE) &&
         *(DWORD *)owner == 0x8a04d8) {
         DWORD actor = *(DWORD *)(base + 0x517034);
@@ -327,29 +449,136 @@ static void __fastcall BridgeLifeTickMaximumChange(void *owner, void *unused) {
             *(DWORD *)(uintptr_t)actor == 0x87d300) {
             DWORD previous = *(DWORD *)((BYTE *)owner + 0x130);
             LONG rawMaximum = *(LONG *)(uintptr_t)(actor + 0x634);
+            LONG rawCurrent = *(LONG *)(uintptr_t)(actor + 0x638);
             DWORD maximum = rawMaximum < 1 ? 1u : rawMaximum > 10 ? 10u : (DWORD)rawMaximum;
+            DWORD *displayedCurrent = (DWORD *)((BYTE *)owner + 0x12c);
             BYTE *dirty = (BYTE *)owner + 0x198;
             if (previous >= 1 && previous <= 10 && maximum >= 1 && maximum <= 10 &&
-                previous != maximum && *dirty <= 1) {
+                previous != maximum && *dirty <= 1 && rawCurrent >= 0 && rawCurrent <= (LONG)maximum) {
+                cachedCurrentBefore = *displayedCurrent;
+                LONG traceId = InterlockedIncrement(&life_trace_sequence);
+                if (traceId <= 12) {
+                    life_trace_id = traceId;
+                    life_trace_owner = owner;
+                    life_trace_has_sample = FALSE;
+                    life_trace_budget = 48;
+                    life_trace_render_budget = 4;
+                    life_trace_replay_budget = 4;
+                    Log("LifeMeter trace #%ld owner=%p current=%lu->%ld max=%lu->%lu",
+                        (long)traceId, owner, (unsigned long)cachedCurrentBefore, (long)rawCurrent,
+                        (unsigned long)previous, (unsigned long)maximum);
+                }
+                requestedCurrent = (DWORD)rawCurrent;
+                /* The verified native tick marks its layout dirty on a current-value
+                 * transition. For max-only edits, make its cached display value differ
+                 * for this call; the original tick immediately restores actual current
+                 * health from the player and follows that same native refresh branch. */
+                *dirty = 1;
+                if (BridgeRange(owner, 0x1a2, TRUE))
+                    nativeEntrance = BridgeLifeRequestNativeEntrance((BYTE *)owner);
+                if (!nativeEntrance && cachedCurrentBefore == requestedCurrent && cachedCurrentBefore <= 10) {
+                    cachedCurrentSentinel = requestedCurrent == 0 ? 1u : requestedCurrent - 1u;
+                    *displayedCurrent = cachedCurrentSentinel;
+                    forcedNativeRefreshBranch = TRUE;
+                }
                 *dirty = 1;
                 requestedMaximum = maximum;
+                previousMaximum = previous;
                 invalidated = TRUE;
                 if (InterlockedIncrement(&bridge_life_max_dirty_logs) <= 16)
-                    Log("LifeMeter max-only layout invalidation: previous=%lu maximum=%lu; native tick owns rebuild",
-                        (unsigned long)previous, (unsigned long)maximum);
+                    Log("LifeMeter max-only native refresh: previousMaximum=%lu maximum=%lu current=%lu cachedCurrent=%lu sentinel=%lu forcedCurrentBranch=%d",
+                        (unsigned long)previous, (unsigned long)maximum,
+                        (unsigned long)requestedCurrent, (unsigned long)cachedCurrentBefore,
+                        (unsigned long)cachedCurrentSentinel, forcedNativeRefreshBranch ? 1 : 0);
             }
         }
     }
     bridge_life_tick_original(owner);
-    /* Observe only an actual maximum transition, after the native tick has
-     * performed its child/layout/cache work. This is not visual acceptance. */
+    /* A max-only edit can update the native children while leaving the cached
+     * list selected. Invalidate that selection at the LifeMeter only. The
+     * original render callback then uses its own direct path, as at shop exit.
+     * Leave list ownership and the separate cache-enable flag to the engine. */
+    if (invalidated && BridgeRange(owner, 0x1ab, TRUE) &&
+        *(DWORD *)owner == 0x8a04d8 &&
+        *(DWORD *)((BYTE *)owner + 0x130) == requestedMaximum) {
+        BYTE *fields = (BYTE *)owner;
+        /* Layout and cache selection are independent. A second edit can
+         * arrive before a render has repopulated the previous draw list. */
+        DWORD *phase = (DWORD *)(fields + 0x124);
+        if (nativeEntrance && *phase == 0) {
+            *phase = 2;
+            nativeEntrance = FALSE;
+        }
+        if (nativeEntrance) {
+            if (bridge_life_max_dirty_logs <= 16)
+                Log("LifeMeter phase after native entrance request: maximum=%lu phase=%lu",
+                    (unsigned long)requestedMaximum, (unsigned long)*phase);
+        } else {
+            BridgeLifePlaceNewSlots(owner, previousMaximum, requestedMaximum);
+            /* The verified native seek validates its own meter state, clip and
+             * call-site signatures. Run it for every accepted max-only edit so
+             * a cleared cache flag cannot leave the backing strip at the old size. */
+            BridgeLifeResizeHolder(fields, requestedMaximum);
+        }
+        if (fields[0x1a8] == 1 && fields[0x1aa] == 1) {
+            fields[0x1aa] = 0;
+            if (bridge_life_max_dirty_logs <= 16)
+                Log("LifeMeter max-only cache invalidated: owner=%p maximum=%lu",
+                    owner, (unsigned long)requestedMaximum);
+        }
+    }
+    if (invalidated && life_trace_budget && life_trace_owner == owner &&
+        BridgeRange(owner, 0x38c, FALSE) && *(DWORD *)owner == 0x8a04d8 &&
+        BridgeRange((void *)(uintptr_t)0x8a05e8, 4, FALSE) &&
+        *(DWORD *)(uintptr_t)0x8a05e8 == 0x5d1e80) {
+        DWORD count = *(DWORD *)((BYTE *)owner + 0x130);
+        if (count <= 10) {
+            for (DWORD slot = 0; slot < count; ++slot) {
+                DWORD child = *(DWORD *)((BYTE *)owner + 0x364 + slot * 4);
+                void *object = (void *)(uintptr_t)child;
+                DWORD vtable = child && BridgeRange(object, 4, FALSE) ? *(DWORD *)object : 0;
+                Log("LifeMeter trace #%ld slot=%lu child=%p vtable=%08lX",
+                    (long)life_trace_id, (unsigned long)(slot + 1), object, (unsigned long)vtable);
+            }
+        }
+    }
+    /* Log the game-owned state after its tick. This confirms the native branch
+     * restored the displayed current value without changing player health. */
     if (invalidated && bridge_life_max_dirty_logs <= 16 &&
         BridgeRange(owner, 0x199, FALSE) && *(DWORD *)owner == 0x8a04d8)
-        Log("LifeMeter max-only native tick completed: requested=%lu displayedCurrent=%lu displayedMaximum=%lu dirty=%u",
-            (unsigned long)requestedMaximum,
+        Log("LifeMeter native tick completed: requestedCurrent=%lu displayedCurrent=%lu requestedMaximum=%lu displayedMaximum=%lu dirty=%u",
+            (unsigned long)requestedCurrent,
             (unsigned long)*(DWORD *)((BYTE *)owner + 0x12c),
+            (unsigned long)requestedMaximum,
             (unsigned long)*(DWORD *)((BYTE *)owner + 0x130),
             (unsigned)*(BYTE *)((BYTE *)owner + 0x198));
+}
+
+static LONG BridgeLifeRefreshMaximumNow(void *owner) {
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    if (!bridge_life_tick_original || !owner ||
+        !BridgeRange(owner, 0x199, TRUE) || *(DWORD *)owner != 0x8a04d8 ||
+        !BridgeLivePlayerReady(base)) return 0;
+
+    DWORD actor = *(DWORD *)(base + 0x517034);
+    if (!actor || !BridgeRange((void *)(uintptr_t)actor, 0x63c, FALSE) ||
+        *(DWORD *)(uintptr_t)actor != 0x87d300) return 0;
+    LONG rawMaximum = *(LONG *)(uintptr_t)(actor + 0x634);
+    LONG rawCurrent = *(LONG *)(uintptr_t)(actor + 0x638);
+    if (rawMaximum < 1 || rawMaximum > 10 || rawCurrent < 0 || rawCurrent > rawMaximum)
+        return 0;
+
+    DWORD requestedMaximum = (DWORD)rawMaximum;
+    DWORD previousMaximum = *(DWORD *)((BYTE *)owner + 0x130);
+    if (previousMaximum == requestedMaximum) return 1;
+
+    /* The caller runs from BridgeKeyboardPoll on the game loop thread. Invoke
+     * the verified LifeMeter tick once so a max-only external write enters the
+     * same native refresh path as an in-game meter update. */
+    BridgeLifeTickMaximumChange(owner, NULL);
+    DWORD displayedMaximum = *(DWORD *)((BYTE *)owner + 0x130);
+    if (displayedMaximum == requestedMaximum) return 2;
+    return -1;
 }
 static void BridgeInstallLifeMaximumInvalidation(void) {
     if (bridge_life_tick_original || (uintptr_t)GetModuleHandleW(NULL) != 0x400000) return;
@@ -395,6 +624,37 @@ static void BridgeInstallLifeMaximumInvalidation(void) {
     Log("LifeMeter max-only invalidation installed: native tick retained; protectionRestored=%d", restored ? 1 : 0);
 }
 
+typedef struct HudTransitionTrace {
+    void *owner;
+    DWORD last;
+    DWORD started;
+    DWORD lastSample;
+    unsigned bursts;
+} HudTransitionTrace;
+
+static __thread HudTransitionTrace hud_life_transition, hud_inventory_transition;
+static __thread HudTransitionTrace hud_mapping_transition, hud_menu_transition;
+
+/* Sample the first second after a new owner or a pause in rendering. */
+static void BridgeHudTransitionSample(HudTransitionTrace *trace, const char *kind,
+    void *owner, void *mode) {
+    DWORD now = GetTickCount();
+    BOOL start = owner != trace->owner || now - trace->last > 250u;
+    trace->owner = owner;
+    trace->last = now;
+    if (start) {
+        if (trace->bursts < 12) ++trace->bursts;
+        else trace->bursts = 13;
+        trace->started = now;
+        trace->lastSample = now - 50u;
+    }
+    if (!trace->bursts || trace->bursts > 12 || now - trace->started > 1000u ||
+        now - trace->lastSample < 50u) return;
+    trace->lastSample = now;
+    Log("HUD transition tick=%lu kind=%s burst=%u elapsed=%lu owner=%p mode=%p",
+        (unsigned long)now, kind, trace->bursts, (unsigned long)(now - trace->started), owner, mode);
+}
+
 static void __fastcall BridgeHudPositionLifeMeter(void *owner, void *unused,
     void *context, void *mode) {
     (void)unused;
@@ -412,6 +672,16 @@ static void __fastcall BridgeHudPositionLifeMeter(void *owner, void *unused,
     void *previousOwner = bridge_hud_position_owner;
     bridge_hud_position_scope = BRIDGE_HUD_POSITION_LIFE_METER;
     bridge_hud_position_owner = owner;
+    if (life_trace_render_budget && owner == life_trace_owner &&
+        BridgeRange((BYTE *)owner + 0x198, 0x13, FALSE)) {
+        --life_trace_render_budget;
+        const BYTE *fields = (const BYTE *)owner;
+        Log("LifeMeter trace #%ld render owner=%p mode=%p dirty=%u list=%p flags=%u/%u",
+            (long)life_trace_id, owner, mode, (unsigned)fields[0x198],
+            *(void *const *)(fields + 0x1a4), (unsigned)fields[0x1a8],
+            (unsigned)fields[0x1aa]);
+    }
+    BridgeHudTransitionSample(&hud_life_transition, "health", owner, mode);
     bridge_hud_position_life_original(owner, context, mode);
     bridge_hud_position_scope = previous;
     bridge_hud_position_owner = previousOwner;
@@ -425,15 +695,21 @@ static void __fastcall BridgeHudPositionInventory(void *owner, void *unused,
     if (sample <= 8 || (sample <= 4096 && (sample % 256) == 0))
         Log("HUD position render: kind=HudInventory thread=%lu owner=%p context=%p mode=%p",
             (unsigned long)GetCurrentThreadId(), owner, context, mode);
-    if (!BridgeInventoryHasAnyOwnedItem((BYTE *)GetModuleHandleW(NULL))) {
-        if (InterlockedCompareExchange(&bridge_hud_inventory_hidden_empty_logged, 1, 0) == 0)
-            Log("HUD inventory hidden: all nine verified game inventory entries are unowned");
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    BOOL crystalHasQuickSlot = BridgeCrystalHasQuickSlot(base);
+    BOOL pogoHasQuickSlot = BridgePogoHasQuickSlot(base);
+    if (!BridgeInventoryHasEquippedQuickItem(base) && !crystalHasQuickSlot && !pogoHasQuickSlot) {
+        if (InterlockedCompareExchange(&bridge_hud_inventory_hidden_empty, 1, 0) == 0)
+            Log("HUD inventory hidden: no equipped quick-slot item");
         return;
     }
     int previous = bridge_hud_position_scope;
     void *previousOwner = bridge_hud_position_owner;
+    if (InterlockedExchange(&bridge_hud_inventory_hidden_empty, 0) != 0)
+        Log("HUD inventory resumed: quick-slot wheel render allowed");
     bridge_hud_position_scope = BRIDGE_HUD_POSITION_INVENTORY;
     bridge_hud_position_owner = owner;
+    BridgeHudTransitionSample(&hud_inventory_transition, "inventory", owner, mode);
     bridge_hud_position_inventory_original(owner, context, mode);
     bridge_hud_position_scope = previous;
     bridge_hud_position_owner = previousOwner;
@@ -444,24 +720,32 @@ static void __fastcall BridgeHudPositionInventoryMappingGuard(void *owner, void 
     void *context, void *mode) {
     (void)unused;
     BYTE *base = (BYTE *)GetModuleHandleW(NULL);
-    if (!BridgeInventoryHasAnyOwnedItem(base)) {
+    if (!BridgeInventoryHasAnyOwnedItem(base) && !BridgeExtraInventoryOwnedCount()) {
         if (InterlockedCompareExchange(&bridge_hud_inventory_mapping_hidden_empty_logged, 1, 0) == 0)
             Log("inventory wheel mapping hidden: all nine verified game inventory entries are unowned");
         return;
     }
+    BridgeHudTransitionSample(&hud_mapping_transition, "wheel mapping", owner, mode);
+    BridgeSelectorRefreshMappingRows(owner);
     bridge_inventory_mapping_render_original(owner, context, mode);
+    /* The live item-to-key chooser is EUIHudInventoryMapping. This renderer
+     * remains active even when Pitfall does not render EUIInventoryMenu. */
+    BridgeSelectorNoteMenuRender();
 }
 
 static void __fastcall BridgeHudPositionInventoryMenuGuard(void *owner, void *unused,
     void *context, void *mode) {
     (void)unused;
     BYTE *base = (BYTE *)GetModuleHandleW(NULL);
-    if (!BridgeInventoryHasAnyOwnedItem(base)) {
+    if (!BridgeInventoryHasAnyOwnedItem(base) && !BridgeExtraInventoryOwnedCount()) {
         if (InterlockedCompareExchange(&bridge_hud_inventory_menu_hidden_empty_logged, 1, 0) == 0)
             Log("inventory selector menu hidden: all nine verified game inventory entries are unowned");
         return;
     }
+    BridgeHudTransitionSample(&hud_menu_transition, "selector", owner, mode);
     bridge_inventory_menu_render_original(owner, context, mode);
+    BridgeSelectorRefreshMappingRows(owner);
+    BridgeSelectorNoteMenuRender();
 }
 #endif
 
@@ -672,18 +956,25 @@ static void __fastcall BridgeHudPositionReplayList(void *renderer, void *unused,
     /* Root identity also drives inventory visibility. Coordinate preferences
      * must not disable the empty-inventory lifecycle guard. */
     BOOL trackedRoot = BridgeHudPositionFindCachedRoot(stream, &root);
+    if (trackedRoot && root.group == BRIDGE_HUD_POSITION_LIFE_METER &&
+        life_trace_replay_budget && root.owner == life_trace_owner) {
+        --life_trace_replay_budget;
+        Log("LifeMeter trace #%ld replay owner=%p stream=%p depth=%lu",
+            (long)life_trace_id, root.owner, stream, (unsigned long)beforeDepth);
+    }
 
     /* The game replays a cached inventory HUD list even after the normal
      * HudInventory::Render callback stops enqueueing it. Suppress only the
-     * validated inventory root while all nine ownership rows are known empty;
-     * BridgeInventoryHasAnyOwnedItem fails open whenever that state is unknown. */
+     * validated inventory root when no equipped quick-slot item remains. */
     if (trackedRoot && root.group == BRIDGE_HUD_POSITION_INVENTORY) {
-        if (!BridgeInventoryHasAnyOwnedItem((BYTE *)GetModuleHandleW(NULL))) {
+        BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+        if (!BridgeInventoryHasEquippedQuickItem(base) && !BridgeCrystalHasQuickSlot(base) && !BridgePogoHasQuickSlot(base)) {
             if (InterlockedExchange(&bridge_hud_cached_inventory_hidden_empty, 1) == 0)
-                Log("HUD cached inventory replay suppressed: all nine verified inventory entries are unowned");
+                Log("HUD cached inventory replay suppressed: no equipped quick-slot item");
             return;
         }
-        InterlockedExchange(&bridge_hud_cached_inventory_hidden_empty, 0);
+        if (InterlockedExchange(&bridge_hud_cached_inventory_hidden_empty, 0) != 0)
+            Log("HUD cached inventory replay resumed: quick-slot wheel render allowed");
     }
 
     bridge_hud_position_replay_list_original(renderer, command);
@@ -730,6 +1021,8 @@ static void __fastcall BridgeHudPositionConsumeCachedMatrix(void *renderer, void
                 BYTE first = command[1], count = command[2];
                 const float *matrix = *(const float *const *)(command + 4);
                 float aspect = (float)bridge_hud_position_width / (float)bridge_hud_position_height;
+                if (depth == frame->depth && frame->group == BRIDGE_HUD_POSITION_LIFE_METER)
+                    BridgeLifeTraceMatrix(frame->owner, "cached", matrix);
                 float factor = aspect / (4.0f / 3.0f);
                 if (depth == frame->depth && first == 0 && (count == 1 || count == 3) &&
                     BridgeHudPositionKnownOwner(frame->owner, &observedVtable) &&
@@ -964,6 +1257,8 @@ static void __fastcall BridgeHudPositionEnqueueMatrix(void *context, void *unuse
             }
         }
     }
+    if (scope == BRIDGE_HUD_POSITION_LIFE_METER)
+        BridgeLifeTraceMatrix(bridge_hud_position_owner, "direct", matrix);
     if (g_cfg.hud_position && scope != BRIDGE_HUD_POSITION_NONE) {
         LONG sample = InterlockedIncrement(&bridge_hud_position_scoped_candidates);
         if ((sample <= 64 || (sample <= 32768 && (sample % 512) == 0)) &&
@@ -1033,7 +1328,12 @@ static void __fastcall BridgeTraceInventoryMapping(void *owner, void *unused,
     void *previousOwner = bridge_inventory_wheel_trace_owner;
     bridge_inventory_wheel_trace_kind = 1;
     bridge_inventory_wheel_trace_owner = owner;
+    BridgeSelectorTraceMappingBegin(owner);
+    BridgeHudTransitionSample(&hud_mapping_transition, "wheel mapping", owner, mode);
+    BridgeSelectorRefreshMappingRows(owner);
     bridge_inventory_mapping_render_original(owner, context, mode);
+    BridgeSelectorTraceMappingEnd();
+    BridgeSelectorNoteMenuRender();
     bridge_inventory_wheel_trace_kind = previousKind;
     bridge_inventory_wheel_trace_owner = previousOwner;
 }
@@ -1055,7 +1355,10 @@ static void __fastcall BridgeTraceInventoryMenu(void *owner, void *unused,
     void *previousOwner = bridge_inventory_wheel_trace_owner;
     bridge_inventory_wheel_trace_kind = 2;
     bridge_inventory_wheel_trace_owner = owner;
+    BridgeHudTransitionSample(&hud_menu_transition, "selector", owner, mode);
     bridge_inventory_menu_render_original(owner, context, mode);
+    BridgeSelectorRefreshMappingRows(owner);
+    BridgeSelectorNoteMenuRender();
     bridge_inventory_wheel_trace_kind = previousKind;
     bridge_inventory_wheel_trace_owner = previousOwner;
 }
@@ -1321,19 +1624,14 @@ static void BridgeProcessLiveHudDiagnosticRequest(void) {
         *(DWORD *)(base + 0x51062C) == 0x2C && *(DWORD *)(base + 0x510630) == 0x2C) {
         void *owner = InterlockedCompareExchangePointer(&bridge_hud_life_owner, NULL, NULL);
         if (!owner) status = "NO_LIFEMETER";
-        else if (BridgeRange(owner, 0x610, TRUE) && *(void **)owner == (void *)(uintptr_t)0x8a04d8) {
-            void **vtable = *(void ***)owner;
-            static const BYTE updateCode[] = {0x55,0x8b,0xec,0x81,0xec,0x3c,0x01,0x00,0x00,0x89,0x8d,0x54,0xff,0xff,0xff,0x8b};
-            static const BYTE returnCode = 0xc3;
-            void *update = (void *)(uintptr_t)0x5d03d0;
-            if (BridgeRange(vtable + 67, sizeof(void *), FALSE) && vtable[67] == update &&
-                BridgeRange(update, sizeof(updateCode), FALSE) && !memcmp(update, updateCode, sizeof(updateCode)) &&
-                BridgeRange((void *)(uintptr_t)0x5d124f, sizeof(returnCode), FALSE) &&
-                *(BYTE *)(uintptr_t)0x5d124f == returnCode) {
-                BridgeHudLogDiagnosticState("player_amount_update_observation_only", owner);
-                status = "DIAGNOSTIC_ONLY";
-                Log("HUD amount update: captured read-only LifeMeter/provider state; slot 67 was not called because it consumes script-managed boss-meter provider state, not a generic player-health refresh");
-            }
+        else if (BridgeRange(owner, 0x610, TRUE) && *(DWORD *)owner == 0x8a04d8) {
+            LONG refresh = BridgeLifeRefreshMaximumNow(owner);
+            BridgeHudLogDiagnosticState("player_amount_refresh_request", owner);
+            if (refresh == 2) status = "REFRESHED";
+            else if (refresh == 1) status = "ALREADY_CURRENT";
+            else if (refresh == -1) status = "REFRESH_FAILED";
+            else status = "REFRESH_UNAVAILABLE";
+            Log("HUD max refresh request: result=%s", status);
         }
     }
     if (!strcmp(status, "REJECTED")) Log("HUD diagnostic request rejected by build, state, or LifeMeter validation");

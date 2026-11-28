@@ -9,6 +9,11 @@ sealed class SpeedrunClock : IDisposable
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86.Next", "speedrun-timers.json");
     private bool _hasMatchingRunningGame;
     private bool _runtimeTelemetryLastReadSucceeded;
+    private bool? _gameIsLoading;
+    private int? _fastLoadingFlagProcessId;
+    private DateTimeOffset? _fastLoadingFlagSampledAt;
+    private int? _fastZoneProcessId;
+    private DateTimeOffset? _fastZoneSampledAt;
     private uint? _currentLevelCrc;
     private int? _runtimeTelemetryProcessId;
     private DateTimeOffset? _lastRuntimeTelemetryAt;
@@ -18,14 +23,57 @@ sealed class SpeedrunClock : IDisposable
 
     public SpeedrunClock() => LoadSpeedrunTimerState();
 
-    public void UpdateSession(int? pid, uint? level)
+    public void UpdateSession(int? pid, uint? level, bool? isLoading = null)
     {
+        bool processChanged = _runtimeTelemetryProcessId != pid;
         _hasMatchingRunningGame = pid is not null;
         _runtimeTelemetryProcessId = pid;
-        _currentLevelCrc = level;
+        if (processChanged)
+        {
+            _fastLoadingFlagProcessId = null;
+            _fastLoadingFlagSampledAt = null;
+            _fastZoneProcessId = null;
+            _fastZoneSampledAt = null;
+        }
+        bool hasFreshFastLoadingSample = pid is int currentPid &&
+            _fastLoadingFlagProcessId == currentPid &&
+            _fastLoadingFlagSampledAt is DateTimeOffset sampledAt &&
+            DateTimeOffset.UtcNow - sampledAt < TimeSpan.FromSeconds(1);
+        if (!hasFreshFastLoadingSample) _gameIsLoading = isLoading;
+        bool hasFreshFastZone = level is > 0 && pid is int levelPid &&
+            _fastZoneProcessId == levelPid && _fastZoneSampledAt is DateTimeOffset zoneSampledAt &&
+            DateTimeOffset.UtcNow - zoneSampledAt < TimeSpan.FromSeconds(1);
+        if (!hasFreshFastZone) _currentLevelCrc = level;
         _runtimeTelemetryLastReadSucceeded = level is > 0;
         if (_runtimeTelemetryLastReadSucceeded) _lastRuntimeTelemetryAt = DateTimeOffset.UtcNow;
         Advance();
+    }
+
+    public bool HasEnabledTimers => GlobalTimerEnabled || LevelSplitsEnabled;
+
+    public void UpdateAutosplitterState(int processId, bool? isLoading, uint? zoneCrc)
+    {
+        if (_runtimeTelemetryProcessId != processId) return;
+        bool changed = false;
+        if (isLoading is bool value)
+        {
+            _fastLoadingFlagProcessId = processId;
+            _fastLoadingFlagSampledAt = DateTimeOffset.UtcNow;
+            changed |= _gameIsLoading != value;
+            _gameIsLoading = value;
+        }
+        if (zoneCrc is uint currentZone && PcLevelNames.IsKnown(currentZone) &&
+            _runtimeTelemetryLastReadSucceeded && CurrentLevelIsFresh)
+        {
+            _fastZoneProcessId = processId;
+            _fastZoneSampledAt = DateTimeOffset.UtcNow;
+            if (_currentLevelCrc != currentZone)
+            {
+                _currentLevelCrc = currentZone;
+                changed = true;
+            }
+        }
+        if (changed) Advance();
     }
 
     public void Advance()
@@ -50,9 +98,9 @@ sealed class SpeedrunClock : IDisposable
     }
 
     private bool _globalTimerEnabled, _levelSplitsEnabled, _timerWasInGameplay;
-    private bool _autoPauseTimersOnFocusLoss, _timersPausedForFocusLoss;
+    private bool _autoPauseTimersOnFocusLoss, _timersPausedForFocusLoss, _timersPausedForLoading;
     private long _globalElapsedTicks, _lastSpeedrunTimestamp;
-    private long? _globalFramesInSecond, _lastPresentedFrameCount;
+    private long? _globalFramesInSecond, _globalTotalFrames, _lastPresentedFrameCount;
     private int? _lastFrameCounterProcessId;
     private bool _frameCounterAvailable;
     private readonly PitfallFrameCounterReader _pitfallFrameCounterReader = new();
@@ -111,9 +159,10 @@ sealed class SpeedrunClock : IDisposable
     public string GlobalElapsedText => SpeedrunLevelSplit.Format(_globalElapsedTicks);
     public string GlobalElapsedWithFramesText => $"{GlobalElapsedText} {GlobalFramesInSecondText}";
     public long? GlobalFramesInSecond => _globalFramesInSecond;
+    public long? GlobalTotalFrames => _globalTotalFrames;
     public string GlobalFramesInSecondText => SpeedrunLevelSplit.FormatFrames(_globalFramesInSecond);
-    public string GlobalTimerStateText => !_globalTimerEnabled ? "Off" : _timersPausedForFocusLoss ? "Paused — Pitfall is out of focus" : _timerWasInGameplay ? "Running" : "Waiting for gameplay";
-    public string LevelSplitsStateText => !_levelSplitsEnabled ? "Off" : _timersPausedForFocusLoss ? "Paused — Pitfall is out of focus" : _activeLevelSplit is not null ? "Current visit running" : "Waiting for gameplay";
+    public string GlobalTimerStateText => !_globalTimerEnabled ? "Off" : _timersPausedForLoading ? "Paused — Pitfall is loading" : _timersPausedForFocusLoss ? "Paused — Pitfall is out of focus" : _timerWasInGameplay ? "Running" : "Waiting for gameplay";
+    public string LevelSplitsStateText => !_levelSplitsEnabled ? "Off" : _timersPausedForLoading ? "Paused — Pitfall is loading" : _timersPausedForFocusLoss ? "Paused — Pitfall is out of focus" : _activeLevelSplit is not null ? "Current visit running" : "Waiting for gameplay";
     public string SpeedrunTimerStatus { get => _speedrunTimerStatus; private set => Set(ref _speedrunTimerStatus, value); }
     public ObservableCollection<SpeedrunLevelSplit> LevelSplits { get; } = [];
     public IReadOnlyList<SpeedrunLevelSummary> LevelVisitSummaries => _levelVisitRecords.Values
@@ -123,14 +172,17 @@ sealed class SpeedrunClock : IDisposable
             _activeLevelSplit?.LevelCrc == record.LevelCrc ? _activeLevelSplit.ElapsedTicks : record.LatestTicks,
             _activeLevelSplit?.LevelCrc == record.LevelCrc ? "Current" : "Latest",
             record.PersonalBestFramesInSecond,
-            _activeLevelSplit?.LevelCrc == record.LevelCrc ? _activeLevelSplit.FramesInSecond : record.LatestFramesInSecond)).ToArray();
+            _activeLevelSplit?.LevelCrc == record.LevelCrc ? _activeLevelSplit.FramesInSecond : record.LatestFramesInSecond,
+            record.PersonalBestTotalFrames,
+            _activeLevelSplit?.LevelCrc == record.LevelCrc ? _activeLevelSplit.TotalFrames : record.LatestTotalFrames)).ToArray();
     public bool HasLevelSplits => LevelSplits.Count > 0;
     public bool NoLevelSplits => LevelSplits.Count == 0;
     public string CreateSpeedrunCsv()
     {
         RefreshSpeedrunTimers();
         UpdateLevelVisitRecords();
-        return SpeedrunCsvExporter.Build(_globalElapsedTicks, LevelSplits, LevelVisitSummaries, _globalFramesInSecond);
+        return SpeedrunCsvExporter.Build(_globalElapsedTicks, LevelSplits, LevelVisitSummaries,
+            _globalFramesInSecond, _globalTotalFrames);
     }
 
 
@@ -146,6 +198,7 @@ sealed class SpeedrunClock : IDisposable
             _autoPauseTimersOnFocusLoss = saved.AutoPauseOnFocusLoss;
             _globalElapsedTicks = Math.Max(0, saved.GlobalElapsedTicks);
             _globalFramesInSecond = saved.GlobalFramesInSecond is long globalFrames ? Math.Max(0, globalFrames) : null;
+            _globalTotalFrames = saved.GlobalTotalFrames is long totalFrames ? Math.Max(0, totalFrames) : null;
             _pendingResumeLevelCrc = saved.ActiveLevelCrc;
             _pendingResumeSplitVisit = saved.ActiveSplitVisitNumber;
             _pendingResumeGameProcessId = saved.GameProcessId;
@@ -153,7 +206,9 @@ sealed class SpeedrunClock : IDisposable
                 if (record.LevelCrc != 0 && record.LatestTicks >= 0 &&
                     (record.PersonalBestTicks is null || record.PersonalBestTicks > 0) &&
                     (record.LatestFramesInSecond is null or >= 0) &&
-                    (record.PersonalBestFramesInSecond is null or >= 0))
+                    (record.PersonalBestFramesInSecond is null or >= 0) &&
+                    (record.LatestTotalFrames is null or >= 0) &&
+                    (record.PersonalBestTotalFrames is null or >= 0))
                     _levelVisitRecords[record.LevelCrc] = record;
             foreach (SavedLevelSplit split in saved.Splits ?? [])
             {
@@ -161,7 +216,8 @@ sealed class SpeedrunClock : IDisposable
                 LevelSplits.Add(new SpeedrunLevelSplit(LevelSplits.Count + 1, split.LevelCrc,
                     string.IsNullOrWhiteSpace(split.LevelName) ? PcLevelNames.Resolve(split.LevelCrc) : split.LevelName,
                     Math.Max(0, split.ElapsedTicks),
-                    split.FramesInSecond is long frames ? Math.Max(0, frames) : null));
+                    split.FramesInSecond is long frames ? Math.Max(0, frames) : null,
+                    split.TotalFrames is long splitTotalFrames ? Math.Max(0, splitTotalFrames) : null));
             }
 
             UpdateLevelVisitRecords();
@@ -198,6 +254,7 @@ sealed class SpeedrunClock : IDisposable
                 AutoPauseOnFocusLoss = _autoPauseTimersOnFocusLoss,
                 GlobalElapsedTicks = Math.Max(0, _globalElapsedTicks),
                 GlobalFramesInSecond = _globalFramesInSecond,
+                GlobalTotalFrames = _globalTotalFrames,
                 ActiveLevelCrc = resumeSplit?.LevelCrc,
                 ActiveSplitVisitNumber = resumeSplit?.VisitNumber,
                 GameProcessId = _activeLevelSplit is not null ? _timerGameProcessId : _suspendedGameProcessId,
@@ -207,7 +264,8 @@ sealed class SpeedrunClock : IDisposable
                     LevelCrc = split.LevelCrc,
                     LevelName = split.LevelName,
                     ElapsedTicks = split.ElapsedTicks,
-                    FramesInSecond = split.FramesInSecond
+                    FramesInSecond = split.FramesInSecond,
+                    TotalFrames = split.TotalFrames
                 }).ToList()
             };
             Directory.CreateDirectory(Path.GetDirectoryName(_speedrunTimerPath)!);
@@ -227,7 +285,7 @@ sealed class SpeedrunClock : IDisposable
     {
         long now = Stopwatch.GetTimestamp();
         bool inGameplay = _hasMatchingRunningGame && _runtimeTelemetryLastReadSucceeded &&
-            _currentLevelCrc is not null && CurrentLevelIsFresh;
+            _currentLevelCrc is not null && CurrentLevelIsFresh && _gameIsLoading != true;
         bool gameOutOfFocus = _autoPauseTimersOnFocusLoss && _hasMatchingRunningGame &&
             _runtimeTelemetryProcessId is int focusProcessId && !HintOverlay.IsForeground(focusProcessId);
         bool pauseForFocusLoss = gameOutOfFocus && (_timerWasInGameplay || inGameplay);
@@ -244,32 +302,50 @@ sealed class SpeedrunClock : IDisposable
             _lastPresentedFrameCount = currentFrames;
             _frameCounterAvailable = true;
             if (_globalFramesInSecond is null)
-            {
                 _globalFramesInSecond = 0;
-
-
-
-            }
+            // Old timer files have no cumulative count. Only initialize one at
+            // zero when no elapsed time has yet been recorded; otherwise keep it
+            // unknown rather than reporting a misleading partial count.
+            if (_globalTotalFrames is null && _globalElapsedTicks == 0)
+                _globalTotalFrames = 0;
             _activeLevelSplit?.MarkFramesAvailable();
             _suspendedLevelSplit?.MarkFramesAvailable();
+            frameAvailabilityChanged |= _activeLevelSplit?.MarkTotalFramesAvailable() ?? false;
+            frameAvailabilityChanged |= _suspendedLevelSplit?.MarkTotalFramesAvailable() ?? false;
         }
         else
         {
             _lastFrameCounterProcessId = null;
             _lastPresentedFrameCount = null;
             _frameCounterAvailable = false;
-            if (_globalFramesInSecond is not null)
+            if (_globalFramesInSecond is not null || _globalTotalFrames is not null)
             {
                 _globalFramesInSecond = null;
-
-
-
+                _globalTotalFrames = null;
                 frameAvailabilityChanged = true;
             }
             frameAvailabilityChanged |= _activeLevelSplit?.MarkFramesUnavailable() ?? false;
             frameAvailabilityChanged |= _suspendedLevelSplit?.MarkFramesUnavailable() ?? false;
         }
         bool changed = frameAvailabilityChanged;
+
+        // Preserve the active visit while the autosplitter's verified load
+        // flag is set. The timer pulse runs independently of level polling, so
+        // after this state arrives it stops accumulating during the load.
+        if (_hasMatchingRunningGame && _gameIsLoading == true && _timerWasInGameplay)
+        {
+            if (accrue && _lastSpeedrunTimestamp != 0)
+            {
+                long delta = Math.Max(0, Stopwatch.GetElapsedTime(_lastSpeedrunTimestamp, now).Ticks);
+                changed |= AccrueSpeedrunTimerInterval(delta, frameDelta: 0);
+            }
+            _lastSpeedrunTimestamp = 0;
+            _timersPausedForLoading = true;
+            UpdateSpeedrunTimerStatus();
+            if (changed) SaveSpeedrunTimerState();
+            return;
+        }
+        _timersPausedForLoading = false;
 
         if (!inGameplay)
         {
@@ -323,6 +399,17 @@ sealed class SpeedrunClock : IDisposable
         bool crossedLevelBoundary = enteredOrChangedLevel;
         if (enteredOrChangedLevel)
         {
+            // Close the preceding visit at this observed boundary. Without this,
+            // the timer discards the interval since its previous clock pulse whenever
+            // a level change is detected (nominally 4 ms; Windows may delay callbacks).
+            // A load already observed above resets _lastSpeedrunTimestamp to zero,
+            // so load time remains excluded when the verified loading flag is used.
+            if (_timerWasInGameplay && _lastSpeedrunTimestamp != 0)
+            {
+                long boundaryDelta = Math.Max(0, Stopwatch.GetElapsedTime(_lastSpeedrunTimestamp, now).Ticks);
+                changed |= AccrueSpeedrunTimerInterval(boundaryDelta, frameDelta);
+            }
+
             SpeedrunLevelSplit? previousVisit = _activeLevelSplit ?? _suspendedLevelSplit;
             int? previousProcess = _activeLevelSplit is not null ? _timerGameProcessId : _suspendedGameProcessId;
             if (_activeLevelSplit is not null) _activeLevelSplit.IsActive = false;
@@ -341,6 +428,7 @@ sealed class SpeedrunClock : IDisposable
                 {
                     record.PersonalBestTicks = previousVisit.ElapsedTicks;
                     record.PersonalBestFramesInSecond = previousVisit.FramesInSecond;
+                    record.PersonalBestTotalFrames = previousVisit.TotalFrames;
                 }
             }
             if (_levelSplitsEnabled && !resumedVisit)
@@ -394,6 +482,7 @@ sealed class SpeedrunClock : IDisposable
             long before = _globalElapsedTicks;
             _globalElapsedTicks = before > long.MaxValue - delta ? long.MaxValue : before + delta;
             _globalFramesInSecond = AdvanceFramesInSecond(_globalFramesInSecond, before, delta, frameDelta, _frameCounterAvailable);
+            _globalTotalFrames = AdvanceTotalFrames(_globalTotalFrames, frameDelta, _frameCounterAvailable);
             changed = true;
 
 
@@ -405,7 +494,8 @@ sealed class SpeedrunClock : IDisposable
         {
             long before = _activeLevelSplit.ElapsedTicks;
             long? framesInSecond = AdvanceFramesInSecond(_activeLevelSplit.FramesInSecond, before, delta, frameDelta, _frameCounterAvailable);
-            _activeLevelSplit.AddElapsed(delta, framesInSecond);
+            long? totalFrames = AdvanceTotalFrames(_activeLevelSplit.TotalFrames, frameDelta, _frameCounterAvailable);
+            _activeLevelSplit.AddElapsed(delta, framesInSecond, totalFrames);
             changed = true;
 
         }
@@ -415,11 +505,19 @@ sealed class SpeedrunClock : IDisposable
     private void StartLevelSplit(uint levelCrc, bool frameCounterAvailable)
     {
         _activeLevelSplit = new SpeedrunLevelSplit(LevelSplits.Count + 1, levelCrc,
-            PcLevelNames.Resolve(levelCrc), 0, frameCounterAvailable ? 0 : null) { IsActive = true };
+            PcLevelNames.Resolve(levelCrc), 0, frameCounterAvailable ? 0 : null,
+            frameCounterAvailable ? 0 : null) { IsActive = true };
         LevelSplits.Add(_activeLevelSplit);
         GetLevelVisitRecord(levelCrc, _activeLevelSplit.LevelName);
 
 
+    }
+
+    private static long? AdvanceTotalFrames(long? existingFrames, long frameDelta, bool frameCounterAvailable)
+    {
+        if (!frameCounterAvailable || existingFrames is not long total) return null;
+        long safeDelta = Math.Max(0, frameDelta);
+        return total > long.MaxValue - safeDelta ? long.MaxValue : total + safeDelta;
     }
 
     private static long? AdvanceFramesInSecond(long? existingFrames, long previousTicks,
@@ -482,6 +580,7 @@ sealed class SpeedrunClock : IDisposable
         RefreshSpeedrunTimers();
         _globalElapsedTicks = 0;
         _globalFramesInSecond = _frameCounterAvailable ? 0 : null;
+        _globalTotalFrames = _frameCounterAvailable ? 0 : null;
 
 
 
@@ -496,6 +595,7 @@ sealed class SpeedrunClock : IDisposable
         _activeLevelSplit = null;
         ClearSuspendedSplit();
         LevelSplits.Clear();
+        _levelVisitRecords.Clear();
 
 
         if (_levelSplitsEnabled && _timerWasInGameplay && _timerLevelCrc is uint crc)
@@ -511,6 +611,8 @@ sealed class SpeedrunClock : IDisposable
         string status = _speedrunTimerSaveError ??
             (!_globalTimerEnabled && !_levelSplitsEnabled
                 ? "Timers are off. Existing totals and splits remain saved until you clear them."
+                : _timersPausedForLoading
+                    ? "Timers are paused while Pitfall's loading flag is set. The current level visit is retained."
                 : _timersPausedForFocusLoss
                     ? "Timers are paused because Pitfall is out of focus. They resume on return without starting a new level visit."
                 : !_timerWasInGameplay
@@ -530,6 +632,7 @@ sealed class SpeedrunClock : IDisposable
         public bool AutoPauseOnFocusLoss { get; init; }
         public long GlobalElapsedTicks { get; init; }
         public long? GlobalFramesInSecond { get; init; }
+        public long? GlobalTotalFrames { get; init; }
         public uint? ActiveLevelCrc { get; init; }
         public int? ActiveSplitVisitNumber { get; init; }
         public int? GameProcessId { get; init; }
@@ -542,8 +645,10 @@ sealed class SpeedrunClock : IDisposable
         public string LevelName { get; init; } = "";
         public long? PersonalBestTicks { get; set; }
         public long? PersonalBestFramesInSecond { get; set; }
+        public long? PersonalBestTotalFrames { get; set; }
         public long LatestTicks { get; set; }
         public long? LatestFramesInSecond { get; set; }
+        public long? LatestTotalFrames { get; set; }
     }
     private SavedLevelRecord GetLevelVisitRecord(uint crc, string name)
     {
@@ -558,6 +663,7 @@ sealed class SpeedrunClock : IDisposable
             SavedLevelRecord record = GetLevelVisitRecord(split.LevelCrc, split.LevelName);
             record.LatestTicks = split.ElapsedTicks;
             record.LatestFramesInSecond = split.FramesInSecond;
+            record.LatestTotalFrames = split.TotalFrames;
         }
 
         return _levelVisitRecords.Values.ToList();
@@ -568,5 +674,6 @@ sealed class SpeedrunClock : IDisposable
         public string LevelName { get; init; } = "";
         public long ElapsedTicks { get; init; }
         public long? FramesInSecond { get; init; }
+        public long? TotalFrames { get; init; }
     }
 }

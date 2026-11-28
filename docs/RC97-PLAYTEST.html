@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gizmo86 RC97 Playtest</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.5 "Segoe UI", sans-serif; background: #191c1b; color: #eff0ea; }
+    body { max-width: 900px; margin: 0 auto; padding: 26px 18px 56px; }
+    h1 { margin: 0 0 6px; color: #e6c072; font-size: 1.8rem; }
+    p { color: #b7c2bc; }
+    .card { margin: 14px 0; padding: 16px; background: #212624; border: 1px solid #343b37; border-radius: 8px; }
+    .check { display: grid; grid-template-columns: minmax(240px, 1fr) 160px; gap: 10px 16px; align-items: center; }
+    .check label:first-child { font-weight: 650; }
+    select, textarea, button { font: inherit; color: #eff0ea; background: #303733; border: 1px solid #59645d; border-radius: 6px; padding: 9px 10px; }
+    select { width: 100%; }
+    textarea { grid-column: 1 / -1; width: 100%; min-height: 58px; box-sizing: border-box; resize: vertical; }
+    button { cursor: pointer; background: #5e4b25; border-color: #997d40; }
+    button:hover { background: #766032; }
+    .toolbar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 18px 0; }
+    #progress { color: #e6c072; }
+    #copyStatus { color: #a8cda7; }
+    code { overflow-wrap: anywhere; }
+    @media (max-width: 620px) { .check { grid-template-columns: 1fr; } textarea { grid-column: 1; } }
+  </style>
+</head>
+<body>
+  <h1>Gizmo86 1.0.2-rc.97 · Character retargeting</h1>
+  <p>Check the reported vine-swing visibility, character-swap pose, and individual ground placement.</p>
+  <section class="card">
+    <strong>Run:</strong> <code id="exePath"></code>
+    <ol>
+      <li>Launch Pitfall and load a save in a level with a swing vine.</li>
+      <li>Choose a retargeted character with <strong>N</strong>, then jump onto the vine. Check that the model stays visible and follows the swing.</li>
+      <li>On flat ground, run and press <strong>N</strong> to change characters. Check for fast-spinning or distorted feet.</li>
+      <li>Check several non-Nicole characters standing on flat ground. Note each character that floats or sinks.</li>
+    </ol>
+  </section>
+  <div class="toolbar">
+    <button id="copyReport" type="button">Copy report</button>
+    <span id="progress"></span><span id="copyStatus" role="status"></span>
+  </div>
+  <div id="checks"></div>
+  <script>
+    const executable = "C:\\Users\\Nick\\Documents\\ChatGPT\\Personal Projects\\Gizmo86-rc.85-source\\artifacts\\releases\\Gizmo86-v1.0.2-rc.97-win-x64\\Desktop\\Gizmo86.exe";
+    document.getElementById("exePath").textContent = executable;
+    const reportKey = "gizmo86-rc97-retarget-playtest";
+    const checks = [
+      { id: "vine-model", title: "Retargeted model stays visible and follows Harry on a vine", prompt: "Character used, level, and what happened during the swing." },
+      { id: "swap-running", title: "Changing characters while running does not spin or distort the feet", prompt: "Which character(s), and describe any brief or lasting distortion." },
+      { id: "ground-contact", title: "Non-Nicole characters stand at the correct height", prompt: "List each character checked; name any that float or sink." }
+    ];
+    const statuses = ["unmarked", "pass", "issue", "skip"];
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(reportKey) || "{}"); } catch {}
+    const root = document.getElementById("checks");
+    for (const check of checks) {
+      const card = document.createElement("section"); card.className = "card check";
+      const label = document.createElement("label"); label.htmlFor = `${check.id}-status`; label.textContent = check.title;
+      const select = document.createElement("select"); select.id = `${check.id}-status`; select.setAttribute("aria-label", `${check.id} status`);
+      for (const value of statuses) { const option = document.createElement("option"); option.value = value; option.textContent = value === "unmarked" ? "Choose result…" : value[0].toUpperCase() + value.slice(1); select.append(option); }
+      select.value = saved[check.id]?.status || "unmarked";
+      const notes = document.createElement("textarea"); notes.setAttribute("aria-label", `${check.id} comments`); notes.placeholder = check.prompt; notes.value = saved[check.id]?.notes || "";
+      card.append(label, select, notes); root.append(card);
+      select.addEventListener("change", persist); notes.addEventListener("input", persist);
+    }
+    function values() { return checks.map(check => ({ id: check.id, title: check.title, group: "Retargeted character fixes", status: document.getElementById(`${check.id}-status`).value, notes: document.querySelector(`[aria-label="${check.id} comments"]`).value.trim() })); }
+    function persist() {
+      const data = {};
+      for (const check of checks) data[check.id] = { status: document.getElementById(`${check.id}-status`).value, notes: document.querySelector(`[aria-label="${check.id} comments"]`).value };
+      localStorage.setItem(reportKey, JSON.stringify(data));
+      document.getElementById("progress").textContent = `${values().filter(item => item.status !== "unmarked").length} of ${checks.length} marked`;
+    }
+    document.getElementById("copyReport").addEventListener("click", async () => {
+      const result = { format: "gizmo86-one-run-test-report", schemaVersion: 1, build: "Gizmo86 1.0.2-rc.97", executable, exportedAt: new Date().toISOString(), run: { date: new Date().toISOString().slice(0, 10), save: "", character: "", launchNotes: "" }, checks: values() };
+      const text = JSON.stringify(result, null, 2);
+      try { await navigator.clipboard.writeText(text); }
+      catch { const box = document.createElement("textarea"); box.value = text; document.body.append(box); box.select(); document.execCommand("copy"); box.remove(); }
+      document.getElementById("copyStatus").textContent = "Report copied. Paste it into chat.";
+    });
+    persist();
+  </script>
+</body>
+</html>

@@ -10,6 +10,8 @@ public sealed class PlayerStateEventTracker
     static readonly HashSet<int> JumpActive = [9, 27, 28, 103, 104, 105];
     static readonly HashSet<int> StrikeStates = [39, 40, 41, 42, 43, 44, 47, 48, 49, 50, 90, 91, 102, 141];
     static readonly HashSet<int> HitReactions = [32, 33, 34, 35, 106, 138, 139, 140];
+    const int GenericDyingState = 55;
+    static readonly HashSet<int> DeathSequenceStates = [55, 67, 72, 142, 144];
 
     string? context;
     int? previousState;
@@ -37,8 +39,9 @@ public sealed class PlayerStateEventTracker
         if (stateIndex is not int current || previous is not int before || current == before) return [];
 
         var events = new List<GameplayEventObservation>(3);
-        if (JumpStarts.Contains(current) &&
-            (current == 27 || !JumpActive.Contains(before)))
+        if (current == 27)
+            events.Add(Create(GameplayEventKind.DoubleJumpTakeoff, "double-jump-state-entry"));
+        else if (JumpStarts.Contains(current) && !JumpActive.Contains(before))
             events.Add(Create(GameplayEventKind.JumpTakeoff, "jump-state-entry"));
 
         if (StrikeStates.Contains(current) && !StrikeStates.Contains(before))
@@ -46,6 +49,9 @@ public sealed class PlayerStateEventTracker
 
         if (HitReactions.Contains(current) && !HitReactions.Contains(before))
             events.Add(Create(GameplayEventKind.PlayerHitReaction, "hit-reaction-state-entry"));
+
+        if (DeathSequenceStates.Contains(current) && !DeathSequenceStates.Contains(before))
+            events.Add(Create(GameplayEventKind.HarryDeath, $"death-state-entry:{current}:{stateName ?? "unknown"}"));
 
         return events;
 
@@ -63,5 +69,12 @@ public sealed class PlayerStateEventTracker
     {
         context = null;
         previousState = null;
+    }
+
+    /// <summary>Continue event IDs after observations restored from a saved session.</summary>
+    public void ResumeSequenceAfter(long previousSequence)
+    {
+        if (previousSequence < 0) throw new ArgumentOutOfRangeException(nameof(previousSequence));
+        sequence = Math.Max(sequence, previousSequence);
     }
 }

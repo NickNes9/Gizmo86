@@ -47,6 +47,10 @@ The Speedrun timers tab now offers an Export CSV save picker. It exports the cum
 
 No route/entry/exit normalization or competitive speedrun validation is claimed.
 
+## 2026-11-20 PC autosplitter comparison
+
+Avasam's PC LiveSplit script reads preferred VA `0x00523735` as a loading boolean and uses it for load removal and load-edge splits. Gizmo now reads the corresponding RVA `0x00123735` only for the confirmed executable fingerprints at preferred image base `0x00400000`, exposes canonical boolean values as optional runtime telemetry, and pauses the active timer visit while the flag is true. Its existing 15 ms timer pulse then stops accumulation; the current 100 ms telemetry read means flag detection can still lag a load edge by up to one poll interval. The feature is source-implemented; `Gizmo86.Next` and Core compiled from an isolated temporary source copy with zero warnings and errors. Runtime compatibility on the European PC copy and paired timing against LiveSplit are not yet confirmed. The detailed comparison is in [PC-AUTOSPLITTER-COMPARISON-2026-11-20.md](PC-AUTOSPLITTER-COMPARISON-2026-11-20.md).
+
 Source: user request 2026-10-21 and the existing level/timer lifecycle in GameSettingsViewModel. The desktop build passes; transition/persistence behavior needs runtime acceptance in the updated app.
 
 ## 2026-10-22 millisecond display precision and level polling

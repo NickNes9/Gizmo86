@@ -13,6 +13,7 @@ public sealed class ArcArchiveReader
 
     private readonly Stream _source;
     private readonly bool _autoDetect;
+    private readonly bool _allowUnsortedEntries;
     private ArcByteOrder _byteOrder;
     private ArcTablePosition _tablePosition;
 
@@ -20,7 +21,7 @@ public sealed class ArcArchiveReader
     // platforms' archives side by side, and a caller browsing a directory should not have to know
     // which console each file came from. A PC or PlayStation 2 archive is identified by the first
     // attempt, so the cost of the default is one successful read.
-    public ArcArchiveReader(Stream source)
+    public ArcArchiveReader(Stream source, bool allowUnsortedEntries = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!source.CanRead || !source.CanSeek)
@@ -28,13 +29,15 @@ public sealed class ArcArchiveReader
 
         _source = source;
         _autoDetect = true;
+        _allowUnsortedEntries = allowUnsortedEntries;
         _byteOrder = ArcByteOrder.LittleEndian;
         _tablePosition = ArcTablePosition.AfterPayloads;
     }
 
     // Reads the layout the caller already knows, which is what a bulk sweep wants: it has
     // established the platform once and does not want four speculative parses per file.
-    public ArcArchiveReader(Stream source, ArcByteOrder byteOrder, ArcTablePosition tablePosition)
+    public ArcArchiveReader(Stream source, ArcByteOrder byteOrder, ArcTablePosition tablePosition,
+        bool allowUnsortedEntries = false)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!source.CanRead || !source.CanSeek)
@@ -42,6 +45,7 @@ public sealed class ArcArchiveReader
 
         _source = source;
         _autoDetect = false;
+        _allowUnsortedEntries = allowUnsortedEntries;
         _byteOrder = byteOrder;
         _tablePosition = tablePosition;
     }
@@ -50,7 +54,9 @@ public sealed class ArcArchiveReader
     // collection does not have to know which platform each archive came from. Tries all four and
     // accepts the only one that parses; a file small enough to parse two ways has no entries for
     // the interpretations to disagree about, so the first is returned rather than an error.
-    public static ArcFileLayout DetectLayout(Stream source)
+    public static ArcFileLayout DetectLayout(Stream source) => DetectLayout(source, allowUnsortedEntries: false);
+
+    private static ArcFileLayout DetectLayout(Stream source, bool allowUnsortedEntries)
     {
         ArgumentNullException.ThrowIfNull(source);
 
@@ -62,7 +68,7 @@ public sealed class ArcArchiveReader
             {
                 try
                 {
-                    new ArcArchiveReader(source, order, position).Read();
+                    new ArcArchiveReader(source, order, position, allowUnsortedEntries).Read();
                     return new ArcFileLayout(order, position);
                 }
                 catch (ArcFormatException error)
@@ -89,10 +95,13 @@ public sealed class ArcArchiveReader
 
     public ArcArchive Read(string? sourceName = null)
     {
+        if (_source.Length == HeaderLength && ReadUInt32(0, ArcByteOrder.LittleEndian) == 0)
+            return new ArcArchive(sourceName, HeaderLength, new ArcHeader(0), [], _byteOrder, _tablePosition);
+
         if (_autoDetect)
         {
             // DetectLayout constructs readers that do not auto-detect, so this does not recurse.
-            ArcFileLayout detected = DetectLayout(_source);
+            ArcFileLayout detected = DetectLayout(_source, _allowUnsortedEntries);
             _byteOrder = detected.ByteOrder;
             _tablePosition = detected.TablePosition;
         }
@@ -201,11 +210,25 @@ public sealed class ArcArchiveReader
             if (entry.Offset > payloadEnd || (long)entry.Offset + entry.Size > payloadEnd)
                 throw new ArcFormatException(0,
                     $"Entry {index} '{entry.Name}' occupies [{entry.Offset}, {(long)entry.Offset + entry.Size}) which leaves the payload region [{payloadStart}, {payloadEnd}).");
-            if (entry.Offset < previousEnd)
+            if (!_allowUnsortedEntries && entry.Offset < previousEnd)
                 throw new ArcFormatException(0,
                     $"Entry {index} '{entry.Name}' offset {entry.Offset} is out of order: the previous entry ends at {previousEnd}, so this record overlaps it or sits before it.");
 
             previousEnd = (long)entry.Offset + entry.Size;
+        }
+
+        if (_allowUnsortedEntries)
+        {
+            // Prototype indexes can list replacements near the end of the payload region
+            // ahead of older entries. Check physical ranges without reordering the index.
+            previousEnd = payloadStart;
+            foreach (ArcEntry entry in entries.Where(entry => entry.Size > 0).OrderBy(entry => entry.Offset))
+            {
+                if (entry.Offset < previousEnd)
+                    throw new ArcFormatException(0,
+                        $"Entry '{entry.Name}' at {entry.Offset} overlaps a payload ending at {previousEnd}.");
+                previousEnd = entry.Offset + entry.Size;
+            }
         }
 
         return new ArcArchive(sourceName, length, new ArcHeader(tableOffset), entries, _byteOrder, _tablePosition);

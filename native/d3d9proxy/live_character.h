@@ -79,16 +79,27 @@ static BOOL BridgeLiveWriteResult(const WCHAR *directory, DWORD processId,
     return TRUE;
 }
 
+static BOOL BridgeLiveUsesNicoleCharacter(uint32_t key) {
+    return key == 0x7BBEDDE3u || key == 0xC140A75Eu || key == 0xFD2D7939u ||
+           key == 0x8A2A49AFu || key == 0x83C118D3u || key == 0xFA40BD20u ||
+           key == 0x68706640u || key == 0x0954D8DFu;
+}
+
+/* Nicole variants and Micah use the Nicole-as-Harry rig as their source layout.
+   Some live appearance swaps retain Harry's 76-channel pose component; the
+   retarget matcher allows that compatible carrier while keeping Nicole's rig
+   as the profile's source/rest layout. */
+static BOOL BridgeLiveUsesNicoleRig(uint32_t key) {
+    return BridgeLiveUsesNicoleCharacter(key);
+}
+
 static BOOL BridgeLiveSetCharacterFlags(BYTE *base, uint32_t key) {
     BYTE *nicole = base + 0x50DA18;
     BYTE *nativeOutfit = base + 0x50DA19;
     BYTE *oldSchool = base + 0x50DA1F;
     if (!BridgeRange(nicole, 1, TRUE) || !BridgeRange(nativeOutfit, 1, TRUE) ||
         !BridgeRange(oldSchool, 1, TRUE)) return FALSE;
-    *nicole = (key == 0x7BBEDDE3u || key == 0xC140A75Eu ||
-               key == 0xFD2D7939u || key == 0x8A2A49AFu ||
-               key == 0x83C118D3u || key == 0xFA40BD20u ||
-               key == 0x68706640u || key == 0x0954D8DFu) ? 1 : 0;
+    *nicole = BridgeLiveUsesNicoleCharacter(key) ? 1 : 0;
     *nativeOutfit = key == 0x182A7689u ? 1 : 0;
     *oldSchool = key == 0xBF8D2C68u ? 1 : 0;
     return TRUE;
@@ -275,7 +286,9 @@ static void BridgeProcessLiveCharacterRequest(void) {
             Log("live character request: key=%08lx already active; profile=%s",
                 (unsigned long)key, status);
         } else if (BridgeLiveRefreshCharacter(base, key)) {
-            status = actorBefore ? "APPLIED" : "DEFERRED";
+            BOOL attached = actorBefore && BridgeAnimationRetargetTrackPlayer();
+            status = !actorBefore ? "DEFERRED" :
+                BridgeAnimationRetargetIsActive() && !attached ? "PROFILE_PENDING" : "APPLIED";
             Log("live character request: key=%08lx result=%s", (unsigned long)key, status);
         } else {
             Log("live character request: key=%08lx rejected after actor/resource validation", (unsigned long)key);

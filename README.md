@@ -8,13 +8,13 @@ Gizmo86 is a Windows companion app for exploring, previewing, exporting, and con
 
 The official V1 app is the WinForms application in `src/Gizmo86.Next`. It is packaged as `Gizmo86.exe`; the Avalonia desktop is not included in the V1 release. The app provides game telemetry and controls, speedrun timers, route recording, runtime debug options, and a PC asset browser with thumbnails, 3D model previews, and exports.
 
-The 3D model viewport uses OpenGL 3.3 through OpenTK when a hardware driver is available. It falls back to the software preview if a usable hardware context is unavailable. Model data and camera transforms still use CPU-side preparation; triangle rasterization, depth, texture sampling, and shading run through the GPU. Mesh-bounds and some diagnostic overlays may use the software path.
+The 3D model viewport uses a native Windows OpenGL surface with OpenTK bindings when a hardware driver is available. Models are prepared off the UI thread and uploaded once. Orbit, pan, and zoom update the camera without reopening the archive. The software renderer uses the same viewport resolution during motion and at rest, up to 2,048 pixels per side. Animation, skeleton overlays, and mesh bounds use the software renderer.
 
 Gameplay statistics are observations, not authoritative full-run totals. Jump and strike-state transitions are polled; hit reactions and health changes are sampled. Enemy defeats are counted from dead-flag transitions on recognized combat-enemy types. Scripted/environmental deaths may be included, and short-lived transitions can be missed between scans.
 
 ## Download and run
 
-Download the single Windows x64 ZIP from [Gizmo86 GitHub Releases](https://github.com/NickNes9/Gizmo86/releases), extract the complete folder, and run `Gizmo86.exe`. The package includes its .NET runtime. Keep its DLL files beside the executable. The optional 32-bit display helper ships inside the package and is only copied beside Pitfall when the user applies a display setting.
+Download the single Windows x64 ZIP from [Gizmo86 GitHub Releases](https://github.com/NickNes9/Gizmo86/releases), extract the complete folder, and run `Gizmo86.exe`. The package includes its .NET runtime. Keep its DLL files beside the executable. Select your PC Pitfall installation and click **Launch Pitfall**. Gizmo applies pending settings and prepares the included display helper before starting the game.
 
 Build the release ZIP on Windows with the SDK pinned in `global.json`:
 
@@ -23,6 +23,9 @@ Build the release ZIP on Windows with the SDK pinned in `global.json`:
 ```
 
 The build creates one ZIP under `artifacts/releases/`, with a release manifest and SHA-256 list. Packaging does not change the installed game.
+
+Release candidates such as `1.0.2-rc.16` publish directly to their `Desktop`
+folder. Pass `-Archive` when you need a ZIP to share a candidate.
 
 The V1 scope and remaining limitations are recorded in [the release plan](docs/GIZMO86-V1-RELEASE-PLAN-2026-11-18.md). Randomized level loading, item randomization/placement, other console editions, and broader gameplay-event telemetry remain later-stage work. See [the roadmap](docs/ROADMAP.md), [the randomizer research](docs/RANDOMIZER-LEVEL-SELECT-RESEARCH.md), and [the statistics research](docs/RUNTIME-GAMEPLAY-STATISTICS.md).
 

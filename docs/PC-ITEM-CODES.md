@@ -34,7 +34,7 @@ The index contains 13 scripts with 21 HarryAddInventoryItem calls: twelve single
 | Script / event | Script CRC | Calls | Static note |
 |---|---:|---:|---|
 | a63-nicole_rescued | 0B34C1F1 | 1 | Also sets a quick item and queues a notification |
-| m05_getpogo | 0C32FA74 | 1 | Name suggests PogoStilt; runtime item unconfirmed |
+| m05_getpogo | 0C32FA74 | 1 | Leech reward script references PogoStilt key 6F197892. The PC inventory lookup has no descriptor for it. See [PogoStilt research](PC-POGOSTILT-RESEARCH.md). |
 | a53-cinematic_sling_off | 0F3A432F | 1 | Item argument unresolved |
 | s57-save leech | 1CD3886E | 1 | Item argument unresolved |
 | b05_cinematic01_end_script | 4960331C | 1 | Also checks inventory, sets a quick item, and queues a notification |
@@ -170,6 +170,17 @@ The remote main branch was checked against the local findings. It contains the s
 - [PC live cheat writer on GitHub](https://github.com/NickNes9/Gizmo86/blob/main/src/Gizmo86.Desktop/PcLaunchCheatService.cs)
 
 The remote main branch does not contain the local runtime session plan, so the new all-grant checklist is recorded in this working copy.
+
+## Runtime ownership statistics — 2026-11-24
+
+The Statistics observer reads the nine ownership fields as diagnostics, but only emits named
+`ItemAcquired` / `ItemRemoved` events for the eight original source-mapped rows. Stink Bomb's
+ninth row remains excluded from those named statistics: its `+0x4EEC84` ownership field is a
+source-derived candidate and has not been confirmed by a natural PC pickup capture. If that row
+does not read as a boolean, Gizmo leaves only Stink Bomb unknown and still accepts the eight
+source-mapped values. A change to that byte must not be presented as a confirmed Stink Bomb pickup
+or removal until evidence exists. Inventory event timing is sampled rather than hooked, so a brief
+change between reads can be missed; ownership changes are reported without guessing their cause.
 
 ## Eight-item hash and native method mapping — 2026-10-21 source audit
 

@@ -523,14 +523,13 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         using var cancellation = new CancellationTokenSource();
         _exportCts = cancellation;
         IsExporting = true;
+        Status = scope == "all" ? "Exporting assets…" : "Exporting selected asset…";
         int skipped = 0;
-        var progress = new Progress<ExportProgress>(update =>
-            Status = $"Exporting {update.Completed:N0}/{update.Total:N0}: {update.AssetName}");
         try
         {
             var artifacts = await Task.Run(() => AssetExporter.Export(source, outputDirectory, options, category, entryName,
                 note: _ => skipped++, cancellationToken: cancellation.Token,
-                progress: update => ((IProgress<ExportProgress>)progress).Report(update)));
+                allowExistingDestination: true));
             Status = $"Exported {artifacts.Count:N0} files to {outputDirectory}. " +
                 (skipped == 0 ? "" : $"{skipped:N0} decoded conversions unavailable; original bytes preserved.");
         }
@@ -549,16 +548,11 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         using var cancellation = new CancellationTokenSource();
         _exportCts = cancellation;
         IsExporting = true;
-        Status = "Preparing Bink cinematic export…";
-        var progress = new Progress<BinkVideoExportProgress>(update =>
-            Status = update.Completed >= update.Total
-                ? "Verifying and finishing cinematic export…"
-                : $"Extracting Bink cinematics {update.Completed + 1:N0}/{update.Total:N0}: {update.RelativePath}");
+        Status = "Extracting Bink cinematics…";
         try
         {
             BinkVideoExportResult result = await Task.Run(() =>
-                BinkVideoExporter.ExportSmoVideosAsync(source, outputDirectory, cancellation.Token,
-                    update => ((IProgress<BinkVideoExportProgress>)progress).Report(update)), cancellation.Token);
+                BinkVideoExporter.ExportSmoVideosAsync(source, outputDirectory, cancellation.Token), cancellation.Token);
             Status = $"Extracted {result.Files.Count:N0} Bink cinematics to {result.OutputDirectory}.";
         }
         catch (OperationCanceledException) { Status = "Video export cancelled. No partial export was published."; }
@@ -575,6 +569,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
     private int _totalEntryCount;
     private bool _isBusy;
     private CatalogPaneMode _mode;
+    private string _selectedViewOption = "List view";
 
     public CatalogViewModel(
         Func<int, IPreviewProvider>? providerFactory = null,
@@ -836,8 +831,19 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         {
             if (_mode == value) return;
             _mode = value;
+            string viewOption = value == CatalogPaneMode.Details ? "List view" :
+                _selectedViewOption == "List view" ? "Medium thumbnails" : _selectedViewOption;
+            if (_selectedViewOption != viewOption)
+            {
+                _selectedViewOption = viewOption;
+                OnPropertyChanged(nameof(SelectedViewOption));
+                OnPropertyChanged(nameof(ThumbnailCardWidth));
+                OnPropertyChanged(nameof(ThumbnailCardHeight));
+                OnPropertyChanged(nameof(ThumbnailContentWidth));
+                OnPropertyChanged(nameof(ThumbnailImageHeight));
+            }
             MaxEdge = value == CatalogPaneMode.Thumbnails
-                ? TexturePreviewProvider.ThumbnailEdge
+                ? ThumbnailDecodeEdge
                 : TexturePreviewProvider.FullSizeEdge;
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsThumbnailsMode));
@@ -846,8 +852,62 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    // Two-way bound to the toolbar's toggle. A property of its own rather than Mode, because a
-    // ToggleSwitch is a boolean and an enum is not.
+    public IReadOnlyList<string> ViewOptions { get; } =
+        ["List view", "Small thumbnails", "Medium thumbnails", "Large thumbnails"];
+
+    // One view selector covers the list and all thumbnail sizes so Files does not need a separate
+    // toggle plus another size control. Thumbnail dimensions live in the window's resource dictionary
+    // because the virtualized grid and its banding logic consume the same declared sizes.
+    public string SelectedViewOption
+    {
+        get => _selectedViewOption;
+        set
+        {
+            if (!ViewOptions.Contains(value, StringComparer.Ordinal) || _selectedViewOption == value) return;
+            _selectedViewOption = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ThumbnailCardWidth));
+            OnPropertyChanged(nameof(ThumbnailCardHeight));
+            OnPropertyChanged(nameof(ThumbnailContentWidth));
+            OnPropertyChanged(nameof(ThumbnailImageHeight));
+
+            CatalogPaneMode wanted = value == "List view" ? CatalogPaneMode.Details : CatalogPaneMode.Thumbnails;
+            if (_mode != wanted) Mode = wanted;
+            else if (wanted == CatalogPaneMode.Thumbnails) MaxEdge = ThumbnailDecodeEdge;
+        }
+    }
+
+    public double ThumbnailCardWidth => _selectedViewOption switch
+    {
+        "Small thumbnails" => 112,
+        "Large thumbnails" => 222,
+        _ => 150,
+    };
+
+    public double ThumbnailCardHeight => _selectedViewOption switch
+    {
+        "Small thumbnails" => 108,
+        "Large thumbnails" => 198,
+        _ => 140,
+    };
+
+    public double ThumbnailContentWidth => ThumbnailCardWidth - 10;
+
+    public double ThumbnailImageHeight => _selectedViewOption switch
+    {
+        "Small thumbnails" => 76,
+        "Large thumbnails" => 166,
+        _ => 108,
+    };
+
+    private int ThumbnailDecodeEdge => _selectedViewOption switch
+    {
+        "Small thumbnails" => 96,
+        "Large thumbnails" => 256,
+        _ => TexturePreviewProvider.ThumbnailEdge,
+    };
+
+    // Retained as a computed compatibility property for existing view refresh logic.
     public bool IsThumbnailsMode
     {
         get => _mode == CatalogPaneMode.Thumbnails;
@@ -1733,7 +1793,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
                 }, token);
                 if (generation != _selectionGeneration) return;
                 Preview.ShowSurface(partitionPreview.Surface, previewDescription:
-                    "JBSP spatial-partition polygons reconstructed from measured PC level records. This is not the rendered level surface or Havok collision geometry.");
+                    "JBSP partition structure reconstructed from measured PC level records. These polygons are not the visible level geometry or Havok collision shapes.");
                 Preview.RenderMode = PreviewRenderMode.Wireframe;
                 MetadataText = _selectedEntryMetadataText +
                     "\n\nPreview source: JBSP partition polygons (empirically reconstructed). " +

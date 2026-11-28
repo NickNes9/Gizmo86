@@ -107,7 +107,8 @@ public static class DisplayShim
     /// </summary>
     public static DisplayShimOutcome Install(string gameDirectory, string shimSourcePath, DisplayModeChoice mode,
         VideoScalingMode videoScalingMode = VideoScalingMode.Fit, bool skipIntro = false,
-        bool modernHudCorners = false, bool showFpsCounter = false, int frameLimitFps = 0, bool vSync = true)
+        bool modernHudCorners = false, bool showFpsCounter = false, int frameLimitFps = 0, bool vSync = true,
+        bool skipAllCutscenes = false)
     {
         OwnedDisplayPreparation? prepared = null;
         try
@@ -115,7 +116,8 @@ public static class DisplayShim
             string recoveryRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86", "backup");
             prepared = OwnedDisplayPreparation.Prepare(gameDirectory, shimSourcePath, mode, videoScalingMode,
                 recoveryRoot, skipIntro: skipIntro, modernHudCorners: modernHudCorners,
-                showFpsCounter: showFpsCounter, frameLimitFps: frameLimitFps, vSync: vSync);
+                showFpsCounter: showFpsCounter, frameLimitFps: frameLimitFps, vSync: vSync,
+                skipAllCutscenes: skipAllCutscenes);
             prepared.Commit();
             prepared.Complete();
             return DisplayShimOutcome.Ok($"Modern graphics are on. {Describe(mode)} Start the game to see it.");
@@ -179,7 +181,7 @@ public static class DisplayShim
         PresentationMode presentationMode, float fovScale = 1.0f, bool skipIntro = false,
         bool modernHudCorners = true, bool showFpsCounter = false, int frameLimitFps = 0,
         bool vSync = true, bool wireframeMode = false, bool effectorDebugDraw = false,
-        bool freeCameraExperiment = false, bool instanceBoundsDebug = false) =>
+        bool freeCameraExperiment = false, bool instanceBoundsDebug = false, bool skipAllCutscenes = false, int engineTickRate = 0) =>
         $"""
         # Written by Gizmo 86. Read by gizmo86-d3d9-shim.dll when the game starts.
         # Delete this file, or use the app, to go back to the game's own behaviour.
@@ -204,14 +206,17 @@ public static class DisplayShim
         hud_position_version=2
         video_scaling={videoScalingMode.ToString().ToLowerInvariant()}
         skip_intro={(skipIntro ? 1 : 0)}
+        skip_all_cutscenes={(skipAllCutscenes ? 1 : 0)}
         fps_counter={(showFpsCounter ? 1 : 0)}
         fps_limit={frameLimitFps}
+        engine_tick_rate={engineTickRate}
         vsync={(vSync ? 1 : 0)}
         frame_counter=1
         wireframe_mode={(wireframeMode ? 1 : 0)}
         effector_debug_draw={(effectorDebugDraw ? 1 : 0)}
         free_camera_experiment={(freeCameraExperiment ? 1 : 0)}
-        instance_bounds_debug={(instanceBoundsDebug ? 1 : 0)}
+        # The candidate instance AABB overlay is not collision geometry and is disabled.
+        instance_bounds_debug=0
 
         """;
 
@@ -272,6 +277,19 @@ public static class DisplayShim
         {
             string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
             if (pair.Length == 2 && pair[0].Equals("skip_intro", StringComparison.OrdinalIgnoreCase))
+                return pair[1] == "1";
+        }
+        return false;
+    }
+
+    public static bool ReadSkipAllCutscenes(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return false;
+        foreach (string line in File.ReadAllLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("skip_all_cutscenes", StringComparison.OrdinalIgnoreCase))
                 return pair[1] == "1";
         }
         return false;
@@ -339,6 +357,20 @@ public static class DisplayShim
                 return pair[1] == "1";
         }
         return false;
+    }
+
+    public static int ReadEngineTickRate(string gameDirectory)
+    {
+        string path = ConfigPath(gameDirectory);
+        if (!File.Exists(path)) return 0;
+        foreach (string line in File.ReadLines(path))
+        {
+            string[] pair = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (pair.Length == 2 && pair[0].Equals("engine_tick_rate", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(pair[1], out int rate) && rate is >= 0 and <= 500)
+                return rate;
+        }
+        return 0;
     }
 
     public static int ReadFrameLimitFps(string gameDirectory)

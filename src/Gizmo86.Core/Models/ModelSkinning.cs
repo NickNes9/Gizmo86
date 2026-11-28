@@ -26,16 +26,18 @@ public static class ModelSkinning
     /// store model-space joint positions and quaternions; with System.Numerics row-vector
     /// transforms, source inverse-bind is applied before the target joint transform.
     /// </summary>
-    public static Matrix4x4[] BuildReferencePoseTransfer(CharacterRig sourceRig, CharacterRig targetRig)
+    public static Matrix4x4[] BuildReferencePoseTransfer(CharacterRig sourceRig, CharacterRig targetRig,
+        IReadOnlyDictionary<int, int>? explicitMappings = null)
     {
         ArgumentNullException.ThrowIfNull(targetRig);
         Matrix4x4[] targetBindTransforms = targetRig.Bones.Select(CreateModelSpaceTransform).ToArray();
-        return BuildPoseTransfer(sourceRig, targetRig, targetBindTransforms);
+        return BuildPoseTransfer(sourceRig, targetRig, targetBindTransforms, explicitMappings);
     }
 
     /// <summary>Builds source-bind to target-pose matrices for a model-space target pose.</summary>
     public static Matrix4x4[] BuildPoseTransfer(CharacterRig sourceRig, CharacterRig targetRig,
-        IReadOnlyList<Matrix4x4> targetModelSpaceTransforms)
+        IReadOnlyList<Matrix4x4> targetModelSpaceTransforms,
+        IReadOnlyDictionary<int, int>? explicitMappings = null)
     {
         ArgumentNullException.ThrowIfNull(sourceRig);
         ArgumentNullException.ThrowIfNull(targetRig);
@@ -45,7 +47,7 @@ public static class ModelSkinning
         if (targetModelSpaceTransforms.Count != targetRig.Bones.Count)
             throw new InvalidDataException($"Target pose has {targetModelSpaceTransforms.Count} transforms for {targetRig.Bones.Count} joints.");
 
-        IReadOnlyList<BoneIndexMapping> mapping = ModelRigRetargeter.BuildBoneMap(sourceRig, targetRig);
+        IReadOnlyList<BoneIndexMapping> mapping = ModelRigRetargeter.BuildBoneMap(sourceRig, targetRig, explicitMappings);
         var matrices = new Matrix4x4[sourceRig.Bones.Count];
         foreach (BoneIndexMapping boneMapping in mapping)
         {

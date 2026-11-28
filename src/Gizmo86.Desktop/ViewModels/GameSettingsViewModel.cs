@@ -212,13 +212,29 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private readonly HealthChangeTracker _healthChangeTracker = new();
     private readonly HealthZeroTransitionTracker _healthZeroTransitionTracker = new();
     private GameplayEventLedger _gameplayEventLedger = new();
+    private int? _shamanRewardLogProcessId;
+    private string? _shamanRewardLogPath;
+    private long _shamanRewardLogOffset;
+    private long _shamanRewardLineStartOffset;
+    private int _shamanRewardLogGeneration;
+    private readonly List<byte> _shamanRewardLineBytes = [];
+    private bool _shamanRewardLineOverflow;
+    private int? _nativeGameplayEventProcessId;
+    private long _nativeEnemyDeathSequence;
+    private long _nativeProjectileLaunchSequence;
+    private long _nativeGameplayEventsOverwritten;
+    private bool _nativeEnemyDeathChannelReady, _nativeProjectileLaunchChannelReady;
+    private long _lastNativeGameplayEventsOverwritten;
+    private bool _lastNativeEnemyDeathChannelReady, _lastNativeProjectileLaunchChannelReady;
     private GameplayEventLedger? _lastGameplayEventLedger;
+ 
     private Guid? _lastGameplayEventRunId;
     private sealed record PendingGameplayEventRun(Guid RunId, DateTimeOffset StartedAtUtc,
         GameplayEventLedger Ledger);
     private readonly List<PendingGameplayEventRun> _pendingGameplayEventRuns = [];
     private Guid _gameplayEventRunId = Guid.NewGuid();
     private DateTimeOffset _gameplayEventRunStartedAtUtc = DateTimeOffset.UtcNow;
+    private int _gameplayEventRunStartedTickCount = Environment.TickCount;
     private uint? _gameplayEventLevelCrc;
     private int _gameplayEventLevelVisit;
     private string? _gameplayEventRunSaveError;
@@ -301,6 +317,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     private int? _pendingResumeSplitVisit, _pendingResumeGameProcessId;
     private SpeedrunLevelSplit? _activeLevelSplit;
     private readonly Dictionary<uint, SavedLevelRecord> _levelVisitRecords = [];
+    private IReadOnlyList<SpeedrunReferenceSplit> _speedrunReferenceSplits = [];
+    private string _speedrunReferenceStatus = "No comparison loaded.";
     private SpeedrunLevelSplit? _suspendedLevelSplit;
     private uint? _suspendedLevelCrc;
     private int? _suspendedGameProcessId;
@@ -564,10 +582,10 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         get => _freeCameraExperiment;
         set { if (Set(ref _freeCameraExperiment, value)) DraftChanged(); }
     }
-    private static readonly string[] DebugNames = ["Wireframe", "Trigger volumes", "Instance bounds", "Free camera"];
+    private static readonly string[] DebugNames = ["Wireframe", "Trigger volumes", "Instance bounds", "Free camera", "Built-in UFO camera", "First-person camera", "Mouse look"];
     private readonly bool[] _debugRequested = new bool[PcLiveDebug.Count];
     private static readonly string[] DebugProperties =
-        [nameof(LiveWireframe), nameof(LiveEffectorDebug), nameof(LiveInstanceBounds), nameof(LiveFreeCamera)];
+        [nameof(LiveWireframe), nameof(LiveEffectorDebug), nameof(LiveInstanceBounds), nameof(LiveFreeCamera), nameof(LiveUfoCamera), nameof(LiveFirstPersonCamera), nameof(LiveMouseLook)];
     private bool _liveDebugAvailable;
     private string _liveDebugStatus = "Launch Pitfall with the current Gizmo helper to use live debug views.";
     public bool LiveDebugAvailable { get => _liveDebugAvailable; private set => Set(ref _liveDebugAvailable, value); }
@@ -576,6 +594,9 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public bool LiveEffectorDebug { get => _debugRequested[1]; set => RequestLiveDebug(1, value); }
     public bool LiveInstanceBounds { get => _debugRequested[2]; set => RequestLiveDebug(2, value); }
     public bool LiveFreeCamera { get => _debugRequested[3]; set => RequestLiveDebug(3, value); }
+    public bool LiveUfoCamera { get => _debugRequested[4]; set => RequestLiveDebug(4, value); }
+    public bool LiveFirstPersonCamera { get => _debugRequested[5]; set => RequestLiveDebug(5, value); }
+    public bool LiveMouseLook { get => _debugRequested[6]; set => RequestLiveDebug(6, value); }
 
     private void RequestLiveDebug(int feature, bool enabled)
     {
@@ -749,7 +770,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     public bool CanApplyCharacterModel => IsPitfallRunning || _hasMatchingRunningGame;
     public string LaunchButtonText => IsPitfallRunning || _hasMatchingRunningGame ? "Exit Pitfall" : "Launch Pitfall";
     public string LaunchHint => IsPitfallRunning || _hasMatchingRunningGame
-        ? "Pitfall is running. Exit Pitfall immediately ends the process and releases mouse capture."
+        ? "Pitfall is running. Save in-game first; Exit Pitfall stops only the verified game process to bypass the failing shutdown path."
         : IsGamepadAutoDetecting
         ? "Stop controller testing or finish control capture before launching."
         : LocateGameInstall()?.IsPlausible != true
@@ -869,6 +890,37 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             _activeLevelSplit?.LevelCrc == record.LevelCrc ? "Current" : "Latest",
             record.PersonalBestFramesInSecond,
             _activeLevelSplit?.LevelCrc == record.LevelCrc ? _activeLevelSplit.FramesInSecond : record.LatestFramesInSecond)).ToArray();
+    public IReadOnlyList<SpeedrunComparisonRow> SpeedrunComparisonRows
+    {
+        get
+        {
+            IReadOnlyList<SpeedrunLevelSummary> local = LevelVisitSummaries;
+            var usedReferences = new HashSet<SpeedrunReferenceSplit>();
+            var rows = new List<SpeedrunComparisonRow>(local.Count + _speedrunReferenceSplits.Count);
+            foreach (SpeedrunLevelSummary summary in local)
+            {
+                SpeedrunReferenceSplit? reference = _speedrunReferenceSplits.FirstOrDefault(item =>
+                    item.LevelCrc is uint crc && crc == summary.LevelCrc);
+                reference ??= _speedrunReferenceSplits.FirstOrDefault(item =>
+                    NormalizeSpeedrunLevelName(item.LevelName) == NormalizeSpeedrunLevelName(summary.LevelName));
+                if (reference is not null) usedReferences.Add(reference);
+                rows.Add(new(summary.LevelName, summary.PersonalBestTicks, summary.LatestTicks,
+                    reference?.ElapsedTicks, reference?.TotalFrames));
+            }
+            foreach (SpeedrunReferenceSplit reference in _speedrunReferenceSplits)
+            {
+                if (usedReferences.Contains(reference)) continue;
+                rows.Add(new(reference.LevelName, null, null, reference.ElapsedTicks, reference.TotalFrames));
+            }
+            return rows.OrderBy(row => row.LevelName, StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+    }
+    public string SpeedrunReferenceStatus
+    {
+        get => _speedrunReferenceStatus;
+        private set => Set(ref _speedrunReferenceStatus, value);
+    }
+    public bool HasSpeedrunReference => _speedrunReferenceSplits.Count > 0;
     public bool HasLevelSplits => LevelSplits.Count > 0;
     public bool NoLevelSplits => LevelSplits.Count == 0;
     public System.Windows.Input.ICommand ClearGlobalTimerCommand { get; }
@@ -881,6 +933,29 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
     }
 
     public void SetSpeedrunExportStatus(string message) => SpeedrunTimerStatus = message;
+
+    public void LoadSpeedrunComparisonCsv(string csv, string fileName)
+    {
+        IReadOnlyList<SpeedrunReferenceSplit> parsed = SpeedrunComparisonCsvImporter.Parse(csv);
+        _speedrunReferenceSplits = parsed;
+        SpeedrunReferenceStatus = $"Loaded {parsed.Count:N0} reference level times from {fileName}.";
+        OnPropertyChanged(nameof(HasSpeedrunReference));
+        OnPropertyChanged(nameof(SpeedrunComparisonRows));
+    }
+
+    public void ClearSpeedrunComparison()
+    {
+        if (_speedrunReferenceSplits.Count == 0) return;
+        _speedrunReferenceSplits = [];
+        SpeedrunReferenceStatus = "Imported comparison cleared.";
+        OnPropertyChanged(nameof(HasSpeedrunReference));
+        OnPropertyChanged(nameof(SpeedrunComparisonRows));
+    }
+
+    public void SetSpeedrunComparisonStatus(string message) => SpeedrunReferenceStatus = message;
+
+    private static string NormalizeSpeedrunLevelName(string value) =>
+        new(value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
     public int? RuntimePlayerStateIndex => _lastRuntimeTelemetry?.PlayerStateIndex;
     public string? RuntimePlayerStateName => _lastRuntimeTelemetry?.PlayerStateName;
@@ -965,9 +1040,9 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         get
         {
             string summary = _runtimeTelemetryProcessId is not null
-                ? $"{GameplayEventObservationCount} sampled observations in the current run."
+                ? $"{GameplayEventObservationCount} event records in the current run."
                 : _lastGameplayEventLedger is not null
-                    ? $"{GameplayEventObservationCount} sampled observations in the last run."
+                    ? $"{GameplayEventObservationCount} event records in the last run."
                     : "Launch Pitfall to start observing gameplay events.";
             return _gameplayEventRunSaveError is null
                 ? summary
@@ -1000,6 +1075,23 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             return $"Sampled health points: {lost} lost · {restored} restored. Causes are unknown.";
         }
     }
+    public string GameplayShamanRewardSummaryText
+    {
+        get
+        {
+            IGrouping<string, GameplayEventObservation>[] rewards = DisplayedGameplayEventLedger
+                .SnapshotObservations()
+                .Where(item => item.Kind == GameplayEventKind.ShamanRewardObserved && item.SubjectId is not null)
+                .GroupBy(item => item.SubjectId!, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (rewards.Length == 0)
+                return "Shaman rewards: no native reward-and-idol-debit pairs observed yet.";
+
+            return "Observed Shaman reward/debit pairs: " + string.Join(" · ", rewards.Select(group =>
+                $"{group.Key.Replace('-', ' ')} {group.LongCount()}"));
+        }
+    }
     public string GameplayHealthZeroSummaryText
     {
         get
@@ -1011,6 +1103,40 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 : $"Observed health-zero transitions: {transitions}. This sampled signal is not a confirmed death count.";
         }
     }
+    public string GameplayCombatSummaryText
+    {
+        get
+        {
+            GameplayEventObservation[] observations = DisplayedGameplayEventLedger.SnapshotObservations().ToArray();
+            long defeats = observations.LongCount(item => item.Kind == GameplayEventKind.EnemyDefeated);
+            long killAllDefeats = observations.LongCount(item => item.Kind == GameplayEventKind.KillAllEnemyDefeated);
+            long unclassifiedDeaths = observations.LongCount(item => item.Kind == GameplayEventKind.UnmappedBeastDeathObserved);
+            long playerKills = observations.LongCount(item => item.Kind == GameplayEventKind.EnemyKilledByPlayer);
+            long projectiles = observations.LongCount(item => item.Kind == GameplayEventKind.ProjectileLaunched);
+            if (defeats + killAllDefeats + playerKills + unclassifiedDeaths + projectiles == 0)
+            {
+                bool active = _runtimeTelemetryProcessId is not null;
+                bool channelReady = active
+                    ? _nativeEnemyDeathChannelReady || _nativeProjectileLaunchChannelReady
+                    : _lastNativeEnemyDeathChannelReady || _lastNativeProjectileLaunchChannelReady;
+                return channelReady
+                    ? "No tracked enemy defeats or player projectiles observed in this session."
+                    : active
+                        ? "Waiting for the helper's native combat event channels."
+                        : "No native combat event channel was available in the last session.";
+            }
+
+            bool hasActiveSession = _runtimeTelemetryProcessId is not null;
+            long overwritten = hasActiveSession
+                ? _nativeGameplayEventsOverwritten
+                : _lastNativeGameplayEventsOverwritten;
+            string summary = $"Known enemy defeats (all causes) {defeats} · Kill All {killAllDefeats} (included above; not player kills) · player-attributed kills {playerKills} · unclassified beast deaths (not included) {unclassifiedDeaths} · player projectile launches {projectiles} (type unclassified).";
+            return overwritten > 0
+                ? $"{summary} {overwritten} older native events were overwritten before Gizmo could read them."
+                : summary;
+        }
+    }
+
     public string GameplayVisitSummaryText
     {
         get
@@ -1052,6 +1178,18 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 if (zeroHealthSamples > 0)
                     details.Add($"possible zero-health clues {zeroHealthSamples}");
 
+                long enemyDefeats = group.LongCount(item => item.Kind == GameplayEventKind.EnemyDefeated);
+                if (enemyDefeats > 0)
+                    details.Add($"enemy defeats {enemyDefeats}");
+                long unclassifiedDeaths = group.LongCount(item => item.Kind == GameplayEventKind.UnmappedBeastDeathObserved);
+                if (unclassifiedDeaths > 0)
+                    details.Add($"unclassified beast death records {unclassifiedDeaths}");
+                long playerKills = group.LongCount(item => item.Kind == GameplayEventKind.EnemyKilledByPlayer);
+                if (playerKills > 0)
+                    details.Add($"player-attributed kills {playerKills}");
+                long projectiles = group.LongCount(item => item.Kind == GameplayEventKind.ProjectileLaunched);
+                if (projectiles > 0)
+                    details.Add($"player projectiles {projectiles} (unclassified)");
                 return $"{level} · visit {group.Key.LevelVisit}: {string.Join("; ", details)}";
             }));
         }
@@ -1065,7 +1203,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         return string.IsNullOrWhiteSpace(levelArchiveId) ? "Unknown level" : levelArchiveId;
     }
     public string GameplayEventCaptureScopeText =>
-        "Gizmo samples changes to idol balance and current health during gameplay. Try taking damage or changing the idol balance; walking or jumping alone won't add an observation. A drop to zero health is a possible death clue. Brief changes can be missed, and manual edits can also reach zero.";
+        "Statistics combines sampled health and idol data with native enemy-death, player-projectile, and Shaman reward/debit events. Player-attributed kills use the native death record's most recent player-source hit in this Gizmo session. Kill All defeats remain separate.";
     public string GameplayEventExportStatus { get => _gameplayEventExportStatus; private set => Set(ref _gameplayEventExportStatus, value); }
     private string _gameplayEventExportStatus = "Event history is stored separately from speedrun times.";
     public void SetGameplayEventExportStatus(string message) => GameplayEventExportStatus = message;
@@ -2813,6 +2951,17 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         PcLaunchCheatSelection cheatSelection = CreateLaunchCheatSelection();
         RecordGizmoAction("game_launch", "started", "pending", launchCorrelationId, executablePath, null,
             new { appliedSettings = _appliedDraft, requestedCheats = cheatSelection });
+        if (cheatSelection.Character is not ("None" or "Pitfall Harry"))
+        {
+            string? characterError = PcLaunchCheatService.ValidateCharacterChoice(cheatSelection.Character, executablePath);
+            if (characterError is not null)
+            {
+                Notice = characterError;
+                RecordGizmoAction("game_launch", "completed", "rejected", launchCorrelationId,
+                    executablePath, null, new { message = Notice, requestedCharacter = cheatSelection.Character });
+                return;
+            }
+        }
         try
         {
             DisplayShimOutcome ownership = OwnedDisplayPreparation.ValidateExisting(location.GameDirectory, _shimSourcePath(), _backupDirectory());
@@ -2929,78 +3078,43 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         string? executablePath = CurrentExecutablePath();
         try
         {
-            var processIds = new List<int>();
-            if (executablePath is not null && FindRunningGameProcessId(executablePath) is int exactProcessId)
-                processIds.Add(exactProcessId);
-
-            // The shell launch handle can go stale while the game remains open. Keep it as a
-            // fallback, but always prefer the process whose image path matches the selected game.
             Process? tracked = _launchedGameProcess;
-            if (tracked is not null)
-            {
-                try
-                {
-                    tracked.Refresh();
-                    if (!tracked.HasExited && !processIds.Contains(tracked.Id))
-                        processIds.Add(tracked.Id);
-                }
-                catch (Exception error) when (error is InvalidOperationException or Win32Exception or NotSupportedException)
-                {
-                    // A stale Process wrapper must not prevent resolving the live game by path.
-                }
-            }
-
-            if (processIds.Count == 0)
+            int? exactProcessId = executablePath is null ? null : FindRunningGameProcessId(executablePath);
+            if (exactProcessId is null)
             {
                 TryReleaseGamePointer(null);
                 IsPitfallRunning = false;
                 Notice = "Pitfall is no longer running under the selected game path.";
                 TryRecordGameExitAction("completed", "not_found", correlationId, executablePath,
-                    null, new { message = Notice });
+                    null, new { message = Notice, trackedProcessIgnored = tracked is not null });
                 return;
             }
 
             TryRecordGameExitAction("started", "pending", correlationId, executablePath,
-                processIds[0], new { processIds });
+                exactProcessId, new { processIds = new[] { exactProcessId.Value }, method = "verified_process_stop" });
             TryReleaseGamePointer(tracked);
-            foreach (int processId in processIds)
-                TerminatePitfallProcess(processId);
-
-            // Some game builds spawn the renderer process after the launcher process. Resolve by
-            // exact executable path once more so Exit closes the game the user can still see.
-            for (int attempt = 0; attempt < 2 && executablePath is not null; attempt++)
-            {
-                int? remainingProcessId = FindRunningGameProcessId(executablePath);
-                if (remainingProcessId is null) break;
-                TerminatePitfallProcess(remainingProcessId.Value);
-            }
-
-            bool stillRunning = executablePath is not null && FindRunningGameProcessId(executablePath) is not null;
+            string exitMode = TerminatePitfallProcess(exactProcessId.Value, executablePath!);
+            bool stillRunning = FindRunningGameProcessId(executablePath!) is not null;
             if (!stillRunning)
             {
-                if (ReferenceEquals(_launchedGameProcess, tracked))
+                if (tracked is not null)
                 {
                     _launchedGameProcess = null;
                     tracked?.Dispose();
                 }
                 IsPitfallRunning = false;
                 WindowsDesktopRecoverySnapshot? desktopRecovery = TryReleaseGamePointer(null);
-                Notice = desktopRecovery?.TaskbarResponded switch
-                {
-                    false => "Pitfall ended, but the Windows taskbar did not answer Gizmo's check. Details were saved in Memory Watch.",
-                    true => "Pitfall ended. Gizmo confirmed that the Windows taskbar is responding; pointer and hit-test details were saved in Memory Watch.",
-                    _ => "Pitfall ended. Pointer and taskbar diagnostics were saved in Memory Watch."
-                };
+                Notice = "Pitfall stopped. Save in-game before using Exit Pitfall; this bypasses Pitfall's failing shutdown path.";
                 RefreshLiveCheatAvailability();
-                TryRecordGameExitAction("completed", "force_terminated", correlationId, executablePath,
-                    processIds[0], new { message = Notice, desktopRecovery });
+                TryRecordGameExitAction("completed", exitMode, correlationId, executablePath,
+                    exactProcessId, new { message = Notice, desktopRecovery, method = "verified_process_stop" });
             }
             else
             {
                 IsPitfallRunning = true;
                 Notice = "Pitfall is still running. Gizmo kept its state so you can try Exit again.";
                 TryRecordGameExitAction("completed", "still_running", correlationId, executablePath,
-                    processIds[0], new { message = Notice });
+                    exactProcessId, new { message = Notice });
             }
         }
         catch (Exception error)
@@ -3012,17 +3126,23 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         }
     }
 
-    private static void TerminatePitfallProcess(int processId)
+    private static string TerminatePitfallProcess(int processId, string expectedExecutablePath)
     {
         using Process process = Process.GetProcessById(processId);
+        process.Refresh();
+        if (process.HasExited) return "already_exited";
+        string? imagePath = process.MainModule?.FileName;
+        if (imagePath is null || !string.Equals(Path.GetFullPath(imagePath),
+                Path.GetFullPath(expectedExecutablePath), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The process identity changed before Exit Pitfall could stop it.");
+
+        // The normal WM_CLOSE/CRT teardown path is where the reported R6025 dialog appears.
+        // Stop only this verified game process; never kill a launcher or its process tree.
+        process.Kill(entireProcessTree: false);
+        if (!process.WaitForExit(5000))
+            throw new TimeoutException($"Pitfall process {processId} did not exit within five seconds.");
         TryReleaseGamePointer(process);
-        if (!process.HasExited)
-        {
-            process.Kill(entireProcessTree: true);
-            if (!process.WaitForExit(5000))
-                throw new TimeoutException($"Pitfall process {processId} did not exit within five seconds.");
-        }
-        TryReleaseGamePointer(process);
+        return "verified_process_stopped";
     }
 
     private static WindowsDesktopRecoverySnapshot? TryReleaseGamePointer(Process? process)
@@ -4351,6 +4471,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             _activeLevelSplit.AddElapsed(delta, framesInSecond);
             changed = true;
             OnPropertyChanged(nameof(LevelVisitSummaries));
+            OnPropertyChanged(nameof(SpeedrunComparisonRows));
         }
         return changed;
     }
@@ -4439,8 +4560,11 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         _activeLevelSplit = null;
         ClearSuspendedSplit();
         LevelSplits.Clear();
+        _levelVisitRecords.Clear();
         OnPropertyChanged(nameof(HasLevelSplits));
         OnPropertyChanged(nameof(NoLevelSplits));
+        OnPropertyChanged(nameof(LevelVisitSummaries));
+        OnPropertyChanged(nameof(SpeedrunComparisonRows));
         if (_levelSplitsEnabled && _timerWasInGameplay && _timerLevelCrc is uint crc)
         {
             StartLevelSplit(crc, _frameCounterAvailable);
@@ -4598,6 +4722,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             record.LatestFramesInSecond = split.FramesInSecond;
         }
         OnPropertyChanged(nameof(LevelVisitSummaries));
+        OnPropertyChanged(nameof(SpeedrunComparisonRows));
         return _levelVisitRecords.Values.ToList();
     }
     private sealed class SavedLevelSplit
@@ -4646,6 +4771,15 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         return null;
     }
 
+    private static bool GameplayEventOccurredDuringRun(int eventTickMs, int runStartTickCount)
+    {
+        // The native helper records GetTickCount() as a 32-bit value. Signed
+        // modular subtraction remains correct across its wraparound for a run
+        // shorter than 24.8 days.
+        int elapsed = unchecked((int)(unchecked((uint)eventTickMs) - unchecked((uint)runStartTickCount)));
+        return elapsed >= 0;
+    }
+
     private void QueueRuntimeTelemetryRead(int? processId, string? executablePath)
     {
         bool targetChanged = processId != _runtimeTelemetryProcessId ||
@@ -4666,6 +4800,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
             }
             _gameplayEventRunId = Guid.NewGuid();
             _gameplayEventRunStartedAtUtc = DateTimeOffset.UtcNow;
+            _gameplayEventRunStartedTickCount = Environment.TickCount;
             _gameplayEventLedger = new GameplayEventLedger();
             _gameplayEventLevelCrc = null;
             _gameplayEventLevelVisit = 0;
@@ -4877,6 +5012,8 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(GameplayEventObservationCount));
         OnPropertyChanged(nameof(GameplayIdolBalanceChangeSummaryText));
         OnPropertyChanged(nameof(GameplayHealthChangeSummaryText));
+        OnPropertyChanged(nameof(GameplayShamanRewardSummaryText));
+        OnPropertyChanged(nameof(GameplayCombatSummaryText));
         OnPropertyChanged(nameof(GameplayHealthZeroSummaryText));
         OnPropertyChanged(nameof(GameplayVisitSummaryText));
     }
@@ -4938,6 +5075,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         int? processId = executablePath is null ? null : FindRunningGameProcessId(executablePath);
         bool found = processId is not null;
         QueueRuntimeTelemetryRead(processId, executablePath);
+        ObserveNativeGameplayEvents(processId);
         RefreshGameResourceUsage(processId);
         RefreshLiveDebug(processId);
         if (processId is int runningProcessId && executablePath is not null)
@@ -5138,6 +5276,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                 return;
             }
 
+            ObserveShamanRewardLog(processId, logPath, stream);
             const int maximumTailBytes = 64 * 1024;
             long tailStart = Math.Max(0, stream.Length - maximumTailBytes);
             stream.Position = tailStart;
@@ -5176,6 +5315,254 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         }
     }
 
+    private void ObserveNativeGameplayEvents(int? processId)
+    {
+        bool statusChanged = _nativeGameplayEventProcessId != processId;
+        if (_nativeGameplayEventProcessId != processId)
+        {
+            if (_nativeGameplayEventProcessId is not null)
+            {
+                _lastNativeGameplayEventsOverwritten = _nativeGameplayEventsOverwritten;
+                _lastNativeEnemyDeathChannelReady = _nativeEnemyDeathChannelReady;
+                _lastNativeProjectileLaunchChannelReady = _nativeProjectileLaunchChannelReady;
+            }
+            _nativeGameplayEventProcessId = processId;
+            _nativeEnemyDeathSequence = 0;
+            _nativeProjectileLaunchSequence = 0;
+            _nativeGameplayEventsOverwritten = 0;
+            _nativeEnemyDeathChannelReady = false;
+            _nativeProjectileLaunchChannelReady = false;
+        }
+        if (processId is not int targetProcessId)
+        {
+            if (statusChanged) NotifyGameplayEventStatusChanged();
+            return;
+        }
+
+        bool recorded = false;
+        if (PcLaunchCheatService.TryReadNativeEnemyDeaths(targetProcessId, _nativeEnemyDeathSequence,
+                out _, out long consumedDeaths, out long overwrittenDeaths,
+                out IReadOnlyList<PcNativeEnemyDeath> deaths))
+        {
+            if (!_nativeEnemyDeathChannelReady) statusChanged = true;
+            _nativeEnemyDeathChannelReady = true;
+            _nativeEnemyDeathSequence = Math.Max(_nativeEnemyDeathSequence, consumedDeaths);
+            _nativeGameplayEventsOverwritten += overwrittenDeaths;
+            foreach (PcNativeEnemyDeath death in deaths)
+            {
+                bool mappedEnemy = !death.EnemyType.StartsWith("Unmapped EIBeast ", StringComparison.Ordinal);
+                string? levelArchiveId = death.LevelCrc == 0 ? null : $"0x{death.LevelCrc:X8}";
+                int? levelVisit = death.LevelCrc != 0 && CurrentLevelIsFresh &&
+                    _currentLevelCrc == death.LevelCrc
+                    ? GetGameplayEventLevelVisit(death.LevelCrc)
+                    : null;
+                DateTimeOffset observedAt = DateTimeOffset.UtcNow;
+                string deathKind = mappedEnemy ? "mapped combat beast" : "unmapped beast class";
+                string deathDetails = $"native SetDead; {deathKind}; vtableRva=0x{death.VtableRva:X8}; tickMs={unchecked((uint)death.TickMs)}";
+                var deathObservation = new GameplayEventObservation(
+                    $"enemy-death:{targetProcessId}:{death.Sequence}",
+                    mappedEnemy ? GameplayEventKind.EnemyDefeated : GameplayEventKind.UnmappedBeastDeathObserved,
+                    levelArchiveId,
+                    levelVisit,
+                    observedAt,
+                    null,
+                    death.EnemyType,
+                    1,
+                    deathDetails);
+                if (_gameplayEventLedger.TryRecord(deathObservation)) recorded = true;
+
+                if (death.LastHitAgeMs == -2)
+                {
+                    var killAllObservation = new GameplayEventObservation(
+                        $"enemy-kill-all:{targetProcessId}:{death.Sequence}",
+                        GameplayEventKind.KillAllEnemyDefeated,
+                        levelArchiveId,
+                        levelVisit,
+                        observedAt,
+                        null,
+                        death.EnemyType,
+                        1,
+                        "Terminal enemy death was caused by Gizmo Kill All; not a player-attributed kill.");
+                    if (_gameplayEventLedger.TryRecord(killAllObservation)) recorded = true;
+                }
+
+                // This channel is raised by EIBeast_SetDead. An unresolved
+                // subtype remains separately labeled. The death record proves
+                // the enemy died; the observer's combat-health fields are not
+                // reliable for every class, so use its recent retained latest
+                // attacker and keep the evidence inside this attached run.
+                bool playerSource = death.LastHitSourceEqualsPlayer ||
+                    death.LastHitSourceIsPlayerType == 1 ||
+                    death.LastHitProjectileFiredByPlayer == 1;
+                // Match the native observer retention window for delayed SetDead transitions.
+                if (!playerSource || death.LastHitAgeMs is < 0 or > 60_000 ||
+                    !GameplayEventOccurredDuringRun(death.LastHitTickMs, _gameplayEventRunStartedTickCount))
+                    continue;
+
+                var playerKillObservation = new GameplayEventObservation(
+                    $"enemy-player-kill:{targetProcessId}:{death.Sequence}",
+                    GameplayEventKind.EnemyKilledByPlayer,
+                    levelArchiveId,
+                    levelVisit,
+                    observedAt,
+                    null,
+                    death.EnemyType,
+                    1,
+                    $"latest-hit attribution; causedSetDead={death.LastHitCausedDeath}; crossedHealthZero={death.LastHitCrossedHealthZero}; hitAgeMs={death.LastHitAgeMs}; sourcePointerMatch={death.LastHitSourceEqualsPlayer}; playerType={death.LastHitSourceIsPlayerType}; playerProjectile={death.LastHitProjectileFiredByPlayer}; sourceVtableRva=0x{death.LastHitSourceVtableRva:X8}; flags=0x{death.LastHitFlags:X8}");
+                if (_gameplayEventLedger.TryRecord(playerKillObservation)) recorded = true;
+            }
+        }
+
+        if (PcLaunchCheatService.TryReadNativeProjectileLaunches(targetProcessId,
+                _nativeProjectileLaunchSequence, out _, out long consumedProjectiles,
+                out long overwrittenProjectiles, out IReadOnlyList<PcNativeProjectileLaunch> projectiles))
+        {
+            if (!_nativeProjectileLaunchChannelReady) statusChanged = true;
+            _nativeProjectileLaunchChannelReady = true;
+            _nativeProjectileLaunchSequence = Math.Max(_nativeProjectileLaunchSequence, consumedProjectiles);
+            _nativeGameplayEventsOverwritten += overwrittenProjectiles;
+            foreach (PcNativeProjectileLaunch projectile in projectiles)
+            {
+                string? levelArchiveId = projectile.LevelCrc == 0 ? null : $"0x{projectile.LevelCrc:X8}";
+                int? levelVisit = projectile.LevelCrc != 0 && CurrentLevelIsFresh &&
+                    _currentLevelCrc == projectile.LevelCrc
+                    ? GetGameplayEventLevelVisit(projectile.LevelCrc)
+                    : null;
+                string candidate = projectile.TypeInfoResourceCrcCandidate == 0
+                    ? "none"
+                    : $"0x{projectile.TypeInfoResourceCrcCandidate:X8}";
+                var observation = new GameplayEventObservation(
+                    $"projectile-launch:{targetProcessId}:{projectile.Sequence}",
+                    GameplayEventKind.ProjectileLaunched,
+                    levelArchiveId,
+                    levelVisit,
+                    DateTimeOffset.UtcNow,
+                    null,
+                    "unclassified",
+                    1,
+                    $"player-owned throw; vtableRva=0x{projectile.ProjectileVtableRva:X8}; candidateTypeInfoResourceCrc={candidate}; gameTickMs={unchecked((uint)projectile.TickMs)}");
+                if (_gameplayEventLedger.TryRecord(observation)) recorded = true;
+            }
+        }
+
+        if (recorded) _gameplayEventRunNeedsSave = true;
+        if (!recorded && !statusChanged) return;
+        NotifyGameplayEventStatusChanged();
+        if (recorded) RetryGameplayEventRunWrites();
+    }
+
+    private void ObserveShamanRewardLog(int processId, string logPath, FileStream stream)
+    {
+        if (_shamanRewardLogProcessId != processId ||
+            !string.Equals(_shamanRewardLogPath, logPath, StringComparison.OrdinalIgnoreCase) ||
+            stream.Length < _shamanRewardLogOffset)
+        {
+            _shamanRewardLogProcessId = processId;
+            _shamanRewardLogPath = logPath;
+            _shamanRewardLogOffset = 0;
+            _shamanRewardLineStartOffset = 0;
+            _shamanRewardLineBytes.Clear();
+            _shamanRewardLineOverflow = false;
+            _shamanRewardLogGeneration = checked(_shamanRewardLogGeneration + 1);
+        }
+
+        const int maximumReadBytes = 256 * 1024;
+        long available = Math.Max(0, stream.Length - _shamanRewardLogOffset);
+        int requested = (int)Math.Min(available, maximumReadBytes);
+        if (requested == 0) return;
+
+        byte[] bytes = new byte[requested];
+        stream.Position = _shamanRewardLogOffset;
+        int readTotal = 0;
+        while (readTotal < bytes.Length)
+        {
+            int read = stream.Read(bytes, readTotal, bytes.Length - readTotal);
+            if (read == 0) break;
+            readTotal += read;
+        }
+
+        long blockStart = _shamanRewardLogOffset;
+        bool recorded = false;
+        for (int index = 0; index < readTotal; index++)
+        {
+            byte value = bytes[index];
+            if (value == (byte)'\n')
+            {
+                if (!_shamanRewardLineOverflow && _shamanRewardLineBytes.Count > 0)
+                {
+                    string line = System.Text.Encoding.UTF8.GetString(_shamanRewardLineBytes.ToArray())
+                        .TrimEnd('\r');
+                    recorded |= TryRecordShamanRewardLine(processId, _shamanRewardLineStartOffset, line);
+                }
+                _shamanRewardLineBytes.Clear();
+                _shamanRewardLineOverflow = false;
+                _shamanRewardLineStartOffset = blockStart + index + 1;
+                continue;
+            }
+
+            if (_shamanRewardLineOverflow) continue;
+            if (_shamanRewardLineBytes.Count < 16 * 1024)
+                _shamanRewardLineBytes.Add(value);
+            else
+            {
+                _shamanRewardLineBytes.Clear();
+                _shamanRewardLineOverflow = true;
+            }
+        }
+
+        _shamanRewardLogOffset = blockStart + readTotal;
+        if (!recorded) return;
+
+        _gameplayEventRunNeedsSave = true;
+        NotifyGameplayEventStatusChanged();
+        RetryGameplayEventRunWrites();
+    }
+
+    private bool TryRecordShamanRewardLine(int processId, long lineOffset, string line)
+    {
+        if (!line.StartsWith("Shaman message end:", StringComparison.OrdinalIgnoreCase)) return false;
+
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string token in line.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int separator = token.IndexOf('=');
+            if (separator <= 0 || separator == token.Length - 1) continue;
+            values[token[..separator]] = token[(separator + 1)..];
+        }
+
+        if (!values.TryGetValue("action", out string? action) ||
+            !values.TryGetValue("id", out string? messageId) ||
+            !values.TryGetValue("tick", out string? tick) ||
+            !values.TryGetValue("immediateRewardChange", out string? rewardChanged) || rewardChanged != "1" ||
+            !values.TryGetValue("idolDebit", out string? idolDebit) || idolDebit != "1" ||
+            !uint.TryParse(tick, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            return false;
+
+        string? expectedMessageId = action.ToLowerInvariant() switch
+        {
+            "health" => "0x89",
+            "canteen" => "0x8a",
+            "smash-strike" => "0x8b",
+            "super-sling" => "0x8c",
+            "breakdance" => "0x8d",
+            _ => null
+        };
+        if (expectedMessageId is null || !string.Equals(messageId, expectedMessageId,
+                StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var observation = new GameplayEventObservation(
+            $"shaman:{processId}:{_shamanRewardLogGeneration}:{lineOffset}",
+            GameplayEventKind.ShamanRewardObserved,
+            null,
+            null,
+            DateTimeOffset.UtcNow,
+            null,
+            action.ToLowerInvariant(),
+            1,
+            $"native message {messageId}; tick={tick}; reward delta and idol debit observed");
+        return _gameplayEventLedger.TryRecord(observation);
+    }
     private async Task MonitorSelectedCharacterAsync(int processId, string executablePath)
     {
         string target = _selectedCharacterCheat;

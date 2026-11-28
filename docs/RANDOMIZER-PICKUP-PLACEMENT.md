@@ -2,6 +2,12 @@
 
 Updated 2026-11-06. This is a feasibility pass for placing pickupable items at selected level coordinates. No game code, memory, save, or archive was changed.
 
+## Gizmo placement workflow
+
+[G86-115](https://nicknes.atlassian.net/browse/G86-115) follows the playable PogoStilt. The current level is the placement target. Let the user choose an item or character and spawn it at Harry's current XYZ or enter XYZ manually. Persist each placement with its level ID, resource ID, coordinates, and stable placement ID. Restore the placements when their level loads.
+
+Keep placement definitions separate from collection state. Record a collectible's stable ID when Pitfall confirms collection. Skip that placement on a revisit in the same session and when loading a save made after collection. A save made before collection retains its earlier state. This needs a verified save identity and a native collectible ID that cannot collide with an authored entity.
+
 ## What the PC mod sources establish
 
 The archived DaveUltra/ptle PC source includes two related but distinct patterns:
@@ -84,3 +90,7 @@ Desktop and CLI compilation passed before the small UI exposure; final combined 
 
 Next run: capture entity IDs twice in one quiet level, then after a transition, and inspect rejected/transient reads around loading. Compare a known idol ID before/after pickup only in a session where the old idol-cutscene lock is understood. Preserve Gizmo action logs and JSON results; no item is spawned by this command.
 Combined build checkpoint: final Desktop+CLI publish including the small UI exposure succeeded. Native i386 helper built; package hash matched. Entity runtime and UI acceptance remain pending.
+
+## Save persistence follow-up - 2026-11-19
+
+For the native save-variable route, tentative save.dat layout, and the unanswered active-slot/serialization questions, see [PC-SAVE-FORMAT-RESEARCH.md](PC-SAVE-FORMAT-RESEARCH.md). The analysis is read-only; no arbitrary save writes are safe yet.

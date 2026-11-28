@@ -163,3 +163,32 @@ Microsoft's D3D9On12 source describes a driver mapping layer: the D3D9 runtime v
 The source also says D3D9On12 is an operating-system component and advises shipping applications not to replace it with a separately built older copy. Keep Gizmo's experiment on the Windows-provided mapping path and native D3D9 as the default. The existing `d3d9on12=1` candidate is only a local opt-in test.
 
 **Credit and verification:** Microsoft DirectX maintainers, [D3D9On12 source and architecture](https://github.com/microsoft/D3D9On12), inspected 2026-11-14; compared the documented creation path with the local `native/d3d9proxy/proxy.c` implementation. This is a source-level conclusion only. No Pitfall run or performance capture was made, and no improvement is claimed.
+
+## 2026-11-28 — PC engine time-step candidate
+
+At a 165 FPS cap with VSync on and a reported 165 Hz display, the latest capture still shows about 60 Present calls and input polls per second. Gizmo's limiter reports zero wait. The last eight sample windows show 0.48–1.44 ms inside Direct3D Present per frame.
+
+In the saved R00B runtime image, the float at VA 0x917794 is 1/60. The routine at 0x6157E0 divides its input or a clamped value by that float and stores a bounded integer at 0x8FB964. Its caller at 0x615BCE can multiply that integer by the same float and store the result at 0x8FB968. A separate branch bounds the incoming delta using multiples of 0x917794. These are engine time-step calculations. Determine which branch gameplay uses and whether the main loop waits on the same interval before treating the constant as a render cap. Changing it prematurely could alter simulation timing.
+
+Next capture target: correlate the branch, the incoming and outgoing deltas, and the game thread's wait stacks with frame submissions in a steady gameplay scene.
+
+### Low FPS and simulation delta
+
+R00B disassembly at 0x615BCE–0x615CE4 shows two paths writing the shared timing value at 0x8FB968:
+
+- With the timing-object flag at +0x05 set, the engine publishes an integer multiple of 1/60 second. It also computes a nominal rate as 50 or 60 divided by that integer. This is arithmetic inside the timing routine, not a demonstrated render throttle.
+- With that flag clear, the engine bounds the incoming delta to 1–15 nominal steps, then averages it with the two previous values at +0x20 and +0x24. It publishes that average. After the history settles, a steady 30 FPS input could produce roughly 33 ms here versus roughly 17 ms at 60 FPS. The exact value depends on where the input delta comes from.
+
+The shared value has readers throughout the executable. This establishes a possible connection between lower FPS and how far motion advances in an update. It does not establish whether collision uses that value or subdivides movement. To resolve that, compare the timing flag, input delta, published delta, and movement/collision update count at 60 and 30 FPS in one reproducible scene. Record the same movement against a wall or ledge on both runs. If the published delta grows while collision checks remain once per frame, that supports the clipping explanation. If collision runs multiple fixed steps, investigate contact resolution and state ordering instead.
+
+### Native main-loop frame wait
+
+RC114 changed the nominal simulation step to 8.33 ms, and the captured game still submitted roughly 60 frames per second. The R00B main-loop update at 0x6159F0 checks elapsed time at 0x615B10 against the separate float at 0x8A56A0 (16.57 ms). Below that deadline it subtracts elapsed seconds, converts the remaining duration to milliseconds, and calls Sleep at 0x615B32. Both references to the deadline in the saved image are in this wait. RC115 changes that deadline to 8.33 ms only with a 120 FPS cap and VSync off, after checking the executable fingerprint, instruction bytes, and original constant. The simulation-step experiment has been removed. The uncapped work between frames and gameplay behavior above 60 FPS still need live measurement.
+
+### RC120 world-update pacing result
+
+The live capture confirms about 120 Present calls and input polls per second with about 60 world dispatches per second in steady gameplay. The user confirmed normal speed but reported missed jumps, uneven control response, and intermittent Harry flicker.
+
+The skipped dispatcher does more than call the entity tick. It runs world preparation, calls 0x6B48A0 before iteration, invokes entity vtable slot +0x2C in two paths, and calls 0x6B48C0 and 0x6252D0 before returning. The capture does not identify which of those operations the flicker depends on. The input poll continues on skipped frames. A button edge can therefore be overwritten by a later poll before a world update consumes it, which is a credible explanation for missed jumps and still needs a targeted trace.
+
+Keep this as research. Investigate the game action edge consumer and the work surrounding the entity ticks before introducing a configurable tick-rate control. Validate a quick tap, a held jump, directional changes, and player visibility together.

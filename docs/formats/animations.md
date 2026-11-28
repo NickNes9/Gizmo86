@@ -24,7 +24,7 @@ int32        compressed bit count
 uint32[]     compressed words           ceil(bitCount / 32)
 byte[31]     info fields                vector, flags and vector4
 int32        event count
-event[80]    matrix, bone, time, resource ID, type ID
+event[80]    matrix, bone, int32 time index, resource ID, type ID
 byte[]       any trailing bytes         counted, not consumed by known fields
 ```
 
@@ -37,10 +37,14 @@ channel row view is capped at 256, and the event view at 64. In this corpus the
 largest clip has 122 channel rows and 45 events, so all rows and events are
 shown.
 
-Each 80-byte event has a stored 4x4 matrix, bone index, time, resource ID and
+Each 80-byte event has a stored 4x4 matrix, bone index, integer time index, resource ID and
 type ID. Text now prints the complete matrix and these values, while leaving the
 resource/type semantics unresolved. The duration is labelled a candidate; the
-header and info fields with unknown engine meanings remain so labelled.
+header and info fields with unknown engine meanings remain so labelled. The
+event index's conversion to seconds is unverified. In the PC archive all
+2,013 event indices across 557 clips are nonnegative integers from 0 to 10,696.
+The [PogoStilt sequences](../PC-POGOSTILT-RESEARCH.md#riding-animation-events) show the same
+up, near-ground, and down pattern repeating at regular integer intervals.
 
 ## Validation and limits
 

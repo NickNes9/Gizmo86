@@ -4,6 +4,7 @@ namespace Gizmo86.Core.Gameplay;
 public enum GameplayEventKind
 {
     JumpTakeoff,
+    DoubleJumpTakeoff,
     PunchCommitted,
     SlingShotFired,
     TntThrown,
@@ -23,7 +24,24 @@ public enum GameplayEventKind
     HealthRestored,
     HealthReachedZero,
     CheckpointActivated,
-    PlayerHitReaction
+    PlayerHitReaction,
+    AirborneDuration,
+    FallDistance,
+    DistanceTravelled,
+    // Credited when the native death event retains a recent, run-scoped latest-hit
+    // source matching Harry or a tracked player-fired projectile.
+    EnemyKilledByPlayer,
+    // A player-owned projectile launch was observed, but its item type is not yet classified.
+    ProjectileLaunched,
+    // Ownership changed from locked to unlocked between two valid live reads.
+    AbilityUnlocked,
+    // Native Shaman message changed the expected reward and spent idols in one call.
+    ShamanRewardObserved,
+    // A native SetDead record with a beast class not yet mapped by Gizmo; diagnostic only.
+    UnmappedBeastDeathObserved,
+    // Gizmo's Kill All action caused the terminal death. This remains separate from
+    // player-attributed kills while the ordinary EnemyDefeated event still counts it.
+    KillAllEnemyDefeated
 }
 
 /// <summary>
@@ -40,7 +58,8 @@ public sealed record GameplayEventObservation(
     DateTimeOffset ObservedAtUtc,
     long? GameFrame,
     string? SubjectId = null,
-    long? Quantity = null);
+    long? Quantity = null,
+    string? Details = null);
 
 public sealed record GameplayEventCounterSummary(
     GameplayEventKind Kind,

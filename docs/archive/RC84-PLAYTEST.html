@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gizmo86 RC84 · One-run playtest</title>
+<style>
+:root{color-scheme:dark;--bg:#111512;--panel:#1c231f;--panel2:#232c27;--line:#354239;--text:#f1f4f1;--muted:#abb8ae;--accent:#e9b64c;--good:#73d39a;--bad:#ff8585}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI",system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:28px 22px 60px}h1{margin:0 0 6px;font-size:28px}h2{font-size:19px;margin:30px 0 12px;color:var(--accent)}p{color:var(--muted);margin:6px 0 16px}.build{color:var(--accent);font-weight:600}.toolbar{position:sticky;top:0;z-index:2;background:#111512ee;border-bottom:1px solid var(--line);padding:12px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}button{border:1px solid #627168;border-radius:7px;background:var(--panel2);color:var(--text);font:600 14px "Segoe UI",system-ui,sans-serif;padding:10px 15px;cursor:pointer}button.primary{background:var(--accent);color:#17150e;border-color:var(--accent)}button:hover{filter:brightness(1.12)}#copyState{color:var(--good);min-height:1em}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.run,.check{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:15px}.run{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.field{display:flex;flex-direction:column;gap:5px}.field.wide{grid-column:1/-1}label{font-weight:600;color:#e5ece7}input,textarea,select{width:100%;border:1px solid #536158;border-radius:6px;background:#121814;color:var(--text);font:inherit;padding:9px}textarea{min-height:65px;resize:vertical}.check{display:grid;grid-template-columns:1fr 155px;gap:10px 18px;align-items:start}.check h3{font-size:16px;margin:0 0 4px}.check p{margin:0;font-size:14px}.check .notes{grid-column:1/-1}.hint{font-size:13px;color:var(--muted)}.legend{display:flex;gap:15px;flex-wrap:wrap;color:var(--muted);font-size:13px}.key{color:var(--good)}.footer{margin-top:18px;color:var(--muted);font-size:13px}@media(max-width:680px){main{padding:18px 12px 40px}.grid,.run{grid-template-columns:1fr}.check{grid-template-columns:1fr}.check .notes{grid-column:auto}.field.wide{grid-column:auto}}
+</style>
+</head>
+<body>
+<main>
+  <h1>One-run playtest</h1>
+  <p><span class="build">Gizmo86 1.0.2-rc.84</span> · Check only the open or recently changed behavior below. Previously confirmed basics are intentionally omitted. Your answers save in this browser as you go.</p>
+  <div class="toolbar"><button class="primary" id="copy">Copy report</button><button id="reset">Clear answers</button><span id="copyState" aria-live="polite"></span></div>
+
+  <h2>Run details</h2>
+  <section class="run">
+    <div class="field"><label for="runDate">Date</label><input id="runDate" type="date"></div>
+    <div class="field"><label for="save">Save / route</label><input id="save" placeholder="Optional"></div>
+    <div class="field"><label for="character">Character</label><input id="character" placeholder="Optional"></div>
+    <div class="field"><label for="refresh">Refresh rate</label><input id="refresh" placeholder="Optional, e.g. 60 Hz"></div>
+    <div class="field wide"><label for="launchNotes">Launch notes</label><textarea id="launchNotes" placeholder="Optional"></textarea></div>
+  </section>
+
+  <h2>Launch and interface</h2>
+  <div class="grid">
+    <article class="check" data-id="launch-ui"><div><h3>Launch and readable controls</h3><p>Open this RC, launch Pitfall, and check that controls such as Wireframe and Infinite Jump have readable light text on dark backgrounds.</p></div><select class="status" aria-label="Launch and readable controls result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea placeholder="Add a note only if useful"></textarea></div></article>
+    <article class="check" data-id="editor-grid"><div><h3>Level Editor grid rotation</h3><p>Open the empty editor grid and use its rotation controls. Confirm the grid visibly tilts in 3D and remains usable.</p></div><select class="status" aria-label="Editor grid result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea></textarea></div></article>
+    <article class="check" data-id="file-view"><div><h3>Files thumbnail sizing</h3><p>Change the list/thumbnail size and drag the thumbnail pane divider. Confirm the selection stays put and the preview remains responsive.</p></div><select class="status" aria-label="Files view result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea></textarea></div></article>
+    <article class="check" data-id="exit-runtime"><div><h3>Exit Pitfall from Gizmo</h3><p>At the end of the run, use Gizmo’s Exit Pitfall button. Check for a clean exit and no Microsoft Visual C++ R6025 dialog.</p></div><select class="status" aria-label="Exit result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea></textarea></div></article>
+  </div>
+
+  <h2>Health and inventory</h2>
+  <div class="grid">
+    <article class="check" data-id="health-max"><div><h3>Max-health HUD add and remove</h3><p>Keep current health unchanged. Add one maximum pip, then remove one. Check the 3D pips animate in the normal row and the backing strip grows and contracts without changing level.</p></div><select class="status" aria-label="Health HUD result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea placeholder="Note pip position, size, animation, and backing strip"></textarea></div></article>
+    <article class="check" data-id="stink-bomb-remove"><div><h3>Stink Bomb can be unowned</h3><p>Turn Stink Bomb ownership off, refresh the inventory view, and check it remains unowned and leaves the item wheel.</p></div><select class="status" aria-label="Stink Bomb result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea></textarea></div></article>
+    <article class="check" data-id="empty-wheel"><div><h3>Removing the last item hides the wheel</h3><p>Remove the final owned item. Check that the wheel disappears; add an item again and confirm the wheel returns.</p></div><select class="status" aria-label="Empty wheel result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea></textarea></div></article>
+    <article class="check" data-id="pogo-wheel"><div><h3>Pogo wheel icon</h3><p>Inspect the wheel after adding Pogo. Confirm there is one upright, centered icon and no flashing duplicate.</p></div><select class="status" aria-label="Pogo icon result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea></textarea></div></article>
+    <article class="check" data-id="crystal-icon"><div><h3>Magic Crystal wheel icon</h3><p>Add the Magic Crystal and inspect its wheel icon. Confirm it is centered, stable, and does not flicker.</p></div><select class="status" aria-label="Crystal icon result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea></textarea></div></article>
+    <article class="check" data-id="crystal-throw"><div><h3>Magic Crystal throw and teleport</h3><p>Aim and throw the Crystal. Confirm the projectile is the small Crystal model (not TNT or a coconut), Harry teleports to its impact point, and ordinary TNT still behaves normally.</p></div><select class="status" aria-label="Crystal throw result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea placeholder="Include any freeze, crash, wrong model, or landing behavior"></textarea></div></article>
+  </div>
+
+  <h2>Map and combat</h2>
+  <div class="grid">
+    <article class="check" data-id="map-sling-zcut"><div><h3>Sling badges and Z cut</h3><p>At Altar of Huitaca, check Sling requirement badges appear at shootable targets. Move the local-map Z cut and confirm it never hides Harry or location markers.</p></div><select class="status" aria-label="Map result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea></textarea></div></article>
+    <article class="check" data-id="kill-count"><div><h3>Player kill statistic</h3><p>Defeat one ordinary enemy yourself. Check that the enemy-defeats count and player-attributed kills both update. The kill event log can help identify missed attribution.</p></div><select class="status" aria-label="Kill statistic result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea placeholder="Enemy and attack used; include relevant event-log lines for an issue"></textarea></div></article>
+    <article class="check" data-id="kill-all-stat"><div><h3>Kill All statistic attribution</h3><p>Use Kill All with ordinary enemies in the area. Check the Kill All defeats row increases, while player-attributed kills do not. Enemy defeat and respawn behavior was already confirmed; no need to retest it.</p></div><select class="status" aria-label="Kill All statistic result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea></textarea></div></article>
+  </div>
+
+  <h2>Speedrun data</h2>
+  <div class="grid">
+    <article class="check" data-id="speedrun-import-clear"><div><h3>Import, compare, and clear a run</h3><p>Import a speedrun CSV. Check the comparison shows ahead/behind time and frames for splits, then clear the imported comparison and confirm old rows do not flicker back.</p></div><select class="status" aria-label="Speedrun import result"><option value="unmarked">Not checked</option><option value="pass">Pass</option><option value="issue">Issue</option><option value="skip">Skip</option></select><div class="field notes"><label>What happened?</label><textarea></textarea></div></article>
+  </div>
+  <p class="footer">If something fails, include the displayed behavior and any matching timestamped Pitfall event-log lines. “Pass” confirms only the behavior described in that row.</p>
+  <section id="reportFallback" class="field" hidden><label for="reportText">Copy the report below</label><textarea id="reportText" readonly style="min-height:300px"></textarea></section>
+</main>
+<script>
+(() => {
+  const key = 'gizmo86-rc84-one-run-playtest';
+  const today = new Date();
+  const localDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0,10);
+  const dateInput = document.querySelector('#runDate');
+  dateInput.value = localDate;
+  const fields = [...document.querySelectorAll('#runDate,#save,#character,#refresh,#launchNotes')];
+  const rows = [...document.querySelectorAll('.check')];
+  function snapshot() {
+    return {
+      format: 'gizmo86-one-run-test-report', schemaVersion: 1,
+      build: 'Gizmo86 1.0.2-rc.84',
+      executable: 'C:\\Users\\Nick\\Documents\\ChatGPT\\Personal Projects\\Gizmo86-v1.0.2-rc.84-win-x64\\Desktop\\Gizmo86.exe',
+      exportedAt: new Date().toISOString(),
+      run: { date: fields[0].value, save: fields[1].value, character: fields[2].value, refresh: fields[3].value, launchNotes: fields[4].value },
+      checks: rows.map(row => ({ id: row.dataset.id, title: row.querySelector('h3').textContent, status: row.querySelector('.status').value, notes: row.querySelector('textarea').value }))
+    };
+  }
+  function save() { localStorage.setItem(key, JSON.stringify(snapshot())); }
+  function restore() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || 'null');
+      if (!saved) return;
+      fields.forEach((field, i) => { if (saved.run && saved.run[['date','save','character','refresh','launchNotes'][i]] != null) field.value = saved.run[['date','save','character','refresh','launchNotes'][i]]; });
+      const byId = new Map((saved.checks || []).map(check => [check.id, check]));
+      rows.forEach(row => { const item = byId.get(row.dataset.id); if (item) { row.querySelector('.status').value = item.status || 'unmarked'; row.querySelector('textarea').value = item.notes || ''; } });
+    } catch {}
+  }
+  restore();
+  document.addEventListener('input', save); document.addEventListener('change', save);
+  document.querySelector('#copy').addEventListener('click', async () => {
+    const output = JSON.stringify(snapshot(), null, 2); const state = document.querySelector('#copyState');
+    try { await navigator.clipboard.writeText(output); state.textContent = 'Report copied. Paste it into chat.'; }
+    catch {
+      const box = document.createElement('textarea'); box.value = output; box.style.position = 'fixed'; box.style.opacity = '0'; document.body.append(box); box.select();
+      const ok = document.execCommand('copy'); box.remove();
+      state.textContent = ok ? 'Report copied. Paste it into chat.' : 'Clipboard access is blocked. Copy from the box below.';
+      if (!ok) { document.querySelector('#reportText').value = output; document.querySelector('#reportFallback').hidden = false; document.querySelector('#reportText').focus(); document.querySelector('#reportText').select(); }
+    }
+    setTimeout(() => { state.textContent = ''; }, 5000);
+  });
+  document.querySelector('#reset').addEventListener('click', () => {
+    if (!confirm('Clear all saved answers for this checklist?')) return;
+    localStorage.removeItem(key); fields[0].value = localDate; fields.slice(1).forEach(field => field.value = '');
+    rows.forEach(row => { row.querySelector('.status').value = 'unmarked'; row.querySelector('textarea').value = ''; }); save();
+  });
+})();
+</script>
+</body>
+</html>

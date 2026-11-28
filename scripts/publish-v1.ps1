@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')]
-    [string]$Version = '1.0.0'
+    [string]$Version = '1.0.0',
+    [switch]$Archive,
+    [switch]$CutsceneTrace
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,6 +14,8 @@ $releaseRoot = [IO.Path]::GetFullPath((Join-Path $repoRoot 'artifacts/releases')
 $packageName = "Gizmo86-v$Version-win-x64"
 $packageRoot = Join-Path $releaseRoot $packageName
 $archivePath = Join-Path $packageRoot "$packageName.zip"
+$desktopPath = Join-Path $packageRoot 'Desktop'
+$packageForDistribution = $Archive -or $Version -notmatch '-rc\.'
 $stageRoot = [IO.Path]::GetFullPath((Join-Path (Join-Path $repoRoot 'artifacts/.release-staging') $packageName))
 $payload = Join-Path $stageRoot 'payload'
 $shimOutput = Join-Path $stageRoot 'shim'
@@ -36,7 +40,11 @@ New-Item -ItemType Directory -Path $shimOutput -Force | Out-Null
 $completed = $false
 try {
     $shimBuild = Join-Path $repoRoot 'native/d3d9proxy/build.ps1'
-    & $shimBuild -OutputDir $shimOutput -OutputName 'gizmo86-d3d9-shim.dll' | Out-Null
+    if ($CutsceneTrace) {
+        & $shimBuild -OutputDir $shimOutput -OutputName 'gizmo86-d3d9-shim.dll' -ShadowTrace -StClaireSceneTrace | Out-Null
+    } else {
+        & $shimBuild -OutputDir $shimOutput -OutputName 'gizmo86-d3d9-shim.dll' | Out-Null
+    }
     $shimPath = Join-Path $shimOutput 'gizmo86-d3d9-shim.dll'
     if (-not (Test-Path -LiteralPath $shimPath)) { throw 'The 32-bit display helper was not built.' }
 
@@ -74,9 +82,9 @@ The Files > Assets model viewport uses OpenGL hardware rendering when a supporte
 available. If OpenGL cannot be initialized, it falls back to the software preview. Model bounds
 and a few diagnostic overlays still use the software renderer.
 
-The optional 32-bit display helper is included as gizmo86-d3d9-shim.dll. Gizmo installs it beside
-Pitfall only when the user applies a display setting. It is not installed into the game by this
-package automatically.
+Select your PC Pitfall installation and click Launch Pitfall. Gizmo applies your settings
+and prepares the included 32-bit display helper before starting the game. The Apply now
+button is available if you want to save settings without launching.
 
 Gameplay statistics are observational. Jump and strike entries can be missed if shorter than the
 read interval. Hit and health changes are sampled and do not prove cause. Enemy defeats are
@@ -87,8 +95,7 @@ deaths may be included, and a short-lived transition can be missed between scans
     $nugetRoot = Join-Path $env:USERPROFILE '.nuget/packages'
     $licenseInputs = @(
         @{ Name = 'NAudio 2.2.1 (MIT)'; Path = 'naudio/2.2.1/license.txt' },
-        @{ Name = 'OpenTK 4.9.3 / GLControl 4.0.2 (MIT)'; Path = $null },
-        @{ Name = 'GLFW 3.3.8 (zlib/libpng)'; Path = 'opentk.redist.glfw/3.3.8.39/COPYING.md' },
+        @{ Name = 'OpenTK 4.9.3 (MIT)'; Path = $null },
         @{ Name = 'SkiaSharp 3.119.4 (MIT)'; Path = 'skiasharp/3.119.4/LICENSE.txt' },
         @{ Name = 'SkiaSharp native assets (MIT)'; Path = 'skiasharp.nativeassets.win32/3.119.4/LICENSE.txt' },
         @{ Name = 'SkiaSharp native assets (third-party notices)'; Path = 'skiasharp.nativeassets.win32/3.119.4/THIRD-PARTY-NOTICES.txt' }
@@ -137,6 +144,17 @@ SOFTWARE.
     $symbols = @(Get-ChildItem -LiteralPath $payload -File -Recurse -Filter '*.pdb')
     foreach ($symbol in $symbols) { Remove-Item -LiteralPath $symbol.FullName -Force }
 
+    if ($Version -match '-rc\.([0-9]+)$') {
+        $checklist = Join-Path $repoRoot "docs/RC$($Matches[1])-PLAYTEST.md"
+        if (Test-Path -LiteralPath $checklist -PathType Leaf) {
+            Copy-Item -LiteralPath $checklist -Destination (Join-Path $payload 'PLAYTEST.md')
+        }
+        $interactiveChecklist = Join-Path $repoRoot "docs/RC$($Matches[1])-PLAYTEST.html"
+        if (Test-Path -LiteralPath $interactiveChecklist -PathType Leaf) {
+            Copy-Item -LiteralPath $interactiveChecklist -Destination (Join-Path $payload 'PLAYTEST.html')
+        }
+    }
+
     $files = @(Get-ChildItem -LiteralPath $payload -File -Recurse | Sort-Object FullName | ForEach-Object {
         [pscustomobject]@{
             path = [IO.Path]::GetRelativePath($payload, $_.FullName).Replace('\', '/')
@@ -164,6 +182,14 @@ SOFTWARE.
     $checksums | Set-Content -LiteralPath (Join-Path $payload 'checksums.sha256') -Encoding ascii
 
     New-Item -ItemType Directory -Path $packageRoot | Out-Null
+    if (-not $packageForDistribution) {
+        # The payload is already complete. Place it directly in the runnable folder.
+        Move-Item -LiteralPath $payload -Destination $desktopPath
+        $completed = $true
+        Write-Output "Created $(Join-Path $desktopPath 'Gizmo86.exe')"
+        Write-Output "Included files: $((Get-ChildItem -LiteralPath $desktopPath -File -Recurse).Count)"
+        return
+    }
     Compress-Archive -Path (Join-Path $payload '*') -DestinationPath $archivePath -CompressionLevel Optimal
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::OpenRead($archivePath)
@@ -190,5 +216,9 @@ finally {
             throw "Refusing to remove staging outside artifacts/.release-staging: $resolvedStage"
         }
         Remove-Item -LiteralPath $resolvedStage -Recurse -Force
+    }
+    if ($completed -and $Version -match '-rc\.\d+$') {
+        try { & (Join-Path $PSScriptRoot 'prune-release-candidates.ps1') }
+        catch { Write-Warning "Could not prune older release candidates: $($_.Exception.Message)" }
     }
 }

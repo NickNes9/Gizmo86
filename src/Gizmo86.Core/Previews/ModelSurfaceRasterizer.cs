@@ -15,6 +15,57 @@ public enum PreviewRenderMode
 // a depth buffer. Draw both sides until the engine's material culling flags are understood.
 public static class ModelSurfaceRasterizer
 {
+    public const int MaximumEdge = 2048;
+    public sealed class PreparedModel
+    {
+        internal ModelSurface Source { get; }
+        public ModelSurface SourceModel => Source;
+        internal Vector3[][] Positions { get; }
+        internal Vector3[][] CornerNormals { get; }
+        internal Dictionary<uint, byte> UniformAlpha { get; } = [];
+        readonly (Vector3 Center, float Radius) visible, withHelpers, helpersOnly;
+
+        internal PreparedModel(ModelSurface model, CancellationToken token)
+        {
+            Source = model;
+            Positions = PreparePositions(model, null, token);
+            CornerNormals = PreviewCornerNormals.Build(model, Positions, token);
+            visible = Frame(false, false);
+            withHelpers = Frame(true, false);
+            helpersOnly = Frame(true, true);
+            foreach (var (material, texture) in model.Textures)
+            {
+                token.ThrowIfCancellationRequested();
+                if (TryGetUniformIntermediateAlpha(texture, out byte alpha)) UniformAlpha.Add(material, alpha);
+            }
+
+            (Vector3, float) Frame(bool showHelpers, bool only) =>
+                ModelSurfacePreviewVisibility.TryGetFramingSphere(model, Positions, showHelpers, only, out var c, out float r)
+                    ? (c, r) : default;
+        }
+
+        internal (Vector3 Center, float Radius) GetFrame(bool showHelpers, bool only) =>
+            only ? helpersOnly : showHelpers ? withHelpers : visible;
+
+        public float Radius(bool showHelpers) => GetFrame(showHelpers, false).Radius;
+    }
+
+    public static PreparedModel Prepare(ModelSurface model, CancellationToken token = default) => new(model, token);
+
+    static Vector3[][] PreparePositions(ModelSurface model, IReadOnlyList<Matrix4x4>? boneMatrices, CancellationToken token)
+    {
+        IReadOnlyList<Matrix4x4>? skinTransforms = boneMatrices ?? model.PoseSkinningMatrices;
+        if (skinTransforms is null && model.SourceSkeleton is { } sourceRig && model.Skeleton is { } targetRig &&
+            ModelSkinning.FindMissingPaletteBone(model.Parts, sourceRig) is null)
+            skinTransforms = ModelSkinning.BuildReferencePoseTransfer(sourceRig, targetRig);
+        var posed = new Vector3[model.Parts.Length][];
+        for (int i = 0; i < posed.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            posed[i] = ModelSkinning.Apply(model.Parts[i], skinTransforms);
+        }
+        return posed;
+    }
     public static byte[] Render(ModelSurface model, int edge, float yaw, float pitch, CancellationToken token = default)
         => Render(model, edge, yaw, pitch, 0, 0, 1.0f, PreviewRenderMode.Textured, false, false, token);
 
@@ -33,19 +84,22 @@ public static class ModelSurfaceRasterizer
 
     public static byte[] Render(ModelSurface model, int edge, float yaw, float pitch, float offsetX, float offsetY, float zoom,
         PreviewRenderMode mode, bool showHelpers, bool helpersOnly, bool showSkeleton, bool texturedLightingEnabled,
-        CancellationToken token = default, IReadOnlyList<Matrix4x4>? boneMatrices = null, bool showPartBounds = false)
+        CancellationToken token = default, IReadOnlyList<Matrix4x4>? boneMatrices = null, bool showPartBounds = false,
+        PreparedModel? prepared = null, IReadOnlyList<Matrix4x4>? previewBoneTransforms = null, int? highlightedBone = null,
+        Action<Vector3[]>? skeletonProjected = null)
     {
-        if (edge is < 16 or > 1024) throw new ArgumentOutOfRangeException(nameof(edge));
+        if (edge is < 16 or > MaximumEdge) throw new ArgumentOutOfRangeException(nameof(edge));
         var rgba = new byte[edge * edge * 4];
         for (int i = 0; i < rgba.Length; i += 4) { rgba[i] = 35; rgba[i + 1] = 38; rgba[i + 2] = 44; rgba[i + 3] = 255; }
         var depth = new float[edge * edge]; Array.Fill(depth, float.NegativeInfinity);
-        IReadOnlyList<Matrix4x4>? skinTransforms = boneMatrices ?? model.PoseSkinningMatrices;
-        if (skinTransforms is null && model.SourceSkeleton is { } sourceRig && model.Skeleton is { } targetRig &&
-            ModelSkinning.FindMissingPaletteBone(model.Parts, sourceRig) is null)
-            skinTransforms = ModelSkinning.BuildReferencePoseTransfer(sourceRig, targetRig);
-        Vector3[][] posedPositions = model.Parts.Select(part => ModelSkinning.Apply(part, skinTransforms)).ToArray();
-        if (!ModelSurfacePreviewVisibility.TryGetFramingSphere(model, posedPositions,
-                showHelpers, helpersOnly, out Vector3 center, out float radius))
+        if (!ReferenceEquals(prepared?.Source, model) || boneMatrices is not null) prepared = null;
+        Vector3[][] posedPositions = prepared?.Positions ?? PreparePositions(model, boneMatrices, token);
+        Vector3 center;
+        float radius;
+        if (prepared is not null) (center, radius) = prepared.GetFrame(showHelpers, helpersOnly);
+        else if (!ModelSurfacePreviewVisibility.TryGetFramingSphere(model, posedPositions, showHelpers, helpersOnly, out center, out radius))
+            return rgba;
+        if (radius <= 0)
             return rgba;
         float baseScale = (edge - 8) / (2 * radius);
         float scale = baseScale * Math.Clamp(zoom, 0.1f, 10.0f);
@@ -60,12 +114,15 @@ public static class ModelSurfaceRasterizer
         {
             SurfacePart part = model.Parts[partIndex];
             Vector3[] partPositions = posedPositions[partIndex];
+            Vector3[]? smooth = prepared?.CornerNormals[partIndex];
             if (!ModelSurfacePreviewVisibility.IsPartVisible(model, part.MaterialId, showHelpers, helpersOnly))
                 continue;
             token.ThrowIfCancellationRequested();
             byte uniformAlpha = 255;
-            bool blendUniformAlpha = model.Textures.TryGetValue(part.MaterialId, out SurfaceTexture? alphaTexture) &&
-                alphaTexture is not null && TryGetUniformIntermediateAlpha(alphaTexture, out uniformAlpha);
+            bool blendUniformAlpha = prepared is not null
+                ? prepared.UniformAlpha.TryGetValue(part.MaterialId, out uniformAlpha)
+                : model.Textures.TryGetValue(part.MaterialId, out SurfaceTexture? alphaTexture) &&
+                    alphaTexture is not null && TryGetUniformIntermediateAlpha(alphaTexture, out uniformAlpha);
             var cameraPositions = new Vector3[partPositions.Length];
             var projected = new Vector3[partPositions.Length];
             for (int i = 0; i < projected.Length; i++)
@@ -112,6 +169,12 @@ public static class ModelSurfaceRasterizer
                 Vector3 normalA = CameraVertexNormal(part, ia, rotation, geometricNormal, flipForBackFace, !trustSourceNormals);
                 Vector3 normalB = CameraVertexNormal(part, ib, rotation, geometricNormal, flipForBackFace, !trustSourceNormals);
                 Vector3 normalC = CameraVertexNormal(part, ic, rotation, geometricNormal, flipForBackFace, !trustSourceNormals);
+                if (smooth is { Length: > 0 })
+                {
+                    normalA = RotateCorner(smooth[t], rotation, flipForBackFace);
+                    normalB = RotateCorner(smooth[t + 1], rotation, flipForBackFace);
+                    normalC = RotateCorner(smooth[t + 2], rotation, flipForBackFace);
+                }
                 bool useLighting = mode == PreviewRenderMode.Shaded || texturedLightingEnabled;
                 Vector4[]? vertexColors = part.VertexColors;
                 bool hasVertexColors = vertexColors?.Length == projected.Length;
@@ -280,7 +343,11 @@ public static class ModelSurfaceRasterizer
             DrawPartBounds(rgba, edge, model, posedPositions, center, rotation, scale, offsetX, offsetY,
                 showHelpers, helpersOnly, token);
         if (showSkeleton && model.Skeleton is { } skeleton)
-            DrawSkeleton(rgba, edge, skeleton, center, rotation, scale, offsetX, offsetY, token);
+        {
+            var joints = DrawSkeleton(rgba, edge, skeleton, center, rotation, scale, offsetX, offsetY, token,
+                previewBoneTransforms, highlightedBone);
+            skeletonProjected?.Invoke(joints);
+        }
         return rgba;
     }
 
@@ -326,13 +393,14 @@ public static class ModelSurfaceRasterizer
         }
     }
 
-    private static void DrawSkeleton(byte[] rgba, int edge, CharacterRig rig, Vector3 center, Matrix4x4 rotation,
-        float scale, float offsetX, float offsetY, CancellationToken token)
+    private static Vector3[] DrawSkeleton(byte[] rgba, int edge, CharacterRig rig, Vector3 center, Matrix4x4 rotation,
+        float scale, float offsetX, float offsetY, CancellationToken token, IReadOnlyList<Matrix4x4>? pose, int? highlightedBone)
     {
         var projected = new Vector3[rig.Bones.Count];
         for (int i = 0; i < projected.Length; i++)
         {
-            Vector3 p = rig.Bones[i].RestPosition - center;
+            Vector3 position = pose?.Count == projected.Length ? pose[i].Translation : rig.Bones[i].RestPosition;
+            Vector3 p = position - center;
             p = Vector3.Transform(new Vector3(p.X, p.Z, -p.Y), rotation);
             projected[i] = new(edge / 2f + p.X * scale + offsetX * scale,
                 edge / 2f - p.Y * scale - offsetY * scale, p.Z);
@@ -351,6 +419,15 @@ public static class ModelSurfaceRasterizer
 
         foreach (Vector3 point in projected)
             DrawPoint(rgba, edge, point, 255, 178, 32);
+
+        if (highlightedBone is int selected && (uint)selected < (uint)projected.Length)
+        {
+            int parent = rig.Bones[selected].ParentIndex;
+            if ((uint)parent < (uint)projected.Length)
+                DrawLine(rgba, edge, projected[parent], projected[selected], 255, 255, 255, thick: true);
+            DrawPoint(rgba, edge, projected[selected], 255, 255, 255);
+        }
+        return projected;
     }
 
     private static void DrawWireframe(byte[] rgba, int edge, Vector3[] projected, int[] triangles, CancellationToken token)
@@ -432,7 +509,7 @@ public static class ModelSurfaceRasterizer
     // Treat that uniform alpha as material transparency rather than discarding every fragment
     // below the cutout threshold. Per-pixel alpha masks retain the existing cutout behavior,
     // since the model format does not expose the engine shader's blend mode.
-    private static bool TryGetUniformIntermediateAlpha(SurfaceTexture texture, out byte alpha)
+    public static bool TryGetUniformIntermediateAlpha(SurfaceTexture texture, out byte alpha)
     {
         alpha = 255;
         long pixelCount = (long)texture.Width * texture.Height;
@@ -446,6 +523,12 @@ public static class ModelSurfaceRasterizer
 
         alpha = candidate;
         return true;
+    }
+
+    private static Vector3 RotateCorner(Vector3 normal, Matrix4x4 rotation, bool flip)
+    {
+        Vector3 camera = Vector3.TransformNormal(new Vector3(normal.X, normal.Z, -normal.Y), rotation);
+        return flip ? -camera : camera;
     }
 
     private static Vector3 CameraVertexNormal(SurfacePart part, int index, Matrix4x4 rotation,

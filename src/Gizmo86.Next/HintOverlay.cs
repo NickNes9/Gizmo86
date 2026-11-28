@@ -25,7 +25,7 @@ sealed partial class Workspace
 
             try
             {
-                messageOverlay.Queue(pid, Path.Combine(install.GameDirectory, GameInstallLocation.ExecutableName), text);
+                messageOverlay.Queue(pid, PitfallExecutablePath, text);
                 message.Clear();
                 Set("Message status", "Queued. Switch to Pitfall to see the hint.");
             }

@@ -52,6 +52,9 @@ internal static partial class PcLaunchCheatService
     private const uint CurrentLifecycleStateRva = 0x0051062C;
     private const uint RequestedLifecycleStateRva = 0x00510630;
     private const uint InitializedLifecycleState = 0x2C;
+    // Avasam's PC LiveSplit script identifies preferred VA 0x00523735 as the
+    // loading flag. Read it only for the exact fingerprints verified above.
+    private const uint AutosplitterLoadingFlagRva = 0x00123735;
     private const uint SpeedMultiplierRva = 0x004F1E98;
     private const uint PlayerActorPointerRva = 0x00517034;
     private const uint PlayerActorVtableRva = 0x0047D300;
@@ -63,6 +66,7 @@ internal static partial class PcLaunchCheatService
     // Derived from archived EICharacter layout: m_transformMatrix is asserted at +0x160,
     // placing the preceding m_rotationEuler candidate at +0x140. Live correlation is pending.
     private const uint PlayerRotationEulerOffset = 0x140;
+    private const uint PlayerTransformOffset = 0x160;
     private const uint LevelResourceCrcOffset = 0x0C;
     private const uint LevelVtableRva = 0x004A5D08;
     private const uint MaxPlausibleWorldCoordinate = 1_000_000;
@@ -147,43 +151,71 @@ internal static partial class PcLaunchCheatService
         "Kevin McCallister - Dead Model (static; no rig)"
     };
 
-    // These hashes are for the reversible, fixed-size payload edits staged in the disposable
-    // install. A choice is enabled only when the selected installation's matching models.arc
-    // entry has the exact retargeted bytes.
-    private static readonly IReadOnlyDictionary<uint, (string ModelName, string Sha256)> RetargetedModelEntries =
-        new Dictionary<uint, (string, string)>
-        {
-            [0xC140A75E] = ("nichole", "B119F343FE31B68CD7B8474E6927D73F45F4D252029F4059568BD916A3637BCD"),
-            [0xFD2D7939] = ("nichole_stage2", "DA85EEF8D578B16F16CC40D2B8B736CA864B71B91B8F6BE6BB9FB4AC6999728F"),
-            [0x8A2A49AF] = ("nichole_stage3", "2B7B3240BA91BF671C542D1CB7B1B92A3B3C6A41D5BF545E94B7D1763786F5FF"),
-            [0x83C118D3] = ("nicole_stage5", "8ACE14CD9F95E9A5DED640D603E496E2463C4162102D1DF7B716B2E917F15E2F"),
-            [0xFA40BD20] = ("nichole_stage6", "D33375A223C4531D5F0040A3EB55F58269DD6509DB8E54769E5D388B3A1D9231"),
-            [0x68706640] = ("nichole_snowgear", "A48BBF720C4FA2FC8558B27F0FCA557147D91F7A34772755F20AFD868626DA78"),
-            [0xE27FA508] = ("leechmodel", "30097E9EB43C01578DD479D2B3B851B71D4A776CB657FA3B35B060B1CD6DC2DC"),
-            [0x712CB2E9] = ("themole", "916396449032B15079E15724EF08A6206A4B7E04DF01F957CC24FA2FED8C45EE"),
-            [0xEA2B4CFC] = ("chief", "B07B77F6B518FAA0CD24C16F769DECF596290A0916950E05CEE49D7ABD61C206"),
-            [0xB6973A6F] = ("pusca", "7035D81CA8DC825E7D7CEDC1655BDAC47C1F071E2DC8939FC4F19260D8B9B2C9"),
-            [0x46E863CA] = ("renegadenative", "7207007C9EA053D396B50F01290879DE6BA7A4144F8F0B30539BC87A2B8D1CD4"),
-            [0x4D0ADF40] = ("ShamanModel", "E5504FB6EEB47CC599A8F7EA722CBF6D3730FEBC0F4513B0D8341B6D85A5B8E0"),
-            [0xBF755D88] = ("spinjamodel", "CC62E868DA4431F1181919A60ACB04811E286C8735DE1E0DDE2632FF2BACBFED"),
-            [0x57966E68] = ("henchmanmodel", "8979A36DB31EF014B7585364FB9BFAD2397D1AC21FB61BC6613BFF760CE627BC"),
-            [0xCE27FEF9] = ("ExplorerModel", "043FAAF0769C25998F2F4FDCB52ACB770D9882AB03C7CFD5B30C95B83BA63048"),
-            [0x7DA47CF2] = ("explorermodel_type2", "F2140E4B944E4851F172CEFF69CDA4BB8411B35FFA3654F65DED2E47AC9E88D8"),
-            [0x0AA34C64] = ("explorermodel_type3", "125EEDCAFCBDE4A9A70090EA71C7FA48E7D05A4F21552EF88879E702AF784D13"),
-            [0x8A0B3E7A] = ("bushninja", "6C43F58B6D6A4B2C2339337F4C77688B9E9602F81317F9BA8AAE72ED0A94A879"),
-            [0xF849ACBA] = ("renegadebushninja", "79F630F08AB7711F9CF910FBF96CC5FEDC3C72B42E0EE8F23BD66E4742D0C23E"),
-            [0x05C04BDC] = ("genericnative", "50794FF55FBF389F752FBA8C6B481426C5395BC8B728FB7BC35DF9D648FA6080"),
-            [0x8874E1AE] = ("bernardmodel", "E4BF0C530EAFE74586020E35FEB815EDA47524A7070D327FB5269D44D9ECE399"),
-            [0x0954D8DF] = ("micay", "623E2E6A83B0D8A09AECD3476CC937ED846B1A8AA2167F1980490F95B6538849"),
-            [0x7A4A9DE2] = ("Pilot", "4BD86D0C6671D051985528EB6B0CAA80FD3A5F3F334BA89F3935EB103F0FC5D3")
-        };
-
     // StClair keeps its original 61-joint skin palette. The runtime bridge binds its native
     // ERCharacter rig and maps Harry's 76-joint animation pose onto it.
     private static readonly IReadOnlyDictionary<uint, (string ModelName, string Sha256)> NativeRigModelEntries =
         new Dictionary<uint, (string, string)>
         {
             [0x035980CA] = ("stClair", "1A16CEF435D7DE9A9768895B4F3650C75D6651A92A1F22261FA517418946A841")
+        };
+
+    // Original mesh fingerprints from the disposable profile manifest. Managed roster entries
+    // keep their native skin palettes in models.arc and use the matching rig in characte.arc.
+    private static readonly IReadOnlyDictionary<uint, (string ModelName, string Sha256)> ManagedNativeRenderRigModelEntries =
+        new Dictionary<uint, (string, string)>
+        {
+            [0xC140A75E] = ("nichole", "1BFD2669EDAFDE17A1AE1EBD3F4404EC7F44522156A25056324EDA28E9CC8FFD"),
+            [0xFD2D7939] = ("nichole_stage2", "41CC051DB91D369C65F300AC9408151C2633A549C4347A023480098D89169833"),
+            [0x8A2A49AF] = ("nichole_stage3", "C64F4E72443C2520EEEA556A295FAFC9DB9CC32222C6357B187F697A8AA4F900"),
+            [0x83C118D3] = ("nicole_stage5", "D00FC3147B3C4B04AE942C09BA4FFF89DCC0A1363F088DF149FEFA6A27E927C2"),
+            [0xFA40BD20] = ("nichole_stage6", "5D5B0977F4371A12907A150AFF48EFF53E70841FE2B7F2D2546EB35342039F57"),
+            [0x68706640] = ("nichole_snowgear", "A48BBF720C4FA2FC8558B27F0FCA557147D91F7A34772755F20AFD868626DA78"),
+            [0xE27FA508] = ("leechmodel", "66A50CFAC42F652D4C6D22507B6C8F267679205ED0C9E40F75946D5A5495E5F9"),
+            [0x712CB2E9] = ("themole", "20880AB5A532EE74DE1E8DB65D6346F63D090B1F0CC2DD8C54EAEB4EEFAB0E88"),
+            [0xEA2B4CFC] = ("chief", "21D3CABA6C1AE18077717BB28CB761BF10CBB2CC7E3785857567BD0EF675E9C3"),
+            [0xB6973A6F] = ("pusca", "59B40873A56D011332794E2EED2BD27E452534A2C64F8EC0508361252D02A2A6"),
+            [0x46E863CA] = ("renegadenative", "84F5DF69E17796A4082ED3D2FDD3B267CF7F2DA38697026188FE1296C9EDBC53"),
+            [0x4D0ADF40] = ("ShamanModel", "B52ECC845EDD3E8B2C9ED9F2B793ECC688826113AF8736F3691B7D2332237D6F"),
+            [0xBF755D88] = ("spinjamodel", "D5D184226EB575EEDA3964AD290B68CD5CC83627003E7BB2F0EEFF00ADCF8D1D"),
+            [0x57966E68] = ("henchmanmodel", "57D6AB3E062A007BA740AD64A8A623CA5A02B66D46231C5D2ED523E58C93F1DC"),
+            [0xCE27FEF9] = ("ExplorerModel", "A8CC68A50665FD7E837B70BD54CA6E74ED459B12F11F5DA811E0711D14301DEF"),
+            [0x7DA47CF2] = ("explorermodel_type2", "1F2BC823B2C2E630DCA0A08D95792FBACD0EDC5EDF0AE706E234FBD3D8657BB1"),
+            [0x0AA34C64] = ("explorermodel_type3", "2E22C136E234B1729FB34AE55AD5A6068CFA33F03E0385DC3AC91B0D7BF62E4C"),
+            [0x8A0B3E7A] = ("bushninja", "498ED4E66494F47DB711527E1AFA6376E90ED3EEFC88D8580AE7A1E63576BCFF"),
+            [0xF849ACBA] = ("renegadebushninja", "06775B5E28CF0758EB1D1EBDB911AF6CA5B3792AE53E00405F9A8C3D8D9A981C"),
+            [0x05C04BDC] = ("genericnative", "4734953CD83BE3B4EC430F4CB20686A4A96A53364A45B3ABB3F96982007AE721"),
+            [0x8874E1AE] = ("bernardmodel", "8D1DB1FA60BF8402F2150AF78648AA1A0244883AC6337C1537CB8725AE3A151E"),
+            [0x0954D8DF] = ("micay", "2678ADBAB5DD38A9C7FADDD9018559F28D14504BB9B2496B972056AF821110E1"),
+            [0x7A4A9DE2] = ("Pilot", "8855B78241ECE57D1518586BEDE12560DAE0C7CEFD7BB4601023F12D87B044B6")
+        };
+
+    // Exact characte.arc entry names recorded by the rig catalog for each managed model.
+    private static readonly IReadOnlyDictionary<uint, string> ManagedNativeRigEntryNames =
+        new Dictionary<uint, string>
+        {
+            [0xC140A75E] = "Nichole",
+            [0xFD2D7939] = "nichole_stage2",
+            [0x8A2A49AF] = "Nichole",
+            [0x83C118D3] = "Nichole",
+            [0xFA40BD20] = "Nichole",
+            [0x68706640] = "Nichole",
+            [0xE27FA508] = "LeechModel",
+            [0x712CB2E9] = "themole",
+            [0xEA2B4CFC] = "chief",
+            [0xB6973A6F] = "Pusca",
+            [0x46E863CA] = "renegadenative",
+            [0x4D0ADF40] = "Shaman",
+            [0xBF755D88] = "SpinjaModel",
+            [0x57966E68] = "henchmanmodel",
+            [0xCE27FEF9] = "Explorer",
+            [0x7DA47CF2] = "explorer2",
+            [0x0AA34C64] = "explorer3",
+            [0x8A0B3E7A] = "bushninja",
+            [0xF849ACBA] = "renegadebushninja",
+            [0x05C04BDC] = "native_gen",
+            [0x8874E1AE] = "bernard",
+            [0x0954D8DF] = "micay",
+            [0x7A4A9DE2] = "Pilot"
         };
 
     private static readonly IReadOnlyDictionary<string, uint> CharacterResourceKeys =
@@ -196,9 +228,9 @@ internal static partial class PcLaunchCheatService
     {
         modelEntryName = string.Empty;
         if (!CharacterResourceKeys.TryGetValue(character, out uint resourceKey)) return false;
-        if (RetargetedModelEntries.TryGetValue(resourceKey, out var retargeted))
+        if (ManagedNativeRenderRigModelEntries.TryGetValue(resourceKey, out var managedNative))
         {
-            modelEntryName = retargeted.ModelName;
+            modelEntryName = managedNative.ModelName;
             return true;
         }
         if (NativeRigModelEntries.TryGetValue(resourceKey, out var native))
@@ -241,8 +273,12 @@ internal static partial class PcLaunchCheatService
     private static PcRuntimeTelemetryResult ReadRuntimeTelemetry(int processId, string expectedExecutablePath)
     {
         byte? observedIdolCount = null;
+        bool? isLoading = null;
+        bool inFrontEnd = false;
+        uint mapWorldCrc = 0;
         PcRuntimeTelemetryResult Failed(string message) =>
-            new(false, message, ObservedIdolCount: observedIdolCount);
+            new(false, message, ObservedIdolCount: observedIdolCount, InFrontEnd: inFrontEnd,
+                MapWorldCrc: mapWorldCrc, IsLoading: isLoading);
 
         if (!OperatingSystem.IsWindows())
             return Failed("Runtime telemetry is supported only on Windows.");
@@ -268,6 +304,18 @@ internal static partial class PcLaunchCheatService
                 return Failed($"Windows denied read-only Pitfall telemetry access (error {Marshal.GetLastWin32Error()}).");
 
             IntPtr moduleBase = module.BaseAddress;
+            // The community script uses the preferred absolute VA 0x00523735.
+            // Its RVA is accepted only at the expected image base, and only a
+            // canonical bool value is exposed to the timer.
+            if (moduleBase.ToInt64() == 0x00400000 && module.ModuleMemorySize > AutosplitterLoadingFlagRva &&
+                TryReadByte(handle, AddRva(moduleBase, AutosplitterLoadingFlagRva), out byte loadingValue) &&
+                loadingValue <= 1)
+                isLoading = loadingValue != 0;
+            // EGame_CreateGame's owner slot and EFrontEndGame constructor vtable.
+            inFrontEnd = TryReadUInt32(handle, AddRva(moduleBase, 0x510580), out uint game) &&
+                IsPlausibleRuntimePointer(game) &&
+                TryReadUInt32(handle, new IntPtr(game), out uint gameType) &&
+                gameType == (uint)(moduleBase.ToInt64() + 0x477444);
             // The idol counter has a global pointer chain and remains useful when the
             // player actor/level telemetry is temporarily unavailable during transitions.
             observedIdolCount = PcLiveResourceAmountService.ReadIdolCountSnapshot(handle, moduleBase);
@@ -275,6 +323,18 @@ internal static partial class PcLaunchCheatService
                 !TryReadUInt32(handle, AddRva(moduleBase, RequestedLifecycleStateRva), out uint requestedState) ||
                 currentState != InitializedLifecycleState || requestedState != InitializedLifecycleState)
                 return Failed("Pitfall is not in initialized gameplay; no runtime telemetry was read.");
+
+            // The opening fight can have a loaded world without a normal
+            // Harry resource. Read the same controller link as Global_GetWorld.
+            IntPtr worldOwner = AddRva(moduleBase, 0x517028);
+            if (TryReadUInt32(handle, AddAddress(worldOwner, 0x60), out uint ownerLevel) && ownerLevel != 0 &&
+                TryReadUInt32(handle, AddAddress(worldOwner, 4), out uint controller) && IsPlausibleRuntimePointer(controller) &&
+                TryReadUInt32(handle, new IntPtr(controller), out uint activeWorld) && IsPlausibleRuntimePointer(activeWorld) &&
+                TryReadUInt32(handle, new IntPtr(activeWorld), out uint activeWorldType) &&
+                activeWorldType == (uint)(moduleBase.ToInt64() + LevelVtableRva) &&
+                TryReadUInt32(handle, AddAddress(new IntPtr(activeWorld), LevelResourceCrcOffset), out uint checkedLevel) &&
+                checkedLevel == ownerLevel)
+                mapWorldCrc = ownerLevel;
 
             if (!TryReadActiveCharacter(handle, moduleBase, out ActiveCharacter? active, out string? actorError) ||
                 active is null)
@@ -314,6 +374,7 @@ internal static partial class PcLaunchCheatService
                 rotationEulerZ = rz;
             }
 
+            float? headingRadians = ReadPlayerHeading(handle, actor);
             var playerState = ReadPlayerState(handle, moduleBase, actor);
             if (!TryReadActiveCharacter(handle, moduleBase, out ActiveCharacter? after, out _) ||
                 after is null || after.ActorAddress != active.ActorAddress ||
@@ -327,10 +388,11 @@ internal static partial class PcLaunchCheatService
             PcLiveHealthSnapshot? observedHealth = PcLiveResourceAmountService.ReadHealthSnapshot(handle, moduleBase);
             var telemetry = new PcRuntimeTelemetrySnapshot($"0x{levelCrc:X8}", levelCrc,
                 x, y, z, w, active.Name, observedIdolCount, observedHealth,
-                rotationEulerX, rotationEulerY, rotationEulerZ, playerState.Index, playerState.Name);
+                rotationEulerX, rotationEulerY, rotationEulerZ, playerState.Index, playerState.Name,
+                headingRadians);
             return new(true,
                 "Read-only runtime snapshot. CurrentLevel is the guarded ERLevel resource CRC; XYZ uses the preserved EIPlayer layout and still needs an in-game coordinate comparison.",
-                telemetry, observedIdolCount);
+                telemetry, observedIdolCount, InFrontEnd: inFrontEnd, MapWorldCrc: levelCrc, IsLoading: isLoading);
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception or
                                       IOException or UnauthorizedAccessException or System.Security.SecurityException or
@@ -512,7 +574,7 @@ internal static partial class PcLaunchCheatService
         if (speedOnly)
             return $"Applied and verified game speed at {selection.SpeedPercent}% ({selection.SpeedPercent / 100.0:0.##}×).";
         if (gravityOnly)
-            return $"Applied and verified object gravity: {selection.ObjectGravity}.";
+            return $"Selected {selection.ObjectGravity} and confirmed the setting was written. The PC in-game gravity effect is still experimental.";
 
         string character = selection.Character;
         int selectedCount = selection.SelectedCount;
@@ -627,7 +689,7 @@ internal static partial class PcLaunchCheatService
         }
     }
 
-    private static string? ValidateCharacterChoice(string character, string expectedExecutablePath)
+    internal static string? ValidateCharacterChoice(string character, string expectedExecutablePath)
     {
         if (CharacterChoicesBlockedForKnownIssue.Contains(character))
             return "Harry Super remains disabled: its joint indices already match Harry, so rig remapping cannot fix the invisible model.";
@@ -644,16 +706,21 @@ internal static partial class PcLaunchCheatService
             string? nativeMismatch = VerifyModelEntry(expectedExecutablePath, resourceKey,
                 nativeModel.ModelName, nativeModel.Sha256, "original StClair skin palette");
             return nativeMismatch is null ? null :
-                $"No character model change was sent. StClaire's native skeleton needs the original skin palette. Apply the humanoid profile with data\\_Gizmo86-Humanoid-Retargeting\\Apply-Profile.ps1 -Action Apply. {nativeMismatch}";
+                $"StClaire needs the original model and skin palette to switch live. {nativeMismatch}";
         }
 
-        if (!RetargetedModelEntries.TryGetValue(resourceKey, out (string ModelName, string Sha256) expected))
-            return null;
+        if (ManagedNativeRenderRigModelEntries.TryGetValue(resourceKey,
+                out (string ModelName, string Sha256) managedNativeModel))
+        {
+            string? managedMismatch = VerifyModelEntry(expectedExecutablePath, resourceKey,
+                managedNativeModel.ModelName, managedNativeModel.Sha256, "original native skin palette");
+            return managedMismatch is null ? null :
+                $"Live native-rig retargeting for {character} needs its original model and skin palette. {managedMismatch}";
+        }
 
-        string? mismatch = VerifyModelEntry(expectedExecutablePath, resourceKey, expected.ModelName,
-            expected.Sha256, "Harry-compatible skin palette");
-        return mismatch is null ? null :
-            $"No character model change was sent. Apply the reversible profile in data\\_Gizmo86-Humanoid-Retargeting first. {mismatch}";
+        return ExperimentalCharacterChoices.Contains(character)
+            ? $"Live native-rig retargeting for {character} is unavailable because it has no verified original model and rig association."
+            : null;
     }
 
     private static string? VerifyModelEntry(string expectedExecutablePath, uint resourceKey,
@@ -696,10 +763,16 @@ internal static partial class PcLaunchCheatService
         if (!File.Exists(modelArchivePath) || !File.Exists(characterArchivePath))
             throw new FileNotFoundException("The selected install needs both models.arc and characte.arc to build an in-game rig profile.");
 
-        bool useNativeRig = NativeRigModelEntries.TryGetValue(resourceKey,
+        bool useLegacyStClairePath = NativeRigModelEntries.TryGetValue(resourceKey,
             out (string ModelName, string Sha256) expectedModel);
-        if (!useNativeRig && !RetargetedModelEntries.TryGetValue(resourceKey, out expectedModel))
-            throw new InvalidDataException("This experimental character has no verified model-entry association.");
+        if (!useLegacyStClairePath && !ManagedNativeRenderRigModelEntries.TryGetValue(resourceKey, out expectedModel))
+            throw new InvalidDataException("This experimental character has no verified original model-entry association.");
+
+        string? modelMismatch = VerifyModelEntry(expectedExecutablePath, resourceKey,
+            expectedModel.ModelName, expectedModel.Sha256,
+            useLegacyStClairePath ? "original StClair skin palette" : "original native skin palette");
+        if (modelMismatch is not null)
+            throw new InvalidDataException(modelMismatch);
 
         using FileStream modelStream = new(modelArchivePath, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete);
@@ -712,21 +785,46 @@ internal static partial class PcLaunchCheatService
         if (modelEntries.Length != 1)
             throw new InvalidDataException($"The selected install does not contain one unique {expectedModel.ModelName} model entry for this character.");
 
-        List<CharacterRig> rigs = ReadCharacterRigs(characterArchivePath);
+        List<CharacterRigResource> rigResources = ReadCharacterRigs(characterArchivePath);
+        List<CharacterRig> rigs = rigResources.Select(resource => resource.Rig).ToList();
+        // Nicole variants and Micah are built against Nicole's Harry-compatible player rig.
+        // The game may keep Harry's 76-channel pose component active for these live appearance
+        // swaps; the native helper accepts that compatible carrier without changing the model rig.
         string sourceName = NicoleResourceKeys.Contains(resourceKey) ? "nichole_AS_HARRY" : "Harry";
         CharacterRig? sourceRig = FindUniqueRig(rigs, sourceName);
         if (sourceRig is null)
             throw new InvalidDataException($"The selected install does not contain one unique {sourceName} animation rig.");
 
-        CharacterRigAssociation? targetAssociation = CharacterRigAssociationResolver.Resolve(modelEntries[0].Name, rigs);
-        if (targetAssociation is null)
-            throw new InvalidDataException($"No unique character rig is associated with model entry '{modelEntries[0].Name}'.");
+        CharacterRig? targetRig = null;
+        CharacterRigResource? managedTargetResource = null;
+        if (useLegacyStClairePath)
+        {
+            CharacterRigAssociation? targetAssociation = CharacterRigAssociationResolver.Resolve(modelEntries[0].Name, rigs);
+            if (targetAssociation is null)
+                throw new InvalidDataException($"No unique character rig is associated with model entry '{modelEntries[0].Name}'.");
+            targetRig = targetAssociation.Rig;
+        }
+        else
+        {
+            if (!ManagedNativeRigEntryNames.TryGetValue(resourceKey, out string? rigEntryName))
+                throw new InvalidDataException("This managed model has no exact characte.arc rig-entry association.");
+            CharacterRigResource[] exactRigEntries = rigResources
+                .Where(resource => string.Equals(resource.EntryName, rigEntryName, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            if (exactRigEntries.Length != 1)
+                throw new InvalidDataException($"The selected install does not contain one unique characte.arc '{rigEntryName}' resource for this model.");
+            managedTargetResource = exactRigEntries[0];
+            targetRig = managedTargetResource.Rig;
+        }
 
-        if (useNativeRig)
+        CharacterRig resolvedTargetRig = targetRig ?? throw new InvalidDataException(
+            "The selected install does not contain a resolved character rig for this model.");
+
+        if (useLegacyStClairePath)
         {
             if (!string.Equals(sourceRig.Name, "Harry", StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(targetAssociation.Rig.Name, "StClair", StringComparison.OrdinalIgnoreCase) ||
-                sourceRig.Bones.Count != 76 || targetAssociation.Rig.Bones.Count != 64)
+                !string.Equals(resolvedTargetRig.Name, "StClair", StringComparison.OrdinalIgnoreCase) ||
+                sourceRig.Bones.Count != 76 || resolvedTargetRig.Bones.Count != 64)
                 throw new InvalidDataException("StClaire native-rig retarget needs the 76-bone Harry animation rig and the verified 64-bone StClair rig.");
 
             ArcEntry[] sourceModelEntries = modelArchive.Entries.Where(entry =>
@@ -735,20 +833,51 @@ internal static partial class PcLaunchCheatService
                 throw new InvalidDataException("The selected install must contain one unique harrymodel mesh for the StClair ground-contact reference.");
             ModelSurface sourceModel = ReadModelSurface(modelReader, sourceModelEntries[0]);
             ModelSurface targetModel = ReadModelSurface(modelReader, modelEntries[0]);
-            float groundContactOffsetZ = AnimationRuntimeRetargetPacketBuilder.CalculateGroundContactOffsetZ(
-                sourceModel, sourceRig, targetModel, targetAssociation.Rig);
+            float stClaireGroundContactOffsetZ = AnimationRuntimeRetargetPacketBuilder.CalculateGroundContactOffsetZ(
+                sourceModel, sourceRig, targetModel, resolvedTargetRig);
 
             string animationArchivePath = Path.Combine(dataDirectory, "animatio.arc");
             if (!File.Exists(animationArchivePath))
                 throw new FileNotFoundException("The selected install needs animatio.arc to derive Harry's neutral root-motion pose.", animationArchivePath);
             AnimationRootMotionReference rootMotionReference = ReadRootMotionReference(animationArchivePath, sourceRig);
             return AnimationRuntimeRetargetPacketBuilder.BuildForNativeRenderRig(resourceKey, sourceRig,
-                targetAssociation.Rig, stClaireMotionPercent, rootMotionReference, groundContactOffsetZ,
+                resolvedTargetRig, stClaireMotionPercent, rootMotionReference, stClaireGroundContactOffsetZ,
                 sourceModel, targetModel);
         }
 
-        return AnimationRuntimeRetargetPacketBuilder.BuildForPlayerRig(resourceKey, sourceRig,
-            targetAssociation.Rig);
+        if (sourceRig.Bones.Count != 76)
+            throw new InvalidDataException($"The selected {sourceName} animation rig has {sourceRig.Bones.Count} bones; the managed native-render route requires its verified 76-channel source rig.");
+
+        CharacterRigResource targetResource = managedTargetResource ?? throw new InvalidDataException(
+            "The selected install does not have an exact native character rig resource key.");
+
+        ModelSurface nativeTargetModel = ReadModelSurface(modelReader, modelEntries[0]);
+        int? missingPaletteBone = ModelSkinning.FindMissingPaletteBone(nativeTargetModel.Parts,
+            resolvedTargetRig);
+        if (missingPaletteBone is int invalidBone)
+            throw new InvalidDataException($"The original {expectedModel.ModelName} mesh skin palette references joint {invalidBone}, outside the associated '{resolvedTargetRig.Name}' rig.");
+
+        // Measure the source soles on the mesh that matches the live animation rig.
+        string sourceGroundModelName = string.Equals(sourceName, "nichole_AS_HARRY", StringComparison.OrdinalIgnoreCase)
+            ? "nichole" : "harrymodel";
+        ArcEntry[] sourceGroundModels = modelArchive.Entries.Where(entry =>
+            string.Equals(entry.Name, sourceGroundModelName, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (sourceGroundModels.Length != 1)
+            throw new InvalidDataException($"The selected install must contain one unique {sourceGroundModelName} mesh for {sourceName} ground-contact alignment.");
+        ModelSurface sourceGroundModel = ReadModelSurface(modelReader, sourceGroundModels[0]);
+        float groundContactOffsetZ = AnimationRuntimeRetargetPacketBuilder.CalculateGroundContactOffsetZ(
+            sourceGroundModel, sourceRig, nativeTargetModel, resolvedTargetRig);
+        CharacterBone[] sourceFaceBones = sourceRig.Bones.Where(bone =>
+            string.Equals(bone.Name.Replace("?", string.Empty, StringComparison.Ordinal).Trim(),
+                "Bip01 Head", StringComparison.OrdinalIgnoreCase)).ToArray();
+        ushort? sourceFaceBoneIndex = sourceFaceBones.Length == 1
+            ? checked((ushort)sourceFaceBones[0].Index) : null;
+
+        return AnimationRuntimeRetargetPacketBuilder.BuildForNativeRenderRig(resourceKey, sourceRig,
+            resolvedTargetRig, groundContactOffsetZ: groundContactOffsetZ,
+            sourceContactModel: sourceGroundModel, targetContactModel: nativeTargetModel,
+            targetRigResourceKey: targetResource.StoredCrc,
+            sourceFaceBoneIndex: sourceFaceBoneIndex);
     }
 
     private static ModelSurface ReadModelSurface(ArcArchiveReader reader, ArcEntry entry)
@@ -856,13 +985,15 @@ internal static partial class PcLaunchCheatService
     private static bool IsFinite(Vector3 value) =>
         float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
 
-    private static List<CharacterRig> ReadCharacterRigs(string archivePath)
+    private sealed record CharacterRigResource(string EntryName, uint StoredCrc, CharacterRig Rig);
+
+    private static List<CharacterRigResource> ReadCharacterRigs(string archivePath)
     {
         using FileStream stream = new(archivePath, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete);
         var reader = new ArcArchiveReader(stream);
         ArcArchive archive = reader.Read("characte.arc");
-        var rigs = new List<CharacterRig>(archive.Entries.Count);
+        var rigs = new List<CharacterRigResource>(archive.Entries.Count);
         foreach (ArcEntry entry in archive.Entries)
         {
             if (entry.Size > int.MaxValue) continue;
@@ -871,7 +1002,7 @@ internal static partial class PcLaunchCheatService
                 using Stream payload = reader.OpenEntry(entry);
                 using var bytes = new MemoryStream(checked((int)entry.Size));
                 payload.CopyTo(bytes);
-                rigs.Add(CharacterRigReader.Read(bytes.ToArray()));
+                rigs.Add(new(entry.Name, entry.StoredCrc, CharacterRigReader.Read(bytes.ToArray())));
             }
             catch (Exception error) when (error is InvalidDataException or EndOfStreamException or OverflowException)
             {
@@ -1244,6 +1375,28 @@ internal static partial class PcLaunchCheatService
         return (index, System.Text.Encoding.ASCII.GetString(text, 0, length));
     }
 
+    private static float? ReadPlayerHeading(SafeProcessHandle process, IntPtr actor)
+    {
+        byte[] matrix = new byte[64];
+        if (!ReadProcessMemory(process, AddAddress(actor, PlayerTransformOffset), matrix,
+            new UIntPtr((uint)matrix.Length), out UIntPtr read) || read.ToUInt64() != (ulong)matrix.Length)
+            return null;
+
+        float At(int index) => BinaryPrimitives.ReadSingleLittleEndian(matrix.AsSpan(index * sizeof(float)));
+        var right = new Vector3(At(0), At(1), At(2));
+        var forward = new Vector3(At(4), At(5), At(6));
+        var up = new Vector3(At(8), At(9), At(10));
+        if (!IsUnitBasis(right) || !IsUnitBasis(forward) || !IsUnitBasis(up) ||
+            MathF.Abs(Vector3.Dot(right, forward)) > .1f || Vector3.Cross(right, forward).Z * up.Z < .01f ||
+            MathF.Abs(At(15) - 1) > .01f || !float.IsFinite(At(15)) ||
+            forward.X * forward.X + forward.Y * forward.Y < .05f)
+            return null;
+        // In the row-vector transform, the second basis row is local +Y in world space.
+        return MathF.Atan2(forward.Y, forward.X);
+
+        static bool IsUnitBasis(Vector3 axis) => axis.LengthSquared() is >= .8f and <= 1.2f;
+    }
+
     private static bool TryReadSingle(SafeProcessHandle process, IntPtr address, out float value)
     {
         byte[] buffer = new byte[sizeof(float)];
@@ -1307,7 +1460,8 @@ internal sealed record PcRuntimeTelemetrySnapshot(string CurrentLevel, uint Curr
     float HarryX, float HarryY, float HarryZ, float PositionW, string ActiveCharacter,
     byte? IdolCount = null, PcLiveHealthSnapshot? Health = null,
     float? RotationEulerX = null, float? RotationEulerY = null, float? RotationEulerZ = null,
-    int? PlayerStateIndex = null, string? PlayerStateName = null);
+    int? PlayerStateIndex = null, string? PlayerStateName = null, float? HeadingRadians = null);
 
 internal sealed record PcRuntimeTelemetryResult(bool Success, string Message,
-    PcRuntimeTelemetrySnapshot? Telemetry = null, byte? ObservedIdolCount = null);
+    PcRuntimeTelemetrySnapshot? Telemetry = null, byte? ObservedIdolCount = null,
+    bool InFrontEnd = false, uint MapWorldCrc = 0, bool? IsLoading = null);

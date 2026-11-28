@@ -8,6 +8,8 @@ static volatile LONG bridge_item_switch_unlock_state;
 static volatile LONG bridge_item_switch_manual_override = -1;
 static volatile LONG bridge_item_switch_auto_refresh;
 static volatile LONG bridge_stink_bomb_manual_override = 0; /* Default disabled; explicit Gizmo Add/Remove enables or disables it. */
+static DWORD bridge_stink_bomb_last_enforce_tick;
+static volatile LONG bridge_stink_bomb_enforce_logs;
 static const BYTE bridge_inventory_add_code[] = {
     0x55,0x8b,0xec,0x83,0xec,0x08,0x89,0x4d,0xf8,0x8b,0x45,0x08,0x50,0xe8,0x4e,0x0d,
     0x00,0x00,0x83,0xc4,0x04,0x89,0x45,0xfc,0x83,0x7d,0xfc,0x00,0x74,0x0f,0x8b,0x4d,
@@ -72,7 +74,10 @@ static const BYTE bridge_inventory_disable_code[] = {
 static BOOL BridgeInventoryCodeMatches(BYTE *base) {
     if (!BridgeRange(base + 0x106170, sizeof(bridge_inventory_add_code), FALSE) || memcmp(base + 0x106170, bridge_inventory_add_code, sizeof(bridge_inventory_add_code))) return FALSE;
     if (!BridgeRange(base + 0x1061B0, sizeof(bridge_inventory_remove_code), FALSE) || memcmp(base + 0x1061B0, bridge_inventory_remove_code, sizeof(bridge_inventory_remove_code))) return FALSE;
-    if (!BridgeRange(base + 0x106ED0, sizeof(bridge_inventory_lookup_code), FALSE) || memcmp(base + 0x106ED0, bridge_inventory_lookup_code, sizeof(bridge_inventory_lookup_code))) return FALSE;
+    const BYTE *lookup = base + 0x106ED0;
+    if (!BridgeRange(lookup, sizeof(bridge_inventory_lookup_code), FALSE) ||
+        (memcmp(lookup, bridge_inventory_lookup_code, sizeof(bridge_inventory_lookup_code)) &&
+         !BridgeCrystalOwnsInventoryLookup(lookup))) return FALSE;
     if (!BridgeRange(base + 0x1076F0, sizeof(bridge_inventory_unlock_code), FALSE) || memcmp(base + 0x1076F0, bridge_inventory_unlock_code, sizeof(bridge_inventory_unlock_code))) return FALSE;
     if (!BridgeRange(base + 0x107670, sizeof(bridge_inventory_disable_code), FALSE) || memcmp(base + 0x107670, bridge_inventory_disable_code, sizeof(bridge_inventory_disable_code))) return FALSE;
     return TRUE;
@@ -116,6 +121,63 @@ static void BridgeMaybeSyncStinkBombGate(BYTE *base) {
     if (BridgeInventoryWriteBoolean(gate, desired, "Stink Bomb item lookup"))
         Log("Stink Bomb item gate: %s (ownership=%u source=%s)", desired ? "enabled" : "disabled",
             (unsigned)owned, manualOverride >= 0 ? "Gizmo override" : "live ownership");
+}
+/* The game can reassert the Stink Bomb ownership row after its own inventory
+ * refresh. When the user has explicitly disabled it, reconcile that row with
+ * the same native Remove routine used by the UI. This runs from the verified
+ * keyboard/game-thread poll and is throttled so it never becomes a render-loop
+ * write. */
+static void BridgeEnforceStinkBombRemoval(BYTE *base) {
+    if (InterlockedCompareExchange(&bridge_stink_bomb_manual_override, -1, -1) != 0 ||
+        (uintptr_t)base != 0x400000 || !BridgeLivePlayerReady(base) ||
+        !BridgeInventoryCodeMatches(base)) return;
+    DWORD now = GetTickCount();
+    if ((DWORD)(now - bridge_stink_bomb_last_enforce_tick) < 250u) return;
+    bridge_stink_bomb_last_enforce_tick = now;
+
+    BYTE *item = base + 0x4EEB90 + 8 * 0x1c;
+    DWORD *playerSlot = (DWORD *)(base + 0x517034);
+    BYTE *player = (BYTE *)(uintptr_t)*playerSlot;
+    if (!BridgeRange(item, 28, TRUE) || *(DWORD *)(item + 12) != 0x55A51DABu ||
+        *(DWORD *)(item + 20) > 1 ||
+        !BridgeRange(player, 0x940, FALSE)) return;
+    BYTE *hotbar = *(BYTE **)(player + 0x93c);
+    BYTE *gate = base + 0x50DA22;
+    BYTE *object = *(BYTE **)(item + 4);
+    if (!BridgeRange(hotbar, 6 * sizeof(void *), TRUE) ||
+        !BridgeRange(object, sizeof(void *), FALSE) ||
+        !BridgeRange(gate, 1, FALSE) || *gate > 1) return;
+
+    BOOL referencedBefore = FALSE;
+    for (unsigned slot = 0; slot < 6; ++slot)
+        if (((void **)hotbar)[slot] == object) referencedBefore = TRUE;
+    if (!*(DWORD *)(item + 20) && !referencedBefore) return;
+
+    BOOL gateWasOff = *gate == 0;
+    if (gateWasOff && !BridgeInventoryWriteBoolean(gate, 1, "Stink Bomb item lookup for disabled-state reconciliation"))
+        return;
+    typedef int (__thiscall *InventoryRemoveFn)(void *, uint32_t);
+    int accepted = ((InventoryRemoveFn)(base + 0x1061B0))(hotbar, 0x55A51DABu);
+    if (*playerSlot != (DWORD)(uintptr_t)player || *(BYTE **)(player + 0x93c) != hotbar ||
+        !BridgeRange(hotbar, 6 * sizeof(void *), FALSE) ||
+        !BridgeRange(item, 28, FALSE) || *(DWORD *)(item + 12) != 0x55A51DABu ||
+        *(BYTE **)(item + 4) != object) {
+        if (gateWasOff) BridgeInventoryWriteBoolean(gate, 0, "Stink Bomb item lookup");
+        return;
+    }
+    BOOL owned = *(DWORD *)(item + 20) != 0;
+    BOOL referenced = FALSE;
+    for (unsigned slot = 0; slot < 6; ++slot)
+        if (((void **)hotbar)[slot] == object) referenced = TRUE;
+    if (gateWasOff) BridgeInventoryWriteBoolean(gate, 0, "Stink Bomb item lookup");
+    LONG sample = InterlockedIncrement(&bridge_stink_bomb_enforce_logs);
+    if (!owned && !referenced) {
+        if (sample <= 8)
+            Log("Stink Bomb disabled-state reconciliation removed the game-reasserted item");
+    } else if (sample <= 16 || (sample % 16) == 0) {
+        Log("Stink Bomb disabled-state reconciliation remains pending accepted=%d owned=%u referenced=%u",
+            accepted ? 1 : 0, owned ? 1 : 0, referenced ? 1 : 0);
+    }
 }
 static volatile LONG bridge_inventory_hud_guard_code_verified;
 static int BridgeInventoryReadOwnedState(BYTE *base, DWORD *ownedMask, const char **reason) {
@@ -181,6 +243,69 @@ static BOOL BridgeInventoryHasAnyOwnedItem(BYTE *base) {
      * Pitfall may retain a stale hotbar pointer; do not let it keep an empty HUD wheel visible. */
     return state != 0;
 }
+/* The wheel shows equipped slots. The selector uses full inventory ownership.
+ * Resolve known pointers against ownership so stale removed items do not count. */
+static BOOL BridgeInventoryHasEquippedQuickItem(BYTE *base) {
+    static volatile LONG lastUnclassifiedItems[4];
+    static volatile LONG lastStaleItems[4];
+    DWORD ownedMask;
+    int state = BridgeInventoryReadOwnedState(base, &ownedMask, NULL);
+    if (state <= 0) {
+        if (state == 0) {
+            for (unsigned slot = 0; slot < 4; ++slot) {
+                if (InterlockedExchange(&lastUnclassifiedItems[slot], 0) != 0)
+                    Log("inventory HUD unclassified quick-slot reference cleared: slot=%u", slot);
+                if (InterlockedExchange(&lastStaleItems[slot], 0) != 0)
+                    Log("inventory HUD stale quick-slot reference cleared: slot=%u", slot);
+            }
+        }
+        return state < 0;
+    }
+
+    BYTE *player = *(BYTE **)(base + 0x517034);
+    if (!BridgeRange(player, 0x940, FALSE)) return TRUE;
+    void *const *hotbar = *(void *const **)(player + 0x93c);
+    if (!BridgeRange(hotbar, 4 * sizeof(*hotbar), FALSE)) return TRUE;
+
+    DWORD unclassifiedSlots = 0, staleSlots = 0;
+    BOOL hasEquippedOwnedItem = FALSE;
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        const void *equipped = hotbar[slot];
+        if (!equipped) continue;
+        BOOL known = FALSE;
+        for (unsigned row = 0; row < 9; ++row) {
+            const BYTE *item = base + 0x4eeb90 + row * 0x1c;
+            if (*(void *const *)(item + 4) != equipped) continue;
+            known = TRUE;
+            if (ownedMask & (1u << row)) {
+                hasEquippedOwnedItem = TRUE;
+                break;
+            }
+            staleSlots |= 1u << slot;
+            LONG previousPointer = InterlockedExchange(&lastStaleItems[slot], (LONG)(uintptr_t)equipped);
+            if (previousPointer != (LONG)(uintptr_t)equipped)
+                Log("inventory HUD ignored stale quick-slot reference: slot=%u row=%u item=%p ownership=0",
+                    slot, row, equipped);
+            break;
+        }
+        if (!known) {
+            unclassifiedSlots |= 1u << slot;
+            LONG previousPointer = InterlockedExchange(&lastUnclassifiedItems[slot], (LONG)(uintptr_t)equipped);
+            if (previousPointer != (LONG)(uintptr_t)equipped)
+                Log("inventory HUD visibility retained for unclassified quick-slot reference: slot=%u item=%p",
+                    slot, equipped);
+        }
+    }
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        if (!(unclassifiedSlots & (1u << slot)) &&
+            InterlockedExchange(&lastUnclassifiedItems[slot], 0) != 0)
+            Log("inventory HUD unclassified quick-slot reference cleared: slot=%u", slot);
+        if (!(staleSlots & (1u << slot)) && InterlockedExchange(&lastStaleItems[slot], 0) != 0)
+            Log("inventory HUD stale quick-slot reference cleared: slot=%u", slot);
+    }
+    return hasEquippedOwnedItem || unclassifiedSlots != 0;
+}
+
 static void BridgeMaybeUnlockItemSwitch(BYTE *base) {
     LONG unlocked = InterlockedCompareExchange(&bridge_item_switch_unlock_state, 0, 0);
     LONG manualOverride = InterlockedCompareExchange(&bridge_item_switch_manual_override, 0, 0);
@@ -208,8 +333,12 @@ static void BridgeMaybeUnlockItemSwitch(BYTE *base) {
     /* An empty inventory always closes the selector, including a save that
      * already enabled it before Gizmo observed the unlock. Preserve a manual
      * preference so granting an item later can reactivate it. */
+    unsigned extraOwned = BridgeExtraInventoryOwnedCount();
+    totalOwned += extraOwned;
+    int unslottedExtra = extraOwned ? BridgeExtraInventoryUnslottedState(base) : 0;
+    BOOL needsExtraSlot = unslottedExtra > 0 || (unslottedExtra < 0 && extraOwned && totalOwned > 4);
     BOOL shouldEnable = totalOwned > 0 &&
-        (manualOverride == 1 || owned >= 5 || unlocked == 1);
+        (manualOverride == 1 || owned >= 5 || needsExtraSlot || unlocked == 1);
     BOOL shouldRelock = totalOwned == 0 ||
         (manualOverride != 1 && autoRefresh == 1 && owned < 5);
     if (!shouldEnable && !shouldRelock) return;
@@ -334,6 +463,12 @@ static const char *BridgeInventoryApply(BYTE *base, uint32_t hash, BOOL grant, B
     /* Unlock reads the save manager and selected player internally. Refuse absent dependencies. */
     if (!BridgeRange(base + 0x520058, sizeof(void *), FALSE) ||
         !BridgeRange(*(void **)(base + 0x520058), sizeof(void *), FALSE) || *playerSlot != (DWORD)(uintptr_t)player) return "REJECTED";
+    /* A failed first native Remove must still enter the existing throttled
+     * reconciliation path. Previously the explicit disabled override was set
+     * only after readback verified removal, so the retry path could never run
+     * for the very case it was designed to recover. */
+    if (index == 8 && !grant)
+        InterlockedExchange(&bridge_stink_bomb_manual_override, 0);
     BYTE *stinkGate = NULL;
     BOOL stinkGateWasOff = FALSE;
     if (index == 8) {
@@ -346,11 +481,24 @@ static const char *BridgeInventoryApply(BYTE *base, uint32_t hash, BOOL grant, B
     }
     typedef int (__thiscall *InventoryFn)(void *, uint32_t);
     int accepted = ((InventoryFn)(base + (grant ? 0x106170 : 0x1061B0)))(hotbar, hash);
-    if (*playerSlot != (DWORD)(uintptr_t)player || *(BYTE **)(player + 0x93c) != hotbar || !accepted) {
+    /* The retail Remove routine's bool is not the ownership authority: on the
+     * Stink Bomb row it can report failure after clearing the save-backed
+     * ownership bit and wheel references. Let the verified readback decide for
+     * that one item; keep the original return-value guard for all other items. */
+    if (*playerSlot != (DWORD)(uintptr_t)player || *(BYTE **)(player + 0x93c) != hotbar) {
         if (stinkGateWasOff) {
             BridgeInventoryWriteBoolean(stinkGate, 0, "Stink Bomb item lookup");
         }
         return "VERIFY_FAILED";
+    }
+    if (!accepted) {
+        if (index == 8 && !grant)
+            Log("Stink Bomb Remove returned false; checking ownership and all six slots before deciding");
+        else {
+            if (stinkGateWasOff)
+                BridgeInventoryWriteBoolean(stinkGate, 0, "Stink Bomb item lookup");
+            return "VERIFY_FAILED";
+        }
     }
     *owned = *(DWORD *)(item + 20) != 0;
     *slots = 0;
@@ -379,6 +527,7 @@ static void BridgeProcessLiveInventoryRequest(void) {
     if ((uintptr_t)base != 0x400000) return;
     BridgeMaybeUnlockItemSwitch(base);
     BridgeMaybeSyncStinkBombGate(base);
+    BridgeEnforceStinkBombRemoval(base);
     WCHAR directory[MAX_PATH], prefix[80], leaf[MAX_PATH], pattern[MAX_PATH];
     if (!BridgeLiveGameDirectory(directory, MAX_PATH)) return;
     int n = _snwprintf(prefix, 80, L"gizmo86-live-inventory-%lu-", (unsigned long)GetCurrentProcessId());

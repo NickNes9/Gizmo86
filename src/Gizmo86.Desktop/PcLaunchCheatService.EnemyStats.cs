@@ -7,6 +7,7 @@ namespace Gizmo86.Desktop.ViewModels;
 internal static partial class PcLaunchCheatService
 {
     private const uint EnemyDeadFlagInstanceOffset = 0x610;
+    private const uint EnemyDyingFlagInstanceOffset = 0x6a4;
     private const uint EnemyVtableScanLimitRva = 0x00499C80;
 
     // RVAs were mapped from DaveUltra's PC Ghidra project, then checked against
@@ -25,6 +26,7 @@ internal static partial class PcLaunchCheatService
             [0x004822D0] = "Howler Monkey",
             [0x00489700] = "Mega Monkey Child",
             [0x0048A2C0] = "Mega Monkey",
+            [0x0048AFE8] = "Native",
             [0x0048B4F0] = "Ninja Bush",
             [0x0048E8C8] = "Penguin",
             [0x0048F078] = "Piranha",
@@ -94,7 +96,10 @@ internal static partial class PcLaunchCheatService
 
             var visited = new HashSet<uint>();
             var ids = new HashSet<uint>();
+            var duplicateIds = new HashSet<uint>();
             var enemies = new List<PcEnemyDeathObservation>();
+            int zeroIdentityRows = 0;
+            int duplicateIdentityRows = 0;
             for (uint index = 0; index < count; index++)
             {
                 if (!IsPlausibleRuntimePointer(node) || !visited.Add(node) ||
@@ -103,7 +108,20 @@ internal static partial class PcLaunchCheatService
 
                 uint id = BitConverter.ToUInt32(entry, 12);
                 uint instance = BitConverter.ToUInt32(entry, 16);
-                if (id == 0 || !ids.Add(id)) return null;
+                if (id == 0)
+                {
+                    zeroIdentityRows++;
+                    node = BitConverter.ToUInt32(entry, 0);
+                    continue;
+                }
+                if (!ids.Add(id))
+                {
+                    duplicateIdentityRows++;
+                    duplicateIds.Add(id);
+                    enemies.RemoveAll(enemy => enemy.EntityId == id);
+                    node = BitConverter.ToUInt32(entry, 0);
+                    continue;
+                }
                 if (instance != 0)
                 {
                     if (!IsPlausibleRuntimePointer(instance) ||
@@ -116,8 +134,9 @@ internal static partial class PcLaunchCheatService
                     if (TrackedEnemyVtableRvas.TryGetValue(vtableRva, out string? enemyType))
                     {
                         byte[]? deadFlag = Read(AddAddress(new IntPtr((long)instance), EnemyDeadFlagInstanceOffset), 1);
-                        if (deadFlag is null || deadFlag[0] > 1) return null;
-                        enemies.Add(new(id, enemyType, deadFlag[0] != 0));
+                        byte[]? dyingFlag = Read(AddAddress(new IntPtr((long)instance), EnemyDyingFlagInstanceOffset), 1);
+                        if (deadFlag is null || deadFlag[0] > 1 || dyingFlag is null || dyingFlag[0] > 1) return null;
+                        enemies.Add(new(id, enemyType, deadFlag[0] != 0, dyingFlag[0] != 0));
                     }
                 }
                 node = BitConverter.ToUInt32(entry, 0);
@@ -132,7 +151,8 @@ internal static partial class PcLaunchCheatService
                 afterLevelCrc != levelCrc)
                 return null;
 
-            return new(levelCrc, (int)count, DateTimeOffset.UtcNow, enemies);
+            return new(levelCrc, (int)count, DateTimeOffset.UtcNow, enemies,
+                zeroIdentityRows, duplicateIdentityRows, duplicateIds.Count);
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception or
             IOException or UnauthorizedAccessException or System.Security.SecurityException or NotSupportedException or OverflowException)
@@ -142,7 +162,8 @@ internal static partial class PcLaunchCheatService
     }
 }
 
-internal sealed record PcEnemyDeathObservation(uint EntityId, string EnemyType, bool IsDead);
+internal sealed record PcEnemyDeathObservation(uint EntityId, string EnemyType, bool IsDead, bool IsDying);
 
 internal sealed record PcEnemyDeathSnapshot(uint LevelCrc, int IndexedEntityCount,
-    DateTimeOffset ObservedAtUtc, IReadOnlyList<PcEnemyDeathObservation> Enemies);
+    DateTimeOffset ObservedAtUtc, IReadOnlyList<PcEnemyDeathObservation> Enemies,
+    int ZeroIdentityRows = 0, int DuplicateIdentityRows = 0, int AmbiguousIdentityCount = 0);

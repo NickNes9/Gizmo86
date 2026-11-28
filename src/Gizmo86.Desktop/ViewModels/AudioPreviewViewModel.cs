@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
@@ -19,6 +20,7 @@ public sealed class AudioPreviewViewModel : INotifyPropertyChanged, IDisposable
     private TimeSpan _position;
     private TimeSpan _duration;
     private TimeSpan _requestedPosition;
+    private IReadOnlyList<float> _waveform = Array.Empty<float>();
     private bool _hasAudio;
     private bool _canPlay;
     private bool _isPlaying;
@@ -41,6 +43,8 @@ public sealed class AudioPreviewViewModel : INotifyPropertyChanged, IDisposable
     public string Status { get => _status; private set => Set(ref _status, value); }
     public double PositionSeconds { get => _position.TotalSeconds; set => Seek(value); }
     public double DurationSeconds => _duration.TotalSeconds;
+    public double Progress => _duration <= TimeSpan.Zero ? 0 : Math.Clamp(_position.TotalSeconds / _duration.TotalSeconds, 0, 1);
+    public IReadOnlyList<float> Waveform { get => _waveform; private set => Set(ref _waveform, value); }
     public bool IsPlaying { get => _isPlaying; private set { if (Set(ref _isPlaying, value)) { OnPropertyChanged(nameof(PlayPauseLabel)); RefreshCommands(); } } }
     public string PlayPauseLabel => IsPlaying ? "Pause" : "Play";
     public string PositionLabel => FormatTime(_position);
@@ -68,6 +72,7 @@ public sealed class AudioPreviewViewModel : INotifyPropertyChanged, IDisposable
         }
         _duration = parsed.Duration ?? TimeSpan.Zero;
         OnPropertyChanged(nameof(DurationSeconds));
+        OnPropertyChanged(nameof(Progress));
         OnPropertyChanged(nameof(DurationLabel));
         OnPropertyChanged(nameof(TimeLabel));
         if (!parsed.Format.IsPcm)
@@ -80,6 +85,7 @@ public sealed class AudioPreviewViewModel : INotifyPropertyChanged, IDisposable
             Status = $"{_name}: the RIFF/WAVE audio data is missing or incomplete.";
             return;
         }
+        Waveform = BuildWaveform(bytes.Span, parsed);
         _bytes = bytes.ToArray();
         CanPlay = true;
         Status = $"{_name} · {parsed.Format.LayoutName} · {parsed.Format.SampleRate:N0} Hz · {parsed.Format.Channels} ch";
@@ -134,10 +140,12 @@ public sealed class AudioPreviewViewModel : INotifyPropertyChanged, IDisposable
         _loadCancellation = CancellationTokenSource.CreateLinkedTokenSource(externalToken);
         token = _loadCancellation.Token;
         _bytes = null;
+        Waveform = Array.Empty<float>();
         _requestedPosition = TimeSpan.Zero;
         _duration = TimeSpan.Zero;
         SetPosition(TimeSpan.Zero);
         OnPropertyChanged(nameof(DurationSeconds));
+        OnPropertyChanged(nameof(Progress));
         OnPropertyChanged(nameof(DurationLabel));
         OnPropertyChanged(nameof(TimeLabel));
         HasAudio = false;
@@ -171,8 +179,10 @@ public sealed class AudioPreviewViewModel : INotifyPropertyChanged, IDisposable
         _name = string.Empty;
         _requestedPosition = TimeSpan.Zero;
         _duration = TimeSpan.Zero;
+        Waveform = Array.Empty<float>();
         SetPosition(TimeSpan.Zero);
         OnPropertyChanged(nameof(DurationSeconds));
+        OnPropertyChanged(nameof(Progress));
         OnPropertyChanged(nameof(DurationLabel));
         OnPropertyChanged(nameof(TimeLabel));
         HasAudio = false;
@@ -193,6 +203,14 @@ public sealed class AudioPreviewViewModel : INotifyPropertyChanged, IDisposable
             SetPosition(_requestedPosition);
         }
         catch (Exception ex) { Status = $"Could not seek audio: {ex.Message}"; }
+    }
+
+    /// <summary>Seeks to a waveform click and starts playback if the clip was stopped or paused.</summary>
+    public void SeekAndPlay(double seconds)
+    {
+        if (!CanPlay) return;
+        Seek(seconds);
+        if (!IsPlaying) TogglePlayback();
     }
 
     private void TogglePlayback()
@@ -266,6 +284,7 @@ public sealed class AudioPreviewViewModel : INotifyPropertyChanged, IDisposable
         if (_position == value) return;
         _position = value;
         OnPropertyChanged(nameof(PositionSeconds));
+        OnPropertyChanged(nameof(Progress));
         OnPropertyChanged(nameof(PositionLabel));
         OnPropertyChanged(nameof(TimeLabel));
         RefreshCommands();
@@ -277,6 +296,57 @@ public sealed class AudioPreviewViewModel : INotifyPropertyChanged, IDisposable
         (StopCommand as RelayCommand)?.RaiseCanExecuteChanged();
     }
     private static string FormatTime(TimeSpan value) => $"{(int)value.TotalMinutes:00}:{value.Seconds:00}";
+
+    private static IReadOnlyList<float> BuildWaveform(ReadOnlySpan<byte> bytes, GebAudio audio)
+    {
+        const int maximumBars = 160;
+        WaveFormat format = audio.Format;
+        if (!format.IsPcm || format.Channels == 0 || format.BlockAlign == 0 ||
+            format.BitsPerSample is not (8 or 16 or 24 or 32) ||
+            audio.DataOffset < 0 || audio.DataBytes <= 0 || audio.DataBytes > int.MaxValue ||
+            audio.DataOffset > bytes.Length || audio.DataBytes > bytes.Length - audio.DataOffset)
+            return Array.Empty<float>();
+
+        int bytesPerSample = format.BitsPerSample / 8;
+        long frameCount = audio.DataBytes / format.BlockAlign;
+        if (frameCount <= 0) return Array.Empty<float>();
+        int barCount = (int)Math.Min(maximumBars, frameCount);
+        int dataOffset = checked((int)audio.DataOffset);
+        var peaks = new float[barCount];
+
+        for (int bar = 0; bar < barCount; bar++)
+        {
+            long firstFrame = bar * frameCount / barCount;
+            long endFrame = Math.Max(firstFrame + 1, (bar + 1L) * frameCount / barCount);
+            float peak = 0;
+            for (long frame = firstFrame; frame < endFrame; frame++)
+            {
+                int frameOffset = checked(dataOffset + (int)(frame * format.BlockAlign));
+                for (int channel = 0; channel < format.Channels; channel++)
+                {
+                    int sampleOffset = frameOffset + channel * bytesPerSample;
+                    float sample = format.BitsPerSample switch
+                    {
+                        8 => (bytes[sampleOffset] - 128) / 128f,
+                        16 => BinaryPrimitives.ReadInt16LittleEndian(bytes.Slice(sampleOffset, 2)) / 32768f,
+                        24 => ReadPcm24(bytes.Slice(sampleOffset, 3)),
+                        32 => BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(sampleOffset, 4)) / 2147483648f,
+                        _ => 0,
+                    };
+                    peak = Math.Max(peak, Math.Abs(sample));
+                }
+            }
+            peaks[bar] = Math.Clamp(peak, 0, 1);
+        }
+        return peaks;
+    }
+
+    private static float ReadPcm24(ReadOnlySpan<byte> sample)
+    {
+        int value = sample[0] | sample[1] << 8 | sample[2] << 16;
+        if ((value & 0x800000) != 0) value |= unchecked((int)0xFF000000);
+        return value / 8388608f;
+    }
     private bool Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
     {
         if (EqualityComparer<T>.Default.Equals(field, value)) return false;

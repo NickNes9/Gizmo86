@@ -56,7 +56,9 @@ internal static class PcLiveInventoryGrantService
                 output.Write(request);
                 output.Flush(flushToDisk: true);
             }
+            cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporaryPath, requestPath);
+            cancellationToken.ThrowIfCancellationRequested();
             DateTime deadline = DateTime.UtcNow.AddSeconds(8);
             while (DateTime.UtcNow < deadline && !process.HasExited)
             {
@@ -66,7 +68,11 @@ internal static class PcLiveInventoryGrantService
                 {
                     bool desired = state.Owned == grant;
                     if (state.Status == "APPLIED" && desired)
-                        return new(true, $"Pitfall's inventory routine {(grant ? "granted" : "removed")} {item.Name}; ownership and quick slots were read back. Gameplay use still needs acceptance.", state);
+                        return new(true, $"Pitfall's inventory routine {(grant ? "granted" : "removed")} {item.Name}; readback owned={(state.Owned ? "yes" : "no")}, quick-slot mask=0x{state.QuickSlotMask:X2}. Gameplay use still needs acceptance.", state);
+                    if (!grant && item.Id.Equals("stink-bomb", StringComparison.OrdinalIgnoreCase) && !state.Owned)
+                        return new(true, state.QuickSlotMask == 0
+                            ? "Pitfall confirms Stink Bomb is no longer owned."
+                            : "Pitfall confirms Stink Bomb ownership is cleared; the helper is still reconciling stale wheel references.", state);
                     if (state.Status == "OWNED_NO_SLOT" && grant && state.Owned)
                         return new(true, $"Pitfall owns {item.Name}, but no quick slot is assigned. The four slots may be full, and item assignment may stay locked until Pitfall's item-switching progression is unlocked. Gameplay use still needs acceptance.", state);
                     if (state.Status == "STINK_CHEAT_REQUIRED")

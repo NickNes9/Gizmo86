@@ -1,11 +1,11 @@
 using System.Numerics;
 using Gizmo86.Core.Models;
 using Gizmo86.Core.Previews;
-using OpenTK.GLControl;
+
 using OpenTK.Graphics.OpenGL4;
 
 /// <summary>Hardware-backed OpenGL viewport for static asset meshes; callers retain a CPU fallback.</summary>
-sealed class GpuModelPreviewControl : GLControl
+sealed class GpuModelPreviewControl : Control
 {
     const int FloatsPerVertex = 12;
     const string VertexSource = """
@@ -17,7 +17,20 @@ sealed class GpuModelPreviewControl : GLControl
         out vec3 vNormal;
         out vec2 vUv;
         out vec4 vColor;
-        void main() { gl_Position = vec4(aPosition, 1.0); vNormal = aNormal; vUv = aUv; vColor = aColor; }
+        uniform vec3 uCenter;
+        uniform vec3 uRight;
+        uniform vec3 uUp;
+        uniform vec3 uForward;
+        uniform vec3 uScale;
+        uniform vec2 uPan;
+        void main() {
+            vec3 p = aPosition - uCenter;
+            vec3 view = vec3(dot(p, uRight), dot(p, uUp), dot(p, uForward));
+            gl_Position = vec4((view.xy + uPan) * uScale.xy, view.z * uScale.z, 1.0);
+            vNormal = vec3(dot(aNormal, uRight), dot(aNormal, uUp), dot(aNormal, uForward));
+            vUv = aUv;
+            vColor = aColor;
+        }
         """;
     const string FragmentSource = """
         #version 330 core
@@ -27,6 +40,7 @@ sealed class GpuModelPreviewControl : GLControl
         uniform sampler2D uTexture;
         uniform int uHasTexture;
         uniform int uHasVertexColors;
+        uniform int uUniformAlpha;
         uniform int uMode;
         uniform int uLighting;
         out vec4 outColor;
@@ -34,7 +48,7 @@ sealed class GpuModelPreviewControl : GLControl
             vec4 base = uMode == 1 ? vec4(0.70, 0.72, 0.75, 1.0) : vec4(0.68, 0.70, 0.73, 1.0);
             if (uMode == 0 && uHasTexture != 0) {
                 base = texture(uTexture, vUv);
-                if (base.a < 0.5) discard;
+                if (uUniformAlpha == 0 && base.a < 0.5) discard;
             }
             if (uHasVertexColors != 0) base.rgb *= clamp(vColor.rgb, 0.0, 1.0);
             float shade = 1.0;
@@ -53,10 +67,19 @@ sealed class GpuModelPreviewControl : GLControl
         """;
 
     readonly Dictionary<uint, int> textures = [];
-    readonly List<Vector3[]> posed = [];
+    internal sealed record Mesh(ModelSurface Model, float[] Vertices, Batch[] Batches,
+        Vector3 Center, float Radius, Vector3 CenterWithHelpers, float RadiusWithHelpers);
+
+    internal readonly record struct Batch(uint Material, int First, int Count, bool HasUvs, bool HasColors, bool IsHelper);
+
+    Mesh? mesh;
+    Mesh? uploadedMesh;
+    int centerLocation, rightLocation, upLocation, forwardLocation, scaleLocation, panLocation;
     int program, vertexArray, vertexBuffer;
-    int modeLocation, lightingLocation, textureLocation, hasTextureLocation, hasColorsLocation;
-    ModelSurface? surface;
+    int modeLocation, lightingLocation, textureLocation, hasTextureLocation, hasColorsLocation, uniformAlphaLocation;
+    readonly Dictionary<uint, bool> uniformAlpha = [];
+
+    WindowsOpenGlSurface? surface;
     string renderer = "";
     bool attempted, operational, failureRaised;
     float yaw = .65f, pitch = .2f, zoom = 1, panX, panY;
@@ -69,22 +92,47 @@ sealed class GpuModelPreviewControl : GLControl
         BackColor = Color.FromArgb(17, 20, 19);
         AccessibleName = "GPU model preview";
         Visible = false;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.Opaque | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        TabStop = true;
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var parameters = base.CreateParams;
+            parameters.ClassStyle = (parameters.ClassStyle & ~0x0080) | 0x0020; // Private device context.
+            parameters.Style |= 0x06000000; // Clip siblings and children.
+            return parameters;
+        }
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        surface?.Dispose();
+        surface = null;
+        textures.Clear();
+        uniformAlpha.Clear();
+        uploadedMesh = null;
+        program = vertexArray = vertexBuffer = 0;
+        attempted = operational = failureRaised = false;
+        base.OnHandleDestroyed(e);
     }
 
     public string RendererName => renderer;
     public string FailureReason { get; private set; } = "";
     public event Action? RenderingFailed;
+    public event Action? FramePresented;
 
     public bool TryInitialize()
     {
         if (attempted) return operational;
-        if (IsDisposed || FindForm() is not { IsHandleCreated: true, Visible: true }) return false;
+        if (IsDisposed || !IsHandleCreated || !Visible) return false;
         attempted = true;
         try
         {
-            Visible = true;
-            if (!IsHandleCreated) CreateControl();
-            MakeCurrent();
+            surface = new WindowsOpenGlSurface(Handle);
             renderer = GL.GetString(StringName.Renderer) ?? "Unknown renderer";
             string version = GL.GetString(StringName.Version) ?? "";
             if (IsSoftwareRenderer(renderer))
@@ -98,6 +146,13 @@ sealed class GpuModelPreviewControl : GLControl
             textureLocation = GL.GetUniformLocation(program, "uTexture");
             hasTextureLocation = GL.GetUniformLocation(program, "uHasTexture");
             hasColorsLocation = GL.GetUniformLocation(program, "uHasVertexColors");
+            uniformAlphaLocation = GL.GetUniformLocation(program, "uUniformAlpha");
+            centerLocation = GL.GetUniformLocation(program, "uCenter");
+            rightLocation = GL.GetUniformLocation(program, "uRight");
+            upLocation = GL.GetUniformLocation(program, "uUp");
+            forwardLocation = GL.GetUniformLocation(program, "uForward");
+            scaleLocation = GL.GetUniformLocation(program, "uScale");
+            panLocation = GL.GetUniformLocation(program, "uPan");
             vertexArray = GL.GenVertexArray();
             vertexBuffer = GL.GenBuffer();
             GL.BindVertexArray(vertexArray);
@@ -130,25 +185,16 @@ sealed class GpuModelPreviewControl : GLControl
         }
     }
 
-    public void SetFrame(ModelSurface value, float frameYaw, float framePitch, float framePanX, float framePanY,
+    public void ClearModel()
+    {
+        mesh = null;
+        if (!operational) attempted = failureRaised = false;
+    }
+
+    public void SetFrame(Mesh value, float frameYaw, float framePitch, float framePanX, float framePanY,
         float frameZoom, PreviewRenderMode frameMode, bool frameShowHelpers, bool frameLighting)
     {
-        if (!ReferenceEquals(surface, value))
-        {
-            if (operational)
-            {
-                MakeCurrent();
-                foreach (int texture in textures.Values) GL.DeleteTexture(texture);
-            }
-            textures.Clear();
-            posed.Clear();
-            IReadOnlyList<Matrix4x4>? transforms = value.PoseSkinningMatrices;
-            if (transforms is null && value.SourceSkeleton is { } source && value.Skeleton is { } target &&
-                ModelSkinning.FindMissingPaletteBone(value.Parts, source) is null)
-                transforms = ModelSkinning.BuildReferencePoseTransfer(source, target);
-            foreach (SurfacePart part in value.Parts) posed.Add(ModelSkinning.Apply(part, transforms));
-            surface = value;
-        }
+        mesh = value;
         yaw = frameYaw;
         pitch = framePitch;
         panX = framePanX;
@@ -160,13 +206,15 @@ sealed class GpuModelPreviewControl : GLControl
         Invalidate();
     }
 
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        if (!TryInitialize() || surface is null || ClientSize.Width < 1 || ClientSize.Height < 1) return;
+        if (mesh is null || ClientSize.Width < 1 || ClientSize.Height < 1) return;
         try
         {
-            MakeCurrent();
+            if (!TryInitialize()) throw new InvalidOperationException(FailureReason);
+            surface!.MakeCurrent();
             GL.Viewport(0, 0, ClientSize.Width, ClientSize.Height);
             GL.ClearColor(35f / 255, 38f / 255, 44f / 255, 1);
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
@@ -179,11 +227,12 @@ sealed class GpuModelPreviewControl : GLControl
             GL.BindBuffer(BufferTarget.ArrayBuffer, vertexBuffer);
             GL.PolygonMode(TriangleFace.FrontAndBack, mode == PreviewRenderMode.Wireframe ? PolygonMode.Line : PolygonMode.Fill);
             GL.LineWidth(1f);
-            DrawParts(surface);
+            DrawMesh(mesh);
             GL.PolygonMode(TriangleFace.FrontAndBack, PolygonMode.Fill);
             GL.BindVertexArray(0);
             GL.UseProgram(0);
-            SwapBuffers();
+            surface!.Present();
+            FramePresented?.Invoke();
         }
         catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException and not AccessViolationException)
         {
@@ -199,73 +248,123 @@ sealed class GpuModelPreviewControl : GLControl
         }
     }
 
-    void DrawParts(ModelSurface model)
+    public static Mesh PrepareMesh(ModelSurface model, CancellationToken token)
     {
-        // Frame the same triangle-referenced geometry as the CPU renderer. Some ARC meshes
-        // contain unused outlier vertices; including them makes the actual model shrink to a
-        // nearly invisible speck in the GPU viewport.
-        if (!ModelSurfacePreviewVisibility.TryGetFramingSphere(model, posed, showHelpers,
-            helpersOnly: false, out Vector3 center, out float radius) || radius < 1e-6f) return;
-        float scale = Math.Min(ClientSize.Width, ClientSize.Height) / (2 * radius) * Math.Clamp(zoom, .1f, 10f);
-        Matrix4x4 rotation = Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateRotationX(pitch);
-        int width = ClientSize.Width, height = ClientSize.Height;
+        IReadOnlyList<Matrix4x4>? transforms = model.PoseSkinningMatrices;
+        if (transforms is null && model.SourceSkeleton is { } source && model.Skeleton is { } target &&
+            ModelSkinning.FindMissingPaletteBone(model.Parts, source) is null)
+            transforms = ModelSkinning.BuildReferencePoseTransfer(source, target);
+        var posed = new Vector3[model.Parts.Length][];
+        for (int i = 0; i < posed.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            posed[i] = ModelSkinning.Apply(model.Parts[i], transforms);
+        }
 
+        ModelSurfacePreviewVisibility.TryGetFramingSphere(model, posed, false, false, out Vector3 center, out float radius);
+        ModelSurfacePreviewVisibility.TryGetFramingSphere(model, posed, true, false, out Vector3 allCenter, out float allRadius);
+        Vector3[][] cornerNormals = PreviewCornerNormals.Build(model, posed, token);
+        float[] vertices = new float[checked(model.Parts.Sum(part => part.Triangles.Length) * FloatsPerVertex)];
+        var batches = new List<Batch>(model.Parts.Length);
+        int written = 0;
         for (int partIndex = 0; partIndex < model.Parts.Length; partIndex++)
         {
+            token.ThrowIfCancellationRequested();
             SurfacePart part = model.Parts[partIndex];
-            if (part.Triangles.Length < 3 || !ModelSurfacePreviewVisibility.IsPartVisible(model, part.MaterialId, showHelpers, helpersOnly: false)) continue;
-            SurfaceTexture? texture = model.Textures.GetValueOrDefault(part.MaterialId);
-            bool hasTexture = mode == PreviewRenderMode.Textured && texture is not null &&
-                part.Uvs.Length == part.Positions.Length;
-            int textureId = hasTexture ? GetTexture(part.MaterialId, texture!) : 0;
-            bool hasColors = part.VertexColors is { } colors && colors.Length == part.Positions.Length;
-            var vertices = new List<float>(checked(part.Triangles.Length * FloatsPerVertex));
-            Vector3[] camera = new Vector3[posed[partIndex].Length];
-            for (int i = 0; i < camera.Length; i++)
-            {
-                Vector3 local = posed[partIndex][i] - center;
-                camera[i] = Vector3.Transform(new Vector3(local.X, local.Z, -local.Y), rotation);
-            }
+            Vector3[] positions = posed[partIndex];
+            bool hasUvs = part.Uvs.Length == positions.Length;
+            bool hasColors = part.VertexColors?.Length == positions.Length;
+            bool useNormals = part.Normals?.Length == positions.Length;
+            Vector3[] smooth = cornerNormals[partIndex];
+            int first = written / FloatsPerVertex;
             for (int tri = 0; tri + 2 < part.Triangles.Length; tri += 3)
             {
-                int ia = part.Triangles[tri], ib = part.Triangles[tri + 1], ic = part.Triangles[tri + 2];
-                Vector3 face = Vector3.Cross(camera[ib] - camera[ia], camera[ic] - camera[ia]);
-                if (face.LengthSquared() < 1e-12f) continue;
-                face = Vector3.Normalize(face);
-                Vector3 na = face, nb = face, nc = face;
-                if (model.TrustSourceNormalsForPreview && part.Normals is { } normals && normals.Length == camera.Length)
-                {
-                    na = TransformNormal(normals[ia], rotation);
-                    nb = TransformNormal(normals[ib], rotation);
-                    nc = TransformNormal(normals[ic], rotation);
-                    Vector3 average = na + nb + nc;
-                    if (average.LengthSquared() > 1e-12f && Math.Abs(average.Z) > 1e-5f && average.Z < 0)
-                    { na = -na; nb = -nb; nc = -nc; }
-                }
-                AddVertex(ia, na); AddVertex(ib, nb); AddVertex(ic, nc);
+                if ((tri & 1023) == 0) token.ThrowIfCancellationRequested();
+                int a = part.Triangles[tri], b = part.Triangles[tri + 1], c = part.Triangles[tri + 2];
+                if ((uint)a >= (uint)positions.Length || (uint)b >= (uint)positions.Length || (uint)c >= (uint)positions.Length)
+                    continue;
+                Vector3 face = Vector3.Cross(positions[b] - positions[a], positions[c] - positions[a]);
+                float length = face.LengthSquared();
+                if (!float.IsFinite(length) || length < 1e-12f) continue;
+                face /= MathF.Sqrt(length);
+                AddVertex(a, tri);
+                AddVertex(b, tri + 1);
+                AddVertex(c, tri + 2);
 
-                void AddVertex(int index, Vector3 normal)
+                void AddVertex(int index, int corner)
                 {
-                    Vector3 point = camera[index];
-                    vertices.Add((point.X + panX) * scale * 2 / width);
-                    vertices.Add((point.Y + panY) * scale * 2 / height);
-                    vertices.Add(-point.Z / radius);
-                    vertices.Add(normal.X); vertices.Add(normal.Y); vertices.Add(normal.Z);
-                    Vector2 uv = hasTexture ? part.Uvs[index] : Vector2.Zero;
-                    vertices.Add(uv.X); vertices.Add(uv.Y);
+                    Vector3 p = ConvertAxes(positions[index]);
+                    Vector3 n = smooth.Length == 0 ? face : smooth[corner];
+                    if (useNormals)
+                    {
+                        Vector3 candidate = part.Normals![index];
+                        float normalLength = candidate.LengthSquared();
+                        if (float.IsFinite(normalLength) && normalLength > 1e-12f)
+                        {
+                            candidate /= MathF.Sqrt(normalLength);
+                            n = Vector3.Dot(candidate, face) < 0 ? -candidate : candidate;
+                        }
+                    }
+                    n = ConvertAxes(n);
+                    Vector2 uv = hasUvs ? part.Uvs[index] : Vector2.Zero;
                     Vector4 color = hasColors ? part.VertexColors![index] : Vector4.One;
-                    vertices.Add(color.X); vertices.Add(color.Y); vertices.Add(color.Z); vertices.Add(color.W);
+                    vertices[written++] = p.X; vertices[written++] = p.Y; vertices[written++] = p.Z;
+                    vertices[written++] = n.X; vertices[written++] = n.Y; vertices[written++] = n.Z;
+                    vertices[written++] = uv.X; vertices[written++] = uv.Y;
+                    vertices[written++] = color.X; vertices[written++] = color.Y;
+                    vertices[written++] = color.Z; vertices[written++] = color.W;
                 }
             }
-            if (vertices.Count == 0) continue;
-            float[] payload = vertices.ToArray();
-            GL.BufferData(BufferTarget.ArrayBuffer, (IntPtr)(payload.Length * sizeof(float)), payload, BufferUsageHint.StreamDraw);
-            GL.Uniform1(hasTextureLocation, hasTexture ? 1 : 0);
-            GL.Uniform1(hasColorsLocation, hasColors ? 1 : 0);
-            GL.BindTexture(TextureTarget.Texture2D, textureId);
-            GL.DrawArrays(PrimitiveType.Triangles, 0, payload.Length / FloatsPerVertex);
+            int count = written / FloatsPerVertex - first;
+            if (count != 0)
+                batches.Add(new(part.MaterialId, first, count, hasUvs, hasColors, model.HiddenMaterialIds.Contains(part.MaterialId)));
+        }
+        Array.Resize(ref vertices, written);
+        return new(model, vertices, batches.ToArray(), ConvertAxes(center), radius, ConvertAxes(allCenter), allRadius);
+    }
+
+    static Vector3 ConvertAxes(Vector3 value) => new(value.X, value.Z, -value.Y);
+
+    void DrawMesh(Mesh current)
+    {
+        float radius = showHelpers ? current.RadiusWithHelpers : current.Radius;
+        if (radius < 1e-6f || current.Batches.Length == 0) return;
+        if (!ReferenceEquals(uploadedMesh, current))
+        {
+            foreach (int texture in textures.Values) GL.DeleteTexture(texture);
+            textures.Clear();
+            uniformAlpha.Clear();
+            GL.BufferData(BufferTarget.ArrayBuffer, (IntPtr)((long)current.Vertices.Length * sizeof(float)),
+                current.Vertices, BufferUsageHint.StaticDraw);
+            var error = GL.GetError();
+            if (error != ErrorCode.NoError)
+                throw new InvalidOperationException($"GPU mesh upload failed ({error}).");
+            uploadedMesh = current;
+        }
+
+        Vector3 center = showHelpers ? current.CenterWithHelpers : current.Center;
+        Matrix4x4 rotation = Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateRotationX(pitch);
+        int width = ClientSize.Width, height = ClientSize.Height;
+        float scale = Math.Max(1, Math.Min(width, height) - 8) / radius * Math.Clamp(zoom, .1f, 10f);
+        GL.Uniform3(centerLocation, center.X, center.Y, center.Z);
+        GL.Uniform3(rightLocation, rotation.M11, rotation.M21, rotation.M31);
+        GL.Uniform3(upLocation, rotation.M12, rotation.M22, rotation.M32);
+        GL.Uniform3(forwardLocation, rotation.M13, rotation.M23, rotation.M33);
+        GL.Uniform3(scaleLocation, scale / width, scale / height, -1f / radius);
+        GL.Uniform2(panLocation, panX, panY);
+        foreach (Batch batch in current.Batches)
+        {
+            if (batch.IsHelper && !showHelpers) continue;
+            SurfaceTexture? texture = mode == PreviewRenderMode.Textured && batch.HasUvs
+                ? current.Model.Textures.GetValueOrDefault(batch.Material) : null;
+            GL.Uniform1(hasTextureLocation, texture is null ? 0 : 1);
+            GL.Uniform1(hasColorsLocation, batch.HasColors ? 1 : 0);
+            GL.BindTexture(TextureTarget.Texture2D, texture is null ? 0 : GetTexture(batch.Material, texture));
+            GL.Uniform1(uniformAlphaLocation, texture is not null && uniformAlpha[batch.Material] ? 1 : 0);
+            GL.DrawArrays(PrimitiveType.Triangles, batch.First, batch.Count);
         }
     }
+
 
     int GetTexture(uint material, SurfaceTexture texture)
     {
@@ -280,13 +379,8 @@ sealed class GpuModelPreviewControl : GLControl
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
         textures.Add(material, id);
+        uniformAlpha.Add(material, ModelSurfaceRasterizer.TryGetUniformIntermediateAlpha(texture, out _));
         return id;
-    }
-
-    static Vector3 TransformNormal(Vector3 normal, Matrix4x4 rotation)
-    {
-        Vector3 converted = Vector3.TransformNormal(new Vector3(normal.X, normal.Z, -normal.Y), rotation);
-        return converted.LengthSquared() > 1e-12f ? Vector3.Normalize(converted) : Vector3.UnitZ;
     }
 
     static int CreateProgram(string vertex, string fragment)
@@ -348,17 +442,12 @@ sealed class GpuModelPreviewControl : GLControl
 
     void ReleaseResources()
     {
-        if (!IsHandleCreated) return;
-        try
-        {
-            MakeCurrent();
-            foreach (int texture in textures.Values) GL.DeleteTexture(texture);
-            if (vertexBuffer != 0) GL.DeleteBuffer(vertexBuffer);
-            if (vertexArray != 0) GL.DeleteVertexArray(vertexArray);
-            if (program != 0) GL.DeleteProgram(program);
-        }
-        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException and not AccessViolationException) { }
+        // Deleting the context releases all GPU objects allocated in it.
+        surface?.Dispose();
+        surface = null;
         textures.Clear();
+        uniformAlpha.Clear();
+        uploadedMesh = null;
         vertexBuffer = vertexArray = program = 0;
     }
 

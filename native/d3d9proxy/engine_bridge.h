@@ -16,16 +16,69 @@ static void BridgeRefreshCamera(void);
 static void BridgeRefreshVideoCrop(void);
 static void BridgeProcessLiveHudDiagnosticRequest(void);
 static BOOL BridgeRange(const void *pointer, SIZE_T length, BOOL writable);
+static BOOL BridgeBackground(HWND target);
+static BOOL BridgeFingerprint(void);
 static BOOL BridgeAnimationRetargetReadProfile(const WCHAR *directory, DWORD processId,
                                                const WCHAR *id, uint32_t requestedKey);
 static BOOL BridgeLiveMaintainCharacterSelection(void);
 static BOOL BridgeAnimationRetargetTrackPlayer(void);
 static BOOL BridgeAnimationRetargetIsActive(void);
+static void BridgeLiveGhostPoll(void);
+static BOOL bridge_first_person_active;
+static void BridgeFirstPersonPollMouseLookInput(void);
+static void BridgeFirstPersonResetMouseLookInput(void);
+static BOOL BridgeFirstPersonBeginHeadPoseOverride(void *component, BYTE **slotOut,
+                                                   BYTE *savedPose, SIZE_T savedBytes);
+static void BridgeFirstPersonEndHeadPoseOverride(BYTE *slot, const BYTE *savedPose);
 
 #include "live_character.h"
+#include "live_map_teleport.h"
 #include "animation_retarget.h"
+static BOOL BridgeCrystalOwnsInventoryLookup(const BYTE *lookup);
+static unsigned BridgeExtraInventoryOwnedCount(void);
+static int BridgeExtraInventoryUnslottedState(BYTE *base);
 #include "live_inventory.h"
+#include "live_crystal_inventory.h"
+
+#include "live_item_randomizer.h"
+#include "live_invincibility.h"
+#include "live_crystal_model.h"
+#include "live_crystal_projectile.h"
+#include "crystal_native_registry.h"
+#include "crystal_native_control.h"
+
+static unsigned BridgeExtraInventoryOwnedCount(void) {
+    return (BridgePogoLookupItem() ? 1u : 0u) +
+        (bridge_crystal_inventory_state && bridge_crystal_inventory_state->owned ? 1u : 0u);
+}
+
+static int BridgeExtraInventoryUnslottedState(BYTE *base) {
+    if ((uintptr_t)base != 0x00400000UL) return -1;
+    void **hotbar = NULL;
+    if (!BridgeCrystalNativeContext(&hotbar)) return -1;
+    BOOL unslotted = FALSE;
+    void *pogo = BridgePogoLookupItem();
+    if (pogo && !BridgeCrystalNativeQuickSlotContains(hotbar, pogo)) unslotted = TRUE;
+    BridgeCrystalInventoryState *crystal = bridge_crystal_inventory_state;
+    if (crystal && InterlockedCompareExchange(&crystal->owned, 0, 0)) {
+        void *item = (void *)(uintptr_t)bridge_crystal_extra_row.object;
+        if (!item || !BridgeCrystalNativeQuickSlotContains(hotbar, item)) unslotted = TRUE;
+    }
+    return unslotted ? 1 : 0;
+}
+static BOOL BridgeCrystalOwnsInventoryLookup(const BYTE *lookup) {
+    if (!InterlockedCompareExchange(&bridge_crystal_native_registry_installed, 0, 0) ||
+        lookup != (const BYTE *)(uintptr_t)BRIDGE_CRYSTAL_NATIVE_LOOKUP_OBJECT ||
+        !BridgeRange(lookup, sizeof(bridge_inventory_lookup_code), FALSE) ||
+        lookup[0] != 0xe9 || lookup[5] != 0x90 ||
+        memcmp(lookup + 6, bridge_inventory_lookup_code + 6, sizeof(bridge_inventory_lookup_code) - 6))
+        return FALSE;
+    return BridgeCrystalProjectileCallTarget(lookup) == (DWORD)(uintptr_t)BridgeCrystalLookupObject;
+}
+#include "live_pogo.h"
+#include "live_infinite_jump.h"
 #include "level_load_observation.h"
+#include "enemy_death_observation.h"
 #ifdef GIZMO_PLAYER_STATE_TRACE
 #include "player_state_observation.h"
 #endif
@@ -193,30 +246,69 @@ static void BridgeClearKeyboard(void) {
     ZeroMemory((void *)(uintptr_t)0x940c90, 256);
 }
 
+static volatile LONG bridge_game_input_ticks;
+static volatile LONG bridge_helper_update_us;
+static volatile LONG bridge_world_update_us;
+
+static void BridgeAddFrameTiming(volatile LONG *total, LARGE_INTEGER before) {
+    static LARGE_INTEGER frequency;
+    LARGE_INTEGER after;
+    if (!before.QuadPart || (!frequency.QuadPart && !QueryPerformanceFrequency(&frequency)) ||
+        !QueryPerformanceCounter(&after)) return;
+    LONGLONG ticks = after.QuadPart - before.QuadPart;
+    if (ticks >= 0 && ticks <= frequency.QuadPart)
+        InterlockedExchangeAdd(total, (LONG)(ticks * 1000000 / frequency.QuadPart));
+}
+
+
 static void __cdecl BridgeKeyboardPoll(void) {
+    LARGE_INTEGER helperStart = {0};
+    if (g_cfg.frame_limit_fps > 60) {
+        InterlockedIncrement(&bridge_game_input_ticks);
+        QueryPerformanceCounter(&helperStart);
+    }
+    BridgeLiveGhostPoll();
     BridgeProcessLiveCharacterRequest();
+    BridgeProcessMapTeleportRequest();
     BridgeLiveMaintainCharacterSelection();
     BridgeAnimationRetargetTrackPlayer();
     BridgeProcessLiveHudDiagnosticRequest();
     BridgeProcessLiveInventoryRequest();
+    if (bridge_crystal_inventory_state) {
+        BridgeProcessCrystalInventoryRequest();
+        if (InterlockedCompareExchange(&bridge_crystal_native_registry_installed, 0, 0))
+            BridgeCrystalSyncNativeItem((DWORD *)&bridge_crystal_extra_row);
+        BridgeCrystalExpireProjectiles();
+        BridgeCrystalExpirePendingThrow();
+    }
+    BridgeProcessLiveItemRandomizerRequest();
+    BridgePogoProcessInventory();
+    BridgePogoPoll();
+    BridgeProcessManualLevelRequest(FALSE);
     BridgeRefreshCamera();
     BridgeRefreshVideoCrop();
+    BridgeAddFrameTiming(&bridge_helper_update_us, helperStart);
     BOOL active = !BridgeBackground(bridge_window);
     if (InterlockedExchange(&bridge_input_active, active) != active)
         Log("engine bridge: keyboard input %s", active ? "enabled (foreground)" : "blocked (background); cleared current/previous state");
     if (!active) {
         BridgeClearKeyboard();
+        BridgeFirstPersonResetMouseLookInput();
         return;
     }
     ((void (__cdecl *)(void))(uintptr_t)0x6e8a80)();
     /* Focus can change while DirectInput is reading the device. */
-    if (BridgeBackground(bridge_window)) BridgeClearKeyboard();
+    if (BridgeBackground(bridge_window)) {
+        BridgeClearKeyboard();
+        BridgeFirstPersonResetMouseLookInput();
+    } else if (bridge_first_person_active) BridgeFirstPersonPollMouseLookInput();
 }
 
 static void *__cdecl BridgeControllerPoll(int index) {
     if (BridgeBackground(bridge_window)) return NULL;
     void *state = ((void *(__cdecl *)(int))(uintptr_t)0x6e8660)(index);
-    return BridgeBackground(bridge_window) ? NULL : state;
+    if (BridgeBackground(bridge_window)) return NULL;
+    return state;
 }
 
 static BOOL BridgeRange(const void *pointer, SIZE_T length, BOOL writable) {
@@ -391,6 +483,149 @@ static BOOL ApplyEngineDisplayDimensionsOnly(HWND window, IDirect3DDevice9 *devi
     return TRUE;
 }
 
+static void (WINAPI *bridge_original_frame_sleep)(DWORD);
+static volatile LONG bridge_native_frame_sleeps;
+static volatile LONG bridge_native_frame_sleep_requested_ms;
+static volatile LONG bridge_native_frame_sleep_elapsed_us;
+static LONGLONG bridge_native_frame_sleep_frequency;
+
+static void WINAPI BridgeMeasureNativeFrameSleep(DWORD milliseconds) {
+    LARGE_INTEGER before, after;
+    BOOL timed = QueryPerformanceCounter(&before);
+    /* The pre-Present limiter owns pacing during the high refresh experiment.
+       Keep native yielding for background operation and unusually long waits. */
+    if (milliseconds == 0 || milliseconds > 10 ||
+        BridgeBackground(bridge_window))
+        bridge_original_frame_sleep(milliseconds);
+    if (!timed || !QueryPerformanceCounter(&after)) return;
+    LONGLONG elapsed = after.QuadPart - before.QuadPart;
+    if (elapsed < 0 || elapsed > bridge_native_frame_sleep_frequency * 5 || milliseconds > 5000) return;
+    InterlockedIncrement(&bridge_native_frame_sleeps);
+    InterlockedExchangeAdd(&bridge_native_frame_sleep_requested_ms, (LONG)milliseconds);
+    InterlockedExchangeAdd(&bridge_native_frame_sleep_elapsed_us,
+        (LONG)(elapsed * 1000000 / bridge_native_frame_sleep_frequency));
+}
+
+static void BridgeInstallFrameSleepMeasurement(BYTE *base) {
+    static const BYTE expectedCall[] = { 0xFF, 0x15, 0x58, 0x90, 0x86, 0x00 };
+    BYTE *call = base + 0x215B32;
+    const void *slot = base + 0x469058;
+    LARGE_INTEGER frequency;
+    if (!BridgeRange(call, sizeof(expectedCall), FALSE) ||
+        memcmp(call, expectedCall, sizeof(expectedCall)) != 0 ||
+        !BridgeRange(slot, sizeof(bridge_original_frame_sleep), FALSE) ||
+        !QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) return;
+    memcpy(&bridge_original_frame_sleep, slot, sizeof(bridge_original_frame_sleep));
+    if (!bridge_original_frame_sleep) return;
+    DWORD protection, unused;
+    if (!VirtualProtect(call, sizeof(expectedCall), PAGE_EXECUTE_READWRITE, &protection)) return;
+    bridge_native_frame_sleep_frequency = frequency.QuadPart;
+    DWORD displacement = (DWORD)((uintptr_t)BridgeMeasureNativeFrameSleep - (uintptr_t)(call + 5));
+    call[0] = 0xE8;
+    memcpy(call + 1, &displacement, sizeof(displacement));
+    call[5] = 0x90;
+    FlushInstructionCache(GetCurrentProcess(), call, sizeof(expectedCall));
+    VirtualProtect(call, sizeof(expectedCall), protection, &unused);
+    Log("frame deadline experiment: native foreground frame wait bypass installed; Present limiter owns pacing");
+}
+
+static volatile LONG bridge_world_updates;
+static volatile LONG bridge_world_delta_adjusted;
+static LONGLONG bridge_world_clock_frequency;
+
+static void __attribute__((fastcall)) BridgePaceWorldUpdate(void *world, void *unusedEdx) {
+    (void)unusedEdx;
+    static void *previousWorld;
+    static LONGLONG previousTick;
+    LARGE_INTEGER now;
+    float *delta = (float *)(uintptr_t)0x008FB968;
+    float originalDelta = 0.0f;
+    BOOL adjusted = FALSE;
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    if (BridgeBackground(bridge_window) || !BridgeLivePlayerReady(base) ||
+        !QueryPerformanceCounter(&now)) {
+        previousTick = 0;
+    } else {
+        double elapsed = previousTick && previousWorld == world
+            ? (double)(now.QuadPart - previousTick) / bridge_world_clock_frequency : 0.0;
+        previousWorld = world;
+        previousTick = now.QuadPart;
+        if (elapsed >= 1.0 / 300.0 && elapsed <= 0.1 &&
+            (g_cfg.engine_tick_rate || elapsed < 1.0 / 60.0) &&
+            BridgeRange(delta, sizeof(*delta), TRUE)) {
+            originalDelta = *delta;
+            if (isfinite(originalDelta) && originalDelta > 0.0f && originalDelta <= 0.25f) {
+                *delta = originalDelta * (float)(elapsed * (g_cfg.engine_tick_rate ? g_cfg.engine_tick_rate : 60));
+                adjusted = TRUE;
+                InterlockedIncrement(&bridge_world_delta_adjusted);
+            }
+        }
+    }
+    InterlockedIncrement(&bridge_world_updates);
+    LARGE_INTEGER worldStart = {0};
+    if (g_cfg.frame_limit_fps > 60) QueryPerformanceCounter(&worldStart);
+    ((void (__attribute__((thiscall)) *)(void *))(uintptr_t)0x627EB0)(world);
+    BridgeAddFrameTiming(&bridge_world_update_us, worldStart);
+    if (adjusted) *delta = originalDelta;
+}
+
+static void BridgeInstallWorldUpdatePacing(BYTE *base) {
+    static const BYTE expectedCall[] = { 0xE8, 0x8D, 0xE6, 0x11, 0x00 };
+    static const BYTE expectedEntry[] = { 0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x64, 0x89, 0x4D, 0xA0 };
+    BYTE *call = base + 0x10981E;
+    const BYTE *entry = base + 0x227EB0;
+    LARGE_INTEGER frequency;
+    if (!BridgeRange(call, sizeof(expectedCall), FALSE) ||
+        memcmp(call, expectedCall, sizeof(expectedCall)) != 0 ||
+        !BridgeRange(entry, sizeof(expectedEntry), FALSE) ||
+        memcmp(entry, expectedEntry, sizeof(expectedEntry)) != 0 ||
+        !QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) {
+        Log("world pacing experiment: skipped; dispatcher signature or clock unavailable");
+        return;
+    }
+    DWORD protection, unused;
+    if (!VirtualProtect(call, sizeof(expectedCall), PAGE_EXECUTE_READWRITE, &protection)) {
+        Log("world pacing experiment: skipped; call site could not be updated");
+        return;
+    }
+    bridge_world_clock_frequency = frequency.QuadPart;
+    DWORD displacement = (DWORD)((uintptr_t)BridgePaceWorldUpdate - (uintptr_t)(call + 5));
+    memcpy(call + 1, &displacement, sizeof(displacement));
+    FlushInstructionCache(GetCurrentProcess(), call, sizeof(expectedCall));
+    VirtualProtect(call, sizeof(expectedCall), protection, &unused);
+    Log("world pacing experiment: scoped world delta correction enabled; all dispatches forwarded");
+}
+
+static void BridgeApplyExperimentalFrameDeadline(BYTE *base) {
+    if (g_cfg.frame_limit_fps <= 60 || g_cfg.frame_limit_fps > 240) return;
+    static const BYTE expectedWait[] = {
+        0xD8, 0x1D, 0xA0, 0x56, 0x8A, 0x00, /* fcomp [deadline] */
+        0xDF, 0xE0, 0xF6, 0xC4, 0x05, 0x7A, 0x1B,
+        0xD9, 0x05, 0xA0, 0x56, 0x8A, 0x00  /* fld [deadline] */
+    };
+    const BYTE *wait = base + 0x215B10;
+    float *deadline = (float *)(base + 0x4A56A0);
+    if (!BridgeRange(wait, sizeof(expectedWait), FALSE) ||
+        memcmp(wait, expectedWait, sizeof(expectedWait)) != 0 ||
+        !BridgeRange(deadline, sizeof(*deadline), FALSE) || *deadline != 0.01657f) {
+        Log("frame deadline experiment: skipped; stock frame wait did not match");
+        return;
+    }
+    DWORD originalProtection;
+    if (!VirtualProtect(deadline, sizeof(*deadline), PAGE_READWRITE, &originalProtection)) {
+        Log("frame deadline experiment: could not make the deadline writable");
+        return;
+    }
+    *deadline = 1.0f / (float)g_cfg.frame_limit_fps;
+    DWORD unused;
+    if (!VirtualProtect(deadline, sizeof(*deadline), originalProtection, &unused))
+        Log("frame deadline experiment: could not restore page protection");
+    Log("frame deadline experiment: changed native wait threshold from 16.57 ms to %.2f ms for %d FPS",
+        (double)*deadline * 1000.0, g_cfg.frame_limit_fps);
+    BridgeInstallFrameSleepMeasurement(base);
+
+}
+
 static BOOL ApplyEngineDisplay(HWND window, IDirect3DDevice9 *device,
                                const D3DPRESENT_PARAMETERS *original,
                                const D3DPRESENT_PARAMETERS *actual) {
@@ -536,7 +771,6 @@ static BOOL ApplyEngineDisplay(HWND window, IDirect3DDevice9 *device,
 #ifdef GIZMO_PLAYER_STATE_TRACE
     BridgeInstallPlayerStateObservation();
 #endif
-    BridgeInstallLevelLoadRequestObservation();
     BridgeInstallCameraAspect(actual);
 #ifdef GIZMO_RENDER_TRACE
     BridgeInstallRenderTrace();
@@ -558,5 +792,7 @@ static BOOL ApplyEngineDisplay(HWND window, IDirect3DDevice9 *device,
     BridgeInstallHudCacheTrace();
 #endif
     BridgeInstallVideoCrop();
+    BridgeApplyExperimentalFrameDeadline(base);
+    if (bridge_native_frame_sleep_frequency || g_cfg.engine_tick_rate) BridgeInstallWorldUpdatePacing(base);
     return TRUE;
 }

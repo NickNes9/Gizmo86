@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gizmo86 follow-up verification</title>
+  <style>
+    :root{color-scheme:dark;--bg:#111714;--panel:#1c2520;--line:#3b4a40;--text:#f3f2e9;--muted:#b5c0b7;--gold:#e2b95e;--green:#8bd09d;--red:#ef9990;--gray:#bcc6c0}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 18% 0%,#27372c 0,var(--bg) 50rem);color:var(--text);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+    main{width:min(100% - 28px,1000px);margin:auto;padding:26px 0 60px}header{border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:18px}
+    .eyebrow{color:var(--gold);font-size:.76rem;letter-spacing:.12em;text-transform:uppercase}h1{font-size:clamp(1.8rem,4vw,2.5rem);line-height:1.15;margin:5px 0 7px}h2{font-size:1.17rem;margin:0}h3{font-size:1.03rem;margin:0}.muted,small{color:var(--muted)}p{margin:8px 0}
+    .box,.check{background:linear-gradient(145deg,#26332b,#19211d);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px #0003}.box{padding:16px;margin:14px 0}.notice{border-left:4px solid var(--gold)}
+    .path{display:block;margin-top:7px;color:#f1d38d;font: .86rem/1.45 Consolas,monospace;overflow-wrap:anywhere}.progress{display:flex;align-items:center;gap:12px;margin:17px 0 20px}progress{width:100%;height:10px;accent-color:var(--gold)}#progress-label{white-space:nowrap;color:var(--muted);font-size:.9rem}
+    section.group{margin:24px 0}.group-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:12px}.group-title span{color:var(--muted);font-size:.88rem}
+    .check{padding:15px;margin:11px 0}.check-head{display:flex;justify-content:space-between;gap:12px}.key{color:var(--gold);font-size:.79rem;font-weight:700;white-space:nowrap}.check p{color:var(--muted);margin:7px 0 12px}
+    .statuses{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.statuses label{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:999px;padding:6px 11px;background:#121a15;cursor:pointer;user-select:none}.statuses input{width:15px;height:15px;margin:0;accent-color:var(--gold)}.statuses .pass.selected{color:var(--green);border-color:#4e8960;background:#14271b}.statuses .issue.selected{color:var(--red);border-color:#a6534d;background:#2a1918}.statuses .skip.selected{color:var(--gray);border-color:#65716c;background:#202724}
+    textarea,input{width:100%;color:var(--text);background:#101612;border:1px solid #506055;border-radius:6px;padding:9px 10px;font:inherit}textarea{min-height:62px;resize:vertical}input:focus,textarea:focus{outline:2px solid var(--gold);outline-offset:1px}.field{display:grid;gap:5px;color:var(--muted);font-size:.9rem}
+    .actions{display:flex;flex-wrap:wrap;gap:9px;margin:13px 0}button{border:1px solid #b28c40;border-radius:6px;background:var(--gold);color:#1b1a14;padding:10px 14px;font:inherit;font-weight:700;cursor:pointer}button.secondary{background:#222d27;border-color:var(--line);color:var(--text)}#saved{min-height:1.3em;color:var(--muted)}#report{min-height:210px;font:.82rem/1.4 Consolas,monospace}
+    @media(max-width:620px){main{width:min(100% - 18px,1000px);padding-top:18px}.check-head{display:block}.key{display:inline-block;margin-top:4px}}
+    @media print{body{background:#fff;color:#111}:root{color-scheme:light;--text:#111;--muted:#444;--line:#999}.box,.check{background:#fff;box-shadow:none;break-inside:avoid}.actions,#saved{display:none}textarea,input{color:#111;background:#fff}}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Pitfall: The Lost Expedition · Gizmo86</div>
+    <h1>Follow-up verification</h1>
+    <p class="muted">This covers only the RC92 issues and follow-ups that still need evidence. Checks you already marked as passing are intentionally left out. Do the Files checks first, then the game checks in one Pitfall session.</p>
+  </header>
+
+  <div class="box notice">
+    <b>Local Debug build:</b> compiled successfully. The native helper also compiled as 32-bit and passed its export checks. The two NuGet audit warnings are from the unavailable online vulnerability feed; there were no compile errors.
+    <span class="path">C:\Users\Nick\Documents\ChatGPT\Personal Projects\Gizmo86-rc.85-source\src\Gizmo86.Next\bin\Debug\net10.0-windows\Gizmo86.exe</span>
+    <p class="muted">This is a local Debug build, not a release candidate. It includes the newly built helper sidecar. Use your configured PC game folder; do not copy the helper into another folder by hand.</p>
+  </div>
+
+  <div class="box notice">
+    <b>Still open; no repeat test requested:</b> Gravity remains experimental because the previous run saw no visible change in its three modes. Collision geometry is not decoded yet. “Pickup placement readiness” was not a concrete testable feature in the report. These are not marked complete here.
+  </div>
+
+  <div class="progress"><progress id="progress" max="1" value="0"></progress><span id="progress-label">0 / 1 checked</span></div>
+  <div id="checks"></div>
+
+  <section class="box">
+    <h2>Copy results back</h2>
+    <p class="muted">Your answers save in this browser. Choose “Issue” for anything that does not match, then describe the asset, clip, game scene, or exact action.</p>
+    <div class="actions"><button id="copy" type="button">Copy report</button><button id="download" class="secondary" type="button">Download JSON</button><button id="clear" class="secondary" type="button">Clear this run</button></div>
+    <div id="saved" aria-live="polite"></div>
+    <label class="field">Copyable report<textarea id="report" readonly placeholder="Click Copy report to generate the JSON report."></textarea></label>
+  </section>
+</main>
+<script>
+(() => {
+  const build = 'gizmo86-source-debug-20261127';
+  const executable = 'C:\\Users\\Nick\\Documents\\ChatGPT\\Personal Projects\\Gizmo86-rc.85-source\\src\\Gizmo86.Next\\bin\\Debug\\net10.0-windows\\Gizmo86.exe';
+  const storeKey = 'gizmo86-follow-up-verification-2026-11-27';
+  const groups = [
+    {title:'Already verified by the source builds',hint:'Pre-marked from this session; these do not need a user recheck.',checks:[
+      {id:'managed-build',title:'Gizmo source build',jiraKey:'',status:'pass',notes:'Debug build succeeded with 0 errors. NU1900 warnings only: NuGet vulnerability feed unavailable.'},
+      {id:'native-build',title:'Native helper build and exports',jiraKey:'',status:'pass',notes:'Built as i386; Direct3DCreate9 and Direct3DCreate9Ex exports verified.'}
+    ]},
+    {title:'In Gizmo, before launching Pitfall',hint:'Files and controls checks; no game progression needed.',checks:[
+      {id:'controls-reset-capture',title:'Keyboard reset and key capture',jiraKey:'G86-8',status:'',steps:'Settings → Controls. Reset keyboard defaults, confirm the bindings return to defaults, then Apply. Capture Space and Enter on two bindings; each should be recorded once and should not immediately start another capture.',notes:''},
+      {id:'texture-flip-v',title:'Flip V defaults on for textures',jiraKey:'G86-80',status:'',steps:'In Files, open a texture that has not already been changed in this session. Confirm Flip V starts enabled for regular textures and the font atlas; the displayed image should be upright.',notes:''},
+      {id:'sound-cue-preview',title:'Sound cue preview',jiraKey:'G86-80',status:'',steps:'In Files, choose one sound cue with linked samples and press Preview. Confirm the first linked sample plays and note any silence or error.',notes:''},
+      {id:'audio-stream-preview',title:'Audio stream preview',jiraKey:'G86-80',status:'',steps:'In Files, choose one audio stream and press Preview. Confirm audio plays without trying to render the movie video frames.',notes:''},
+      {id:'export-progress',title:'Export progress display',jiraKey:'G86-78',status:'',steps:'Export one medium-sized model or asset set and watch the progress bar. Confirm it advances and completes. Do not bulk-export the archive. Existing FBX multipart boundaries should remain intact; welding is not enabled.',notes:''},
+      {id:'animation-duration',title:'Animation duration shown in the browser',jiraKey:'G86-75',status:'',steps:'Load the long animation clip from the earlier timing report. Confirm its preview-duration estimate appears beside the clip. Play it once and note whether the estimate/playback seems plausible; include the model and clip name.',notes:''},
+      {id:'level-asset-preview',title:'PC level asset preview',jiraKey:'G86-80',status:'',steps:'Select a PC level asset. Confirm the preview displays the decoded JBSP spatial-partition polygons rather than only text. This preview is not the final rendered level surface or Havok collision mesh.',notes:''},
+      {id:'placed-level-preview',title:'Placed-level graph geometry',jiraKey:'G86-79',status:'',steps:'Open the level graph preview and check whether any geometry is visible. Record whether you see partition polygons or only text; do not count partition polygons as a complete rendered level.',notes:''},
+      {id:'ps2-nichole-geometry',title:'PS2 “Nicole as Harry” model geometry',jiraKey:'G86-12',status:'',steps:'Use the PS2 USA game folder from the RC92 report and preview the “Nicole as Harry” entry (likely named nichole_as_harry). Report whether geometry is missing, distorted, mispositioned, or looks correct.',notes:''}
+    ]},
+    {title:'One Pitfall gameplay session',hint:'Launch Pitfall once from this Debug Gizmo build, then do these checks.',checks:[
+      {id:'developer-tools-live',title:'Developer Tools readouts',jiraKey:'G86-93',status:'',steps:'Open Developer Tools while in gameplay. Confirm process, level ID/name, character, XYZ, heading, player state, health, idols and entity count are readable; move Harry and check the live values update.',notes:''},
+      {id:'chooser-paging',title:'Item chooser page hint and actual page contents',jiraKey:'G86-54',status:'',steps:'Open Pitfall’s item chooser. Confirm a Page Up / Page Down hint appears, then press each key. Verify both the displayed page number and the item slots change. On later pages, the center slot should remain the empty-hand icon.',notes:''},
+      {id:'gold-completion-marker',title:'Completed map node is gold',jiraKey:'G86-106',status:'',steps:'On the Map page, select a level, mark it complete, and confirm its node turns gold while explored-only nodes remain distinct. Then mark it incomplete again if this was only a visual check.',notes:''},
+      {id:'alt-character-cutscene',title:'Alternate character in a realtime cutscene',jiraKey:'G86-36',status:'',steps:'Only if a suitable scene is naturally reachable in this save: select an alternate playable character and confirm the in-game realtime cutscene uses that character. Otherwise choose Not tested; do not replay or force progression for this item.',notes:''}
+    ]},
+    {title:'Known open items',hint:'These are carried forward as issues, not requests to repeat the same test.',checks:[
+      {id:'gravity-unresolved',title:'Object gravity is not verified as a gameplay effect',jiraKey:'G86-110',status:'issue',steps:'No retest requested. The prior run reported no visible change across Normal, Low Gravity Objects and No Gravity Objects; current code verifies flag writes only and labels the effect experimental.',notes:'Previous report: Havok objects seemed unchanged; all three modes were tried.'},
+      {id:'collision-geometry-unresolved',title:'Actual collision geometry remains unavailable',jiraKey:'G86-109',status:'issue',steps:'No retest requested. Collision geometry decoding is not implemented; the current control is explicitly disabled/labeled unavailable.',notes:'Trigger-volume debug was already marked working in the previous report.'}
+    ]}
+  ];
+
+  const root = document.getElementById('checks');
+  const output = document.getElementById('report');
+  const saved = document.getElementById('saved');
+  const cards = [];
+  for (const group of groups) {
+    const section = document.createElement('section'); section.className = 'group';
+    const heading = document.createElement('div'); heading.className = 'group-title';
+    heading.innerHTML = `<h2>${group.title}</h2><span>${group.hint}</span>`; section.appendChild(heading);
+    for (const item of group.checks) {
+      const card = document.createElement('article'); card.className = 'check';
+      card.dataset.id = item.id; card.dataset.title = item.title; card.dataset.jiraKey = item.jiraKey;
+      card.innerHTML = `<div class="check-head"><h3>${item.title}</h3><span class="key">${item.jiraKey || (item.id === 'managed-build' ? 'SOURCE CHECK' : 'NATIVE CHECK')}</span></div><p>${item.steps || item.notes}</p><div class="statuses">
+        <label class="pass"><input type="radio" name="status-${item.id}" value="pass"> Pass</label>
+        <label class="issue"><input type="radio" name="status-${item.id}" value="issue"> Issue</label>
+        <label class="skip"><input type="radio" name="status-${item.id}" value="skip"> Not tested</label>
+      </div><textarea data-notes placeholder="Add what happened, or leave the prefilled note as-is."></textarea>`;
+      const note = card.querySelector('textarea'); note.value = item.notes || '';
+      card.dataset.defaultNotes = item.notes || '';
+      card.dataset.defaultStatus = item.status || '';
+      if (item.status) card.querySelector(`input[value="${item.status}"]`).checked = true;
+      section.appendChild(card); cards.push(card);
+    }
+    root.appendChild(section);
+  }
+  function reportObject() {
+    return {format:'gizmo86-one-run-test-report',schemaVersion:1,build,executable,exportedAt:new Date().toISOString(),run:{date:new Date().toISOString().slice(0,10),save:'',character:'',launchNotes:''},checks:cards.map(card=>({id:card.dataset.id,title:card.dataset.title,...(card.dataset.jiraKey?{jiraKey:card.dataset.jiraKey}:{}),status:card.querySelector('input:checked')?.value||'unmarked',notes:card.querySelector('textarea').value||''}))};
+  }
+  function persist() {
+    const state=Object.fromEntries(cards.map(card=>[card.dataset.id,{status:card.querySelector('input:checked')?.value||'',notes:card.querySelector('textarea').value}]));
+    try{localStorage.setItem(storeKey,JSON.stringify(state));saved.textContent='Saved in this browser.'}catch{saved.textContent='Browser storage unavailable; copy or download before closing.'}
+    const marked=cards.filter(card=>card.querySelector('input:checked')).length;document.getElementById('progress').max=cards.length;document.getElementById('progress').value=marked;document.getElementById('progress-label').textContent=`${marked} / ${cards.length} checked`;
+    cards.forEach(card=>card.querySelectorAll('.statuses label').forEach(label=>label.classList.toggle('selected',label.querySelector('input').checked)));
+  }
+  function restore(){try{const state=JSON.parse(localStorage.getItem(storeKey)||'null');if(!state)return;for(const card of cards){const savedItem=state[card.dataset.id];if(!savedItem)continue;const radio=card.querySelector(`input[value="${savedItem.status}"]`);if(radio)radio.checked=true;card.querySelector('textarea').value=savedItem.notes||''}}catch{saved.textContent='Could not restore saved entries; you can still complete and copy this report.'}}
+  function json(){return JSON.stringify(reportObject(),null,2)}
+  async function copy(){output.value=json();output.focus();output.select();try{await navigator.clipboard.writeText(output.value);saved.textContent='Report copied. Paste it in your reply.'}catch{try{document.execCommand('copy');saved.textContent='Report selected; press Ctrl+C and paste it in your reply.'}catch{saved.textContent='Report is ready in the text box; select and copy it.'}}}
+  function download(){output.value=json();const blob=new Blob([output.value],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='gizmo86-follow-up-report-2026-11-27.json';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);saved.textContent='Report downloaded.'}
+  restore();persist();root.addEventListener('change',persist);root.addEventListener('input',persist);document.getElementById('copy').addEventListener('click',copy);document.getElementById('download').addEventListener('click',download);
+  document.getElementById('clear').addEventListener('click',()=>{if(!confirm('Clear all answers saved for this checklist?'))return;localStorage.removeItem(storeKey);cards.forEach(card=>{card.querySelectorAll('input').forEach(input=>input.checked=false);const initial=card.dataset.defaultStatus;if(initial)card.querySelector(`input[value="${initial}"]`).checked=true;card.querySelector('textarea').value=card.dataset.defaultNotes||''});output.value='';persist();saved.textContent='Run cleared. Build results and known-open items are restored.'});
+})();
+</script>
+</body>
+</html>

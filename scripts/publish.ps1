@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')]
-    [string] $Version = '1.0.0'
+    [string] $Version = '1.0.0',
+    [switch] $Archive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,4 +11,4 @@ if (-not (Test-Path -LiteralPath $officialPublisher)) {
     throw "The official V1 publisher is missing: $officialPublisher"
 }
 
-& $officialPublisher -Version $Version
+& $officialPublisher -Version $Version -Archive:$Archive

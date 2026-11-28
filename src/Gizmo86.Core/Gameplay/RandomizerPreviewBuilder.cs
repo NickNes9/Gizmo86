@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Gizmo86.Core.Control;
 
 namespace Gizmo86.Core.Gameplay;
 
@@ -19,6 +20,12 @@ public sealed record RandomizerPreviewLevel(
     string? CurrentLevelCrc,
     string LoadabilityStatus);
 
+public sealed record RandomizerInventoryPreviewEntry(string OriginalItemId, string OriginalItem,
+    string ReplacementItemId, string ReplacementItem);
+
+public sealed record RandomizerInventoryPreview(string StreamName,
+    IReadOnlyList<RandomizerInventoryPreviewEntry> Assignments);
+
 public sealed record RandomizerPreviewReport(
     string Format,
     string Algorithm,
@@ -30,7 +37,10 @@ public sealed record RandomizerPreviewReport(
     int RuntimeEligibleRouteCount,
     string Status,
     string Warning,
-    IReadOnlyList<RandomizerPreviewLevel> Levels);
+    IReadOnlyList<RandomizerPreviewLevel> Levels)
+{
+    public RandomizerInventoryPreview? InventoryPoolDraft { get; init; }
+}
 
 public sealed record RandomizerPreviewManifestSettings(
     string Seed,
@@ -113,7 +123,26 @@ public static class RandomizerPreviewBuilder
             RuntimeEligibleRouteCount: runtimeEligibleRoutes,
             Status: "preview-only-no-game-mutation",
             Warning: "This is a reproducible ordering preview, not a playable route. The profile scopes the deterministic stream but does not filter the candidate pool or apply vanilla/modded route rules or item behavior. Current route and loadability evidence does not authorize transitions.",
-            Levels: orderedLevels);
+            Levels: orderedLevels)
+        {
+            InventoryPoolDraft = BuildInventoryDraft(seed)
+        };
+    }
+
+    private static RandomizerInventoryPreview BuildInventoryDraft(string seed)
+    {
+        const string stream = "pc-core-inventory-pool-draft-v1";
+        // The original eight inventory-table entries are the core equipment pool.
+        // Stink Bomb is a separate optional item and is excluded from this draft.
+        GizmoInventoryItem[] originals = GizmoInventoryProtocol.Items
+            .Where(item => item.TableIndex is >= 0 and < 8)
+            .OrderBy(item => item.TableIndex).ToArray();
+        IReadOnlyList<GizmoInventoryItem> replacements = RandomizerSeededOrder.Shuffle(
+            originals, seed, item => item.Id, stream);
+        var assignments = originals.Zip(replacements, (original, replacement) =>
+            new RandomizerInventoryPreviewEntry(original.Id, original.Name, replacement.Id, replacement.Name))
+            .ToArray();
+        return new(stream, assignments);
     }
 
     public static string Serialize(RandomizerPreviewReport report)

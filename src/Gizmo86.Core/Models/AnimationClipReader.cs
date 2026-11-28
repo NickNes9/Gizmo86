@@ -5,7 +5,7 @@ namespace Gizmo86.Core.Models;
 
 public sealed record AnimationBoneChannels(int First, int Second, int Third);
 
-public sealed record AnimationEvent(Matrix4x4 RelativeTransform, int BoneIndex, float Time,
+public sealed record AnimationEvent(Matrix4x4 RelativeTransform, int BoneIndex, int TimeIndex,
     uint ResourceId, uint Type);
 
 /// <summary>Structural representation of a PC ERAnimation entry, including its packed channel stream.</summary>
@@ -111,7 +111,7 @@ public static class AnimationClipReader
                 reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(),
                 reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
             int bone = reader.ReadInt32();
-            float time = reader.ReadSingle();
+            int time = reader.ReadInt32();
             uint resource = reader.ReadUInt32();
             uint type = reader.ReadUInt32();
             events[i] = new(transform, bone, time, resource, type);

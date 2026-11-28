@@ -104,12 +104,14 @@ typedef struct {
     int video_fit;       /* Bink videos show the complete frame */
     int video_scaling;   /* 0 fit, 1 crop, 2 stretch */
     int skip_intro;      /* opt-in bypass for the opening startup movies */
+    int skip_all_cutscenes; /* reserved for a verified in-engine cinematic skip action; not Bink */
     int fullscreen;      /* 0 off, 1 borderless */
     int fps_counter;     /* opt-in live FPS overlay */
     int wireframe_mode; /* opt-in debug rendering of all polygons as outlines */
     int effector_debug_draw; /* opt-in game-side trigger/effector volume rendering */
     int instance_bounds_debug; /* opt-in read-only candidate EInstance AABB overlay */
     int free_camera_experiment; /* opt-in exact-build free-camera experiment */
+    int engine_tick_rate; /* 0 = automatic */
     int frame_limit_fps; /* 0 off; otherwise 1..240 */
     int vsync;            /* 1 display-synchronized, 0 immediate */
     int frame_counter;    /* expose successful Present count to speedrun timers */
@@ -347,10 +349,11 @@ static void LoadConfig(void) {
         else if (_stricmp(key, "image_fit") == 0) g_cfg.image_fit = atoi(val) == 1;
         else if (_stricmp(key, "video_fit") == 0) g_cfg.video_fit = atoi(val) == 1;
         else if (_stricmp(key, "skip_intro") == 0) g_cfg.skip_intro = atoi(val) == 1;
+        else if (_stricmp(key, "skip_all_cutscenes") == 0) g_cfg.skip_all_cutscenes = atoi(val) == 1;
         else if (_stricmp(key, "fps_counter") == 0) g_cfg.fps_counter = atoi(val) == 1;
         else if (_stricmp(key, "wireframe_mode") == 0) g_cfg.wireframe_mode = atoi(val) == 1;
         else if (_stricmp(key, "effector_debug_draw") == 0) g_cfg.effector_debug_draw = atoi(val) == 1;
-        else if (_stricmp(key, "instance_bounds_debug") == 0) g_cfg.instance_bounds_debug = atoi(val) == 1;
+        else if (_stricmp(key, "instance_bounds_debug") == 0) g_cfg.instance_bounds_debug = 0;
         else if (_stricmp(key, "free_camera_experiment") == 0) g_cfg.free_camera_experiment = atoi(val) == 1;
         else if (_stricmp(key, "frame_counter") == 0) {
             if (atoi(val) == 0 || atoi(val) == 1) g_cfg.frame_counter = atoi(val);
@@ -359,6 +362,10 @@ static void LoadConfig(void) {
         else if (_stricmp(key, "vsync") == 0) {
             if (atoi(val) == 0 || atoi(val) == 1) g_cfg.vsync = atoi(val);
             else Log("invalid vsync; expected 0 or 1, retaining %d", g_cfg.vsync);
+        }
+        else if (_stricmp(key, "engine_tick_rate") == 0) {
+            int rate = atoi(val);
+            if (rate >= 0 && rate <= 500) g_cfg.engine_tick_rate = rate;
         }
         else if (_stricmp(key, "fps_limit") == 0) {
             int fps = atoi(val);
@@ -382,8 +389,8 @@ static void LoadConfig(void) {
     }
 
     LoadRuntimeExperimentConfig();
-    Log("config: windowed=%d width=%d height=%d log=%d skip_intro=%d fps_counter=%d fps_limit=%d vsync=%d frame_counter=%d d3d9on12=%d wireframe=%d effector_debug_draw=%d instance_bounds_debug=%d free_camera_experiment=%d hud_position=%s",
-        g_cfg.windowed, g_cfg.width, g_cfg.height, g_cfg.log, g_cfg.skip_intro,
+    Log("config: windowed=%d width=%d height=%d log=%d skip_intro=%d skip_all_cutscenes=%d fps_counter=%d fps_limit=%d vsync=%d frame_counter=%d d3d9on12=%d wireframe=%d effector_debug_draw=%d instance_bounds_debug=%d free_camera_experiment=%d hud_position=%s",
+        g_cfg.windowed, g_cfg.width, g_cfg.height, g_cfg.log, g_cfg.skip_intro, g_cfg.skip_all_cutscenes,
         g_cfg.fps_counter, g_cfg.frame_limit_fps, g_cfg.vsync, g_cfg.frame_counter, g_cfg.d3d9on12, g_cfg.wireframe_mode,
         g_cfg.effector_debug_draw, g_cfg.instance_bounds_debug, g_cfg.free_camera_experiment,
         g_cfg.hud_position ? "modern" : "original");
@@ -527,6 +534,7 @@ static void LogOn12Device(IDirect3DDevice9 *device) {
 }
 
 #include "engine_bridge.h"
+#include "live_shaman_observation.h"
 #include "wireframe.h"
 #include "effector_debug_draw.h"
 #include "free_camera.h"
@@ -620,7 +628,10 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
     D3DCAPS9 pacingCaps;
     ZeroMemory(&pacingCaps, sizeof(pacingCaps));
     HRESULT pacingCapsResult = self->real->lpVtbl->GetDeviceCaps(self->real, Adapter, DevType, &pacingCaps);
-    if (SUCCEEDED(pacingCapsResult)) {
+    if (!g_cfg.vsync && g_cfg.frame_limit_fps > 60) {
+        mod.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+        Log("   high refresh experiment: requesting immediate windowed presentation");
+    } else if (SUCCEEDED(pacingCapsResult)) {
         if (g_cfg.vsync) {
             mod.PresentationInterval = (pacingCaps.PresentationIntervals & D3DPRESENT_INTERVAL_ONE)
                 ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_DEFAULT;
@@ -772,6 +783,50 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
             Log("   borderless fullscreen requested but monitor info unavailable");
         }
     }
+    /* Install guarded gameplay hooks independently of the optional engine-display
+     * and performance-baseline paths. A display choice must not suppress Gizmo's
+     * level switch, invincibility, Pogo, or Infinite Jump controls. */
+    if (SUCCEEDED(hr) && ppDevice && *ppDevice) {
+        BYTE *game = (BYTE *)GetModuleHandleW(NULL);
+        if ((uintptr_t)game == 0x400000 && BridgeFingerprint()) {
+            /* Register Crystal before the kill observer, which wraps the same
+             * EIProjectile_Throw entry and changes the signature Crystal validates. */
+            BOOL crystalModelReady = BridgeInstallCrystalModel();
+            BOOL crystalProjectileReady = BridgeInstallCrystalProjectile();
+            BOOL crystalAimReady = crystalModelReady && crystalProjectileReady && BridgeInstallCrystalAim();
+            BOOL crystalRegistryReady = BridgeInstallCrystalNativeRegistry();
+            BOOL crystalInventoryReady = crystalAimReady && crystalRegistryReady && BridgeInstallCrystalInventory();
+
+            if (!crystalModelReady)
+                Log("Magic Crystal unavailable: model render hook could not be installed");
+            if (!crystalProjectileReady)
+                Log("Magic Crystal unavailable: projectile hooks could not be installed");
+            if (!crystalRegistryReady)
+                Log("Extended item registry unavailable");
+            if (!crystalAimReady)
+                Log("Magic Crystal unavailable: native aim route could not be installed");
+            else if (crystalRegistryReady && !crystalInventoryReady)
+                Log("Magic Crystal unavailable: inventory control channel could not be created");
+            Log("Magic Crystal startup: model=%s projectile=%s control=%s registry=%s",
+                crystalModelReady ? "ready" : "unavailable",
+                crystalProjectileReady ? "ready" : "unavailable",
+                crystalInventoryReady ? "ready" : "unavailable",
+                crystalRegistryReady ? "ready" : "unavailable");
+
+            BridgeInstallLevelLoadRequestObservation();
+            BridgeInstallLiveInvincibility();
+            BridgeInstallPogo();
+            BridgeInstallLiveInfiniteJump();
+            BridgeInstallShamanObservation();
+            BridgeInstallEnemyDeathObservation();
+            /* This observer also binds Crystal throws. Keep it available when
+             * SetDead or one of the class-specific OnHit signatures changes. */
+            BridgeInstallProjectileThrowObservation();
+            BridgeInstallEnemyKillAll();
+            BridgeInstallLiveItemRandomizer();
+        }
+    }
+
     if (g_cfg.engine_display && SUCCEEDED(hr) && ppDevice && *ppDevice &&
         ApplyEngineDisplay(hFocusWindow, *ppDevice, &orig, &mod)) {
         *pp = mod;
@@ -996,7 +1051,6 @@ void WINAPI D3DPERF_SetRegion(D3DCOLOR color, const WCHAR *name) {
 }
 
 BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
-    (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
         g_self = (HMODULE)hinst;
         InitializeCriticalSection(&g_lock);
@@ -1007,7 +1061,10 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved) {
 #ifdef GIZMO_BINK_DISPLAY_TRACE
         BridgeStartBinkDisplayModeTrace();
 #endif
-    } else if (reason == DLL_PROCESS_DETACH) {
+    } else if (reason == DLL_PROCESS_DETACH && reserved == NULL) {
+        /* Explicit FreeLibrary unload only. During process termination Windows
+         * reclaims these handles; doing proxy teardown under the loader lock can
+         * race the game's own static/runtime destruction. */
         BridgeFrameLimitStop();
         if (g_log) { CloseHandle(g_log); g_log = NULL; }
         DeleteCriticalSection(&g_lock);

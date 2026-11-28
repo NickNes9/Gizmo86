@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
+using Gizmo86.Core.Control;
 using Gizmo86.Core.Gameplay;
 
 namespace Gizmo86.Desktop.ViewModels;
@@ -90,6 +91,76 @@ public sealed class RandomizerPreviewViewModel : INotifyPropertyChanged
     public bool HasLevels => Levels.Count > 0;
     public bool HasNoLevels => Levels.Count == 0;
     public bool HasPreview => _currentReport is not null;
+    public IReadOnlyList<RandomizerInventoryPreviewEntry> InventoryPoolDraft =>
+        _currentReport?.InventoryPoolDraft?.Assignments ?? [];
+
+    public bool TryGetLiveItemPolicy(out uint[] mapping, out bool grantItems, out string reason)
+    {
+        mapping = [];
+        grantItems = false;
+        if (!CanExportManifest || _currentReport is null)
+        {
+            reason = "Generate a fresh preview for the current seed before applying it.";
+            return false;
+        }
+        if (_currentReport.Ruleset.GameMode != "vanilla")
+        {
+            reason = "Live apply currently supports Vanilla only; Modded route rules are not implemented.";
+            return false;
+        }
+        if (_currentReport.Ruleset.ItemPolicy == "no-items")
+        {
+            reason = "";
+            return true;
+        }
+        if (_currentReport.Ruleset.ItemPolicy != "grant")
+        {
+            reason = "This item policy is not supported for live apply.";
+            return false;
+        }
+        grantItems = true;
+        if (_currentReport.InventoryPoolDraft?.Assignments is not { Count: 8 } assignments)
+        {
+            reason = "The preview does not contain the complete eight-item pool.";
+            return false;
+        }
+
+        var replacements = assignments.ToDictionary(entry => entry.OriginalItemId, StringComparer.Ordinal);
+        var coreItems = GizmoInventoryProtocol.Items
+            .Where(item => item.TableIndex < 8)
+            .OrderBy(item => item.TableIndex)
+            .ToArray();
+        if (coreItems.Length != 8)
+        {
+            reason = "Gizmo's supported core-item table is incomplete.";
+            return false;
+        }
+
+        var result = new uint[8];
+        for (int i = 0; i < coreItems.Length; ++i)
+        {
+            if (!replacements.TryGetValue(coreItems[i].Id, out RandomizerInventoryPreviewEntry? entry))
+            {
+                reason = $"The preview is missing a supported replacement for {coreItems[i].Name}.";
+                return false;
+            }
+            GizmoInventoryItem? replacement = GizmoInventoryProtocol.FindItem(entry.ReplacementItemId);
+            if (replacement is null || replacement.TableIndex >= 8)
+            {
+                reason = $"The preview contains an unsupported replacement for {coreItems[i].Name}.";
+                return false;
+            }
+            result[i] = replacement.Hash;
+        }
+        if (result.Distinct().Count() != result.Length)
+        {
+            reason = "The preview contains duplicate replacement items.";
+            return false;
+        }
+        mapping = result;
+        reason = "";
+        return true;
+    }
     public bool CanExportManifest => !IsGenerating && IsPreviewCurrent();
     public string PreviewFreshnessText => IsGenerating
         ? "Building the selected preview…"
@@ -190,6 +261,7 @@ public sealed class RandomizerPreviewViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(HasLevels));
             OnPropertyChanged(nameof(HasNoLevels));
             OnPropertyChanged(nameof(HasPreview));
+            OnPropertyChanged(nameof(InventoryPoolDraft));
             NotifyPreviewFreshness();
         }
         catch (Exception error) when (error is ArgumentException or IOException or InvalidDataException or

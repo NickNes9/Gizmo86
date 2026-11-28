@@ -33,6 +33,8 @@ public sealed class PreviewImage : Control
 {
     public static readonly StyledProperty<byte[]?> ImageBytesProperty =
         AvaloniaProperty.Register<PreviewImage, byte[]?>(nameof(ImageBytes));
+    public static readonly StyledProperty<bool> FlipVerticalProperty =
+        AvaloniaProperty.Register<PreviewImage, bool>(nameof(FlipVertical));
 
     private readonly Func<byte[], IDisposable?> _decode;
 
@@ -60,6 +62,12 @@ public sealed class PreviewImage : Control
         set => SetValue(ImageBytesProperty, value);
     }
 
+    public bool FlipVertical
+    {
+        get => GetValue(FlipVerticalProperty);
+        set => SetValue(FlipVerticalProperty, value);
+    }
+
     // What would be drawn right now, or null when there is nothing. This control used to derive from
     // Image and expose that as Source, and the disposal tests assert against it: they cannot render,
     // so the only way to ask "is this control still holding the bitmap it was given" is to look.
@@ -70,16 +78,20 @@ public sealed class PreviewImage : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property != ImageBytesProperty)
-            return;
-
-        byte[]? next = change.GetNewValue<byte[]?>();
-        // Reference equality, not contents: Avalonia reuses a cell's data context as a virtualized
-        // list scrolls, so the same bytes arrive on a control already showing them. Rebuilding there
-        // would churn a bitmap per cell per scroll for no visual change.
-        if (_owned is not null && ReferenceEquals(_ownedBytes, next))
-            return;
-        Adopt(next);
+        if (change.Property == ImageBytesProperty)
+        {
+            byte[]? next = change.GetNewValue<byte[]?>();
+            // Reference equality, not contents: Avalonia reuses a cell's data context as a virtualized
+            // list scrolls, so the same bytes arrive on a control already showing them. Rebuilding there
+            // would churn a bitmap per cell per scroll for no visual change.
+            if (_owned is not null && ReferenceEquals(_ownedBytes, next))
+                return;
+            Adopt(next);
+        }
+        else if (change.Property == FlipVerticalProperty)
+        {
+            InvalidateVisual();
+        }
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -176,7 +188,14 @@ public sealed class PreviewImage : Control
 
         Rect destination = UniformFit(Bounds.Size, source.Size);
         DrawChecker(context, destination);
-        context.DrawImage(source, destination);
+        if (!FlipVertical)
+        {
+            context.DrawImage(source, destination);
+            return;
+        }
+
+        using (context.PushTransform(new Matrix(1, 0, 0, -1, 0, Bounds.Height)))
+            context.DrawImage(source, destination);
     }
 
     // One flat fill and then every other cell, rather than a cell-by-cell loop with a colour test:

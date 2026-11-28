@@ -66,4 +66,11 @@ public sealed class IdolBalanceChangeTracker
         _levelVisit = null;
         _previousBalance = null;
     }
+
+    /// <summary>Continue event IDs after observations restored from a saved session.</summary>
+    public void ResumeSequenceAfter(long previousSequence)
+    {
+        if (previousSequence < 0) throw new ArgumentOutOfRangeException(nameof(previousSequence));
+        _sequence = Math.Max(_sequence, previousSequence);
+    }
 }

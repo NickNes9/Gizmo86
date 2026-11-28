@@ -2,6 +2,8 @@
 #ifndef GIZMO86_FPS_OVERLAY_H
 #define GIZMO86_FPS_OVERLAY_H
 
+#include "crystal_selector_overlay.h"
+
 typedef HRESULT (STDMETHODCALLTYPE *BridgeFpsEndSceneFn)(IDirect3DDevice9 *);
 typedef HRESULT (STDMETHODCALLTYPE *BridgeFpsPresentFn)(IDirect3DDevice9 *, const RECT *,
     const RECT *, HWND, const RGNDATA *);
@@ -108,6 +110,19 @@ static void BridgeFrameLimitStop(void) {
 
 static void BridgeFrameLimitWait(void) {
     int target = g_cfg.frame_limit_fps;
+    static int previousTarget;
+    if (target > 60) {
+        BOOL book = InterlockedExchange(&bridge_book_frame, 0) != 0;
+        if (bridge_native_frame_sleep_frequency &&
+            (book || !BridgeLivePlayerReady((BYTE *)GetModuleHandleW(NULL))))
+            target = 60;
+    }
+    if (target != previousTarget) {
+        previousTarget = target;
+        bridge_frame_limit_next = 0;
+        if (g_cfg.frame_limit_fps > 60)
+            Log("frame limiter: active cap %d FPS (configured %d)", target, g_cfg.frame_limit_fps);
+    }
     LARGE_INTEGER now, frequency;
     if (target < 1 || target > 240 || !QueryPerformanceCounter(&now)) return;
     /* VSync already limits completed Presents to the adapter refresh. Avoid a
@@ -211,6 +226,20 @@ static void BridgeFpsAddRect(BridgeFpsVertex *vertices, UINT *count,
 }
 
 static const BYTE *BridgeFpsGlyph(char character) {
+    static const BYTE letterA[7] = {0x0e,0x11,0x11,0x1f,0x11,0x11,0x11};
+    static const BYTE letterD[7] = {0x1e,0x11,0x11,0x11,0x11,0x11,0x1e};
+    static const BYTE letterE[7] = {0x1f,0x10,0x10,0x1e,0x10,0x10,0x1f};
+    static const BYTE letterG[7] = {0x0e,0x11,0x10,0x17,0x11,0x11,0x0f};
+    static const BYTE letterI[7] = {0x0e,0x04,0x04,0x04,0x04,0x04,0x0e};
+    static const BYTE letterM[7] = {0x11,0x1b,0x15,0x15,0x11,0x11,0x11};
+    static const BYTE letterN[7] = {0x11,0x19,0x15,0x13,0x11,0x11,0x11};
+    static const BYTE letterO[7] = {0x0e,0x11,0x11,0x11,0x11,0x11,0x0e};
+    static const BYTE letterR[7] = {0x1e,0x11,0x11,0x1e,0x14,0x12,0x11};
+    static const BYTE letterT[7] = {0x1f,0x04,0x04,0x04,0x04,0x04,0x04};
+    static const BYTE letterU[7] = {0x11,0x11,0x11,0x11,0x11,0x11,0x0e};
+    static const BYTE slash[7] = {0x01,0x02,0x02,0x04,0x08,0x08,0x10};
+    static const BYTE leftArrow[7] = {0x02,0x04,0x08,0x10,0x08,0x04,0x02};
+    static const BYTE rightArrow[7] = {0x08,0x04,0x02,0x01,0x02,0x04,0x08};
     static const BYTE glyphs[][7] = {
         {0x1f,0x10,0x10,0x1e,0x10,0x10,0x10}, /* F */
         {0x1e,0x11,0x11,0x1e,0x10,0x10,0x10}, /* P */
@@ -231,6 +260,20 @@ static const BYTE *BridgeFpsGlyph(char character) {
     if (character == 'P') return glyphs[1];
     if (character == 'S') return glyphs[2];
     if (character == ' ') return glyphs[3];
+    if (character == 'A') return letterA;
+    if (character == 'D') return letterD;
+    if (character == 'E') return letterE;
+    if (character == 'G') return letterG;
+    if (character == 'I') return letterI;
+    if (character == 'M') return letterM;
+    if (character == 'N') return letterN;
+    if (character == 'O') return letterO;
+    if (character == 'R') return letterR;
+    if (character == 'T') return letterT;
+    if (character == 'U') return letterU;
+    if (character == '/') return slash;
+    if (character == '<') return leftArrow;
+    if (character == '>') return rightArrow;
     if (character >= '0' && character <= '9') return glyphs[4 + character - '0'];
     return glyphs[3];
 }
@@ -307,6 +350,80 @@ static void BridgeFpsDraw(IDirect3DDevice9 *device) {
                         (float)x + (column * 6 + pixel) * scale,
                         (float)y + row * scale,
                         (float)scale, (float)scale, D3DCOLOR_ARGB(255, 140, 255, 140));
+            }
+        }
+    }
+    if (count)
+        IDirect3DDevice9_DrawPrimitiveUP(device, D3DPT_TRIANGLELIST, count / 3,
+            bridge_fps_vertices, sizeof(BridgeFpsVertex));
+    IDirect3DStateBlock9_Apply(state);
+}
+
+/* The item chooser uses process-local extra entries and therefore needs an
+ * unmistakable paging hint in the game itself.  The notice file remains useful
+ * for diagnostics, but is not consumed by the desktop app.  Draw the hint only
+ * while the native chooser renderer has been seen recently. */
+static void BridgeSelectorDrawPageHint(IDirect3DDevice9 *device) {
+    char text[48];
+    UINT length, scale, x, y, textWidth, textHeight, count = 0;
+    unsigned pages = BridgeSelectorPageCount();
+    IDirect3DStateBlock9 *state = bridge_fps_state_block;
+    if (!device || device != bridge_fps_device || !state ||
+        pages <= 1 || !BridgeSelectorMenuRecentlyRendered() ||
+        !bridge_fps_width || !bridge_fps_height || !BridgeFpsIsBackBuffer(device)) return;
+    if (FAILED(IDirect3DStateBlock9_Capture(state))) return;
+
+    _snprintf_s(text, sizeof(text), _TRUNCATE, "ITEMS %u/%u < PGUP > PGDN",
+        BridgeSelectorPage() + 1, pages);
+    length = (UINT)strlen(text);
+    scale = bridge_fps_height / 360;
+    if (scale < 2) scale = 2;
+    if (scale > 6) scale = 6;
+    textWidth = (length * 6 - 1) * scale;
+    textHeight = 7 * scale;
+    x = 8 * scale;
+    y = (g_cfg.fps_counter ? 22 : 8) * scale;
+
+    IDirect3DDevice9_SetVertexShader(device, NULL);
+    IDirect3DDevice9_SetPixelShader(device, NULL);
+    IDirect3DDevice9_SetTexture(device, 0, NULL);
+    IDirect3DDevice9_SetFVF(device, D3DFVF_XYZRHW | D3DFVF_DIFFUSE);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_ZENABLE, FALSE);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_ZWRITEENABLE, FALSE);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_LIGHTING, FALSE);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_FOGENABLE, FALSE);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_ALPHATESTENABLE, FALSE);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_ALPHABLENDENABLE, TRUE);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_CULLMODE, D3DCULL_NONE);
+    IDirect3DDevice9_SetTextureStageState(device, 0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+    IDirect3DDevice9_SetTextureStageState(device, 0, D3DTSS_COLORARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice9_SetTextureStageState(device, 0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1);
+    IDirect3DDevice9_SetTextureStageState(device, 0, D3DTSS_ALPHAARG1, D3DTA_DIFFUSE);
+    IDirect3DDevice9_SetTextureStageState(device, 1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+
+    BridgeFpsVertex background[4];
+    float left = (float)x - 2.0f * scale;
+    float top = (float)y - 2.0f * scale;
+    float right = left + (float)textWidth + 4.0f * scale;
+    float bottom = top + (float)textHeight + 4.0f * scale;
+    BridgeFpsAddVertex(&background[0], left, top, D3DCOLOR_ARGB(200, 0, 0, 0));
+    BridgeFpsAddVertex(&background[1], right, top, D3DCOLOR_ARGB(200, 0, 0, 0));
+    BridgeFpsAddVertex(&background[2], left, bottom, D3DCOLOR_ARGB(200, 0, 0, 0));
+    BridgeFpsAddVertex(&background[3], right, bottom, D3DCOLOR_ARGB(200, 0, 0, 0));
+    IDirect3DDevice9_DrawPrimitiveUP(device, D3DPT_TRIANGLESTRIP, 2,
+        background, sizeof(BridgeFpsVertex));
+
+    for (UINT column = 0; column < length; ++column) {
+        const BYTE *glyph = BridgeFpsGlyph(text[column]);
+        for (UINT row = 0; row < 7; ++row) {
+            for (UINT pixel = 0; pixel < 5; ++pixel) {
+                if ((glyph[row] & (1u << (4 - pixel))) != 0)
+                    BridgeFpsAddRect(bridge_fps_vertices, &count,
+                        (float)x + (column * 6 + pixel) * scale,
+                        (float)y + row * scale,
+                        (float)scale, (float)scale, D3DCOLOR_ARGB(255, 255, 213, 125));
             }
         }
     }
@@ -454,10 +571,12 @@ static void BridgeFrameWatchdogStart(void) {
 
 static HRESULT STDMETHODCALLTYPE BridgeFpsEndScene(IDirect3DDevice9 *device) {
     if (device == bridge_fps_device) {
+        BridgeSelectorPollPageKeys();
         BridgeLiveDebugPump(device);
         if (InterlockedCompareExchange(&bridge_instance_bounds_enabled, 0, 0))
             BridgeInstanceBoundsDraw(device);
         if (g_cfg.fps_counter) BridgeFpsDraw(device);
+        BridgeCrystalDrawWheelIcon(device, bridge_fps_width, bridge_fps_height);
     }
     return bridge_fps_real_end_scene(device);
 }
@@ -465,6 +584,8 @@ static HRESULT STDMETHODCALLTYPE BridgeFpsEndScene(IDirect3DDevice9 *device) {
 static HRESULT STDMETHODCALLTYPE BridgeFpsPresent(IDirect3DDevice9 *device,
     const RECT *source, const RECT *destination, HWND overrideWindow, const RGNDATA *dirtyRegion) {
     LARGE_INTEGER entry = { 0 }, presentStart = { 0 }, presentEnd = { 0 };
+    static LONGLONG driverTicks;
+    static unsigned driverPresents;
     if (device == bridge_fps_device) {
         InterlockedExchange(&bridge_fps_present_thread_id, (LONG)GetCurrentThreadId());
         InterlockedExchange(&bridge_fps_present_phase_tick, (LONG)GetTickCount());
@@ -502,10 +623,71 @@ static HRESULT STDMETHODCALLTYPE BridgeFpsPresent(IDirect3DDevice9 *device,
             Log("frame diagnostics: frame limiter wait took %.3f seconds", waitSeconds);
             bridge_fps_last_pacing_log = pacingEnd.QuadPart;
         }
+        if (g_cfg.frame_limit_fps > 60 && entry.QuadPart && bridge_fps_diagnostic_frequency) {
+            static LONGLONG sampleStart, limiterTicks;
+            static unsigned presents;
+            static ULONGLONG previousCpu;
+            static DWORD previousThread;
+            static BOOL haveCpuSample;
+            if (!sampleStart) sampleStart = entry.QuadPart;
+            ++presents;
+            if (pacingEnd.QuadPart >= pacingStart.QuadPart)
+                limiterTicks += pacingEnd.QuadPart - pacingStart.QuadPart;
+            LONGLONG elapsed = entry.QuadPart - sampleStart;
+            if (elapsed >= bridge_fps_diagnostic_frequency * 5) {
+                double seconds = (double)elapsed / bridge_fps_diagnostic_frequency;
+                LONG inputTicks = InterlockedExchange(&bridge_game_input_ticks, 0);
+                LONG helperUs = InterlockedExchange(&bridge_helper_update_us, 0);
+                LONG worldUs = InterlockedExchange(&bridge_world_update_us, 0);
+                Log("high FPS work: Gizmo frame update=%.2f ms/frame world dispatch=%.2f ms/frame",
+                    helperUs / 1000.0 / presents, worldUs / 1000.0 / presents);
+                if (bridge_world_clock_frequency) {
+                    LONG updates = InterlockedExchange(&bridge_world_updates, 0);
+                    LONG adjusted = InterlockedExchange(&bridge_world_delta_adjusted, 0);
+                    Log("world pacing experiment: updates=%.1f/s delta adjusted=%.1f/s",
+                        updates / seconds, adjusted / seconds);
+                }
+                if (bridge_native_frame_sleep_frequency) {
+                    LONG sleeps = InterlockedExchange(&bridge_native_frame_sleeps, 0);
+                    LONG requested = InterlockedExchange(&bridge_native_frame_sleep_requested_ms, 0);
+                    LONG elapsedUs = InterlockedExchange(&bridge_native_frame_sleep_elapsed_us, 0);
+                    Log("high FPS native wait: Sleep requests=%.1f/s requested=%.2f ms/frame elapsed=%.2f ms/frame",
+                        sleeps / seconds, (double)requested / presents, elapsedUs / 1000.0 / presents);
+                }
+                FILETIME created, exited, kernel, user;
+                DWORD thread = GetCurrentThreadId();
+                if (GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) {
+                    ULONGLONG cpu = (((ULONGLONG)kernel.dwHighDateTime << 32) | kernel.dwLowDateTime) +
+                                    (((ULONGLONG)user.dwHighDateTime << 32) | user.dwLowDateTime);
+                    if (haveCpuSample && previousThread == thread && cpu >= previousCpu)
+                        Log("high FPS CPU: Present thread=%lu CPU=%.2f ms/frame wall=%.2f ms/frame",
+                            (unsigned long)thread, (double)(cpu - previousCpu) / 10000.0 / presents,
+                            seconds * 1000.0 / presents);
+                    previousCpu = cpu;
+                    previousThread = thread;
+                    haveCpuSample = TRUE;
+                } else haveCpuSample = FALSE;
+                Log("high FPS: cap=%d sync=%d display=%u Hz Present calls=%.1f/s engine input polls=%.1f/s limiter wait=%.2f ms/frame D3D Present=%.2f ms/frame",
+                    g_cfg.frame_limit_fps, (int)bridge_frame_limit_vsync_active,
+                    bridge_frame_limit_refresh_hz, presents / seconds, inputTicks / seconds,
+                    (double)limiterTicks * 1000.0 / bridge_fps_diagnostic_frequency / presents,
+                    driverPresents ? (double)driverTicks * 1000.0 / bridge_fps_diagnostic_frequency / driverPresents : 0.0);
+                driverTicks = 0;
+                driverPresents = 0;
+                presents = 0;
+                limiterTicks = 0;
+                sampleStart = entry.QuadPart;
+            }
+        }
         if (g_cfg.fps_counter) BridgeFpsUpdate();
         if (bridge_fps_diagnostic_frequency) QueryPerformanceCounter(&presentStart);
     }
     HRESULT result = bridge_fps_real_present(device, source, destination, overrideWindow, dirtyRegion);
+    if (device == bridge_fps_device && g_cfg.frame_limit_fps > 60 &&
+        presentStart.QuadPart && QueryPerformanceCounter(&presentEnd)) {
+        driverTicks += presentEnd.QuadPart - presentStart.QuadPart;
+        ++driverPresents;
+    }
     if (device == bridge_fps_device && bridge_fps_diagnostic_frequency && presentStart.QuadPart &&
         QueryPerformanceCounter(&presentEnd) &&
         presentEnd.QuadPart - presentStart.QuadPart > bridge_fps_diagnostic_frequency / 4 &&
@@ -532,7 +714,7 @@ static HRESULT STDMETHODCALLTYPE BridgeFpsPresent(IDirect3DDevice9 *device,
 
 static void BridgeInstallFpsOverlay(IDirect3DDevice9 *device, UINT width, UINT height) {
     const BOOL debug = !g_cfg.performance_baseline;
-    const BOOL endScene = g_cfg.fps_counter || debug;
+    const BOOL endScene = g_cfg.fps_counter || debug || bridge_crystal_native_registry_installed;
     if ((!endScene && g_cfg.frame_limit_fps <= 0 && !g_cfg.frame_counter) || !device) return;
     if (g_cfg.frame_limit_fps > 0) BridgeFrameLimitStart();
     IDirect3DDevice9Vtbl *vtable = device->lpVtbl;
@@ -554,10 +736,18 @@ static void BridgeInstallFpsOverlay(IDirect3DDevice9 *device, UINT width, UINT h
     }
     BridgeFpsEndSceneFn originalEndScene = vtable->EndScene;
     BridgeFpsPresentFn originalPresent = vtable->Present;
-    if (!originalPresent || (endScene && !originalEndScene) ||
-        (g_cfg.fps_counter && FAILED(IDirect3DDevice9_CreateStateBlock(device, D3DSBT_ALL, &bridge_fps_state_block)))) {
+    if (!originalPresent || (endScene && !originalEndScene)) {
         Log("FPS overlay/limiter: Direct3D hook setup failed");
         return;
+    }
+    if (endScene) {
+        HRESULT stateBlockResult = IDirect3DDevice9_CreateStateBlock(
+            device, D3DSBT_ALL, &bridge_fps_state_block);
+        if (FAILED(stateBlockResult)) {
+            Log("D3D overlay state block unavailable (hr=0x%08lx)",
+                (unsigned long)stateBlockResult);
+            if (g_cfg.fps_counter) return;
+        }
     }
 
     DWORD oldProtect = 0, ignored = 0;

@@ -155,7 +155,8 @@ public static class AnimationClipTextReader
         {
             AnimationEvent item = events[i];
             output.Append("  event[").Append(i.ToString(CultureInfo.InvariantCulture)).Append("] bone=")
-                .Append(item.BoneIndex.ToString(CultureInfo.InvariantCulture)).Append(" time=").Append(Format(item.Time))
+                .Append(item.BoneIndex.ToString(CultureInfo.InvariantCulture))
+                .Append(" time index=").Append(item.TimeIndex.ToString(CultureInfo.InvariantCulture))
                 .Append(" resource=0x").Append(item.ResourceId.ToString("X8", CultureInfo.InvariantCulture))
                 .Append(" type=0x").Append(item.Type.ToString("X8", CultureInfo.InvariantCulture)).AppendLine();
             output.AppendLine("      stored 4x4 relative transform:");

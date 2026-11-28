@@ -1,6 +1,7 @@
 /* Two verified book-camera perspective producers; preserve their dynamic camera ABI. */
 static float bridge_book_fx = 1.0f, bridge_book_fy = 1.0f;
 static LONG bridge_book_logs;
+static volatile LONG bridge_book_frame;
 
 static void BridgeUiPerspective(BYTE *camera, float fov, float aspect, float nearPlane,
     float farPlane, const char *kind, LONG *logs) {
@@ -23,11 +24,13 @@ static void BridgeUiPerspective(BYTE *camera, float fov, float aspect, float nea
 static void __fastcall BridgeBookPerspective(BYTE *camera, void *unused,
     float fov, float aspect, float nearPlane, float farPlane) {
     (void)unused;
+    if (g_cfg.frame_limit_fps > 60) InterlockedExchange(&bridge_book_frame, 1);
     BridgeUiPerspective(camera, fov, aspect, nearPlane, farPlane, "book", &bridge_book_logs);
 }
 
 static void BridgeInstallBookScale(const D3DPRESENT_PARAMETERS *actual) {
-    if (!g_cfg.ui_scale || !actual->BackBufferWidth || !actual->BackBufferHeight) return;
+    if ((!g_cfg.ui_scale && g_cfg.frame_limit_fps <= 60) ||
+        !actual->BackBufferWidth || !actual->BackBufferHeight) return;
     BYTE *calls[] = {(BYTE *)(uintptr_t)0x5dcdc7, (BYTE *)(uintptr_t)0x5dd1fa};
     static const BYTE expected[] = {0x8b,0x82,0xc0,0,0,0,0xff,0x50,0x24};
     DWORD protections[2], unused;
@@ -39,9 +42,11 @@ static void BridgeInstallBookScale(const D3DPRESENT_PARAMETERS *actual) {
     if (!VirtualProtect(calls[1], sizeof(expected), PAGE_EXECUTE_READWRITE, &protections[1])) {
         VirtualProtect(calls[0], sizeof(expected), protections[0], &unused); return;
     }
-    float scale = fminf((float)actual->BackBufferWidth / 640.0f, (float)actual->BackBufferHeight / 480.0f);
-    bridge_book_fx = 640.0f * scale / actual->BackBufferWidth;
-    bridge_book_fy = 480.0f * scale / actual->BackBufferHeight;
+    if (g_cfg.ui_scale) {
+        float scale = fminf((float)actual->BackBufferWidth / 640.0f, (float)actual->BackBufferHeight / 480.0f);
+        bridge_book_fx = 640.0f * scale / actual->BackBufferWidth;
+        bridge_book_fy = 480.0f * scale / actual->BackBufferHeight;
+    }
     for (unsigned n = 0; n < 2; ++n) {
         DWORD relative = (DWORD)((uintptr_t)BridgeBookPerspective - ((uintptr_t)calls[n] + 5));
         calls[n][0] = 0xe8; memcpy(calls[n] + 1, &relative, 4);

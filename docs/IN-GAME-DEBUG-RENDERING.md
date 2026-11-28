@@ -26,7 +26,9 @@ The asset viewer's per-part boxes are only a mesh preview. They do not draw in-g
 
 An opt-in in-game candidate renderer is now included in `pc-instance-aabb-overlay-20261117-r4`. It reads the matching PC build's active entity index through a background observer every 500 ms, caps traversal at 4,096 entities and drawing at 192 instances, validates that the player, world, level CRC, lifecycle, and entity-index header remain consistent, and clears the snapshot when validation fails. It uses captured D3D9 camera transforms and draws depth-tested red wireframe AABBs; it does not write game state. The Graphics setting is off by default.
 
-This is explicitly a **candidate instance-bounds view**, not a verified collision viewer. The tree is a broadphase structure, and the instance AABBs are not proven to be exact collision shapes; world-space alignment needs a live check. The overlay may be empty or misaligned until that test confirms the transform and field interpretation. It does not decode Havok shapes. See [the exact function crosswalk and limits](research/DAVEULTRA-GHIDRA-PC-DATABASE-2026-11-16.md#exact-spatial-function-crosswalk--2026-11-17) and [overlay implementation notes](research/PC-INSTANCE-AABB-OVERLAY-2026-11-17.md).
+This is explicitly a **candidate instance-bounds view**, not a verified collision viewer. The tree is a broadphase structure, and the instance AABBs are not proven to be exact collision shapes; world-space alignment needs a live check. The overlay may be empty or misaligned until that test confirms the transform and field interpretation. It does not decode Havok shapes. The active UI keeps this AABB overlay disabled; the requested collision-geometry wireframe must draw the actual physics shapes, not these boxes. See [the exact function crosswalk and limits](research/DAVEULTRA-GHIDRA-PC-DATABASE-2026-11-16.md#exact-spatial-function-crosswalk--2026-11-17) and [overlay implementation notes](research/PC-INSTANCE-AABB-OVERLAY-2026-11-17.md).
+
+Trigger-volume drawing uses Pitfall's own effector-debug flag. Gizmo applies that flag when the live checkbox changes; it does not rewrite it every rendered frame. If a level transition clears the game's flag, toggle the option off and on to reapply it.
 
 ### Depth complexity
 
@@ -45,6 +47,8 @@ This implementation was derived independently from the preserved static evidence
 ### Built-in trigger-volume debug draw
 
 The preserved CheatLab source's `Effector Debug Draw` route is now guarded and exposed in Gizmo. The matching preserved memory image confirms the call-site signature at VA `0x449B9A`, the matrix helper prologue at VA `0x634AA0`, and the boolean at VA `0x920F3C` for the configured PC executable. These facts validate this specific flag route; they do not validate DaveUltra's Ghidra database as a whole or the other fixed-address features in CheatLab. The database's embedded executable still differs. See [the Ghidra assessment](research/DAVEULTRA-GHIDRA-PC-DATABASE-2026-11-16.md#executable-identity-check--2026-11-17).
+
+2026-11-19 follow-up: the new Gizmo UI disables the instance-AABB option while exact collision geometry is unresolved. The prior runtime renderer remains a candidate-bounds overlay and must not be presented as a collider view. Trigger-volume requests are sent only when the checkbox changes; if level initialization clears the game flag, toggle the option off and on to reapply it. This event-driven behavior still needs a live visual check.
 
 ## Current package and acceptance
 

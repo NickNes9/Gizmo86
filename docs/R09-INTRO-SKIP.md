@@ -14,6 +14,10 @@ The movie owner stores its selector at `owner+0x40`, Bink handle at `owner+0x64`
 
 No action ID, key binding, registry setting, or engine dispatch is validated for the strings `SKIP_ALL_INTRO_SCREENS`, `SKIP_THIS_INTRO_SCREEN`, or `SKIP_CINEMATIC`. The older ordinal/action-ID table in `GAME-RUNTIME.md` §12 is withdrawn by §14 and must not be used. `scripts.arc` contains `play intro`, but its consumer remains unknown. The Bink library also serves `.dee` streams, so the implementation matches the five observed startup movie filenames and does not bypass Bink globally.
 
+The separate “Skip real-time cutscenes” setting is not implemented yet. Realtime scripted scenes are not Bink videos, so this setting must operate on the game's cinematic state/update path and must not suppress Bink playback.
+
+**Community implementation lead:** DaveUltra's archived `PTLE_Mods/src/CheatLab/command_palette.cpp` has an `Auto Skip Cutscene` toggle. It changes the float read at VA `0x42FE84` to `0.1F` (the comment identifies the stock delay as 2 seconds) and redirects the five bytes at VA `0x42FE93` to VA `0x42FF45`, which the author describes as the cutscene skip call after the delay. This is a concrete real-time cutscene route, separate from the Bink startup-movie path. The archived CheatLab assumes fixed addresses and saves/restores bytes without a build fingerprint; the Ghidra database is known not to match Gizmo's supported executable, and the on-disk game image has packed/high-entropy code at these RVAs. Therefore the lead is not yet safe to transplant: it needs a matching-build runtime capture, instruction/signature validation, and an idempotent reversible patch before Gizmo can expose it as an active option. Until then, the UI remains disabled and Bink playback is unaffected.
+
 ## Diagnostic build
 
 `native/d3d9proxy/build.ps1 -R09Trace` opts into a bounded runtime trace and automatically enables the existing startup trace used to recognize the five main-menu text rows. The trace records:

@@ -9,6 +9,7 @@ public sealed class OwnedDisplayPreparation
 {
     private sealed record Ownership(string Directory, string ShimHash, string ConfigHash);
     private sealed record SavedFile(string Path, byte[]? Previous, byte[] Next);
+    private sealed record OwnedSnapshot(byte[] OwnershipBytes, byte[] ShimBytes, byte[] ConfigBytes);
     private readonly List<SavedFile> _files = [];
     private readonly List<SavedFile> _written = [];
     private readonly string _journalDirectory;
@@ -16,7 +17,8 @@ public sealed class OwnedDisplayPreparation
     private OwnedDisplayPreparation(string gameDirectory, string source, DisplayModeChoice mode,
         VideoScalingMode videoMode, string recoveryRoot, PresentationMode presentation,
         float fovScale, bool skipIntro, bool modernHudCorners, bool showFpsCounter, int frameLimitFps,
-        bool vSync, bool wireframeMode, bool effectorDebugDraw, bool freeCameraExperiment, bool instanceBoundsDebug)
+        bool vSync, bool wireframeMode, bool effectorDebugDraw, bool freeCameraExperiment, bool instanceBoundsDebug,
+        bool skipAllCutscenes, int engineTickRate)
     {
         EnsureOrdinaryPath(gameDirectory);
         EnsureOrdinaryPath(Path.Combine(gameDirectory, GameInstallLocation.ExecutableName));
@@ -50,15 +52,15 @@ public sealed class OwnedDisplayPreparation
         }
         else if (previousShim is not null || previousConfig is not null)
         {
-            // Migrate the old launcher only when both files establish the known implementation.
-            if (previousShim is null || previousConfig is null ||
-                !sourceBytes.AsSpan().SequenceEqual(previousShim) ||
+            bool currentPackage = previousShim is not null && sourceBytes.AsSpan().SequenceEqual(previousShim);
+            bool knownPriorRelease = IsKnownPriorReleaseMigration(gameDirectory, previousShim, previousConfig);
+            if (previousShim is null || previousConfig is null || (!currentPackage && !knownPriorRelease) ||
                 !Encoding.UTF8.GetString(previousConfig).StartsWith("# Written by Gizmo 86.", StringComparison.Ordinal))
                 throw new IOException("An unrecognized display helper or settings file is present. Gizmo will not overwrite it.");
         }
         byte[] configBytes = Encoding.UTF8.GetBytes(DisplayShim.RenderConfig(mode, videoMode, presentation,
             fovScale, skipIntro, modernHudCorners, showFpsCounter, frameLimitFps, vSync, wireframeMode,
-            effectorDebugDraw, freeCameraExperiment, instanceBoundsDebug));
+            effectorDebugDraw, freeCameraExperiment, instanceBoundsDebug, skipAllCutscenes, engineTickRate));
         byte[] ownershipBytes = JsonSerializer.SerializeToUtf8Bytes(
             new Ownership(gameDirectory, Hash(sourceBytes), Hash(configBytes)));
         _files.Add(new(targetShim, previousShim, sourceBytes));
@@ -77,10 +79,11 @@ public sealed class OwnedDisplayPreparation
         PresentationMode presentation = PresentationMode.Windowed, float fovScale = 1.0f,
         bool skipIntro = false, bool modernHudCorners = false, bool showFpsCounter = false,
         int frameLimitFps = 0, bool vSync = true, bool wireframeMode = false,
-        bool effectorDebugDraw = false, bool freeCameraExperiment = false, bool instanceBoundsDebug = false) =>
+        bool effectorDebugDraw = false, bool freeCameraExperiment = false, bool instanceBoundsDebug = false,
+        bool skipAllCutscenes = false, int engineTickRate = 0) =>
         new(gameDirectory, source, mode, videoMode, recoveryRoot, presentation, fovScale, skipIntro,
             modernHudCorners, showFpsCounter, frameLimitFps, vSync, wireframeMode, effectorDebugDraw,
-            freeCameraExperiment, instanceBoundsDebug);
+            freeCameraExperiment, instanceBoundsDebug, skipAllCutscenes, engineTickRate);
 
     public string RecoveryDirectory => _journalDirectory;
 
@@ -116,12 +119,192 @@ public sealed class OwnedDisplayPreparation
                 File.ReadAllBytes(source).AsSpan().SequenceEqual(shim) &&
                 Encoding.UTF8.GetString(config).StartsWith("# Written by Gizmo 86.", StringComparison.Ordinal))
                 return DisplayShimOutcome.Ok("Existing Gizmo display helper confirmed.");
+            if (IsKnownPriorReleaseMigration(gameDirectory, shim, config))
+                return DisplayShimOutcome.Ok("The exact prior Gizmo helper is confirmed. Apply settings to update and adopt it safely.");
             return DisplayShimOutcome.Failed("An unrecognized display helper or settings file is present. Gizmo will not overwrite it.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or JsonException)
         {
             return DisplayShimOutcome.Failed($"Display helper ownership could not be confirmed: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Returns true only when the current ownership record can be matched to the exact
+    /// helper and config bytes from a previously successful Gizmo apply journal.
+    /// </summary>
+    public static bool CanRestoreLastOwnedFiles(string gameDirectory, string recoveryRoot)
+    {
+        try
+        {
+            return TryReadOwnedSnapshot(gameDirectory, recoveryRoot, out _, out _, out _, out _);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                                   System.Security.SecurityException or JsonException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Restores only bytes proven by the current ownership record and a successful
+    /// previous apply journal. The files currently on disk are journaled first.
+    /// </summary>
+    public static DisplayShimOutcome RestoreLastOwnedFiles(string gameDirectory, string recoveryRoot)
+    {
+        string? journalDirectory = null;
+        var written = new List<SavedFile>();
+        try
+        {
+            if (!TryReadOwnedSnapshot(gameDirectory, recoveryRoot, out string fullDirectory,
+                    out string ownershipPath, out byte[] ownershipBytes, out OwnedSnapshot snapshot))
+                return DisplayShimOutcome.Failed(
+                    "Gizmo could not find an exact, previously applied copy to restore. No files were changed.");
+
+            string shimPath = DisplayShim.ShimPath(fullDirectory);
+            string configPath = DisplayShim.ConfigPath(fullDirectory);
+            byte[]? previousShim = ReadExisting(shimPath);
+            byte[]? previousConfig = ReadExisting(configPath);
+            byte[]? previousOwnership = ReadExisting(ownershipPath);
+            if (!previousOwnership.AsSpan().SequenceEqual(ownershipBytes))
+                return DisplayShimOutcome.Failed(
+                    "The ownership record changed during recovery. No files were changed.");
+
+            var files = new List<SavedFile>
+            {
+                new(shimPath, previousShim, snapshot.ShimBytes),
+                new(configPath, previousConfig, snapshot.ConfigBytes),
+                new(ownershipPath, previousOwnership, snapshot.OwnershipBytes)
+            };
+
+            if (files.All(file => Same(ReadExisting(file.Path), file.Next)))
+                return DisplayShimOutcome.Ok("The last Gizmo-owned display files are already restored.");
+
+            journalDirectory = Path.Combine(recoveryRoot, "settings-apply", Guid.NewGuid().ToString("N"));
+            EnsureOrdinaryPath(journalDirectory);
+            Directory.CreateDirectory(journalDirectory);
+            File.WriteAllText(Path.Combine(journalDirectory, "files.json"), JsonSerializer.Serialize(files));
+
+            // Recheck the whole set immediately before the first write so a concurrent
+            // edit cannot be mistaken for the bytes that this recovery is preserving.
+            if (files.Any(file => !Same(ReadExisting(file.Path), file.Previous)))
+                throw new IOException("A display file changed while recovery was being prepared. No files were changed.");
+
+            foreach (SavedFile file in files)
+            {
+                EnsureOrdinaryPath(file.Path);
+                AtomicWrite(file.Path, file.Next);
+                written.Add(file);
+                if (!Same(ReadExisting(file.Path), file.Next))
+                    throw new IOException("A restored display file could not be confirmed.");
+            }
+
+            File.WriteAllText(Path.Combine(journalDirectory, "result.txt"),
+                "Restored the last verified Gizmo-owned display files.");
+            return DisplayShimOutcome.Ok(
+                "Restored the last verified Gizmo-owned display files. The replaced files are preserved in the recovery journal.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                                   System.Security.SecurityException or JsonException or ArgumentException)
+        {
+            var rollbackFailures = new List<string>();
+            foreach (SavedFile file in written.AsEnumerable().Reverse())
+            {
+                try
+                {
+                    if (!Same(ReadExisting(file.Path), file.Next))
+                        throw new IOException("The file changed after recovery and was left untouched.");
+                    if (file.Previous is null) File.Delete(file.Path);
+                    else AtomicWrite(file.Path, file.Previous);
+                    if (!Same(ReadExisting(file.Path), file.Previous))
+                        throw new IOException("The previous bytes could not be confirmed.");
+                }
+                catch (Exception rollbackError) when (rollbackError is IOException or UnauthorizedAccessException)
+                {
+                    rollbackFailures.Add($"{Path.GetFileName(file.Path)}: {rollbackError.Message}");
+                }
+            }
+
+            string recovery = journalDirectory is null ? string.Empty : $" Recovery journal: {journalDirectory}.";
+            string rollback = rollbackFailures.Count == 0 ? string.Empty :
+                $" Rollback needs attention: {string.Join(" ", rollbackFailures)}";
+            return DisplayShimOutcome.Failed($"Could not restore the owned display files: {ex.Message}{rollback}{recovery}");
+        }
+    }
+
+    private static bool TryReadOwnedSnapshot(string gameDirectory, string recoveryRoot,
+        out string fullDirectory, out string ownershipPath, out byte[] ownershipBytes, out OwnedSnapshot snapshot)
+    {
+        fullDirectory = Path.GetFullPath(gameDirectory);
+        string shimPath = DisplayShim.ShimPath(fullDirectory);
+        string configPath = DisplayShim.ConfigPath(fullDirectory);
+        string targetId = Hash(Encoding.UTF8.GetBytes(fullDirectory.ToUpperInvariant()));
+        ownershipPath = Path.Combine(recoveryRoot, "display-ownership", targetId + ".json");
+        ownershipBytes = [];
+        snapshot = null!;
+
+        EnsureOrdinaryPath(fullDirectory);
+        EnsureOrdinaryPath(Path.Combine(fullDirectory, GameInstallLocation.ExecutableName));
+        EnsureOrdinaryPath(shimPath);
+        EnsureOrdinaryPath(configPath);
+        EnsureOrdinaryPath(ownershipPath);
+        EnsureOrdinaryPath(recoveryRoot);
+
+        byte[]? currentShim = ReadExisting(shimPath);
+        byte[]? currentConfig = ReadExisting(configPath);
+        byte[]? currentOwnership = ReadExisting(ownershipPath);
+        if (currentOwnership is null) return false;
+        Ownership? owner = JsonSerializer.Deserialize<Ownership>(currentOwnership);
+        if (owner is null || !string.Equals(owner.Directory, fullDirectory, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (currentShim is not null && currentConfig is not null &&
+            Hash(currentShim) == owner.ShimHash && Hash(currentConfig) == owner.ConfigHash)
+            return false;
+
+        string journalRoot = Path.Combine(recoveryRoot, "settings-apply");
+        if (!Directory.Exists(journalRoot)) return false;
+        EnsureOrdinaryPath(journalRoot);
+        string shimNeedle = JsonSerializer.Serialize(shimPath).Trim('"');
+        string configNeedle = JsonSerializer.Serialize(configPath).Trim('"');
+        string ownerNeedle = JsonSerializer.Serialize(ownershipPath).Trim('"');
+        string expectedOwnershipPath = ownershipPath;
+
+        foreach (string directory in Directory.EnumerateDirectories(journalRoot)
+                     .OrderByDescending(path => Directory.GetLastWriteTimeUtc(path)))
+        {
+            EnsureOrdinaryPath(directory);
+            string resultPath = Path.Combine(directory, "result.txt");
+            string filesPath = Path.Combine(directory, "files.json");
+            EnsureOrdinaryPath(resultPath);
+            EnsureOrdinaryPath(filesPath);
+            if (!File.Exists(resultPath) || !File.Exists(filesPath) ||
+                !string.Equals(File.ReadAllText(resultPath).Trim(), "Applied successfully.", StringComparison.Ordinal))
+                continue;
+
+            string serialized = File.ReadAllText(filesPath);
+            if (!serialized.Contains(shimNeedle, StringComparison.OrdinalIgnoreCase) ||
+                !serialized.Contains(configNeedle, StringComparison.OrdinalIgnoreCase) ||
+                !serialized.Contains(ownerNeedle, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            List<SavedFile>? files = JsonSerializer.Deserialize<List<SavedFile>>(serialized);
+            SavedFile? savedShim = files?.FirstOrDefault(file =>
+                string.Equals(Path.GetFullPath(file.Path), shimPath, StringComparison.OrdinalIgnoreCase));
+            SavedFile? savedConfig = files?.FirstOrDefault(file =>
+                string.Equals(Path.GetFullPath(file.Path), configPath, StringComparison.OrdinalIgnoreCase));
+            SavedFile? savedOwnership = files?.FirstOrDefault(file =>
+                string.Equals(Path.GetFullPath(file.Path), expectedOwnershipPath, StringComparison.OrdinalIgnoreCase));
+            if (savedShim?.Next is null || savedConfig?.Next is null || savedOwnership?.Next is null ||
+                !savedOwnership.Next.AsSpan().SequenceEqual(currentOwnership) ||
+                Hash(savedShim.Next) != owner.ShimHash || Hash(savedConfig.Next) != owner.ConfigHash)
+                continue;
+
+            snapshot = new OwnedSnapshot(savedOwnership.Next, savedShim.Next, savedConfig.Next);
+            ownershipBytes = currentOwnership;
+            return true;
+        }
+
+        return false;
     }
 
     public void Commit()
@@ -189,6 +372,29 @@ public sealed class OwnedDisplayPreparation
     private const string AcceptedGameExecutableHash = "0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7";
     private const string PreviousOwnedHelperHash = "044988A5251C363B82A71186DF11F79A991A2EDD3D81E30AEDF958ACEEEA1E3B";
     private const string PreviousOwnedConfigHash = "22E00DFA94E829FC1A06F48E7CEA9387B97A0883E7EA8F18113F84763BC948C3";
+
+    // One-time, exact migration for the verified RC49 helper installed in the user's
+    // supported PC game folder without its local ownership record. All three fingerprints
+    // must match; arbitrary DLLs or edited settings remain rejected.
+    private const string KnownPriorReleaseHelperHash = "DD33ECCB73DC0136A4C3372228C711CC59E8B0F42049D7A122B1F608994F1078";
+    private const string KnownPriorReleaseConfigHash = "EC48EA940F6EA4FA85F772C4B2C2FD25D57FE93349AB2F630D716D58800105BE";
+    private const string SupportedPcExecutableHash = "1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F";
+
+    private static bool IsKnownPriorReleaseMigration(string gameDirectory, byte[]? shim, byte[]? config)
+    {
+        if (shim is null || config is null || Hash(shim) != KnownPriorReleaseHelperHash ||
+            Hash(config) != KnownPriorReleaseConfigHash)
+            return false;
+        try
+        {
+            string executable = Path.Combine(Path.GetFullPath(gameDirectory), GameInstallLocation.ExecutableName);
+            return File.Exists(executable) && Hash(File.ReadAllBytes(executable)) == SupportedPcExecutableHash;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
 
     private static bool IsAcceptedHudRefreshMigration(string gameDirectory, byte[] sourceBytes,
         byte[]? shim, byte[]? config, byte[]? ownershipBytes)

@@ -1,0 +1,17 @@
+# PC Infinite Jump — guarded native transition
+
+## Evidence
+
+The retired prototype wrapped the player tick at `0x547180` and wrote `player+0x114 = 1` on every enabled tick. The supported retail PC state machine reads grounded at `player+0x118`; this mismatch establishes that the old write did not target the stock grounded check. It does not by itself prove why the user's earlier build froze.
+
+The retail PC state 11 (`falling`) callback is at `0x4CFDD0`, referenced from state callback slot `0x8EAD58`. Its native branch at `0x4CFE59` compares the previous state to 9 before requesting state 27 (`doublejump`). The double-jump handler naturally returns to falling state 11. A Jump request is read from the player's `+0xBB4` input field. Pogo research associates that field with Action 14's press bit, but its edge or held semantics in the falling callback are not directly verified. These addresses/signatures are specific to the supported PC image at module base `0x00400000`; they must not be reused for console or different PC executables.
+
+## Implementation
+
+Gizmo wraps only the state-11 callback. With Infinite Jump enabled, it temporarily presents previous state 9 only for the current retail player when current state is 11, previous state is 27, a fresh rising edge is observed on the native Jump request field, and PogoStilt is not active. The edge latch prevents a held Jump request from being treated as repeated presses when the game returns to falling state. The native handler remains responsible for takeoff, animation, collision, and transition. If the expected transition to 27 does not occur, Gizmo restores the previous-state value only while the actor remains in state 11 and the temporary value is still present. With the option off, the original state callback runs unchanged.
+
+The control uses a new per-process `InfiniteJump-v2` shared-memory channel so a stale UI cannot enable the retired tick hook. It starts off. The app exposes a checkbox and displays successful additional jumps. The current source samples the Jump request from the guarded per-frame player-update hook before the native state callback. A fresh press during state 27 or 11 is kept as a one-shot pending request until the next valid falling callback; that avoids losing a press on the frame boundary between the double-jump and fall states. The callback still requires Jump to be down when the native transition runs, consumes the request at that falling opportunity, clears it when the feature is disabled or Pogo is active, and never reuses it for a later fall. On player-pointer change, the sampler treats the first observed input as a baseline, so a button already held during a character swap cannot arm an extra jump. Infinite Jump is unavailable until this per-frame observer has sampled the current player; there is no falling-only fallback after a player-pointer change. Its guarded hooks are installed independently from optional engine-display/widescreen settings. This behavior is source-reviewed only; a gameplay run must still confirm that the game's Jump field corresponds to a released/re-pressed button as expected.
+
+## Limits
+
+This is a source implementation based on the local unpacked retail PC image and prior static state-trace notes. No build or gameplay run has validated repeated jumps, input edge semantics, mounted-state exclusions, or behavior across levels. The helper must remain fingerprint-guarded and the UI must show unavailable when the supported callback signature differs.

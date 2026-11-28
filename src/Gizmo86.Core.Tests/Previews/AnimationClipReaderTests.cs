@@ -24,7 +24,7 @@ public sealed class AnimationClipReaderTests
         Assert.Equal(Vector3.One, clip.InfoVector);
         Assert.Equal(new Vector4(1, 2, 3, 4), clip.InfoVector4);
         AnimationEvent animationEvent = Assert.Single(clip.Events);
-        Assert.Equal(1.25f, animationEvent.Time);
+        Assert.Equal(25, animationEvent.TimeIndex);
         Assert.Equal(123u, animationEvent.ResourceId);
         Assert.Equal("HarryAnimIdle", summary.Name);
         Assert.Equal(2, summary.BoneChannelCount);
@@ -234,7 +234,7 @@ public sealed class AnimationClipReaderTests
         writer.Write(1);
         for (int i = 0; i < 16; i++) writer.Write(i == 0 || i == 5 || i == 10 || i == 15 ? 1f : 0f);
         writer.Write(3);
-        writer.Write(1.25f);
+        writer.Write(25);
         writer.Write(123u);
         writer.Write(0u);
         writer.Write(new byte[] { 0xDE, 0xAD });

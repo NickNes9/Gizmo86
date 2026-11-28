@@ -140,6 +140,8 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
     private string _message = NothingSelectedMessage;
     private bool _hasSelection;
     private bool _hasImage;
+    private bool _canFlipTexture;
+    private bool _textureFlipVertical;
     private bool _showSkeleton;
     private bool _hasSkeletonChoices;
     private bool _isSkeletonPickerExpanded;
@@ -709,11 +711,8 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         }).Where(track => track is not null).Cast<AnimationCompressedTrack>().ToArray();
         int keyCount = tracks.Sum(track => track.KeyCount);
         long tickSpan = tracks.Select(track => track.TotalTimeTicks).DefaultIfEmpty().Max();
-        string duration = float.IsFinite(_animationClip.DurationCandidateSeconds) &&
-                          _animationClip.DurationCandidateSeconds > 0 &&
-                          _animationClip.DurationCandidateSeconds <= 60
-            ? $" Duration field candidate: {_animationClip.DurationCandidateSeconds:0.000} s."
-            : " Duration uses an estimated tick rate.";
+        double previewDuration = AnimationPoseSampler.GetPreviewDurationSeconds(_animationChannels);
+        string duration = $" Preview length: {previewDuration:0.000} s from decoded key timing.";
         string rig = _animationRig is null
             ? " The animation source rig was not found."
             : _animationClip.BoneChannels.Count == _animationRig.Bones.Count
@@ -786,7 +785,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         _animationRig = decoded.Rig;
         _animationLoadError = decoded.Error;
         _animationDurationSeconds = decoded.Clip is not null && decoded.Channels is not null
-            ? AnimationPoseSampler.GetDurationSeconds(decoded.Clip, decoded.Channels)
+            ? AnimationPoseSampler.GetPreviewDurationSeconds(decoded.Channels)
             : 0;
         if (resetPosition)
         {
@@ -925,7 +924,7 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
                     decoded.Clip is null || decoded.Channels is null || decoded.Rig is null || decoded.Error is not null)
                     continue;
 
-                double duration = AnimationPoseSampler.GetDurationSeconds(decoded.Clip, decoded.Channels);
+                double duration = AnimationPoseSampler.GetPreviewDurationSeconds(decoded.Channels);
                 double layerPosition = duration <= 0
                     ? 0
                     : (_animationElapsedSeconds % duration) / duration;
@@ -1138,6 +1137,23 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
     // source raises the name.
     public bool CanRotate => _rotation is not null;
 
+    public bool CanFlipTexture
+    {
+        get => _canFlipTexture;
+        private set { if (_canFlipTexture != value) { _canFlipTexture = value; OnPropertyChanged(); } }
+    }
+
+    public bool TextureFlipVertical
+    {
+        get => _textureFlipVertical;
+        set
+        {
+            if (_textureFlipVertical == value) return;
+            _textureFlipVertical = value;
+            OnPropertyChanged();
+        }
+    }
+
     public string Title
     {
         get => _title;
@@ -1189,6 +1205,8 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         ClearSkeletonState();
         HasSelection = false;
         Kind = default;
+        CanFlipTexture = false;
+        TextureFlipVertical = false;
         ImageBytes = null;
         Width = null;
         Height = null;
@@ -1257,6 +1275,10 @@ public sealed class PreviewPane : INotifyPropertyChanged, IDisposable
         ClearSkeletonState();
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(format);
+
+        CanFlipTexture = result.Kind == PreviewResultKind.Ready && result.Png is not null &&
+            (format.Kind is AssetKind.Texture or AssetKind.Image);
+        TextureFlipVertical = CanFlipTexture && format.Kind == AssetKind.Texture;
 
         HasSelection = true;
         Kind = result.Kind;

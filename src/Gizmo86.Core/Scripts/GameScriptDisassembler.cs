@@ -133,7 +133,8 @@ public static class GameScriptDisassembler
             }
 
             ScriptPayload script = root.Script;
-            IReadOnlyDictionary<int, IReadOnlyList<string>> callInputAnnotations = AnalyzeCallArguments(script, document);
+            IReadOnlyDictionary<int, IReadOnlyList<string>> callInputAnnotations =
+                AnalyzeCallArguments(script, document, resourceKeyIndex);
             output.Append("Script name: ").AppendLine(Quote(script.Name));
             output.Append("Encoded instruction words: ").Append(script.EncodedWordCount)
                 .Append(" · decoded instructions: ").Append(script.Instructions.Count).AppendLine();
@@ -404,7 +405,9 @@ public static class GameScriptDisassembler
                 if ((extension.Value & 0xF) != 4)
                     throw cursor.Error("global extension word does not carry the GlobalExt opcode.");
                 uint extensionArg = extension.Value >> 4;
-                arg2 = arg | (extensionArg << 16);
+                // The first word also holds the object type. The PC VM masks it
+                // out before combining the two halves of the global's key.
+                arg2 = (arg & 0xFFFF) | (extensionArg << 16);
                 arg1 = (arg >> 16) & 0xFF;
             }
             else if (opcode is 7 or 8)
@@ -428,7 +431,8 @@ public static class GameScriptDisassembler
 
     private static IReadOnlyDictionary<int, IReadOnlyList<string>> AnalyzeCallArguments(
         ScriptPayload script,
-        ScriptDocument document)
+        ScriptDocument document,
+        ScriptResourceKeyIndex? resourceKeyIndex)
     {
         int instructionCount = script.Instructions.Count;
         if (instructionCount == 0 || instructionCount > MaximumStaticAnalysisInstructions ||
@@ -514,6 +518,14 @@ public static class GameScriptDisassembler
                 }
 
                 resolved[argumentIndex] = $"arg{argumentIndex + 1} ({FormatDataType(expectedType)}) = {value.DisplayValue}";
+                if (expectedType == 't' && resourceKeyIndex is not null &&
+                    TryParseResourceKey(value.DisplayValue, out uint key))
+                {
+                    var names = resourceKeyIndex.FindMatches(key).Where(match =>
+                        match.StartsWith("particle.arc: ", StringComparison.OrdinalIgnoreCase)).ToArray();
+                    if (names.Length != 0)
+                        resolved[argumentIndex] += $" ({string.Join(", ", names)})";
+                }
             }
 
             if (allInputsKnown)
@@ -574,6 +586,17 @@ public static class GameScriptDisassembler
                 stack.Add(stack[stack.Count - (int)instruction.Arg1]);
                 break;
             case 2: // create
+                if (instruction.Arg1 == 't')
+                {
+                    int localId = instruction.Index + 1;
+                    // A loop can create distinct objects at the same instruction.
+                    if (stack.Any(value => value.ParticleLocalId == localId))
+                        return StackAnalysisState.Invalid;
+                    stack.Add(StackAnalysisValue.Unknown('t') with { ParticleLocalId = localId });
+                    break;
+                }
+                stack.Add(StackAnalysisValue.Unknown(instruction.Arg1));
+                break;
             case 3: // global
                 stack.Add(StackAnalysisValue.Unknown(instruction.Arg1));
                 break;
@@ -591,11 +614,50 @@ public static class GameScriptDisassembler
                 if (instruction.Arg1 >= tables.Count || instruction.Arg2 >= tables[(int)instruction.Arg1].Count)
                     return StackAnalysisState.Invalid;
                 ScriptFunction function = tables[(int)instruction.Arg1][(int)instruction.Arg2];
-                if (function.ArgumentTypes.Count > stack.Count)
+                int outputSlots = function.ReturnType == 0 ? 0 : 1;
+                if (function.ArgumentTypes.Count + outputSlots > stack.Count)
                     return StackAnalysisState.Invalid;
+                int argumentStart = stack.Count - function.ArgumentTypes.Count;
+                if (instruction.Arg1 == 0 && (instruction.Arg2 is 136 or 137) &&
+                    function.Name == "=" && function.ReturnType == 0 &&
+                    function.ArgumentTypes.Count == 2 && function.ArgumentTypes[0] == 't' &&
+                    function.ArgumentTypes[1] == (instruction.Arg2 == 136 ? 'r' : 't'))
+                {
+                    // The native wrappers write the source key into the destination object.
+                    // Copy duplicates an object reference, so any surviving aliases get the new value.
+                    var destination = stack[^1];
+                    var source = stack[^2];
+                    bool knownKey = destination.Type == 't' && source.Type == function.ArgumentTypes[1] &&
+                        source.IsKnown && TryParseResourceKey(source.DisplayValue, out _);
+                    RewriteParticleAliases(stack, argumentStart, destination.ParticleLocalId,
+                        knownKey ? source.DisplayValue : null);
+                }
+                else
+                {
+                    // The exact ordinary SpawnEmitter overload traced in PC R00B reads its input.
+                    bool readsParticleOnly = instruction.Arg1 == 4 && instruction.Arg2 == 2 &&
+                        function.Name == "SpawnEmitter";
+                    if (!readsParticleOnly)
+                    {
+                        for (int argument = 0; argument < function.ArgumentTypes.Count; argument++)
+                        {
+                            var value = stack[stack.Count - 1 - argument];
+                            if (value.Type == 't' || function.ArgumentTypes[argument] == 't')
+                                RewriteParticleAliases(stack, argumentStart, value.ParticleLocalId, null);
+                        }
+                    }
+                }
                 stack.RemoveRange(stack.Count - function.ArgumentTypes.Count, function.ArgumentTypes.Count);
                 if (function.ReturnType != 0)
-                    stack.Add(StackAnalysisValue.Unknown(function.ReturnType));
+                {
+                    // Native wrappers pop arguments, then write into the caller's
+                    // preallocated output variable at the top of the remaining stack.
+                    if (stack[^1].Type != function.ReturnType)
+                        return StackAnalysisState.Invalid;
+                    if (function.ReturnType == 't')
+                        RewriteParticleAliases(stack, stack.Count, stack[^1].ParticleLocalId, null);
+                    stack[^1] = StackAnalysisValue.Unknown(function.ReturnType);
+                }
                 break;
             default:
                 // Unknown opcodes may change the stack; do not infer through them.
@@ -605,6 +667,22 @@ public static class GameScriptDisassembler
         if (stack.Count > MaximumStaticAnalysisStackDepth)
             return StackAnalysisState.Invalid;
         return new StackAnalysisState(true, stack);
+    }
+
+    private static void RewriteParticleAliases(List<StackAnalysisValue> stack, int count,
+        int localId, string? resourceKey)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            var value = stack[i];
+            if (value.ParticleLocalId == 0 || (localId != 0 && value.ParticleLocalId != localId))
+                continue;
+            stack[i] = value with
+            {
+                DisplayValue = localId != 0 ? resourceKey ?? "" : "",
+                IsKnown = localId != 0 && resourceKey is not null
+            };
+        }
     }
 
     private static IEnumerable<int> GetSuccessors(
@@ -643,7 +721,11 @@ public static class GameScriptDisassembler
             StackAnalysisValue rightValue = right.Stack[index];
             merged[index] = leftValue == rightValue
                 ? leftValue
-                : StackAnalysisValue.Unknown(leftValue.Type == rightValue.Type ? leftValue.Type : 0);
+                : StackAnalysisValue.Unknown(leftValue.Type == rightValue.Type ? leftValue.Type : 0) with
+                {
+                    ParticleLocalId = leftValue.ParticleLocalId == rightValue.ParticleLocalId
+                        ? leftValue.ParticleLocalId : 0
+                };
         }
 
         return new StackAnalysisState(true, merged);
@@ -869,7 +951,8 @@ public static class GameScriptDisassembler
         public static StackAnalysisState Invalid { get; } = new(false, Array.Empty<StackAnalysisValue>());
     }
 
-    private readonly record struct StackAnalysisValue(uint Type, string DisplayValue, bool IsKnown)
+    private readonly record struct StackAnalysisValue(uint Type, string DisplayValue, bool IsKnown,
+        int ParticleLocalId = 0)
     {
         public static StackAnalysisValue Unknown(uint type) => new(type, "", false);
     }

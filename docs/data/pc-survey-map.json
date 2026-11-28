@@ -1,0 +1,1272 @@
+{
+  "format": "gizmo86-pc-survey-map",
+  "schemaVersion": 1,
+  "levels": [
+    {
+      "id": "a01",
+      "status": "arrived",
+      "selector": "0xDEDA69BC",
+      "xyz": null,
+      "origin": "a100",
+      "originName": "Jungle Canyon",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "b01",
+      "status": "arrived",
+      "selector": "0xF3B4DC8E",
+      "xyz": [
+        87.4388427734375,
+        -174.58460998535156,
+        -1.3975716829299927
+      ],
+      "origin": "b01a",
+      "originName": "Monkey Temple (Harry)",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "c01",
+      "status": "arrived",
+      "selector": "0x4B08BBEB",
+      "xyz": [
+        107.98805236816406,
+        -207.31101989746094,
+        -0.9136419892311096
+      ],
+      "origin": "c01a",
+      "originName": "Scorpion Temple (Harry)",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-jason",
+      "status": "crash-observed",
+      "selector": "0x00000000",
+      "xyz": null,
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "b05",
+      "status": "arrived",
+      "selector": "0xE6B9138A",
+      "xyz": [
+        4.356845855712891,
+        -16.182573318481445,
+        -0.9375839829444885
+      ],
+      "origin": "b52",
+      "originName": "Twin Outposts",
+      "originEvidence": "selector-only",
+      "continuedTo": null
+    },
+    {
+      "id": "a05",
+      "status": "arrived",
+      "selector": "0x69F0CDE2",
+      "xyz": [
+        12.449006080627441,
+        -117.2020034790039,
+        -92.42330169677734
+      ],
+      "origin": "a14",
+      "originName": "Battered Bridge",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "s19",
+      "status": "arrived",
+      "selector": "0x6F498BBD",
+      "xyz": [
+        66.1677017211914,
+        -281.6607971191406,
+        -94.92070770263672
+      ],
+      "origin": "s04",
+      "originName": "Viracocha Monoliths",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "m01",
+      "status": "arrived",
+      "selector": "0x0EF63551",
+      "xyz": [
+        0.756928026676178,
+        132.8701171875,
+        -28.193435668945312
+      ],
+      "origin": "m05",
+      "originName": "Bittenbinder's Camp",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "o01",
+      "status": "arrived",
+      "selector": "0x05AA726C",
+      "xyz": [
+        6.8673858642578125,
+        -6.446195125579834,
+        -6.978860855102539
+      ],
+      "origin": "b05",
+      "originName": "Native Village",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "a50",
+      "status": "arrived",
+      "selector": "0x4A3E4058",
+      "xyz": [
+        -2.7721364498138428,
+        -55.5479736328125,
+        -24.296878814697266
+      ],
+      "origin": "a03b",
+      "originName": "Plane Cockpit",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "b09",
+      "status": "arrived",
+      "selector": "0xCD944049",
+      "xyz": [
+        30.133052825927734,
+        99.62560272216797,
+        -10.385083198547363
+      ],
+      "origin": "b62",
+      "originName": "Butterfly Glade",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-sneath",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        0.0,
+        0.0,
+        -520.9742431640625
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "o05",
+      "status": "arrived",
+      "selector": "0x05AA726C",
+      "xyz": [
+        0.0,
+        0.0,
+        -0.04417753219604492
+      ],
+      "origin": "b05",
+      "originName": "Native Village",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "c09",
+      "status": "arrived",
+      "selector": "0x9A0C8DF8",
+      "xyz": [
+        -107.9739990234375,
+        289.01129150390625,
+        1.7132997512817383
+      ],
+      "origin": "c02",
+      "originName": "Eyes of Doom",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "m05",
+      "status": "arrived",
+      "selector": "0xA85A2793",
+      "xyz": [
+        6.669539451599121,
+        78.4136962890625,
+        26.655731201171875
+      ],
+      "origin": "a202b",
+      "originName": "Statues of Ayar",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "s50",
+      "status": "arrived",
+      "selector": "0x619E1126",
+      "xyz": [
+        -0.8778601884841919,
+        36.41709518432617,
+        2.344484329223633
+      ],
+      "origin": "save_a3",
+      "originName": "Ladder of Miles",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "s01a",
+      "status": "arrived",
+      "selector": "0x6F498BBD",
+      "xyz": [
+        -393.0049743652344,
+        137.83421325683594,
+        89.10525512695312
+      ],
+      "origin": "s04",
+      "originName": "Viracocha Monoliths",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "s58",
+      "status": "arrived",
+      "selector": "0x8147EA91",
+      "xyz": [
+        1629.14697265625,
+        -2503.958984375,
+        1063.0458984375
+      ],
+      "origin": "s06",
+      "originName": "Copacanti Lake",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "b15",
+      "status": "arrived",
+      "selector": "0x0C1C3E47",
+      "xyz": [
+        -126.93022918701172,
+        -110.66793060302734,
+        -16.589570999145508
+      ],
+      "origin": "b09",
+      "originName": "Renegade Fort",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "s01",
+      "status": "arrived",
+      "selector": "0x1B11EC74",
+      "xyz": [
+        -392.9463806152344,
+        93.25611114501953,
+        79.60538482666016
+      ],
+      "origin": "s01a",
+      "originName": "Penguin Temple (Harry)",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "b60",
+      "status": "arrived",
+      "selector": "0xE6B9138A",
+      "xyz": [
+        -172.22372436523438,
+        -68.3884048461914,
+        -4.894733428955078
+      ],
+      "origin": "b52",
+      "originName": "Twin Outposts",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-andy",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        544.8704833984375,
+        -487.64434814453125,
+        -464.2746276855469
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "0-brad",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        0.013459082692861557,
+        -0.09780638664960861,
+        -20.85517120361328
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "a202",
+      "status": "arrived",
+      "selector": "0x70EBFCA3",
+      "xyz": [
+        -67.35034942626953,
+        61.22978210449219,
+        -159.23007202148438
+      ],
+      "origin": "a04",
+      "originName": "Altar of Huitaca",
+      "originEvidence": "natural-load-observed",
+      "continuedTo": null
+    },
+    {
+      "id": "a70",
+      "status": "arrived",
+      "selector": "0xDEDA69BC",
+      "xyz": [
+        258.3379821777344,
+        1.547499656677246,
+        -6.744346618652344
+      ],
+      "origin": "a100",
+      "originName": "Jungle Canyon",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "b70",
+      "status": "arrived",
+      "selector": "0x0EF63551",
+      "xyz": [
+        266.2604675292969,
+        513.2632446289062,
+        -128.09048461914062
+      ],
+      "origin": "m05",
+      "originName": "Bittenbinder's Camp",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-karl",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": null,
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "0-stan",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        -0.03726369887590408,
+        -0.28779247403144836,
+        -505.936767578125
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "s60",
+      "status": "arrived",
+      "selector": "0x08E3C641",
+      "xyz": [
+        -207.99456787109375,
+        523.1634521484375,
+        27.96559715270996
+      ],
+      "origin": "s19",
+      "originName": "Valley of the Spirits",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-justin",
+      "status": "arrived",
+      "selector": "0x53257119",
+      "xyz": [
+        189.29811096191406,
+        607.6774291992188,
+        -18.062637329101562
+      ],
+      "origin": "a02b",
+      "originName": "Plane Cutscene",
+      "originEvidence": "selector-only",
+      "continuedTo": null
+    },
+    {
+      "id": "0-evan",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        -86.54657745361328,
+        82.65635681152344,
+        0.0004127025604248047
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "a03b",
+      "status": "arrived",
+      "selector": "0x38C7AE7D",
+      "xyz": [
+        15.59764575958252,
+        -206.17945861816406,
+        6.59135627746582
+      ],
+      "origin": "a70",
+      "originName": "Punchau Shrine",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "c01a",
+      "status": "arrived",
+      "selector": "0x9A0C8DF8",
+      "xyz": [
+        144.54542541503906,
+        -208.33494567871094,
+        -2.157890796661377
+      ],
+      "origin": "c02",
+      "originName": "Eyes of Doom",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-bunn",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        0.0,
+        0.0,
+        -530.3970336914062
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "a02b",
+      "status": "arrived",
+      "selector": "0x99885996",
+      "xyz": [
+        1992.90966796875,
+        -48.87007522583008,
+        60.19099426269531
+      ],
+      "origin": "a02",
+      "originName": "Ruins of El Dorado (Supai)",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "s58b",
+      "status": "arrived",
+      "selector": "0x1B8833D3",
+      "xyz": [
+        -69.99835968017578,
+        3.3711609840393066,
+        23.317188262939453
+      ],
+      "origin": "s58",
+      "originName": "Mountain Sled Run",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-richard",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        0.0,
+        0.0,
+        -523.5738525390625
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "save_a3",
+      "status": "arrived",
+      "selector": "0x07ECCC35",
+      "xyz": [
+        37.46149826049805,
+        -149.51722717285156,
+        1.4230823516845703
+      ],
+      "origin": "a05",
+      "originName": "Mama-Oullo Tower",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "s51",
+      "status": "arrived",
+      "selector": "0x1553BBE1",
+      "xyz": [
+        -38.46566390991211,
+        15.102723121643066,
+        -50.074989318847656
+      ],
+      "origin": "s50",
+      "originName": "Penguin Den",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "a14",
+      "status": "arrived",
+      "selector": "0x70EBFCA3",
+      "xyz": [
+        -5.013714790344238,
+        -23.27076530456543,
+        -21.86586570739746
+      ],
+      "origin": "a04",
+      "originName": "Altar of Huitaca",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-tom",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        0.0,
+        0.0,
+        -527.4853515625
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "0-jamey",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        0.0,
+        0.0,
+        -496.7640380859375
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "s04",
+      "status": "arrived",
+      "selector": "0x7652BAFC",
+      "xyz": [
+        -27.144479751586914,
+        -22.184772491455078,
+        -12.524182319641113
+      ],
+      "origin": "s14",
+      "originName": "Spinja Lair",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "a04",
+      "status": "arrived",
+      "selector": "0x0AF1CCFF",
+      "xyz": [
+        188.8978271484375,
+        59.725135803222656,
+        -17.89248275756836
+      ],
+      "origin": "a50",
+      "originName": "Native Jungle",
+      "originEvidence": "natural-load-observed",
+      "continuedTo": null
+    },
+    {
+      "id": "0-joe",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        -1.5302839279174805,
+        -8.295125961303711,
+        0.0
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "b04",
+      "status": "arrived",
+      "selector": "0xBA9370DF",
+      "xyz": [
+        64.42164611816406,
+        250.83956909179688,
+        32.56155776977539
+      ],
+      "origin": "b63",
+      "originName": "St. Claire's Excavation Camp (Day)",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-sound",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        -3.4757754802703857,
+        -0.3590151071548462,
+        4.203517436981201
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "s14",
+      "status": "arrived",
+      "selector": "0x62548B77",
+      "xyz": [
+        4.283230781555176,
+        -5.680814743041992,
+        -6.104963302612305
+      ],
+      "origin": "s51",
+      "originName": "White Valley",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "o04",
+      "status": "arrived",
+      "selector": "0x05AA726C",
+      "xyz": [
+        15.047701835632324,
+        -3.2551047801971436,
+        43.683921813964844
+      ],
+      "origin": "b05",
+      "originName": "Native Village",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "a55",
+      "status": "arrived",
+      "selector": "0x07ECCC35",
+      "xyz": [
+        -366.1655578613281,
+        -42.683956146240234,
+        24.640642166137695
+      ],
+      "origin": "a05",
+      "originName": "Mama-Oullo Tower",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "s06",
+      "status": "arrived",
+      "selector": "0x08E3C641",
+      "xyz": [
+        35.86445999145508,
+        -255.2012176513672,
+        2.55336332321167
+      ],
+      "origin": "s19",
+      "originName": "Valley of the Spirits",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "s57",
+      "status": "arrived",
+      "selector": "0x62548B77",
+      "xyz": [
+        8.218499183654785,
+        9.43073558807373,
+        -18.833621978759766
+      ],
+      "origin": "s51",
+      "originName": "White Valley",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-ryan",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        -6.157662391662598,
+        -16.617698669433594,
+        0.0
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "c53",
+      "status": "arrived",
+      "selector": "0x9A0C8DF8",
+      "xyz": [
+        -157.255859375,
+        64.24147033691406,
+        -91.98838806152344
+      ],
+      "origin": "c02",
+      "originName": "Eyes of Doom",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "o02",
+      "status": "arrived",
+      "selector": "0x05AA726C",
+      "xyz": [
+        3.965320110321045,
+        70.26274108886719,
+        -31.935791015625
+      ],
+      "origin": "b05",
+      "originName": "Native Village",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "a53",
+      "status": "arrived",
+      "selector": "0xF0F99C58",
+      "xyz": [
+        -103.97972869873047,
+        -0.7818820476531982,
+        8.806777000427246
+      ],
+      "origin": "a17",
+      "originName": "Fire-bombed Towers",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "a02",
+      "status": "arrived",
+      "selector": "0x93F89D45",
+      "xyz": [
+        55.967071533203125,
+        5.928976535797119,
+        0.015959501266479492
+      ],
+      "origin": "a53",
+      "originName": "Gates of El Dorado",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "c02",
+      "status": "arrived",
+      "selector": "0x0DDE5470",
+      "xyz": [
+        -0.3635770380496979,
+        -63.99021530151367,
+        -10.373944282531738
+      ],
+      "origin": "c09",
+      "originName": "Crystal Cavern",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "c06",
+      "status": "arrived",
+      "selector": "0xDEDA69BC",
+      "xyz": [
+        -121.52008819580078,
+        -442.95184326171875,
+        -36.93476867675781
+      ],
+      "origin": "a100",
+      "originName": "Jungle Canyon",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-lonnie",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        6.684328556060791,
+        -2.3462581634521484,
+        -0.07470762729644775
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "0-lacy",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        -18.111371994018555,
+        -12.686321258544922,
+        0.07971429824829102
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "a202b",
+      "status": "arrived",
+      "selector": "0x0EF63551",
+      "xyz": [
+        -154.21998596191406,
+        -118.26985931396484,
+        22.32612419128418
+      ],
+      "origin": "m05",
+      "originName": "Bittenbinder's Camp",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "m01a",
+      "status": "arrived",
+      "selector": "0x099BF148",
+      "xyz": [
+        -0.33050596714019775,
+        -184.35211181640625,
+        -15.55016803741455
+      ],
+      "origin": "m01",
+      "originName": "Mysterious Temple",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0jacobm",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        45.19422912597656,
+        136.5772247314453,
+        0.0
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "a63",
+      "status": "arrived",
+      "selector": "0x70EBFCA3",
+      "xyz": [
+        -231.24681091308594,
+        80.2143325805664,
+        -65.22007751464844
+      ],
+      "origin": "a04",
+      "originName": "Altar of Huitaca",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-geoff",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        0.0,
+        0.0,
+        -34.72633743286133
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "b63",
+      "status": "arrived",
+      "selector": "0xECC9D759",
+      "xyz": [
+        189.57382202148438,
+        5.904723167419434,
+        0.21069812774658203
+      ],
+      "origin": "b03",
+      "originName": "Flooded Courtyard",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-kreitler",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        0.28050458431243896,
+        1.9064642190933228,
+        -0.059041619300842285
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "0-derek",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        11.717662811279297,
+        -2.3509066104888916,
+        -7.604007244110107
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "0-michael",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        9.681413650512695,
+        -5.937241554260254,
+        -0.08632218837738037
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "0-beasties",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        0.008979451842606068,
+        0.008979451842606068,
+        -5.93809175491333
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "b62",
+      "status": "arrived",
+      "selector": "0x239A2165",
+      "xyz": [
+        224.1873016357422,
+        -57.044036865234375,
+        0.3836252689361572
+      ],
+      "origin": "b60",
+      "originName": "Turtle Monument",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "a62",
+      "status": "arrived",
+      "selector": "0x99885996",
+      "xyz": [
+        -0.13787271082401276,
+        105.2503890991211,
+        0.02637934684753418
+      ],
+      "origin": "a02",
+      "originName": "Ruins of El Dorado (Supai)",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-alan",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        -7.7637505531311035,
+        5.579445838928223,
+        0.0
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "b52a",
+      "status": "arrived",
+      "selector": "0xE6B9138A",
+      "xyz": [
+        18.509449005126953,
+        469.3141784667969,
+        -54.16329574584961
+      ],
+      "origin": "b52",
+      "originName": "Twin Outposts",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "a100",
+      "status": "arrived",
+      "selector": "0xEE8F6900",
+      "xyz": [
+        536.9178466796875,
+        -453.5438537597656,
+        -20.406164169311523
+      ],
+      "origin": "a03",
+      "originName": "Crash Site",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-quentin",
+      "status": "crash-observed",
+      "selector": "0x00000000",
+      "xyz": null,
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "0-stanbeasts",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        -47.65013885498047,
+        6.254847049713135,
+        -8.679920196533203
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "o03",
+      "status": "arrived",
+      "selector": "0x05AA726C",
+      "xyz": [
+        -3.7899999618530273,
+        154.33900451660156,
+        2.200000047683716
+      ],
+      "origin": "b05",
+      "originName": "Native Village",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "b52",
+      "status": "arrived",
+      "selector": "0xECC9D759",
+      "xyz": [
+        15.63007926940918,
+        277.729736328125,
+        -0.0005550384521484375
+      ],
+      "origin": "b03",
+      "originName": "Flooded Courtyard",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "s13",
+      "status": "continued",
+      "selector": "0x7652BAFC",
+      "xyz": null,
+      "origin": "s14",
+      "originName": "Spinja Lair",
+      "originEvidence": "mapped-origin",
+      "continuedTo": "Viracocha Monoliths"
+    },
+    {
+      "id": "save_warp_b_master",
+      "status": "arrived",
+      "selector": "0x239A2165",
+      "xyz": [
+        -0.5534685850143433,
+        72.113037109375,
+        -13.989161491394043
+      ],
+      "origin": "b60",
+      "originName": "Turtle Monument",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "gym",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        12.581796646118164,
+        93.19680786132812,
+        0.0
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "c07",
+      "status": "arrived",
+      "selector": "0x9D6149E1",
+      "xyz": [
+        324.6474609375,
+        269.1911315917969,
+        118.93791961669922
+      ],
+      "origin": "c06",
+      "originName": "Underground Dam",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "b03",
+      "status": "arrived",
+      "selector": "0x7A9B3870",
+      "xyz": [
+        100.57437896728516,
+        -168.35842895507812,
+        16.58467674255371
+      ],
+      "origin": "a55",
+      "originName": "Jungle Trail",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "a03",
+      "status": "arrived",
+      "selector": "0x53257119",
+      "xyz": [
+        -1.5914486646652222,
+        747.347412109375,
+        -11.040984153747559
+      ],
+      "origin": "a02b",
+      "originName": "Plane Cutscene",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "a17",
+      "status": "arrived",
+      "selector": "0x07ECCC35",
+      "xyz": [
+        275.4117431640625,
+        -40.543399810791016,
+        7.338800430297852
+      ],
+      "origin": "a05",
+      "originName": "Mama-Oullo Tower",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "b01a",
+      "status": "arrived",
+      "selector": "0xECC9D759",
+      "xyz": [
+        132.7737579345703,
+        -175.316650390625,
+        -4.000107765197754
+      ],
+      "origin": "b03",
+      "originName": "Flooded Courtyard",
+      "originEvidence": "mapped-origin",
+      "continuedTo": null
+    },
+    {
+      "id": "0-paul",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        0.0,
+        0.0,
+        -538.8388671875
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    },
+    {
+      "id": "0-mike",
+      "status": "arrived",
+      "selector": "0x00000000",
+      "xyz": [
+        -0.00013351975940167904,
+        -0.0010646453592926264,
+        -0.07029318809509277
+      ],
+      "origin": null,
+      "originName": null,
+      "originEvidence": null,
+      "continuedTo": null
+    }
+  ],
+  "observedExits": [
+    {
+      "from": "s13",
+      "to": "s04",
+      "selector": "0x7652BAFC",
+      "kind": "game-triggered"
+    },
+    {
+      "from": "a50",
+      "to": "a04",
+      "selector": "0x0AF1CCFF",
+      "kind": "natural-doorway"
+    },
+    {
+      "from": "a04",
+      "to": "a50",
+      "selector": "0x70EBFCA3",
+      "kind": "natural-doorway"
+    },
+    {
+      "from": "a04",
+      "to": "a202",
+      "selector": "0x70EBFCA3",
+      "kind": "natural-doorway"
+    }
+  ]
+}

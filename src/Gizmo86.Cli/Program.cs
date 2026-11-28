@@ -90,10 +90,20 @@ if (args.Length == 7 && string.Equals(args[0], "arc", StringComparison.OrdinalIg
 if (args.Length == 4 && string.Equals(args[0], "model", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "translations-all", StringComparison.OrdinalIgnoreCase))
     return ModelRigTranslationsAll(args[2], args[3]);
-// Reindex a skinned model's command-1 joint references from one character rig to another.
-if ((args.Length == 6 || args.Length == 7) && string.Equals(args[0], "model", StringComparison.OrdinalIgnoreCase) &&
+// Retarget a skinned model's joint references, optionally baking it into the target bind pose.
+if (args.Length is >= 6 and <= 8 && string.Equals(args[0], "model", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "retarget", StringComparison.OrdinalIgnoreCase))
-    return ModelRigRetarget(args[2], args[3], args[4], args[5], args.Length == 7 ? args[6] : null);
+{
+    string[] retargetOptions = args.Skip(6).ToArray();
+    bool bakeBindPose = retargetOptions.Any(option => option.Equals("--bind-pose", StringComparison.OrdinalIgnoreCase));
+    string[] unexpectedOptions = retargetOptions.Where(option => !option.Equals("--bind-pose", StringComparison.OrdinalIgnoreCase)).ToArray();
+    if (unexpectedOptions.Length > 1)
+    {
+        Console.Error.WriteLine("model retarget accepts at most one mapping CSV and the optional --bind-pose flag.");
+        return 2;
+    }
+    return ModelRigRetarget(args[2], args[3], args[4], args[5], unexpectedOptions.SingleOrDefault(), bakeBindPose);
+}
 
 if (args.Length == 5 && string.Equals(args[0], "arc", StringComparison.OrdinalIgnoreCase) &&
     string.Equals(args[1], "rebuild", StringComparison.OrdinalIgnoreCase) &&
@@ -202,7 +212,7 @@ Console.Error.WriteLine("  gizmo86 arc verify <archive> --against <loose-dir>");
 Console.Error.WriteLine("  gizmo86 arc rebuild <archive> [--block-size <n>]");
 Console.Error.WriteLine("  gizmo86 arc extract <archive> --out <dir>");
 Console.Error.WriteLine("  gizmo86 arc extract <archive> --entry <name> --out <dir>");
-Console.Error.WriteLine("  gizmo86 model retarget <model> <source-rig> <target-rig> <out-model> [<map.csv>]");
+Console.Error.WriteLine("  gizmo86 model retarget <model> <source-rig> <target-rig> <out-model> [<map.csv>] [--bind-pose]");
 Console.Error.WriteLine("  gizmo86 model translations-all <characte.arc> <out.csv>");
 Console.Error.WriteLine("  gizmo86 texture info <file>");
 Console.Error.WriteLine("  gizmo86 dataset export-sections <extracted-pc-bundle> --out <new-directory>");
@@ -1024,7 +1034,8 @@ int ModelRigTranslationsAll(string characterArchivePath, string outputPath)
         ? string.Join(';', Number(vector.X), Number(vector.Y), Number(vector.Z))
         : "";
 }
-int ModelRigRetarget(string modelPath, string sourceRigPath, string targetRigPath, string outputPath, string? mapCsvPath)
+int ModelRigRetarget(string modelPath, string sourceRigPath, string targetRigPath, string outputPath,
+    string? mapCsvPath, bool bakeBindPose)
 {
     try
     {
@@ -1032,7 +1043,7 @@ int ModelRigRetarget(string modelPath, string sourceRigPath, string targetRigPat
         CharacterRig sourceRig = CharacterRigReader.Read(File.ReadAllBytes(sourceRigPath));
         CharacterRig targetRig = CharacterRigReader.Read(File.ReadAllBytes(targetRigPath));
         IReadOnlyDictionary<int, int>? overrides = mapCsvPath is null ? null : ReadRigMapCsv(mapCsvPath);
-        ModelRigRetargetResult result = ModelRigRetargeter.Retarget(model, sourceRig, targetRig, overrides);
+        ModelRigRetargetResult result = ModelRigRetargeter.Retarget(model, sourceRig, targetRig, overrides, bakeBindPose);
 
         string fullOutput = Path.GetFullPath(outputPath);
         string? directory = Path.GetDirectoryName(fullOutput);
@@ -1048,6 +1059,8 @@ int ModelRigRetarget(string modelPath, string sourceRigPath, string targetRigPat
 
         Console.WriteLine($"{result.ModelName}: rig {sourceRig.Name} ({sourceRig.Bones.Count} joints) -> {targetRig.Name} ({targetRig.Bones.Count} joints)");
         Console.WriteLine($"Joint references: {result.ChangedReferenceCount} changed of {result.ReferenceCount}; map: {mapPath}");
+        if (bakeBindPose)
+            Console.WriteLine($"Bind-pose vertices baked: {result.BindPoseVerticesBaked}; packed normals rotated: {result.BindPoseNormalsBaked}; unskinned vertices preserved: {result.UnskinnedVerticesPreserved}.");
         return 0;
     }
     catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or InvalidDataException or OverflowException)

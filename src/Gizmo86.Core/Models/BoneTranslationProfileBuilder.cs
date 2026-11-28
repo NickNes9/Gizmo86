@@ -56,7 +56,7 @@ public static class BoneTranslationProfileBuilder
         {
             CharacterBone source = sourceRig.Bones[mapping.SourceIndex];
             CharacterBone target = targetRig.Bones[mapping.TargetIndex];
-            bool directNameMatch = mapping.Reason is "same bone name" or "same name and parent";
+            bool directNameMatch = mapping.IsDirectNameMatch;
             bool parentCompatible = source.ParentIndex < 0
                 ? target.ParentIndex < 0
                 : mappingBySource.TryGetValue(source.ParentIndex, out BoneIndexMapping? mappedParent) &&

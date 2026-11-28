@@ -12,10 +12,13 @@ namespace Gizmo86.Desktop;
 internal sealed class GameMessageOverlayController : IDisposable
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan ChooserPagePollInterval = TimeSpan.FromMilliseconds(250);
     private const int MaximumMessageLength = 240;
     private const int DefaultDurationSeconds = 6;
 
     private readonly DispatcherTimer _timer = new() { Interval = PollInterval };
+    private readonly DispatcherTimer _chooserPageTimer = new() { Interval = ChooserPagePollInterval };
+    private Func<string>? _chooserExecutablePathProvider;
     private GameMessageOverlayWindow? _window;
     private string? _message;
     private DateTime? _expiresAtUtc;
@@ -26,7 +29,17 @@ internal sealed class GameMessageOverlayController : IDisposable
     private PitfallHintArt? _hintArt;
     private string? _hintArtExecutable;
 
-    public GameMessageOverlayController() => _timer.Tick += (_, _) => UpdateOverlay();
+    public GameMessageOverlayController()
+    {
+        _timer.Tick += (_, _) => UpdateOverlay();
+        _chooserPageTimer.Tick += (_, _) => PollItemChooserPageNotice();
+    }
+
+    public void WatchItemChooserPages(Func<string> executablePathProvider)
+    {
+        _chooserExecutablePathProvider = executablePathProvider;
+        if (!_chooserPageTimer.IsEnabled) _chooserPageTimer.Start();
+    }
 
     public GizmoControlResponse Show(string? message, int? durationSeconds, string executablePath)
     {
@@ -94,6 +107,41 @@ internal sealed class GameMessageOverlayController : IDisposable
         if (_window is not null) return;
         _window = new GameMessageOverlayWindow();
         _window.Closed += (_, _) => _window = null;
+    }
+
+    private void PollItemChooserPageNotice()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string executablePath = _chooserExecutablePathProvider?.Invoke() ?? "";
+        if (!TryFindGameWindow(executablePath, out int processId, out _)) return;
+
+        string? gameDirectory = Path.GetDirectoryName(executablePath);
+        if (string.IsNullOrWhiteSpace(gameDirectory)) return;
+        string noticePath = Path.Combine(gameDirectory, $"gizmo86-item-page-{processId}.notice");
+        string processingPath = noticePath + ".processing";
+        if (!File.Exists(noticePath)) return;
+
+        try
+        {
+            if (File.Exists(processingPath)) File.Delete(processingPath);
+            File.Move(noticePath, processingPath);
+            DateTime noticeTime = File.GetLastWriteTimeUtc(processingPath);
+            string[] fields = File.ReadAllLines(processingPath);
+            File.Delete(processingPath);
+            if (DateTime.UtcNow - noticeTime > TimeSpan.FromSeconds(5) || fields.Length < 3 ||
+                fields[0] is not ("GIZMO86_ITEM_PAGE1" or "GIZMO86_ITEM_PAGE2") ||
+                !int.TryParse(fields[1], out int page) || !int.TryParse(fields[2], out int pages) ||
+                pages < 2 || page < 1 || page > pages)
+                return;
+
+            string message = $"Item page {page} of {pages}";
+            _ = Show(message, 3, executablePath);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // The shim writes this small notice atomically. If it is mid-write or
+            // the game folder is temporarily unavailable, the next page change retries.
+        }
     }
 
     private void UpdateOverlay()
@@ -231,6 +279,7 @@ internal sealed class GameMessageOverlayController : IDisposable
     public void Dispose()
     {
         _timer.Stop();
+        _chooserPageTimer.Stop();
         if (_window is not null)
         {
             _window.Hide();

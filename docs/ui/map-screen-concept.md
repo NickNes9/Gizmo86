@@ -1,6 +1,6 @@
 # Map screen concept
 
-**Status:** Planned product idea from 2026-10-21. A separate [connection graph prototype](level-connections.html) visualizes QuickData map links; it is not a top-down geometry map and does not prove travel direction.
+**Status:** Local map preview added 2026-11-19. The World tab visualizes the connection graph. The Local tab can preview static level meshes offline, crop by collision bounds, pan/zoom, and clip above a Z height. It does not yet assemble placed instances or decode collectible positions.
 
 ## User goal
 
@@ -8,7 +8,7 @@ Show the current Pitfall level from above, with Harry's location and useful plac
 
 ## Screen contents
 
-- Large top-down map of the active level, with a player marker and facing direction when a trustworthy live position source is available.
+- Large top-down map of a selected local level, with a live player marker and surveyed start position when those coordinates are available.
 - Toggleable map layers for exits, collectibles, secrets, enemies or hazards, and item pickups.
 - Item-gate markers that name the required gear or move and link to the item/ability location when known.
 - A side panel for the selected marker: name, brief hint, requirement, evidence/source, and optional community video link with a timestamp.
@@ -16,15 +16,15 @@ Show the current Pitfall level from above, with Harry's location and useful plac
 
 ## Evidence and safety rules
 
-- Use level geometry and placed-instance records from the game files; do not invent marker coordinates from model names or a screenshot.
+- Use level geometry and placed-instance records from the game files; do not invent marker coordinates from model names or a screenshot. Current offline preview uses the same-named static model and collision bounds only.
 - Keep extracted locations and requirements distinct from user/community annotations.
 - Label an item requirement as verified only after the corresponding level/script or gameplay evidence supports it.
-- Live Harry position stays optional until a stable, read-only position source is identified.
+- Live Harry XY position is read-only and refreshes at 100 ms over a top-down rendering of the same-named static level mesh in `models.arc`. Z is treated as height based on the game's Z-up model coordinate convention. A user-controlled Z cut clips geometry above that plane. The map marker's Z-yaw facing estimate is still uncorrelated with in-game facing.
 
 ## Dependencies before implementation
 
-1. Assemble a level from its placed instances and map the world coordinates into a readable top-down view.
-2. Identify a trustworthy player-position read path for the active level.
+1. Assemble the actual rendered level surface from terrain and placed-instance records; the current static mesh can include ceilings or foliage and omits the level's scene instances. Collision AABB cropping is only a rough playable-area estimate.
+2. Correlate the candidate yaw field with visible player facing and calibrate the head icon direction.
 3. Link collectible, secret, item, and gate markers to their level/script evidence.
 4. Decide where community annotations are stored and how local or shared links are handled.
 

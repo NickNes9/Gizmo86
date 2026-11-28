@@ -34,7 +34,8 @@ public static class AssetExporter
         string? entryName = null,
         Action<string>? note = null,
         CancellationToken cancellationToken = default,
-        Action<ExportProgress>? progress = null)
+        Action<ExportProgress>? progress = null,
+        bool allowExistingDestination = false)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (!options.WriteRaw && !options.WritePng && !options.WriteDds && !options.WriteJpeg && !options.WriteFbx && !options.WriteWav && !options.WriteJson && !options.WriteText && !options.WriteJbsp)
@@ -48,25 +49,147 @@ public static class AssetExporter
             destination.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
             source.StartsWith(destination + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Export to a folder outside the game data directory.", nameof(outputDirectory));
-        if (File.Exists(destination) || Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any())
+        if (File.Exists(destination) || !allowExistingDestination && Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any())
             throw new IOException("The export destination must be new or empty. Existing files will not be overwritten.");
 
         string parent = Path.GetDirectoryName(destination)
             ?? throw new ArgumentException("Choose an export folder, not a drive root.", nameof(outputDirectory));
         Directory.CreateDirectory(parent);
         string staging = Path.Combine(parent, ".gizmo-export-" + Guid.NewGuid().ToString("N"));
+        bool preserveStagingForRecovery = false;
         try
         {
             var artifacts = ExportIntoDirectory(dataDirectory, staging, options, category, entryName, note, cancellationToken, progress);
             cancellationToken.ThrowIfCancellationRequested();
-            // Delete only an empty directory; a file added during export makes this fail safely.
-            if (Directory.Exists(destination)) Directory.Delete(destination);
-            Directory.Move(staging, destination);
+            if (!Directory.Exists(destination))
+            {
+                Directory.Move(staging, destination);
+            }
+            else if (allowExistingDestination)
+            {
+                MergeStagedFiles(staging, destination, cancellationToken, out preserveStagingForRecovery);
+            }
+            else
+            {
+                // Delete only an empty directory; a file added during export makes this fail safely.
+                Directory.Delete(destination);
+                Directory.Move(staging, destination);
+            }
             return artifacts;
         }
         finally
         {
-            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+            if (!preserveStagingForRecovery && Directory.Exists(staging))
+                Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    private static void MergeStagedFiles(string staging, string destination, CancellationToken cancellationToken,
+        out bool preserveStagingForRecovery)
+    {
+        preserveStagingForRecovery = false;
+        string stagingRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(staging));
+        string destinationRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
+        string backupRoot = Path.Combine(stagingRoot, ".gizmo-overwrite-backup");
+        string[] stagedFiles = Directory.EnumerateFiles(stagingRoot, "*", SearchOption.AllDirectories).ToArray();
+        var published = new List<string>(stagedFiles.Length);
+        var backups = new List<(string Original, string Backup)>(stagedFiles.Length);
+        var createdDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            foreach (string stagedFile in stagedFiles)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string relative = Path.GetRelativePath(stagingRoot, stagedFile);
+                if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+                    throw new IOException("The staged export contains an unsafe relative path.");
+
+                string target = Path.GetFullPath(Path.Combine(destinationRoot, relative));
+                if (!target.StartsWith(destinationRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("The staged export would write outside the selected destination.");
+                string parent = Path.GetDirectoryName(target)!;
+                CreateDirectoriesTracked(parent, destinationRoot, createdDirectories);
+
+                if (File.Exists(target))
+                {
+                    string backup = Path.Combine(backupRoot, relative);
+                    Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+                    File.Move(target, backup);
+                    backups.Add((target, backup));
+                }
+
+                File.Move(stagedFile, target);
+                published.Add(target);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            var rollbackErrors = new List<Exception>();
+            foreach (string target in published.AsEnumerable().Reverse())
+            {
+                try
+                {
+                    if (File.Exists(target)) File.Delete(target);
+                }
+                catch (Exception rollbackError) when (rollbackError is IOException or UnauthorizedAccessException)
+                {
+                    rollbackErrors.Add(rollbackError);
+                }
+            }
+            foreach ((string original, string backup) in backups.AsEnumerable().Reverse())
+            {
+                if (!File.Exists(backup)) continue;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(original)!);
+                    File.Move(backup, original, overwrite: true);
+                }
+                catch (Exception rollbackError) when (rollbackError is IOException or UnauthorizedAccessException)
+                {
+                    rollbackErrors.Add(rollbackError);
+                }
+            }
+            foreach (string directory in createdDirectories.OrderByDescending(path => path.Length))
+            {
+                try
+                {
+                    if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+                        Directory.Delete(directory);
+                }
+                catch (Exception rollbackError) when (rollbackError is IOException or UnauthorizedAccessException)
+                {
+                    rollbackErrors.Add(rollbackError);
+                }
+            }
+            if (rollbackErrors.Count > 0)
+            {
+                preserveStagingForRecovery = true;
+                throw new IOException(
+                    $"The export merge failed and could not fully restore overwritten files. Recovery data was kept at '{staging}'.",
+                    new AggregateException("Merge failure and rollback failures.", [error, .. rollbackErrors]));
+            }
+            throw;
+        }
+    }
+
+    private static void CreateDirectoriesTracked(string directory, string destinationRoot, HashSet<string> created)
+    {
+        var missing = new Stack<string>();
+        string current = directory;
+        while (!Directory.Exists(current) && current.StartsWith(destinationRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            missing.Push(current);
+            string? parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase)) break;
+            current = parent;
+        }
+
+        while (missing.Count > 0)
+        {
+            string path = missing.Pop();
+            Directory.CreateDirectory(path);
+            created.Add(path);
         }
     }
 

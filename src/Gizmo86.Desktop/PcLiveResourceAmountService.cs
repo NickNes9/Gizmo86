@@ -20,13 +20,13 @@ internal sealed record PcLiveResourceAmounts(int HealthCurrent, int HealthMaximu
 internal sealed record PcLiveResourceAmountResult(bool Success, string Message,
     PcLiveResourceAmounts? Amounts = null);
 
-internal sealed record PcLiveInventoryItem(string Id, string Name, uint ModuleOffset);
+internal sealed record PcLiveInventoryItem(string Id, string Name, uint ModuleOffset, bool IsCandidate = false);
 internal sealed record PcLiveInventoryResult(bool Success, string Message,
     IReadOnlyDictionary<string, bool>? OwnedItems = null);
 internal sealed record PcLiveIdolCountResult(bool Success, string Message, byte? Count = null);
 internal sealed record PcLiveMoveUnlock(string Id, string Name, uint PlayerOffset, bool IsByteFlag = false);
 internal sealed record PcLiveMoveUnlockResult(bool Success, string Message,
-    IReadOnlyDictionary<string, bool?>? UnlockedMoves = null, bool? Unlocked = null);
+    IReadOnlyDictionary<string, bool?>? UnlockedMoves = null, bool? Unlocked = null, long? PlayerAddress = null);
 
 /// <summary>Reads and changes the verified health/canteen values for the supported PC executable.</summary>
 internal static class PcLiveResourceAmountService
@@ -65,8 +65,8 @@ internal static class PcLiveResourceAmountService
         new("super-harry", "Super Harry (Power Gloves)", 0x19B4),
     ];
 
-    // PC-only ownership flags observed by the Pitfall TLE autosplitter. Keep this catalog
-    // separate from Dolphin/Wii addresses and from archive resource CRCs.
+    // Eight original rows are source-mapped to the PC autosplitter; Stink Bomb is a separate
+    // source-derived candidate. Keep this catalog separate from Dolphin/Wii addresses and ARC CRCs.
     public static IReadOnlyList<PcLiveInventoryItem> InventoryItems { get; } =
     [
         new("canteen", "Canteen", 0x004EEC68),
@@ -77,7 +77,7 @@ internal static class PcLiveResourceAmountService
         new("raft", "Raft", 0x004EEC30),
         new("pickaxes", "Pickaxes", 0x004EEBDC),
         new("tnt", "TNT", 0x004EEBF8),
-        new("stink-bomb", "Stink Bomb", 0x004EEC84),
+        new("stink-bomb", "Stink Bomb", 0x004EEC84, IsCandidate: true),
     ];
 
     public static Task<PcLiveResourceAmountResult> ReadAsync(int processId, string expectedExecutablePath) =>
@@ -100,7 +100,9 @@ internal static class PcLiveResourceAmountService
         Task.Run(() => ReadMoveUnlocks(processId, expectedExecutablePath));
 
     public static Task<PcLiveMoveUnlockResult> SetMoveUnlockAsync(int processId, string expectedExecutablePath,
-        string moveId, bool unlocked) => Task.Run(() => SetMoveUnlock(processId, expectedExecutablePath, moveId, unlocked));
+        string moveId, bool unlocked, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SetMoveUnlock(processId, expectedExecutablePath, moveId, unlocked, cancellationToken),
+            cancellationToken);
 
     private static PcLiveMoveUnlockResult ReadMoveUnlocks(int processId, string expectedExecutablePath)
     {
@@ -130,13 +132,14 @@ internal static class PcLiveResourceAmountService
             string message = unknownMoves.Count == 0
                 ? "Player ability flags loaded from Pitfall. Changing them does not spend or refund idols."
                 : $"Player ability flags partially loaded. Unknown or uninitialized fields remain disabled: {string.Join(", ", unknownMoves)}.";
-            return new(true, message, moves);
+            return new(true, message, moves, PlayerAddress: player.ToInt64());
         }
     }
 
     private static PcLiveMoveUnlockResult SetMoveUnlock(int processId, string expectedExecutablePath,
-        string moveId, bool unlocked)
+        string moveId, bool unlocked, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows())
             return new(false, "Live move unlock controls are supported only on Windows.");
         PcLiveMoveUnlock? move = MoveUnlocks.FirstOrDefault(candidate => candidate.Id == moveId);
@@ -171,6 +174,7 @@ internal static class PcLiveResourceAmountService
                 beforeWritePlayer != player || beforeWriteHotbar != hotbar ||
                 !TryReadMoveFlag(memory, field, move, out uint current) || current != previousRaw)
                 return new(false, "The player changed before the write. No move field was changed; read the move flags again.");
+            cancellationToken.ThrowIfCancellationRequested();
             if (!TryWriteMoveFlag(memory, field, move, requested))
                 return new(false, $"Gizmo could not write {move.Name}. Read the move flags again before retrying.");
 
@@ -370,7 +374,7 @@ internal static class PcLiveResourceAmountService
             if (!TryReadInventoryItems(memory, moduleBase, out IReadOnlyDictionary<string, bool>? items,
                     out error))
                 return new(false, error);
-            return new(true, "Current PC inventory ownership read. Use Add/Remove to call Pitfall's own inventory routines; verify item-wheel use in game.", items);
+            return new(true, "Current PC inventory ownership read. Source-candidate rows may be unknown. Use Add/Remove to call Pitfall's own inventory routines; verify item-wheel use in game.", items);
         }
     }
 
@@ -382,6 +386,10 @@ internal static class PcLiveResourceAmountService
         {
             if (!TryReadByte(handle, AddRva(moduleBase, item.ModuleOffset), out byte value) || value > 1)
             {
+                // The Stink Bomb row is still a layout candidate. If it does not
+                // look like a boolean, leave only that row unknown; do not discard
+                // the eight source-mapped ownership values used by other features.
+                if (item.IsCandidate) continue;
                 items = null;
                 error = $"Gizmo could not read {item.Name}'s PC ownership field as a verified boolean.";
                 return false;
@@ -460,18 +468,20 @@ internal static class PcLiveResourceAmountService
                     out _, out _, out _, out _, out error) || verified is null)
                 return new(false, $"Gizmo attempted the amount write, but could not verify the live player afterward. No further writes were made: {error}");
 
-            string diagnosticResult = RequestHudDiagnosticSnapshot(game, expectedExecutablePath, out string diagnosticError);
+            string hudRefreshResult = RequestHudRefresh(game, expectedExecutablePath, out string diagnosticError);
             string valueResult = verified == requested
                 ? "Health and canteen amounts applied and read back."
                 : $"Pitfall adjusted values; it now reads health {verified.HealthCurrent}/{verified.HealthMaximum} and canteen {verified.CanteenCurrent}/{verified.CanteenMaximum}.";
-            string detail = diagnosticResult switch
+            string detail = hudRefreshResult switch
             {
-                "DIAGNOSTIC_ONLY" => "Gizmo captured a read-only HUD snapshot. The game updates its own meter; the snapshot does not confirm that the pips or meter frame redrew.",
-                "NO_LIFEMETER" => "No active LifeMeter was available for a diagnostic snapshot. The values are applied and read back; the HUD may remain stale until the game rebuilds it.",
-                "NO_PROVIDER" => "The helper reported an unreadable LifeMeter provider. No verified player-health redraw was performed; the visible maximum may remain stale.",
-                "REFRESHED" => "The installed helper returned its legacy refresh status. Slot 67 is provider-driven and that status does not prove the player's maximum-health HUD was rebuilt; treat the visible HUD as unrefreshed.",
-                "REJECTED" => "The in-game diagnostic request was safely rejected. The values are applied and read back, but the visible HUD may remain stale until the game rebuilds it.",
-                _ => $"The read-only HUD diagnostic did not answer. {diagnosticError}"
+                "REFRESHED" => "Pitfall's verified LifeMeter tick accepted the new maximum. Check the visible pip animation, placement, and backing-bar size in game.",
+                "ALREADY_CURRENT" => "Pitfall's LifeMeter already held the applied maximum; no extra refresh tick was needed.",
+                "REFRESH_FAILED" => "Gizmo requested a LifeMeter refresh, but its displayed maximum did not catch up. The values remain applied; the HUD may still be stale.",
+                "REFRESH_UNAVAILABLE" => "The helper could not safely refresh the current LifeMeter. The values remain applied; the HUD may still be stale.",
+                "DIAGNOSTIC_ONLY" => "This older helper only captured a read-only HUD snapshot. It did not request a native LifeMeter refresh.",
+                "NO_LIFEMETER" => "No active LifeMeter was available. The values are applied and read back; the HUD may remain stale until the game rebuilds it.",
+                "REJECTED" => "The in-game LifeMeter request was safely rejected. The values are applied and read back, but the visible HUD may remain stale.",
+                _ => $"The in-game HUD refresh request did not answer. {diagnosticError}"
             };
             return new(true, $"{valueResult} {detail}", verified);
         }
@@ -671,7 +681,7 @@ internal static class PcLiveResourceAmountService
             out _, out _, out _, out _, out _) && verified == previous;
     }
 
-    private static string RequestHudDiagnosticSnapshot(Process process, string executablePath, out string error)
+    private static string RequestHudRefresh(Process process, string executablePath, out string error)
     {
         error = "";
         string gameDirectory = Path.GetDirectoryName(executablePath)!;
@@ -707,13 +717,13 @@ internal static class PcLiveResourceAmountService
                 }
                 Thread.Sleep(100);
             }
-            error = process.HasExited ? "Pitfall exited while the HUD snapshot was pending." : "The HUD snapshot request timed out.";
+            error = process.HasExited ? "Pitfall exited while the HUD refresh was pending." : "The HUD refresh request timed out.";
             return "TIMEOUT";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
                                            InvalidOperationException or System.Security.SecurityException)
         {
-            error = $"The HUD snapshot request could not be completed: {exception.Message}";
+            error = $"The HUD refresh request could not be completed: {exception.Message}";
             return "TIMEOUT";
         }
         finally

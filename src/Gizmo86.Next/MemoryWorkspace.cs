@@ -25,7 +25,7 @@ sealed partial class Workspace
         var baseline = ButtonFor("Start capture", () => _ = Work(async () =>
         {
             if (install?.IsPlausible != true) { Set("Capture", "Choose your Pitfall folder first."); return; }
-            string executable = Path.Combine(install.GameDirectory, GameInstallLocation.ExecutableName);
+            string executable = PitfallExecutablePath;
             if (FindGameProcess(executable) is not int pid) { Set("Capture", "Launch Pitfall first."); return; }
             Set("Capture", "Reading the baseline snapshot...");
             var selectedSymbols = known;

@@ -17,7 +17,7 @@ public sealed record GameplayEventRunFile(int SchemaVersion, Guid RunId,
 /// </summary>
 public static class GameplayEventRunStore
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 

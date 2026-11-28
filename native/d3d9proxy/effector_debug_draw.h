@@ -14,7 +14,14 @@ static BOOL BridgeSetEffectorDebugDraw(BOOL enabled) {
         bridge_effector_flag = NULL;
         return TRUE;
     }
-    if (bridge_effector_flag) return TRUE;
+    if (bridge_effector_flag) {
+        if (!BridgeRange((const void *)bridge_effector_flag, sizeof(*bridge_effector_flag), TRUE)) {
+            bridge_effector_flag = NULL;
+            return FALSE;
+        }
+        /* The active checkbox request already set the game flag. Avoid per-frame writes. */
+        return TRUE;
+    }
 
     BYTE *base = (BYTE *)GetModuleHandleW(NULL);
     static const BYTE expectedMatrixFunction[] = {

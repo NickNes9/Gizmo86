@@ -1,5 +1,9 @@
 # Gizmo 86 control CLI
 
+> These commands target the legacy desktop host and its named-pipe server.
+> The current Windows playtest app uses the WinForms host, which does not expose that server.
+> For current builds, use Game → Cheats, Game → Inventory, and Memory → Game Log.
+
 The CLI can control the running desktop app from scripts or a JSON file. Start Gizmo 86 first; commands are sent over a local named pipe restricted to the current Windows user, then handled by the same settings, cheat, launch, and exit code as the desktop UI.
 
 The CLI is published at `artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe`. From PowerShell, these commands work from the repository root:

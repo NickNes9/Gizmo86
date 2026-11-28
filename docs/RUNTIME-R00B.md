@@ -2,6 +2,16 @@
 
 2026-10-05. Offline analysis only: no game launch, live memory access, game patch, registry write, build or tests. Luna audited the collector; the parent traced the module.
 
+### 2026-11-20 action-descriptor addendum
+
+The initializer referenced below was later disassembled instruction by instruction. It builds
+60 consecutive 8-byte CRC32-name/action-code descriptors from VA `0x8489D0`; the descriptor
+area starts at `0x90E1B8`. Measured codes include `DEBUG_MENU=0x17`, `DEBUG_PHYSICS=0x18`,
+`DEBUG=0x1F`, `ENABLE_CHEAT=0x2C`, and `SKIP_ALL_INTRO_SCREENS=0x37`. These are semantic
+action codes, not physical keys. The old 76–135 ordinal claim remains false. The descriptor
+reader, key binding, and runtime reachability are still unknown; the complete code table and
+provenance are recorded in [GAME-RUNTIME §14](GAME-RUNTIME.md#2026-11-20-addendum-debug-actions-within-the-descriptor-initializer).
+
 ## Recovery and provenance
 
 Found captures in `C:/Users/Nick/AppData/Local/Temp/opencode/engine-dump` using GAME-RUNTIME's Safety-section workspace clue. Preserved four inputs, inventory.json, an analysis-only PE and six disassembly extracts in ignored `artifacts/research/runtime-r00b-20261005/`. Do not commit/distribute proprietary captures.
@@ -47,7 +57,7 @@ All VAs below refer to recovered base 0x400000; RVA=VA−0x400000. These are off
 
 Embedded declarations near RVA 0x4fd124: vsProjectionMatrix(c72), vsViewProjectionMatrix(c76), vsWorldMatrix(c80), vsWorldViewMatrix(c84), vsWorldViewProjectionMatrix(c88). Trace shader uploads; these declarations do not prove active pass use, and SetTransform cannot be assumed sufficient.
 
-ENABLE_CHEAT at 0x870328, DEBUG_MENU at 0x870498 and DEBUG_PHYSICS at 0x870488 have initializer references: push name, call 0x6f8e00, store result near globals 0x90e278/0x90e318, then nearby numeric-field writes. This supports investigating a name/identifier registry. Determine interned-name/hash semantics, record association and consuming dispatcher before naming constants as action IDs. Withdrawn IDs120/134 remain invalid. Registration is not proof of working cheats or toggles.
+ENABLE_CHEAT at 0x870328, DEBUG_MENU at 0x870498 and DEBUG_PHYSICS at 0x870488 are entries in the initializer sequence. Each name is passed to the CRC32 function, and its hash/code pair is written into the 60-entry descriptor area. A later static trace found VA 0x5DEB34 walking that area and inserting the pairs through the helper at 0x6F3C00. The later input-query route, physical binding and runtime reachability remain unproven; descriptors and registry insertion are not proof of working cheats or toggles.
 
 ## Next task
 

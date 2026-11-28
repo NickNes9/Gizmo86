@@ -4,12 +4,12 @@ namespace Gizmo86.Desktop.ViewModels;
 
 public static class SpeedrunCsvExporter
 {
-    private const string Header = "record_type,visit,level_name,level_crc,elapsed,elapsed_ms,frames,personal_best,personal_best_ms,personal_best_frames,latest,latest_ms,latest_frames,state";
+    private const string Header = "record_type,visit,level_name,level_crc,elapsed,elapsed_ms,frames,personal_best,personal_best_ms,personal_best_frames,latest,latest_ms,latest_frames,state,total_frames";
 
     public static string Build(long globalElapsedTicks,
         IEnumerable<SpeedrunLevelSplit> visits,
         IEnumerable<SpeedrunLevelSummary> levelSummaries,
-        long? globalFramesInSecond = null)
+        long? globalFramesInSecond = null, long? globalTotalFrames = null)
     {
         ArgumentNullException.ThrowIfNull(visits);
         ArgumentNullException.ThrowIfNull(levelSummaries);
@@ -18,7 +18,7 @@ public static class SpeedrunCsvExporter
         long globalTicks = Math.Max(0, globalElapsedTicks);
         rows.Add(Row(
             "run", "", "", "", SpeedrunLevelSplit.Format(globalTicks),
-            Milliseconds(globalTicks), Frames(globalFramesInSecond), "", "", "", "", "", "", "Global"));
+            Milliseconds(globalTicks), Frames(globalFramesInSecond), "", "", "", "", "", "", "Global", Frames(globalTotalFrames)));
 
         foreach (SpeedrunLevelSplit visit in visits.OrderBy(item => item.VisitNumber))
         {
@@ -26,7 +26,8 @@ public static class SpeedrunCsvExporter
             rows.Add(Row(
                 "visit", visit.VisitNumber.ToString("000", CultureInfo.InvariantCulture),
                 visit.LevelName, visit.CrcLabel, SpeedrunLevelSplit.Format(elapsedTicks),
-                Milliseconds(elapsedTicks), Frames(visit.FramesInSecond), "", "", "", "", "", "", visit.StateText));
+                Milliseconds(elapsedTicks), Frames(visit.FramesInSecond), "", "", "", "", "", "", visit.StateText,
+                Frames(visit.TotalFrames)));
         }
 
         foreach (SpeedrunLevelSummary summary in levelSummaries
@@ -42,7 +43,8 @@ public static class SpeedrunCsvExporter
             rows.Add(Row(
                 "summary", "", summary.LevelName, $"0x{summary.LevelCrc:X8}", "", "", "",
                 best, bestMilliseconds, Frames(summary.PersonalBestFramesInSecond),
-                summary.LatestText, Milliseconds(summary.LatestTicks), Frames(summary.LatestFramesInSecond), summary.StateText));
+                summary.LatestText, Milliseconds(summary.LatestTicks), Frames(summary.LatestFramesInSecond), summary.StateText,
+                Frames(summary.PersonalBestTotalFrames)));
         }
 
         return string.Join("\r\n", rows) + "\r\n";

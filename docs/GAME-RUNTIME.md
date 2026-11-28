@@ -465,11 +465,11 @@ Also still unknown: whether `distance` is the view distance it appears to be. Yo
 it only shows inside the renderer is consistent with everything measured so far â€” nothing
 outside the 3D view has ever changed when it moves.
 
-## 12. The engine's action table â€” and why the key bindings matter
+## 12. Withdrawn action-table inference (superseded by §14)
 
-The engine keeps its input actions in a **28-byte record array in a private region**, not in
-the module image. Finding it took four corrections to the method, each recorded because each
-produced a false "not found" first:
+This section is retained as an audit trail of a false first interpretation. The claimed
+28-byte records and 76–135 action numbers below are withdrawn; the corrected measured
+descriptor sequence is documented in §14.
 
 | Attempt | Result | Why it was wrong |
 | --- | --- | --- |
@@ -482,7 +482,7 @@ The strings live in the module image and the code that uses them lives in six ex
 private regions â€” the largest being **11,649,024 bytes** at `0x12EC0000`. Two dumps from the
 same process session are required, because every address shifts between runs.
 
-### The table
+### The withdrawn table claim
 
 Records are 28 bytes; index 0 of each record is a `const char*` name. A clean run of 60
 actions sits between two sentinels, `NULL_CMD` and `END_OF_LIST`:
@@ -515,18 +515,15 @@ actions sits between two sentinels, `NULL_CMD` and `END_OF_LIST`:
 | 104 | `PENGUIN_SLIDE` | | |
 | 105 | `SCORPION_ATTACK` | | |
 
-### What this means for skip-intro
+### The withdrawn skip-intro inference
 
-`SKIP_ALL_INTRO_SCREENS` is **index 134 of the engine's own action enum**, and these are
-ordinal IDs â€” which is what makes the registry's `k0_0..k0_19` interesting. If those twenty
-values are bindings into this table, then the request to read the key bindings "as the launcher
-has them" is not a cosmetic ask: binding a key to 134 would be the engine's own skip path,
-and reading them is the first step to knowing which key already is.
+The claimed index 134 for `SKIP_ALL_INTRO_SCREENS` is withdrawn. §14 records the measured
+action-code initializer, including the actual code for this name, while the mapping from
+`k0_*` configuration values to action codes remains unknown.
 
-**Not yet done, and not claimed:** the mapping from `k0_*` to action indices is unproven, and
-whether `config.cfg` (also present in the image, at rva `0x4B0C8C`) can set a binding is
-unknown. What is established is that the skip action exists, is reachable from data, and has a
-number.
+**Not yet done, and not claimed:** the physical keyboard/gamepad binding, the connection from
+the descriptor sequence to an action consumer, and whether `config.cfg` (also present in the
+image, at rva `0x4B0C8C`) can set a binding.
 
 Tooling: `scripts/research/dump_engine.cs` (module image),
 `scripts/research/dump-all.cs` (every private region, with an address map),
@@ -670,25 +667,95 @@ cdecl. So the path is opened through a wrapper rather than passed straight to
 handle reused on the second call. **Which of the two is the write path is not yet established** —
 that needs the helpers themselves traced, and the `RegSetValue` import xrefed.
 
-### Correction: the action records are not contiguous
+### Correction: the original action-record inference was false; a different table is verified
 
 §12 stated that action records run 76–135 between the sentinels `NULL_CMD` and `END_OF_LIST`.
 **That was an over-claim and is withdrawn.**
 
-Re-deriving it from the dump: `NULL_CMD` sits at absolute `0x8489D4` and `END_OF_LIST` at
-`0x8489F0` — a gap of **28 bytes, exactly one record**. They are adjacent *strings in a pool*,
-each pointed at from elsewhere. They are not the ends of a contiguous array.
+The first pass found `NULL_CMD` and `END_OF_LIST` as adjacent strings and mistook their nearby
+references for evidence of an array. That correction remains valid: string-pool proximity does
+not establish record layout, and the old 28-byte record / 76–135 numbering is false.
 
-What survives from §12 is the reliable part: the engine has **759 all-caps string pointers in
-its private regions**, and the action names — including `SKIP_ALL_INTRO_SCREENS` — are among
-them. What does **not** survive is any claim about ordinal IDs, index ranges, or a 60-entry
-contiguous table. The action *names* are real; the numbering is still unknown, so the mapping
-from `k0_0..k0_19` to actions remains open.
+A later instruction-level pass found a separate and genuine descriptor initializer at
+`0x8489D0`: it calculates CRC32 hashes for 60 action names and writes each hash/code pair into
+8-byte slots beginning at `0x90E1B8`. Those explicit codes, including `DEBUG_MENU` `0x17` and
+`SKIP_ALL_INTRO_SCREENS` `0x37`, are now recorded in §12. A direct reader, physical-key mapping,
+and the relation to `k0_0..k0_19` remain open; see the new limits in §12.
 
-Worth keeping: the two claims looked identical in shape — "two pointers, both all-caps, both
-near each other" — and only the byte distance separated a real table from an accident of the
-allocator. A 28-byte gap is one record; anything that implies sixty of them needs sixty
-pointers in a row, and there are not sixty.
+### 2026-11-20 addendum: debug actions within the descriptor initializer
+
+The old ordinal range **76–135** remains withdrawn. The corrected 60-entry descriptor sequence
+is listed below. A static trace at VA `0x5DEB34` walks the descriptors and inserts each hash/code
+pair into a registry through helper `0x6F3C00`; the later input-query route and physical
+key/gamepad bindings are still unresolved.
+
+Image examined: `artifacts/research/runtime-r00b-20261005/module.bin`, 5,672,960 bytes,
+SHA-256 `5f52450c7fc026df7e955661274928213f9e9fbb84f46937447a3ace40e97909`.
+The constructor `FUN_008489D0` begins at VA `0x8489D0`; the debug descriptors are written from
+`0x848C3B` onward. Each string is hashed by `HashStr_CRC32` at `0x6F8E00`, and the hash/code
+pair is stored in the following slots:
+
+| Name | Action code | Hash stored at | Code stored at |
+| --- | ---: | ---: | ---: |
+| `DEBUG_SCREEN_SHOT` | `0x15` | `0x90E268` | `0x90E26C` |
+| `PAUSE_MODE_SHIFT` | `0x16` | `0x90E270` | `0x90E274` |
+| `DEBUG_MENU` | `0x17` | `0x90E278` | `0x90E27C` |
+| `DEBUG_PHYSICS` | `0x18` | `0x90E280` | `0x90E284` |
+| `INVENTORY_PREV` / `INVENTORY_NEXT` | `0x19` / `0x1A` | `0x90E288` / `0x90E290` | `0x90E28C` / `0x90E294` |
+| `PENGUIN_SLIDE` | `0x1B` | `0x90E298` | `0x90E29C` |
+| `SCORPION_ATTACK` / `MONKEY_JUMP` | `0x1D` / `0x1E` | `0x90E2A0` / `0x90E2A8` | `0x90E2A4` / `0x90E2AC` |
+| `DEBUG` | `0x1F` | `0x90E2B0` | `0x90E2B4` |
+| `MAP_NAVIGATE_NEXT` / `MAP_NAVIGATE_PREV` | `0x20` / `0x21` | `0x90E2B8` / `0x90E2C0` | `0x90E2BC` / `0x90E2C4` |
+| `SKIP_CINEMATIC` / `DISMISS_DIALOG` | `0x22` / `0x23` | `0x90E2C8` / `0x90E2D0` | `0x90E2CC` / `0x90E2D4` |
+| `TOGGLE_QUICK_ITEM0–3` | `0x24–0x27` | `0x90E2D8–0x90E2F0` | `0x90E2DC–0x90E2F4` |
+| `DPAD_ONLY_NAVIGATE_UP/DOWN/LEFT/RIGHT` | `0x28–0x2B` | `0x90E2F8–0x90E310` | `0x90E2FC–0x90E314` |
+| `ENABLE_CHEAT` | `0x2C` | `0x90E318` | `0x90E31C` |
+| `EXIT_EMULATOR` | `0x2D` | `0x90E320` | `0x90E324` |
+| `EMULATOR_UP/DOWN/LEFT/RIGHT/FIRE1/FIRE2/RESET` | `0x2E–0x34` | `0x90E328–0x90E358` | `0x90E32C–0x90E35C` |
+| `NO_CONTROLLER_SELECT` | `0x35` | `0x90E360` | `0x90E364` |
+| `SKIP_THIS_INTRO_SCREEN` / `SKIP_ALL_INTRO_SCREENS` | `0x36` / `0x37` | `0x90E380` / `0x90E388` | `0x90E384` / `0x90E38C` |
+| `SLING_ROLL_LEFT` / `SLING_ROLL_RIGHT` | `0x38` / `0x39` | `0x90E368` / `0x90E370` | `0x90E36C` / `0x90E374` |
+| `DISPLAY_LEGEND` / `NEXT` | `0x3A` / `0x3B` | `0x90E378` / `0x90E390` | `0x90E37C` / `0x90E394` |
+
+Complete action-code list, in numerical order (the two sentinel names share code `0x00`):
+
+| Code | Action | Code | Action | Code | Action |
+| ---: | --- | ---: | --- | ---: | --- |
+| `00` | `NULL_CMD` / `END_OF_LIST` | `01` | `NAVIGATE_UP` | `02` | `NAVIGATE_DOWN` |
+| `03` | `NAVIGATE_LEFT` | `04` | `NAVIGATE_RIGHT` | `05` | `SELECT` |
+| `06` | `CANCEL` | `07` | `QUIT` | `08` | `PAUSE` |
+| `09` | `START_GAME` | `0A` | `SPIN_CAMERA_RIGHT` | `0B` | `SPIN_CAMERA_LEFT` |
+| `0C` | `CAMERA_SHIFT` | `0D` | `STRIKE` | `0E` | `JUMP` |
+| `0F` | `SWIM` | `10` | `CROUCH` | `11` | `SNEAK` |
+| `12` | `SUBMERGE` | `13` | `LOOK_AROUND` | `14` | `HEROIC_SHIFT` |
+| `15` | `DEBUG_SCREEN_SHOT` | `16` | `PAUSE_MODE_SHIFT` | `17` | `DEBUG_MENU` |
+| `18` | `DEBUG_PHYSICS` | `19` | `INVENTORY_PREV` | `1A` | `INVENTORY_NEXT` |
+| `1B` | `PENGUIN_SLIDE` | `1D` | `SCORPION_ATTACK` | `1E` | `MONKEY_JUMP` |
+| `1F` | `DEBUG` | `20` | `MAP_NAVIGATE_NEXT` | `21` | `MAP_NAVIGATE_PREV` |
+| `22` | `SKIP_CINEMATIC` | `23` | `DISMISS_DIALOG` | `24` | `TOGGLE_QUICK_ITEM0` |
+| `25` | `TOGGLE_QUICK_ITEM1` | `26` | `TOGGLE_QUICK_ITEM2` | `27` | `TOGGLE_QUICK_ITEM3` |
+| `28` | `DPAD_ONLY_NAVIGATE_UP` | `29` | `DPAD_ONLY_NAVIGATE_DOWN` | `2A` | `DPAD_ONLY_NAVIGATE_LEFT` |
+| `2B` | `DPAD_ONLY_NAVIGATE_RIGHT` | `2C` | `ENABLE_CHEAT` | `2D` | `EXIT_EMULATOR` |
+| `2E` | `EMULATOR_UP` | `2F` | `EMULATOR_DOWN` | `30` | `EMULATOR_LEFT` |
+| `31` | `EMULATOR_RIGHT` | `32` | `EMULATOR_FIRE1` | `33` | `EMULATOR_FIRE2` |
+| `34` | `EMULATOR_RESET` | `35` | `NO_CONTROLLER_SELECT` | `36` | `SKIP_THIS_INTRO_SCREEN` |
+| `37` | `SKIP_ALL_INTRO_SCREENS` | `38` | `SLING_ROLL_LEFT` | `39` | `SLING_ROLL_RIGHT` |
+| `3A` | `DISPLAY_LEGEND` | `3B` | `NEXT` | | |
+
+The numeric codes are semantic input-action codes, not keyboard/gamepad buttons. A literal
+address scan found only this initializer writing the descriptor cells. A separate static trace
+found the registration loop described above, but no later consumer or binding table. `DEBUG_MENU`
+is therefore a confirmed initialized and registered action descriptor, but a handler and
+user-triggerable path remain unproven.
+
+The DaveUltra Ghidra database separately identifies an `EUIDDMenu` family (constructor at
+`0x5A65A0`, `Tick` at `0x5A6800`, `Render` at `0x5A69F0`, and `Build` at `0x5A6FA0`, plus
+`FindDef`, `CreateNodes`, and text-blurb helpers). Its embedded executable SHA-256 is
+`9488b76db09521080d5c0b7b0dbe681bd070842b9bf671b4c8fd573243c6cbea`, which differs from
+the installed European executable above. These symbols are a separate cross-build lead, not
+proof that the same class or addresses exist in the captured/installed build. The inspected
+`quickdat/ui` QDP contains no `DEBUG_MENU`, `DEBUG_PHYSICS`, or `DebugMenu` literal; hashed or
+generated definitions are not ruled out. Runtime access remains unverified.
 
 ## 15. The write path is `Start.exe`, and the game ships its own settings vocabulary
 

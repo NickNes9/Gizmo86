@@ -1,14 +1,30 @@
 using Gizmo86.Core.Archives;
 
-sealed class AssetThumbnailGrid : ListView
+sealed class AssetThumbnailGrid : ScrollableControl
 {
     const int ThumbnailEdge = 84;
     const int CacheCapacity = 384;
-    readonly ImageList images;
+    const int PendingLimit = 32;
+    const int PaddingSize = 4;
+    int edge = ThumbnailEdge;
+    int CellWidth => edge + 12;
+    int CellHeight => edge + 27;
+
+    public int ThumbnailColumnWidth => CellWidth;
+    public int ThumbnailGridInset => PaddingSize;
+
+    public void SetThumbnailSize(int size)
+    {
+        edge = Math.Clamp(size, 48, 144);
+        UpdateExtent();
+        Invalidate();
+    }
+    readonly Bitmap placeholder;
+    readonly Bitmap?[] slotBitmaps = new Bitmap?[CacheCapacity];
     readonly Func<string, string, ArcEntry, CancellationToken, Bitmap?> loadThumbnail;
     readonly Dictionary<string, int> cache = new(StringComparer.Ordinal);
-    readonly Dictionary<string, int> visibleIndices = new(StringComparer.Ordinal);
     readonly HashSet<string> pending = new(StringComparer.Ordinal);
+    readonly HashSet<string> unavailable = new(StringComparer.Ordinal);
     readonly string?[] slotKeys = new string?[CacheCapacity];
     readonly SemaphoreSlim workers = new(2, 2);
     IReadOnlyList<ArcEntry> entries = [];
@@ -21,88 +37,168 @@ sealed class AssetThumbnailGrid : ListView
     public AssetThumbnailGrid(Func<string, string, ArcEntry, CancellationToken, Bitmap?> loadThumbnail)
     {
         this.loadThumbnail = loadThumbnail;
-        View = View.LargeIcon;
-        VirtualMode = true;
-        VirtualListSize = 0;
-        MultiSelect = false;
-        HideSelection = false;
-        FullRowSelect = true;
-        BorderStyle = BorderStyle.None;
+        AutoScroll = true;
+        TabStop = true;
         BackColor = Color.FromArgb(33, 37, 36);
         ForeColor = Color.FromArgb(239, 240, 234);
-        AccessibleName = "Asset thumbnails";
-
-        images = new ImageList { ColorDepth = ColorDepth.Depth32Bit, ImageSize = new Size(ThumbnailEdge, ThumbnailEdge),
-            TransparentColor = Color.Magenta };
-        using var placeholder = CreatePlaceholder();
-        images.Images.Add("placeholder", placeholder);
-        for (int slot = 1; slot < CacheCapacity; slot++) images.Images.Add($"slot-{slot}", placeholder);
-        LargeImageList = images;
-        SmallImageList = images;
-
-        RetrieveVirtualItem += (_, e) =>
-        {
-            if ((uint)e.ItemIndex >= (uint)entries.Count)
-            {
-                e.Item = new ListViewItem();
-                return;
-            }
-            ArcEntry entry = entries[e.ItemIndex];
-            string key = Key(archivePath, entry);
-            int imageIndex = cache.TryGetValue(key, out int cached) ? cached : 0;
-            e.Item = new ListViewItem(entry.Name) { ImageIndex = imageIndex, Name = key };
-            if (imageIndex == 0) QueueThumbnail(entry, key);
-        };
-        CacheVirtualItems += (_, e) =>
-        {
-            int first = Math.Max(0, e.StartIndex);
-            int last = Math.Min(entries.Count - 1, e.EndIndex);
-            for (int i = first; i <= last; i++)
-            {
-                ArcEntry entry = entries[i];
-                QueueThumbnail(entry, Key(archivePath, entry));
-            }
-        };
-        SelectedIndexChanged += (_, _) =>
-        {
-            if (SelectedIndices.Count == 0 || (uint)SelectedIndices[0] >= (uint)entries.Count) return;
-            SelectedEntryChanged?.Invoke(entries[SelectedIndices[0]]);
-        };
+        AccessibleName = "Asset thumbnails. Use arrow keys to move between assets.";
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        placeholder = CreatePlaceholder();
     }
+
+    int selectedIndex = -1;
+    int Columns => ColumnCountForClientWidth(ClientSize.Width);
+
+    public int VisibleColumnCount => Columns;
+
+    public int ColumnCountForClientWidth(int width) =>
+        Math.Max(1, (width - PaddingSize) / CellWidth);
+
+    public int ClientWidthForColumns(int columns) =>
+        checked(Math.Max(1, columns) * CellWidth + PaddingSize);
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        int columns = Columns, top = -AutoScrollPosition.Y;
+        int firstRow = Math.Max(0, (top - PaddingSize) / CellHeight);
+        int lastRow = (top + ClientSize.Height) / CellHeight;
+        using var highlight = new SolidBrush(Color.FromArgb(64, 84, 85));
+
+        for (int row = firstRow; row <= lastRow; row++)
+        for (int column = 0; column < columns; column++)
+        {
+            int index = row * columns + column;
+            if (index >= entries.Count) return;
+            var cell = new Rectangle(PaddingSize + column * CellWidth, PaddingSize + row * CellHeight - top,
+                CellWidth, CellHeight);
+            if (index == selectedIndex)
+                e.Graphics.FillRectangle(highlight, cell);
+            ArcEntry entry = entries[index];
+            string key = Key(archivePath, entry);
+            Bitmap image = placeholder;
+            if (cache.TryGetValue(key, out int slot) && slotBitmaps[slot] is { } thumbnail)
+                image = thumbnail;
+            else
+                QueueThumbnail(entry, key);
+            e.Graphics.DrawImage(image, cell.Left + (CellWidth - edge) / 2, cell.Top + 2, edge, edge);
+            TextRenderer.DrawText(e.Graphics, entry.Name, Font, new Rectangle(cell.X + 2, cell.Top + edge + 4,
+                cell.Width - 4, CellHeight - edge - 4), ForeColor, TextFormatFlags.HorizontalCenter |
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        UpdateExtent();
+    }
+
+    protected override void OnScroll(ScrollEventArgs se)
+    {
+        base.OnScroll(se);
+        Invalidate();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || e.X < PaddingSize) return;
+        int y = e.Y - AutoScrollPosition.Y - PaddingSize;
+        int column = (e.X - PaddingSize) / CellWidth;
+        if (y < 0 || column >= Columns) return;
+        Focus();
+        SelectIndex((y / CellHeight) * Columns + column, scroll: false);
+    }
+
+    protected override bool IsInputKey(Keys keyData) => (keyData & Keys.KeyCode) is
+        Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Home or Keys.End or Keys.PageUp or Keys.PageDown ||
+        base.IsInputKey(keyData);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (entries.Count == 0) return;
+        int page = Math.Max(1, ClientSize.Height / CellHeight) * Columns;
+        int next = e.KeyCode switch
+        {
+            Keys.Left => selectedIndex - 1,
+            Keys.Right => selectedIndex + 1,
+            Keys.Up => selectedIndex - Columns,
+            Keys.Down => selectedIndex + Columns,
+            Keys.Home => 0,
+            Keys.End => entries.Count - 1,
+            Keys.PageUp => selectedIndex - page,
+            Keys.PageDown => selectedIndex + page,
+            _ => int.MinValue
+        };
+        if (next == int.MinValue) return;
+        SelectIndex(Math.Clamp(next, 0, entries.Count - 1), scroll: true);
+        e.Handled = true;
+    }
+
+    void SelectIndex(int next, bool scroll)
+    {
+        if ((uint)next >= (uint)entries.Count || next == selectedIndex) return;
+        selectedIndex = next;
+        if (scroll)
+        {
+            int top = PaddingSize + (next / Columns) * CellHeight;
+            int visibleTop = -AutoScrollPosition.Y;
+            if (top < visibleTop) AutoScrollPosition = new Point(0, top);
+            else if (top + CellHeight > visibleTop + ClientSize.Height)
+                AutoScrollPosition = new Point(0, top + CellHeight - ClientSize.Height);
+        }
+        Invalidate();
+        SelectedEntryChanged?.Invoke(entries[next]);
+    }
+
+    void UpdateExtent()
+    {
+        int columns = Columns;
+        int rows = (entries.Count + columns - 1) / columns;
+        AutoScrollMinSize = new Size(0, PaddingSize * 2 + rows * CellHeight);
+    }
+
 
     public event Action<ArcEntry>? SelectedEntryChanged;
 
     public void SetEntries(string categoryName, string path, IReadOnlyList<ArcEntry> visibleEntries)
     {
+        generationSource.Cancel();
+        generationSource.Dispose();
+        generationSource = new CancellationTokenSource();
+        generation++;
+        pending.Clear();
         if (!string.Equals(archivePath, path, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(category, categoryName, StringComparison.Ordinal))
         {
-            generationSource.Cancel();
-            generationSource.Dispose();
-            generationSource = new CancellationTokenSource();
-            generation++;
             category = categoryName;
             archivePath = path;
-            pending.Clear();
+            unavailable.Clear();
             cache.Clear();
             Array.Clear(slotKeys);
             nextSlot = 1;
-            for (int slot = 1; slot < CacheCapacity; slot++) images.Images[slot] = images.Images[0];
+            for (int slot = 1; slot < CacheCapacity; slot++)
+            {
+                if (slotBitmaps[slot] is not { } oldThumbnail) continue;
+                oldThumbnail.Dispose();
+                slotBitmaps[slot] = null;
+            }
         }
 
         entries = visibleEntries;
-        visibleIndices.Clear();
-        for (int index = 0; index < entries.Count; index++)
-            visibleIndices[Key(archivePath, entries[index])] = index;
-        VirtualListSize = entries.Count;
-        SelectedIndices.Clear();
-        if (entries.Count > 0) SelectedIndices.Add(0);
+        selectedIndex = -1;
+        AutoScrollPosition = Point.Empty;
+        UpdateExtent();
         Invalidate();
     }
 
     void QueueThumbnail(ArcEntry entry, string key)
     {
-        if (cache.ContainsKey(key) || !pending.Add(key) || IsDisposed || !IsHandleCreated) return;
+        if (IsDisposed || !IsHandleCreated || pending.Count >= PendingLimit ||
+            cache.ContainsKey(key) || unavailable.Contains(key) || !pending.Add(key)) return;
         int requestGeneration = generation;
         string requestArchive = archivePath;
         string requestCategory = category;
@@ -113,7 +209,7 @@ sealed class AssetThumbnailGrid : ListView
             try
             {
                 await workers.WaitAsync(token).ConfigureAwait(false);
-                try { bitmap = await Task.Run(() => loadThumbnail(requestCategory, requestArchive, entry, token), token).ConfigureAwait(false); }
+                try { bitmap = loadThumbnail(requestCategory, requestArchive, entry, token); }
                 finally { workers.Release(); }
             }
             catch (OperationCanceledException) { }
@@ -122,7 +218,12 @@ sealed class AssetThumbnailGrid : ListView
 
             if (bitmap is null)
             {
-                PostToUi(() => pending.Remove(key), requestGeneration);
+                PostToUi(() =>
+                {
+                    pending.Remove(key);
+                    unavailable.Add(key);
+                    Invalidate();
+                }, requestGeneration);
                 return;
             }
 
@@ -132,12 +233,13 @@ sealed class AssetThumbnailGrid : ListView
                 if (cache.ContainsKey(key)) return;
                 int slot = nextSlot++;
                 if (nextSlot >= CacheCapacity) nextSlot = 1;
-                if (slotKeys[slot] is { } displaced) cache.Remove(displaced);
+                string? displaced = slotKeys[slot];
+                if (displaced is not null) cache.Remove(displaced);
                 slotKeys[slot] = key;
                 cache[key] = slot;
-                images.Images[slot] = bitmap;
-                if (visibleIndices.TryGetValue(key, out int itemIndex) && itemIndex < VirtualListSize)
-                    RedrawItems(itemIndex, itemIndex, invalidateOnly: false);
+                slotBitmaps[slot]?.Dispose();
+                slotBitmaps[slot] = (Bitmap)bitmap.Clone();
+                Invalidate();
             }, requestGeneration, bitmap);
         });
     }
@@ -182,7 +284,8 @@ sealed class AssetThumbnailGrid : ListView
         {
             generationSource.Cancel();
             generationSource.Dispose();
-            images.Dispose();
+            placeholder.Dispose();
+            foreach (Bitmap? bitmap in slotBitmaps) bitmap?.Dispose();
         }
         base.Dispose(disposing);
     }

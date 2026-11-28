@@ -45,6 +45,12 @@ Then choose a scoped fix:
 - If this is a separate StClair NPC, fix that scene actor's resource/model binding without sharing the player's animation palette.
 - If the model draw is present but its mesh is hidden by a scene flag/material path, trace that visibility state instead of changing bone mapping.
 
+## RC94 roster trace update - 2026-11-28
+
+The bounded cutscene trace now runs whenever a live native-render-rig retarget profile is active, including the GZRT v6 roster profiles, rather than only when StClair is selected. It records up to 128 distinct EIDY component/rig pairs, the component+0x7C value as an explicitly untyped candidate, player-component identity, piece identity, frame, and current target model/rig keys. The paired model shadow trace records model resource keys and palette draw metadata. This remains read-only instrumentation: it does not replace a cutscene model or route a separate actor's animation palette.
+
+The RC94 interactive checklist asks for a gameplay result and a separate realtime-cutscene result for every selectable character. A cutscene trace from one reproducible scene is still required before implementing a separate-actor route. Use the disposable PC game copy; preserve `gizmo86-d3d9.log` and include the scene name when reporting. A pass in gameplay is not evidence of cutscene support.
+
 ## Provenance
 
 - User report: this task, 2026-10-25.

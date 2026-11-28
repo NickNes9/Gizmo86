@@ -1,5 +1,7 @@
 # PC level list
 
+See the [PC entrance and exit atlas](PC-ENTRANCE-EXIT-ATLAS.md) for the per-level route inventory and start-marker evidence.
+
 **Source:** `D:\Games\Pitfall - TLE\Game\data\levels.arc` — 12,783,280 bytes, SHA-256 `78739192C1D284BE8788135481A1EDBA345BF23DC65E00C70CAD4398423A71EA`.
 **Inventory checked:** 2026-10-22 using the existing read-only ARC listing command. Entry names and order match the preserved `PC\levels\files.list` manifest exactly (90/90).
 

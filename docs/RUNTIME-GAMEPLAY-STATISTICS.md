@@ -1,8 +1,15 @@
 # Gameplay statistics feasibility
+## Current implementation update — 2026-11-23
+
+The older static audit below is historical. Gizmo now records sampled player-state entries for jumps, committed strike states, hit reactions, and transitions into the observed death-state family. These counters are estimates from polling, not verified totals. Current-health loss/restoration is also sampled and displayed as a delta. Enemy-kill credit remains gated on terminal/death evidence plus an exact player or tracked-projectile source; unrelated deaths do not increment player kills. Runtime/gameplay acceptance is still required for the new observations and kill path.
 
 Research date: 2026-10-21. Requested counters are TNT thrown, sling shots
 fired, enemies killed, punches, jumps, total deaths, crocodile deaths, and
 falls into pitfalls. Future counters can use the same event model.
+
+November 19 backlog note: defer **sling shots fired** and **TNT throws**.
+Count them when Pitfall creates the player's projectile, with separate
+events for sling ammo and TNT.
 
 ## Static script-index findings
 
@@ -231,7 +238,19 @@ Game → Statistics shows the count and scope of the current gameplay session's 
 
 Game → Statistics now groups the current event run's existing observations by level archive and visit number, resolving known PC level CRCs to human-readable names. Each row can show sampled idol-balance increases/decreases, sampled health points lost/restored, and possible health-zero clues. Re-entering the same level in the same run is a separate visit, using the visit number already assigned by telemetry.
 
-This is a presentation of existing samples; it adds no new memory reads or event inference. Idol changes remain balance deltas rather than confirmed pickups/spending, health deltas remain sampled point changes, and zero-health remains a possible clue rather than a confirmed death. Only the current run is shown in this breakdown; saved-run export remains available separately. The change is source-only and has not been built or visually accepted.
+### Gizmo.Next live event integration — 2026-11-24
+
+The active `Gizmo.Next` Statistics page now connects the existing `IdolBalanceChangeTracker` to
+its session ledger. It records an `IdolBalanceChanged` event with `increase` or `decrease` and the
+sampled absolute delta, then displays the two quantity totals and exports them through the same
+session CSV. The event source is deliberately unknown: it is not labeled as an idol pickup or a
+Shaman purchase. Captures occur only when the helper reports `IsLoading == false`; baselines reset
+on process, level, load, and Gizmo-cheat boundaries. This is source-level integration only; it has
+not been accepted in a new build or verified in gameplay. See [PC pickup and Shaman event research](PC-PICKUP-SHAMAN-EVENT-RESEARCH-2026-11-24.md) for the remaining attribution evidence.
+
+When a saved session is restored, the health, idol-balance, and player-state trackers now resume after the greatest saved sequence number for their event-ID prefix, and the next observed level visit continues after the greatest saved visit. This avoids collisions where new sampled or entity-death observations after reopening Gizmo would reuse an old ID and be rejected by the ledger.
+
+This is a presentation of existing samples; it adds no new memory reads or event inference. Idol changes remain balance deltas rather than confirmed pickups/spending, health deltas remain sampled point changes, and zero-health remains a possible clue rather than a confirmed death. Only the current run is shown in this breakdown; saved-run export remains available separately. The sequence-resume change is source-only and has not been built or visually accepted.
 
 ### Canonical death cause observations — 2026-10-25
 
@@ -307,6 +326,15 @@ The offset and class list have a targeted cross-check against the supported PC b
 
 Recognized combat types are Bush Ninja, Crocodile, Electric Eel, Evil Harry variants, Henchman, Howler Monkey, Mega Monkey and its child, Ninja Bush, Penguin, Piranha, Pit Monster, Plant Nox, Porcupine, Pusca, Pusca Minion, Scorpion, Snow Scarab, Spinjas, and Supai. Friendly, ambient, and player-beast types are excluded. DaveUltra and contributors to [DaveUltra/ptle](https://github.com/DaveUltra/ptle) are credited as the source of the class and function labels.
 
-The UI names this value **Enemy defeats observed** because the flag cannot prove that Harry caused the death. Scripted or environmental deaths can be included, and a short-lived object can disappear between scans. A live combat session is still needed to verify that the count increments once for an ordinary enemy defeat and stays stable through the death animation. This limitation is distinct from the four player/health counters: those remain sampled transition/quantity estimates and can miss changes shorter than their polling cadence.
+The broad counter is **Combat-enemy deaths observed** because the terminal flag cannot prove that Harry caused the death. Scripted or environmental deaths can be included, and a short-lived object can disappear between scans. A separate experimental **Player-attributed enemy kills** counter is source-wired, but it remains pending supported-build gameplay confirmation.
+
+2026-11-20 source update: The separate **Player-attributed enemy kills** counter accepts either a retained hit crossing the common `EIBeast + 0x490` health value through zero or the exact same thread-local `OnHit` call synchronously entering terminal `SetDead`. The second signal covers subclasses that die before the post-hit health sample; it remains separate from health-crossing evidence. Both signals still require an exact current-player source pointer or a tracked player-fired projectile, and the retained hit tick must fall within the current observation run. The native death observer prefers terminal evidence over later hits in the death animation. The generic `EIPlayer` type check remains diagnostic only, snapshot-only deaths remain uncredited, and each valid throw (including non-player throws) replaces older ownership at a reused projectile address. The shared event channel is v7 with 56-byte records. This is source-only and experimental; special health paths without a retained hit and supported-build gameplay validation remain open. Keep the broader **Combat-enemy deaths observed** counter for all recognized terminal deaths.
+
+2026-11-20 RC45 user result: killing a Native did not change the visible kill statistics. The supported build's terminal `EIBeast_SetDead` observer was publishing only the 22 vtables classified as combat enemies, so other `EIBeast` subclasses were silently excluded. RC46 now records every terminal transition through this verified base method; unlisted vtables are labeled `Unmapped EIBeast 0x...` and contribute to **EIBeast deaths observed**. This is a broad death-transition statistic, not proof that every counted actor is hostile or that Harry caused the death. Player-attributed kills still use only the 22 verified combat vtables and retained hit/projectile evidence. Native-class identity and live counter behavior remain unverified.
 
 These counters are an instrumentation preview, not user-accepted final totals. The Windows package must still be built and checked by the user for enemy-count behavior and the GPU/model viewport on their hardware.
+
+### Deferred projectile counters
+
+Track **Sling shots fired** and **TNT thrown** separately. Count once when Pitfall accepts Harry's attack and creates a projectile tied to him. Keep enemy and scripted spawns out of both totals. Verify one ordinary shot and throw, an input with no ammo, and repeated polling of the same projectile before wiring up the counters.
+

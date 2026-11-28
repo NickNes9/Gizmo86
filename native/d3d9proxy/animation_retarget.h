@@ -16,6 +16,11 @@
 #define BRIDGE_RETARGET_GROUND_CONTACT_VERSION 4
 #define BRIDGE_RETARGET_GROUND_CONTACT_OFFSET_BYTES 4
 #define BRIDGE_RETARGET_DYNAMIC_CONTACT_VERSION 5
+#define BRIDGE_RETARGET_ROSTER_RIG_VERSION 6
+#define BRIDGE_RETARGET_ROSTER_GROUND_VERSION 7
+#define BRIDGE_RETARGET_ROSTER_SOLE_VERSION 8
+#define BRIDGE_RETARGET_ROSTER_FACE_VERSION 9
+#define BRIDGE_RETARGET_ROSTER_FACING_CORRECTION_RADIANS (-1.57079632679489661923f)
 #define BRIDGE_RETARGET_CONTACT_POINT_COUNT 4
 #define BRIDGE_RETARGET_CONTACT_POINT_BYTES 24
 #define BRIDGE_RETARGET_DYNAMIC_CONTACT_BYTES 100
@@ -31,6 +36,12 @@
 #define BRIDGE_RETARGET_BONE_PLACEMENT_ROOT 0x0040u
 #define BRIDGE_RETARGET_BONE_ROOT_MOTION 0x0080u
 #define BRIDGE_RETARGET_BONE_CENTER_PIVOT 0x0100u
+#define BRIDGE_RETARGET_BONE_FACING_TOE_LEFT 0x0200u
+#define BRIDGE_RETARGET_BONE_FACING_TOE_RIGHT 0x0400u
+#define BRIDGE_RETARGET_BONE_FACING_CLAVICLE_LEFT 0x0800u
+#define BRIDGE_RETARGET_BONE_FACING_CLAVICLE_RIGHT 0x1000u
+#define BRIDGE_RETARGET_BONE_FACING_THIGH_LEFT 0x2000u
+#define BRIDGE_RETARGET_BONE_FACING_THIGH_RIGHT 0x4000u
 
 #define BRIDGE_PLAYER_ACTOR_RVA 0x517034u
 #define BRIDGE_PLAYER_ACTOR_VTABLE 0x0087D300u
@@ -98,9 +109,14 @@ typedef struct BridgeRetargetProfile {
     uint16_t mappingCount;
     uint16_t version;
     float motionStrength;
+    uint32_t renderRigKey;
+    float renderYawZ;
+    float renderYawW;
     BOOL rootMotionEnabled;
     BOOL groundContactOffsetEnabled;
     BOOL dynamicGroundContactEnabled;
+    BOOL faceBoneEnabled;
+    uint16_t sourceFaceBoneIndex;
     float groundContactOffsetZ;
     float sourceGroundPlaneOffsetZ;
     float sourceRootNeutralRotation[4];
@@ -204,6 +220,99 @@ static void BridgeRetargetRotatePoint(const float q[4], const float point[3], fl
     memcpy(out, result, 3 * sizeof(float));
 }
 
+static BOOL BridgeRetargetMeasureFacingPair(const BridgeRetargetProfile *profile,
+    uint16_t sourceLeftFlag, uint16_t sourceRightFlag,
+    uint16_t targetLeftFlag, uint16_t targetRightFlag,
+    float *sine, float *cosine) {
+    int sourceLeft = -1, sourceRight = -1, targetLeft = -1, targetRight = -1;
+    for (uint16_t i = 0; i < profile->mappingCount; ++i) {
+        const BridgeRetargetEntry *entry = &profile->entries[i];
+        uint16_t sourceFlags = profile->sourceBones[entry->sourceIndex].flags;
+        uint16_t targetFlags = profile->targetBones[entry->targetIndex].flags;
+        if (sourceFlags & sourceLeftFlag) {
+            if (!(targetFlags & targetLeftFlag) || sourceLeft >= 0) return FALSE;
+            sourceLeft = entry->sourceIndex; targetLeft = entry->targetIndex;
+        }
+        if (sourceFlags & sourceRightFlag) {
+            if (!(targetFlags & targetRightFlag) || sourceRight >= 0) return FALSE;
+            sourceRight = entry->sourceIndex; targetRight = entry->targetIndex;
+        }
+        if ((targetFlags & targetLeftFlag) && !(sourceFlags & sourceLeftFlag)) return FALSE;
+        if ((targetFlags & targetRightFlag) && !(sourceFlags & sourceRightFlag)) return FALSE;
+    }
+    if (sourceLeft < 0 || sourceRight < 0 || targetLeft < 0 || targetRight < 0) return FALSE;
+    const float *sl = profile->sourceBones[sourceLeft].position;
+    const float *sr = profile->sourceBones[sourceRight].position;
+    const float *tl = profile->targetBones[targetLeft].position;
+    const float *tr = profile->targetBones[targetRight].position;
+    float sx = sr[0] - sl[0], sy = sr[1] - sl[1];
+    float tx = tr[0] - tl[0], ty = tr[1] - tl[1];
+    float lengths = hypotf(sx, sy) * hypotf(tx, ty);
+    if (!(lengths > 1e-8f) || !isfinite(lengths)) return FALSE;
+    *sine = (tx * sy - ty * sx) / lengths;
+    *cosine = (tx * sx + ty * sy) / lengths;
+    return isfinite(*sine) && isfinite(*cosine);
+}
+
+/* V6 preserves the established toe-axis estimate. V7 averages the measured
+   lateral axes of toes, thighs, and clavicles so a single unusual foot layout
+   cannot flip the native mesh's facing. */
+static BOOL BridgeRetargetMeasureRosterYaw(BridgeRetargetProfile *profile) {
+    float sineSum = 0.0f, cosineSum = 0.0f;
+    unsigned axisCount = 0;
+    if (profile->version >= BRIDGE_RETARGET_ROSTER_GROUND_VERSION) {
+        static const uint16_t axes[][4] = {
+            {BRIDGE_RETARGET_BONE_FACING_TOE_LEFT, BRIDGE_RETARGET_BONE_FACING_TOE_RIGHT,
+             BRIDGE_RETARGET_BONE_FACING_TOE_LEFT, BRIDGE_RETARGET_BONE_FACING_TOE_RIGHT},
+            {BRIDGE_RETARGET_BONE_FACING_CLAVICLE_LEFT, BRIDGE_RETARGET_BONE_FACING_CLAVICLE_RIGHT,
+             BRIDGE_RETARGET_BONE_FACING_CLAVICLE_LEFT, BRIDGE_RETARGET_BONE_FACING_CLAVICLE_RIGHT},
+            {BRIDGE_RETARGET_BONE_FACING_THIGH_LEFT, BRIDGE_RETARGET_BONE_FACING_THIGH_RIGHT,
+             BRIDGE_RETARGET_BONE_FACING_THIGH_LEFT, BRIDGE_RETARGET_BONE_FACING_THIGH_RIGHT}
+        };
+        for (unsigned i = 0; i < ARRAYSIZE(axes); ++i) {
+            float sine = 0.0f, cosine = 0.0f;
+            if (!BridgeRetargetMeasureFacingPair(profile, axes[i][0], axes[i][1],
+                                                 axes[i][2], axes[i][3], &sine, &cosine))
+                continue;
+            sineSum += sine;
+            cosineSum += cosine;
+            ++axisCount;
+        }
+        if (!axisCount || hypotf(sineSum, cosineSum) < 1e-5f) return FALSE;
+    } else {
+        const BridgeRetargetEntry *pair[2];
+        unsigned count = 0;
+        for (uint16_t i = 0; i < profile->mappingCount; ++i) {
+            const BridgeRetargetEntry *entry = &profile->entries[i];
+            if (!(profile->sourceBones[entry->sourceIndex].flags & BRIDGE_RETARGET_BONE_CONTACT) ||
+                !(profile->targetBones[entry->targetIndex].flags & BRIDGE_RETARGET_BONE_CONTACT))
+                continue;
+            if (count == ARRAYSIZE(pair)) return FALSE;
+            pair[count++] = entry;
+        }
+        if (count != ARRAYSIZE(pair)) return FALSE;
+        const float *s0 = profile->sourceBones[pair[0]->sourceIndex].position;
+        const float *s1 = profile->sourceBones[pair[1]->sourceIndex].position;
+        const float *t0 = profile->targetBones[pair[0]->targetIndex].position;
+        const float *t1 = profile->targetBones[pair[1]->targetIndex].position;
+        float sx = s1[0] - s0[0], sy = s1[1] - s0[1];
+        float tx = t1[0] - t0[0], ty = t1[1] - t0[1];
+        float lengths = hypotf(sx, sy) * hypotf(tx, ty);
+        if (!(lengths > 1e-8f) || !isfinite(lengths)) return FALSE;
+        sineSum = (tx * sy - ty * sx) / lengths;
+        cosineSum = (tx * sx + ty * sy) / lengths;
+    }
+    /* The roster meshes share a quarter-turn offset from Harry's forward axis.
+       Keep the rig-derived lateral alignment, then rotate the rendered character
+       clockwise so forward input and visible facing agree. */
+    float yaw = atan2f(sineSum, cosineSum) +
+        BRIDGE_RETARGET_ROSTER_FACING_CORRECTION_RADIANS;
+    if (!isfinite(yaw)) return FALSE;
+    profile->renderYawZ = sinf(yaw * 0.5f);
+    profile->renderYawW = cosf(yaw * 0.5f);
+    return TRUE;
+}
+
 static void BridgeRetargetAlignment(float alignment[4]) {
     memset(alignment, 0, 4 * sizeof(float));
     alignment[3] = 1.0f;
@@ -211,6 +320,9 @@ static void BridgeRetargetAlignment(float alignment[4]) {
         /* Independently verified model-facing alignment; geometry does not change it. */
         alignment[2] = BRIDGE_STCLAIR_RENDER_ROOT_YAW_Z;
         alignment[3] = BRIDGE_STCLAIR_RENDER_ROOT_YAW_W;
+    } else if (bridge_retarget_profile.version >= BRIDGE_RETARGET_ROSTER_RIG_VERSION) {
+        alignment[2] = bridge_retarget_profile.renderYawZ;
+        alignment[3] = bridge_retarget_profile.renderYawW;
     }
 }
 
@@ -360,8 +472,12 @@ static BOOL BridgeRetargetContactOffset(const float alignment[4], uint16_t rootI
     }
     /* Toe pivots are not the soles. V4 carries the measured difference between
        source and target skinned foot vertices, relative to each rig's root. */
-    if (bridge_retarget_profile.groundContactOffsetEnabled)
-        offset[2] = bridge_retarget_profile.groundContactOffsetZ;
+    if (bridge_retarget_profile.groundContactOffsetEnabled) {
+        /* V7 replaces toe-pivot height with the mesh-derived sole correction,
+           which is applied after center-pivot compensation in PlaceRoot. */
+        offset[2] = bridge_retarget_profile.version >= BRIDGE_RETARGET_ROSTER_GROUND_VERSION
+            ? 0.0f : bridge_retarget_profile.groundContactOffsetZ;
+    }
     return TRUE;
 }
 
@@ -502,6 +618,11 @@ static void BridgeRetargetPlaceRoot(BYTE *targetPose) {
         for (int axis = 0; axis < 3; ++axis)
             rotatedOffset[axis] += alignedPivot[axis] - rotatedPivot[axis];
     }
+    /* Apply the v7 roster's static sole-height correction after pivot
+       compensation, while preserving the live root's vertical movement. */
+    if (bridge_retarget_profile.groundContactOffsetEnabled &&
+        bridge_retarget_profile.version >= BRIDGE_RETARGET_ROSTER_GROUND_VERSION)
+        rotatedOffset[2] += bridge_retarget_profile.groundContactOffsetZ;
     memcpy(root + 0x10, rotatedOffset, sizeof(rotatedOffset));
     *(uint32_t *)(root + 0x1C) |= 3u;
 }
@@ -514,6 +635,9 @@ static DWORD bridge_stclair_render_rig;
 static DWORD bridge_stclair_matrix_palette;
 static DWORD bridge_stclair_matrix_actor;
 static DWORD bridge_stclair_matrix_frame;
+static DWORD bridge_stclair_matrix_attempt_actor;
+static DWORD bridge_stclair_matrix_attempt_frame;
+static DWORD bridge_stclair_matrix_build_argument;
 static DWORD bridge_stclair_last_draw_log_actor;
 static DWORD bridge_stclair_last_piece_route_actor;
 static DWORD bridge_stclair_last_palette_build_log_actor;
@@ -525,13 +649,48 @@ static DWORD bridge_stclair_last_wait_log_tick;
 static DWORD bridge_stclair_last_wait_log_key;
 static DWORD bridge_eidy_table_clone[2];
 static BOOL bridge_eidy_table_clone_ready;
+static DWORD bridge_first_person_hook_actor;
 static BYTE *bridge_eidy_piece_draw_trampoline;
 static BOOL bridge_eidy_piece_draw_hook_ready;
 static BOOL bridge_eidy_model_draw_hook_ready;
+/* A live delayed ghost is a second render of the player's own model with a
+ * bounded copy of an earlier skin palette. It is deliberately not an actor:
+ * no input, collision, AI, or ownership is added to the game world. */
+#define BRIDGE_LIVE_GHOST_HISTORY_CAPACITY 2048u
+#define BRIDGE_LIVE_GHOST_MATRIX_BYTES 64u
+#define BRIDGE_LIVE_GHOST_MAX_DELAY_MS 8000u
+#define BRIDGE_LIVE_GHOST_CONTROL_MAGIC "GIZMO86GHOST2\n"
+typedef struct BridgeLiveGhostSample {
+    ULONGLONG tickMs;
+    DWORD frame;
+    DWORD levelCrc;
+    DWORD actorKey;
+    DWORD modelKey;
+    DWORD boneCount;
+    DWORD reserved;
+    BYTE matrices[BRIDGE_RETARGET_MAX_BONES * BRIDGE_LIVE_GHOST_MATRIX_BYTES];
+} BridgeLiveGhostSample;
+static BridgeLiveGhostSample *bridge_live_ghost_history;
+static DWORD bridge_live_ghost_next;
+static DWORD bridge_live_ghost_count;
+static DWORD bridge_live_ghost_last_poll;
+static DWORD bridge_live_ghost_delay_ms = 5000u;
+static volatile LONG bridge_live_ghost_transparency_percent = 40;
+static DWORD bridge_live_ghost_level_crc;
+static BOOL bridge_live_ghost_enabled;
+static volatile LONG bridge_live_ghost_render_pass;
+static IDirect3DDevice9 *bridge_live_ghost_d3d_device;
+static void **bridge_live_ghost_d3d_vtable;
+static BOOL bridge_live_ghost_hook_refused;
+static char bridge_live_ghost_status[32] = "OFF";
+static LONG bridge_live_ghost_first_draw_logged;
+static void BridgeLiveGhostPoll(void);
+static DWORD BridgeLiveGhostReadLevelCrc(BYTE *base, DWORD actorAddress);
+static BOOL BridgeLiveGhostInstallDrawHooks(IDirect3DDevice9 *device);
 
 static BOOL BridgeAnimationRetargetIsRig(DWORD address, DWORD expectedKey,
                                          DWORD expectedBoneCount);
-static BOOL BridgeAnimationRetargetEnsureStClaireRig(void);
+static BOOL BridgeAnimationRetargetEnsureRenderRig(DWORD key, DWORD boneCount, DWORD *output);
 static BOOL BridgeAnimationRetargetInstallRenderHooks(void);
 static BOOL BridgeAnimationRetargetGetStClairePalette(BYTE *component, DWORD argument,
                                                        DWORD *matrixOutput);
@@ -593,7 +752,11 @@ static BOOL BridgeAnimationRetargetReadProfile(const WCHAR *directory, DWORD pro
          header.version != BRIDGE_RETARGET_NATIVE_RIG_VERSION &&
          header.version != BRIDGE_RETARGET_ROOT_MOTION_VERSION &&
          header.version != BRIDGE_RETARGET_GROUND_CONTACT_VERSION &&
-         header.version != BRIDGE_RETARGET_DYNAMIC_CONTACT_VERSION) ||
+         header.version != BRIDGE_RETARGET_DYNAMIC_CONTACT_VERSION &&
+         header.version != BRIDGE_RETARGET_ROSTER_RIG_VERSION &&
+         header.version != BRIDGE_RETARGET_ROSTER_GROUND_VERSION &&
+         header.version != BRIDGE_RETARGET_ROSTER_SOLE_VERSION &&
+         header.version != BRIDGE_RETARGET_ROSTER_FACE_VERSION) ||
         header.headerBytes != BRIDGE_RETARGET_HEADER_BYTES ||
         header.targetResourceKey != requestedKey ||
         (header.version == BRIDGE_RETARGET_VERSION && header.reserved != 0) ||
@@ -610,16 +773,27 @@ static BOOL BridgeAnimationRetargetReadProfile(const WCHAR *directory, DWORD pro
     next.targetBoneCount = header.targetBoneCount;
     next.mappingCount = header.mappingCount;
     next.version = header.version;
+    BOOL rosterRig = header.version == BRIDGE_RETARGET_ROSTER_RIG_VERSION ||
+        header.version >= BRIDGE_RETARGET_ROSTER_GROUND_VERSION;
+    BOOL hasRootMotion = !rosterRig && header.version >= BRIDGE_RETARGET_ROOT_MOTION_VERSION;
+    BOOL hasGroundContact = header.version >= BRIDGE_RETARGET_ROSTER_GROUND_VERSION ||
+        (!rosterRig && header.version >= BRIDGE_RETARGET_GROUND_CONTACT_VERSION);
+    BOOL hasDynamicContact = header.version == BRIDGE_RETARGET_DYNAMIC_CONTACT_VERSION ||
+        header.version == BRIDGE_RETARGET_ROSTER_SOLE_VERSION ||
+        header.version == BRIDGE_RETARGET_ROSTER_FACE_VERSION;
+    BOOL hasFaceBone = header.version == BRIDGE_RETARGET_ROSTER_FACE_VERSION;
     /* In v2+, zero preserves compatibility with old 100% profiles; 1..101 encode 0..100%. */
     next.motionStrength = header.version >= BRIDGE_RETARGET_NATIVE_RIG_VERSION && header.reserved != 0
         ? (float)(header.reserved - 1) / 100.0f : 1.0f;
 
     if (header.mappingCount == 0) {
-        if (header.sourceBoneCount != 0 || header.targetBoneCount != 0) return FALSE;
+        if (rosterRig || header.sourceBoneCount != 0 || header.targetBoneCount != 0) return FALSE;
         bridge_retarget_profile = next;
         bridge_stclair_matrix_palette = 0;
         bridge_stclair_matrix_actor = 0;
         bridge_stclair_matrix_frame = 0;
+        bridge_stclair_matrix_attempt_actor = 0;
+        bridge_stclair_matrix_attempt_frame = 0;
         bridge_retarget_last_mismatch_key = 0;
         bridge_retarget_last_applied_key = 0;
         bridge_retarget_last_poll = 0;
@@ -655,17 +829,34 @@ static BOOL BridgeAnimationRetargetReadProfile(const WCHAR *directory, DWORD pro
     LONGLONG expectedLength = BRIDGE_RETARGET_HEADER_BYTES +
         (LONGLONG)header.mappingCount * sizeof(BridgeRetargetEntry);
     if (header.version >= BRIDGE_RETARGET_NATIVE_RIG_VERSION) {
-        if (requestedKey != BRIDGE_STCLAIR_MODEL_KEY || header.sourceBoneCount != 76 ||
-            header.targetBoneCount != BRIDGE_STCLAIR_RIG_BONES) return FALSE;
+        if (header.sourceBoneCount != 76 ||
+            (rosterRig ? (requestedKey == BRIDGE_STCLAIR_MODEL_KEY || header.targetBoneCount > 76) :
+                (requestedKey != BRIDGE_STCLAIR_MODEL_KEY ||
+                 header.targetBoneCount != BRIDGE_STCLAIR_RIG_BONES))) return FALSE;
+        if (!rosterRig) next.renderRigKey = BRIDGE_STCLAIR_RIG_KEY;
         expectedLength += (LONGLONG)(header.sourceBoneCount + header.targetBoneCount) *
             BRIDGE_RETARGET_BONE_BYTES;
-        if (header.version >= BRIDGE_RETARGET_ROOT_MOTION_VERSION)
+        if (hasRootMotion)
             expectedLength += BRIDGE_RETARGET_ROOT_MOTION_REFERENCE_BYTES;
-        if (header.version >= BRIDGE_RETARGET_GROUND_CONTACT_VERSION)
+        if (hasGroundContact)
             expectedLength += BRIDGE_RETARGET_GROUND_CONTACT_OFFSET_BYTES;
-        if (header.version >= BRIDGE_RETARGET_DYNAMIC_CONTACT_VERSION)
+        if (hasDynamicContact)
             expectedLength += BRIDGE_RETARGET_DYNAMIC_CONTACT_BYTES;
+        if (rosterRig) expectedLength += sizeof(next.renderRigKey);
+        if (hasFaceBone) expectedLength += sizeof(next.sourceFaceBoneIndex);
         if (length.QuadPart != expectedLength) return FALSE;
+        if (rosterRig) {
+            SIZE_T faceBytes = hasFaceBone ? sizeof(next.sourceFaceBoneIndex) : 0;
+            memcpy(&next.renderRigKey, bytes + expectedLength - faceBytes - sizeof(next.renderRigKey),
+                   sizeof(next.renderRigKey));
+            if (!next.renderRigKey) return FALSE;
+        }
+        if (hasFaceBone) {
+            memcpy(&next.sourceFaceBoneIndex, bytes + expectedLength - sizeof(next.sourceFaceBoneIndex),
+                   sizeof(next.sourceFaceBoneIndex));
+            if (next.sourceFaceBoneIndex >= next.sourceBoneCount) return FALSE;
+            next.faceBoneEnabled = TRUE;
+        }
         const BYTE *metadata = bytes + BRIDGE_RETARGET_HEADER_BYTES +
             (SIZE_T)header.mappingCount * sizeof(BridgeRetargetEntry);
         uint16_t metadataCount = (uint16_t)(header.sourceBoneCount + header.targetBoneCount);
@@ -680,15 +871,29 @@ static BOOL BridgeAnimationRetargetReadProfile(const WCHAR *directory, DWORD pro
                 ? (BRIDGE_RETARGET_BONE_FIXED_ROOT | BRIDGE_RETARGET_BONE_IGNORE_ANIMATION |
                    BRIDGE_RETARGET_BONE_COLLAPSED_SEGMENT_ROOT |
                    BRIDGE_RETARGET_BONE_COLLAPSED_SEGMENT_END | BRIDGE_RETARGET_BONE_CONTACT |
-                   (header.version >= BRIDGE_RETARGET_ROOT_MOTION_VERSION
+                   (header.version >= BRIDGE_RETARGET_ROSTER_GROUND_VERSION
+                        ? (BRIDGE_RETARGET_BONE_FACING_TOE_LEFT |
+                           BRIDGE_RETARGET_BONE_FACING_TOE_RIGHT |
+                           BRIDGE_RETARGET_BONE_FACING_CLAVICLE_LEFT |
+                           BRIDGE_RETARGET_BONE_FACING_CLAVICLE_RIGHT |
+                           BRIDGE_RETARGET_BONE_FACING_THIGH_LEFT |
+                           BRIDGE_RETARGET_BONE_FACING_THIGH_RIGHT) : 0u) |
+                   (hasRootMotion
                         ? BRIDGE_RETARGET_BONE_ROOT_MOTION : 0u))
                 : (BRIDGE_RETARGET_BONE_DIRECT_CHANNEL | BRIDGE_RETARGET_BONE_CONTACT |
-                   BRIDGE_RETARGET_BONE_PLACEMENT_ROOT | BRIDGE_RETARGET_BONE_CENTER_PIVOT);
+                   BRIDGE_RETARGET_BONE_PLACEMENT_ROOT | BRIDGE_RETARGET_BONE_CENTER_PIVOT |
+                   (header.version >= BRIDGE_RETARGET_ROSTER_GROUND_VERSION
+                        ? (BRIDGE_RETARGET_BONE_FACING_TOE_LEFT |
+                           BRIDGE_RETARGET_BONE_FACING_TOE_RIGHT |
+                           BRIDGE_RETARGET_BONE_FACING_CLAVICLE_LEFT |
+                           BRIDGE_RETARGET_BONE_FACING_CLAVICLE_RIGHT |
+                           BRIDGE_RETARGET_BONE_FACING_THIGH_LEFT |
+                           BRIDGE_RETARGET_BONE_FACING_THIGH_RIGHT) : 0u));
             if ((bone.flags & (uint16_t)~allowedFlags) != 0 ||
                 ((bone.flags & BRIDGE_RETARGET_BONE_FIXED_ROOT) &&
                  (index >= header.sourceBoneCount || bone.parentIndex >= 0)) ||
                 ((bone.flags & BRIDGE_RETARGET_BONE_ROOT_MOTION) &&
-                 (header.version < BRIDGE_RETARGET_ROOT_MOTION_VERSION ||
+                 (!hasRootMotion ||
                   index >= header.sourceBoneCount || bone.parentIndex >= 0)) ||
                 ((bone.flags & (BRIDGE_RETARGET_BONE_COLLAPSED_SEGMENT_ROOT |
                                 BRIDGE_RETARGET_BONE_COLLAPSED_SEGMENT_END)) &&
@@ -707,7 +912,7 @@ static BOOL BridgeAnimationRetargetReadProfile(const WCHAR *directory, DWORD pro
             if (index < header.sourceBoneCount) next.sourceBones[index] = bone;
             else next.targetBones[localIndex] = bone;
         }
-        if (header.version >= BRIDGE_RETARGET_ROOT_MOTION_VERSION) {
+        if (hasRootMotion) {
             unsigned rootMotionBones = 0;
             for (uint16_t i = 0; i < next.sourceBoneCount; ++i)
                 if (next.sourceBones[i].flags & BRIDGE_RETARGET_BONE_ROOT_MOTION) ++rootMotionBones;
@@ -727,18 +932,18 @@ static BOOL BridgeAnimationRetargetReadProfile(const WCHAR *directory, DWORD pro
                 if (!isfinite(next.sourceRootNeutralTranslation[axis])) return FALSE;
             next.rootMotionEnabled = TRUE;
         }
-        if (header.version >= BRIDGE_RETARGET_GROUND_CONTACT_VERSION) {
+        if (hasGroundContact) {
             const BYTE *contact = metadata +
                 (SIZE_T)metadataCount * BRIDGE_RETARGET_BONE_BYTES +
-                BRIDGE_RETARGET_ROOT_MOTION_REFERENCE_BYTES;
+                (hasRootMotion ? BRIDGE_RETARGET_ROOT_MOTION_REFERENCE_BYTES : 0u);
             memcpy(&next.groundContactOffsetZ, contact, sizeof(next.groundContactOffsetZ));
             if (!isfinite(next.groundContactOffsetZ)) return FALSE;
             next.groundContactOffsetEnabled = TRUE;
         }
-        if (header.version >= BRIDGE_RETARGET_DYNAMIC_CONTACT_VERSION) {
+        if (hasDynamicContact) {
             const BYTE *dynamicContact = metadata +
                 (SIZE_T)metadataCount * BRIDGE_RETARGET_BONE_BYTES +
-                BRIDGE_RETARGET_ROOT_MOTION_REFERENCE_BYTES +
+                (hasRootMotion ? BRIDGE_RETARGET_ROOT_MOTION_REFERENCE_BYTES : 0u) +
                 BRIDGE_RETARGET_GROUND_CONTACT_OFFSET_BYTES;
             memcpy(&next.sourceGroundPlaneOffsetZ, dynamicContact,
                    sizeof(next.sourceGroundPlaneOffsetZ));
@@ -801,18 +1006,27 @@ static BOOL BridgeAnimationRetargetReadProfile(const WCHAR *directory, DWORD pro
     } else if (length.QuadPart != expectedLength) {
         return FALSE;
     }
+    if (rosterRig) {
+        if (!BridgeRetargetMeasureRosterYaw(&next)) return FALSE;
+        DWORD renderRig = 0;
+        if (!BridgeAnimationRetargetEnsureRenderRig(next.renderRigKey, next.targetBoneCount, &renderRig) ||
+            !BridgeAnimationRetargetInstallRenderHooks()) return FALSE;
+    }
     next.active = TRUE;
     bridge_retarget_profile = next;
     bridge_stclair_matrix_palette = 0;
     bridge_stclair_matrix_actor = 0;
     bridge_stclair_matrix_frame = 0;
+    bridge_stclair_matrix_attempt_actor = 0;
+    bridge_stclair_matrix_attempt_frame = 0;
     bridge_retarget_last_mismatch_key = 0;
     bridge_retarget_last_applied_key = 0;
     bridge_retarget_last_poll = 0;
-    Log("animation retarget profile loaded: key=%08lx version=%u source=%u target=%u mapped=%u motion=%u%% mode=%s",
+    Log("animation retarget profile loaded: key=%08lx version=%u source=%u target=%u mapped=%u motion=%u%% groundContactZ=%.4f mode=%s",
         (unsigned long)requestedKey, (unsigned)next.version,
         (unsigned)next.sourceBoneCount, (unsigned)next.targetBoneCount,
         (unsigned)next.mappingCount, (unsigned)(next.motionStrength * 100.0f + 0.5f),
+        next.groundContactOffsetEnabled ? next.groundContactOffsetZ : 0.0f,
         next.version >= BRIDGE_RETARGET_NATIVE_RIG_VERSION ? "target-local" : "legacy");
     return TRUE;
 }
@@ -848,10 +1062,17 @@ static BOOL BridgeAnimationRetargetProfileMatches(void *self, DWORD *actualRigKe
     DWORD boneCount = *(DWORD *)(rig + 0x18);
     if (actualRigKey) *actualRigKey = rigKey;
     if (actualBoneCount) *actualBoneCount = boneCount;
-    if (bridge_retarget_profile.targetResourceKey == BRIDGE_STCLAIR_MODEL_KEY)
-        return rigKey == BRIDGE_HARRY_RIG_KEY &&
-               boneCount == bridge_retarget_profile.sourceBoneCount &&
-               bridge_retarget_profile.targetBoneCount == BRIDGE_STCLAIR_RIG_BONES;
+    if (bridge_retarget_profile.renderRigKey) {
+        BOOL nicoleSource = bridge_retarget_profile.version >= BRIDGE_RETARGET_ROSTER_RIG_VERSION &&
+            BridgeLiveUsesNicoleRig(bridge_retarget_profile.targetResourceKey);
+        BOOL expectedRig = rigKey == (nicoleSource ? BRIDGE_NICOLE_RIG_KEY : BRIDGE_HARRY_RIG_KEY);
+        /* Nicole-as-Harry is the source/rest rig for these profiles. The live actor
+           can still expose Harry's 76-channel pose component during a model-only swap. */
+        BOOL compatibleHarryCarrier = nicoleSource && rigKey == BRIDGE_HARRY_RIG_KEY &&
+            bridge_retarget_profile.sourceBoneCount == 76;
+        return (expectedRig || compatibleHarryCarrier) &&
+            boneCount == bridge_retarget_profile.sourceBoneCount;
+    }
     /* Reindexed character models keep the player's animation rig resource key. The actor's
        resource key above identifies the selected model; bone count validates the live pose layout. */
     return boneCount == bridge_retarget_profile.targetBoneCount;
@@ -871,26 +1092,32 @@ static void BridgeAnimationRetargetLogStClaireWait(DWORD key, const char *reason
     DWORD now = GetTickCount();
     if (key != bridge_stclair_last_wait_log_key ||
         (DWORD)(now - bridge_stclair_last_wait_log_tick) >= 3000) {
-        Log("StClaire native rig waiting: key=%08lx reason=%s",
+        Log("Native render rig waiting: key=%08lx reason=%s",
             (unsigned long)key, reason);
         bridge_stclair_last_wait_log_key = key;
         bridge_stclair_last_wait_log_tick = now;
     }
 }
 
-/* Hold one reference to the native rig for the process lifetime. Never assign it to the
- * live player component: that component owns Harry's animation lists and workspaces. */
-static BOOL BridgeAnimationRetargetEnsureStClaireRig(void) {
-    if (BridgeAnimationRetargetIsRig(bridge_stclair_render_rig, BRIDGE_STCLAIR_RIG_KEY,
-                                     BRIDGE_STCLAIR_RIG_BONES)) return TRUE;
-    bridge_stclair_render_rig = 0;
+/* Retain one reference per distinct rig. Multiple model variants can share it. */
+static BOOL BridgeAnimationRetargetEnsureRenderRig(DWORD key, DWORD boneCount, DWORD *output) {
+    static DWORD retainedRigs[32];
+    if (BridgeAnimationRetargetIsRig(*output, key, boneCount)) return TRUE;
+    unsigned freeSlot = 0;
+    for (; freeSlot < ARRAYSIZE(retainedRigs) && retainedRigs[freeSlot]; ++freeSlot) {
+        if (BridgeAnimationRetargetIsRig(retainedRigs[freeSlot], key, boneCount)) {
+            *output = retainedRigs[freeSlot];
+            return TRUE;
+        }
+    }
+    if (freeSlot == ARRAYSIZE(retainedRigs)) return FALSE;
 
     BYTE *manager = (BYTE *)(uintptr_t)BRIDGE_STCLAIR_MANAGER;
     DWORD *registration = (DWORD *)(uintptr_t)BRIDGE_STCLAIR_MANAGER_REGISTRATION;
     if (!BridgeRange(manager, sizeof(DWORD), FALSE) ||
         *(DWORD *)manager != BRIDGE_STCLAIR_MANAGER_VTABLE ||
         !BridgeRange(registration, sizeof(*registration), FALSE) || !*registration) {
-        BridgeAnimationRetargetLogStClaireWait(BRIDGE_STCLAIR_RIG_KEY,
+        BridgeAnimationRetargetLogStClaireWait(key,
                                                 "ERCharacter manager is not registered");
         return FALSE;
     }
@@ -902,47 +1129,87 @@ static BOOL BridgeAnimationRetargetEnsureStClaireRig(void) {
     ReleaseCharacterResourceFn releaseResource =
         (ReleaseCharacterResourceFn)(uintptr_t)BRIDGE_CHARACTER_RELEASE;
 
-    void *resource = getResource(manager, BRIDGE_STCLAIR_RIG_KEY, 0, 0);
+    void *resource = getResource(manager, key, 0, 0);
     if (!resource || !BridgeRange(resource, 0x1C, FALSE)) {
-        BridgeAnimationRetargetLogStClaireWait(BRIDGE_STCLAIR_RIG_KEY,
+        BridgeAnimationRetargetLogStClaireWait(key,
                                                 "resource manager returned no readable rig");
         return FALSE;
     }
     BOOL validResource = BridgeAnimationRetargetIsRig((DWORD)(uintptr_t)resource,
-                                                       BRIDGE_STCLAIR_RIG_KEY,
-                                                       BRIDGE_STCLAIR_RIG_BONES);
+                                                       key,
+                                                       boneCount);
     DWORD actualBoneCount = *(DWORD *)((BYTE *)resource + 0x18);
     if (!validResource) {
         if (*(DWORD *)resource == BRIDGE_STCLAIR_RIG_VTABLE) releaseResource(resource);
-        Log("StClaire render rig rejected: resource=%08lx key=%08lx bones=%lu expected=%u",
+        Log("Native render rig rejected: resource=%08lx key=%08lx bones=%lu expected=%u",
             (unsigned long)(uintptr_t)resource,
             (unsigned long)*(DWORD *)((BYTE *)resource + 0x0C),
-            (unsigned long)actualBoneCount, (unsigned)BRIDGE_STCLAIR_RIG_BONES);
+            (unsigned long)actualBoneCount, (unsigned)boneCount);
         return FALSE;
     }
 
-    bridge_stclair_render_rig = (DWORD)(uintptr_t)resource;
-    Log("StClaire render rig retained: rig=%08lx key=%08lx bones=%u",
-        (unsigned long)bridge_stclair_render_rig, (unsigned long)BRIDGE_STCLAIR_RIG_KEY,
-        (unsigned)BRIDGE_STCLAIR_RIG_BONES);
+    retainedRigs[freeSlot] = (DWORD)(uintptr_t)resource;
+    *output = retainedRigs[freeSlot];
+    Log("Native render rig retained: rig=%08lx key=%08lx bones=%u",
+        (unsigned long)*output, (unsigned long)key,
+        (unsigned)boneCount);
     return TRUE;
 }
 
+static BOOL BridgeAnimationRetargetEnsureMatrixHook(void) {
+    if (bridge_eidy_table_clone_ready) return TRUE;
+    BYTE *table = (BYTE *)(uintptr_t)BRIDGE_EIDY_TYPE_TABLE;
+    static const BYTE expectedBuilder[BRIDGE_EIDY_BUILD_SIGNATURE_BYTES] =
+        {0x55,0x8b,0xec,0x83,0xe4,0xf0,0x81,0xec,0x00,0x03,0x00,0x00};
+    BYTE *builder = (BYTE *)(uintptr_t)BRIDGE_EIDY_MATRIX_BUILD;
+    if (!BridgeRange(table, 2 * sizeof(DWORD), FALSE) ||
+        !BridgeRange(builder, sizeof(expectedBuilder), FALSE) ||
+        table[0] != 0x50 || table[1] != 0xe7 || table[2] != 0x61 || table[3] != 0x00 ||
+        table[4] != 0x60 || table[5] != 0xb8 || table[6] != 0x61 || table[7] != 0x00 ||
+        memcmp(builder, expectedBuilder, sizeof(expectedBuilder)) != 0) {
+        Log("player matrix hook refused: EIDYModel callback signature mismatch");
+        return FALSE;
+    }
+    bridge_eidy_table_clone[0] = *(DWORD *)table;
+    bridge_eidy_table_clone[1] = (DWORD)(uintptr_t)BridgeEidyMatrixBuildHook;
+    bridge_eidy_table_clone_ready = TRUE;
+    return TRUE;
+}
+
+static BOOL BridgeAnimationRetargetSetPlayerTable(BYTE *component, DWORD table) {
+    if (!component || !BridgeRange(component, sizeof(DWORD), TRUE)) return FALSE;
+    DWORD protection;
+    if (!VirtualProtect(component, sizeof(DWORD), PAGE_READWRITE, &protection)) return FALSE;
+    *(DWORD *)component = table;
+    DWORD ignored;
+    VirtualProtect(component, sizeof(DWORD), protection, &ignored);
+    FlushInstructionCache(GetCurrentProcess(), component, sizeof(DWORD));
+    return TRUE;
+}
 static BOOL BridgeAnimationRetargetTrackPlayer(void) {
     DWORD now = GetTickCount();
-    BOOL pendingDetach = !bridge_retarget_profile.active && bridge_retarget_actor != 0;
+    BOOL pendingDetach = !bridge_retarget_profile.active &&
+        (bridge_retarget_actor != 0 || (!bridge_first_person_active && bridge_first_person_hook_actor != 0));
     if ((DWORD)(now - bridge_retarget_last_poll) < 250 && !pendingDetach) {
         BYTE *base = (BYTE *)GetModuleHandleW(NULL);
         if ((uintptr_t)base != 0x400000 || !bridge_retarget_profile.active) return FALSE;
         DWORD *actorPointer = (DWORD *)(base + BRIDGE_PLAYER_ACTOR_RVA);
-        if (!BridgeRange(actorPointer, sizeof(*actorPointer), FALSE) ||
-            *actorPointer != bridge_retarget_actor || !*actorPointer) return FALSE;
+        if (!BridgeRange(actorPointer, sizeof(*actorPointer), FALSE) || !*actorPointer) return FALSE;
         BYTE *actor = (BYTE *)(uintptr_t)*actorPointer;
-        if (!BridgeRange(actor, 0x134, FALSE) ||
-            *(DWORD *)(actor + 0x130) != bridge_retarget_profile.targetResourceKey) return FALSE;
-        BYTE *component = actor + BRIDGE_PLAYER_EIDY_OFFSET;
-        return BridgeRange(component, sizeof(DWORD), FALSE) &&
-               *(DWORD *)component == (DWORD)(uintptr_t)bridge_eidy_table_clone;
+        if (*actorPointer == bridge_retarget_actor) {
+            if (!BridgeRange(actor, 0x134, FALSE) ||
+                *(DWORD *)(actor + 0x130) != bridge_retarget_profile.targetResourceKey)
+                return FALSE;
+            BYTE *component = actor + BRIDGE_PLAYER_EIDY_OFFSET;
+            if (BridgeRange(component, sizeof(DWORD), FALSE) &&
+                *(DWORD *)component == (DWORD)(uintptr_t)bridge_eidy_table_clone)
+                return TRUE;
+            /* A model swap can replace the EIDY table after the previous poll.
+               Once the actor key matches, reinstall immediately instead of
+               waiting out the 250 ms idle poll interval. */
+        }
+        /* A newly allocated player actor also falls through for immediate
+           validation and hook installation. */
     }
     bridge_retarget_last_poll = now;
 
@@ -956,9 +1223,26 @@ static BOOL BridgeAnimationRetargetTrackPlayer(void) {
     if (!BridgeRange(component, 0x5C, TRUE)) return FALSE;
 
     if (!bridge_retarget_profile.active) {
-        if (bridge_retarget_actor == *actorPointer &&
-            *(DWORD *)component == (DWORD)(uintptr_t)bridge_eidy_table_clone)
-            *(DWORD *)component = BRIDGE_EIDY_TYPE_TABLE;
+        DWORD currentTable = *(DWORD *)component;
+        if (bridge_first_person_active) {
+            if (currentTable != BRIDGE_EIDY_TYPE_TABLE &&
+                currentTable != (DWORD)(uintptr_t)bridge_eidy_table_clone) return FALSE;
+            if (!BridgeAnimationRetargetEnsureMatrixHook()) return FALSE;
+            if (*(DWORD *)component != (DWORD)(uintptr_t)bridge_eidy_table_clone &&
+                !BridgeAnimationRetargetSetPlayerTable(component,
+                    (DWORD)(uintptr_t)bridge_eidy_table_clone)) return FALSE;
+            bridge_first_person_hook_actor = *actorPointer;
+            bridge_retarget_actor = 0;
+            bridge_stclair_matrix_palette = 0;
+            bridge_stclair_matrix_actor = 0;
+            bridge_stclair_matrix_frame = 0;
+            return TRUE;
+        }
+        if ((bridge_retarget_actor == *actorPointer ||
+             bridge_first_person_hook_actor == *actorPointer) &&
+            currentTable == (DWORD)(uintptr_t)bridge_eidy_table_clone)
+            BridgeAnimationRetargetSetPlayerTable(component, BRIDGE_EIDY_TYPE_TABLE);
+        bridge_first_person_hook_actor = 0;
         bridge_retarget_actor = 0;
         bridge_stclair_matrix_palette = 0;
         bridge_stclair_matrix_actor = 0;
@@ -967,9 +1251,10 @@ static BOOL BridgeAnimationRetargetTrackPlayer(void) {
     }
     if (*(DWORD *)(actor + 0x130) != bridge_retarget_profile.targetResourceKey) return FALSE;
 
-    BOOL stClaireRenderRig = bridge_retarget_profile.targetResourceKey == BRIDGE_STCLAIR_MODEL_KEY;
-    if (stClaireRenderRig) {
-        if (!BridgeAnimationRetargetEnsureStClaireRig() ||
+    BOOL nativeRenderRig = bridge_retarget_profile.renderRigKey != 0;
+    if (nativeRenderRig) {
+        if (!BridgeAnimationRetargetEnsureRenderRig(bridge_retarget_profile.renderRigKey,
+                bridge_retarget_profile.targetBoneCount, &bridge_stclair_render_rig) ||
             !BridgeAnimationRetargetInstallRenderHooks()) return FALSE;
     } else {
         bridge_stclair_matrix_palette = 0;
@@ -983,32 +1268,21 @@ static BOOL BridgeAnimationRetargetTrackPlayer(void) {
     DWORD actualRigKey = 0, actualBoneCount = 0;
     if (!BridgeAnimationRetargetProfileMatches(component, &actualRigKey, &actualBoneCount)) {
         if (bridge_retarget_last_mismatch_key != bridge_retarget_profile.targetResourceKey) {
-            Log("animation retarget waiting for player pose layout: model=%08lx runtimeRig=%08lx bones=%lu wanted=%u",
+            DWORD expectedSourceRig = BridgeLiveUsesNicoleRig(bridge_retarget_profile.targetResourceKey)
+                ? BRIDGE_NICOLE_RIG_KEY : BRIDGE_HARRY_RIG_KEY;
+            Log("animation retarget waiting for player pose layout: model=%08lx runtimeRig=%08lx bones=%lu wantedSourceRig=%08lx/%u",
                 (unsigned long)bridge_retarget_profile.targetResourceKey,
                 (unsigned long)actualRigKey, (unsigned long)actualBoneCount,
-                (unsigned)bridge_retarget_profile.targetBoneCount);
+                (unsigned long)expectedSourceRig,
+                (unsigned)bridge_retarget_profile.sourceBoneCount);
             bridge_retarget_last_mismatch_key = bridge_retarget_profile.targetResourceKey;
         }
         return FALSE;
     }
 
-    if (!bridge_eidy_table_clone_ready) {
-        BYTE *table = (BYTE *)(uintptr_t)BRIDGE_EIDY_TYPE_TABLE;
-        static const BYTE expectedBuilder[BRIDGE_EIDY_BUILD_SIGNATURE_BYTES] =
-            {0x55,0x8b,0xec,0x83,0xe4,0xf0,0x81,0xec,0x00,0x03,0x00,0x00};
-        BYTE *builder = (BYTE *)(uintptr_t)BRIDGE_EIDY_MATRIX_BUILD;
-        if (!BridgeRange(table, 2 * sizeof(DWORD), FALSE) ||
-            !BridgeRange(builder, sizeof(expectedBuilder), FALSE) ||
-            table[0] != 0x50 || table[1] != 0xe7 || table[2] != 0x61 || table[3] != 0x00 ||
-            table[4] != 0x60 || table[5] != 0xb8 || table[6] != 0x61 || table[7] != 0x00 ||
-            memcmp(builder, expectedBuilder, sizeof(expectedBuilder)) != 0) {
-            Log("animation retarget hook refused: EIDYModel callback signature mismatch");
-            return FALSE;
-        }
-        bridge_eidy_table_clone[0] = *(DWORD *)table;
-        bridge_eidy_table_clone[1] = (DWORD)(uintptr_t)BridgeEidyMatrixBuildHook;
-        bridge_eidy_table_clone_ready = TRUE;
-    }
+    if (!nativeRenderRig && !BridgeAnimationRetargetInstallRenderHooks()) return FALSE;
+
+    if (!BridgeAnimationRetargetEnsureMatrixHook()) return FALSE;
 
     if (*(DWORD *)component != (DWORD)(uintptr_t)bridge_eidy_table_clone) {
         DWORD protection;
@@ -1020,13 +1294,18 @@ static BOOL BridgeAnimationRetargetTrackPlayer(void) {
     }
     if (bridge_retarget_actor != *actorPointer ||
         bridge_retarget_last_applied_key != bridge_retarget_profile.targetResourceKey) {
-        if (stClaireRenderRig) {
+        bridge_stclair_matrix_palette = 0;
+        bridge_stclair_matrix_actor = 0;
+        bridge_stclair_matrix_frame = 0;
+        bridge_stclair_matrix_attempt_actor = 0;
+        bridge_stclair_matrix_attempt_frame = 0;
+        if (nativeRenderRig) {
             Log("animation retarget attached to player: actor=%08lx model=%08lx runtimeRig=%08lx/%lu renderRig=%08lx/%u",
                 (unsigned long)*actorPointer,
                 (unsigned long)bridge_retarget_profile.targetResourceKey,
                 (unsigned long)actualRigKey, (unsigned long)actualBoneCount,
-                (unsigned long)BRIDGE_STCLAIR_RIG_KEY,
-                (unsigned)BRIDGE_STCLAIR_RIG_BONES);
+                (unsigned long)bridge_retarget_profile.renderRigKey,
+                (unsigned)bridge_retarget_profile.targetBoneCount);
         } else {
             Log("animation retarget attached to player: actor=%08lx model=%08lx rig=%08lx bones=%lu",
                 (unsigned long)*actorPointer,
@@ -1120,6 +1399,34 @@ static void BridgeRetargetTransformPoint(const BridgeRetargetMatrix *matrix,
                        point[1] * matrix->value[1][axis] +
                        point[2] * matrix->value[2][axis] +
                        matrix->value[3][axis];
+}
+
+/* Match the lowest posed sole against the live source animation, in the
+ * same space in which the renderer consumes the skin matrices. This carries
+ * the source's jump height through without changing actor physics. */
+static void BridgeRetargetMatchRosterSoles(DWORD sourcePalette, DWORD targetPalette) {
+    if (sourcePalette == targetPalette) return;
+    float sourceZ = FLT_MAX, targetZ = FLT_MAX;
+    for (int side = 0; side < 2; ++side) {
+        float source[3], target[3];
+        if (!BridgeRetargetSkinnedContactPoint(sourcePalette, bridge_retarget_profile.sourceBoneCount,
+                &bridge_retarget_profile.contactPoints[side], source) ||
+            !BridgeRetargetSkinnedContactPoint(targetPalette, bridge_retarget_profile.targetBoneCount,
+                &bridge_retarget_profile.contactPoints[side + 2], target)) return;
+        sourceZ = fminf(sourceZ, source[2]);
+        targetZ = fminf(targetZ, target[2]);
+    }
+    float delta[3] = {0.0f, 0.0f, sourceZ - targetZ};
+    if (fabsf(delta[2]) > 20.0f) return;
+    if (BridgeRetargetApplyPaletteTranslation((BridgeRetargetMatrix *)(uintptr_t)targetPalette,
+            bridge_retarget_profile.targetBoneCount, delta)) {
+        static DWORD lastModelKey;
+        if (lastModelKey != bridge_retarget_profile.targetResourceKey) {
+            lastModelKey = bridge_retarget_profile.targetResourceKey;
+            Log("roster soles aligned: key=%08lx sourceZ=%.3f targetZ=%.3f deltaZ=%+.3f",
+                (unsigned long)lastModelKey, sourceZ, targetZ, delta[2]);
+        }
+    }
 }
 
 typedef struct BridgeGroundContactHistory {
@@ -1630,7 +1937,7 @@ static BOOL BridgeAnimationRetargetCurrentStClairePalette(void *component,
     if (rejectReason) *rejectReason = 0;
     if (!matrixOutput) { if (rejectReason) *rejectReason = 1; return FALSE; }
     if (!bridge_retarget_profile.active ||
-        bridge_retarget_profile.targetResourceKey != BRIDGE_STCLAIR_MODEL_KEY ||
+        !bridge_retarget_profile.renderRigKey ||
         !bridge_stclair_render_rig) { if (rejectReason) *rejectReason = 2; return FALSE; }
     BYTE *base = (BYTE *)GetModuleHandleW(NULL);
     if ((uintptr_t)base != 0x400000) { if (rejectReason) *rejectReason = 3; return FALSE; }
@@ -1645,7 +1952,7 @@ static BOOL BridgeAnimationRetargetCurrentStClairePalette(void *component,
     if (*(DWORD *)actor != BRIDGE_PLAYER_ACTOR_VTABLE) {
         if (rejectReason) *rejectReason = 7; return FALSE;
     }
-    if (*(DWORD *)(actor + 0x130) != BRIDGE_STCLAIR_MODEL_KEY) {
+    if (*(DWORD *)(actor + 0x130) != bridge_retarget_profile.targetResourceKey) {
         if (rejectReason) *rejectReason = 8; return FALSE;
     }
     if ((uintptr_t)component != (uintptr_t)actor + BRIDGE_PLAYER_EIDY_OFFSET) {
@@ -1662,7 +1969,7 @@ static BOOL BridgeAnimationRetargetCurrentStClairePalette(void *component,
         if (rejectReason) *rejectReason = 12; return FALSE;
     }
     if (!BridgeRange((void *)(uintptr_t)bridge_stclair_matrix_palette,
-                     BRIDGE_STCLAIR_RIG_BONES * 64u, FALSE)) {
+                     bridge_retarget_profile.targetBoneCount * 64u, FALSE)) {
         if (rejectReason) *rejectReason = 13; return FALSE;
     }
     *matrixOutput = bridge_stclair_matrix_palette;
@@ -1678,7 +1985,8 @@ static BOOL BridgeAnimationRetargetGetStClairePalette(BYTE *component, DWORD arg
     DWORD actualRigKey = 0, actualBoneCount = 0;
     if (!matrixOutput || !BridgeAnimationRetargetProfileMatches(component, &actualRigKey,
                                                                   &actualBoneCount) ||
-        !BridgeAnimationRetargetEnsureStClaireRig()) return FALSE;
+        !BridgeAnimationRetargetEnsureRenderRig(bridge_retarget_profile.renderRigKey,
+                bridge_retarget_profile.targetBoneCount, &bridge_stclair_render_rig)) return FALSE;
     BYTE *base = (BYTE *)GetModuleHandleW(NULL);
     if ((uintptr_t)base != 0x400000) return FALSE;
     DWORD *actorCell = (DWORD *)(base + BRIDGE_PLAYER_ACTOR_RVA);
@@ -1690,10 +1998,17 @@ static BOOL BridgeAnimationRetargetGetStClairePalette(BYTE *component, DWORD arg
     if (bridge_stclair_matrix_actor == actorAddress &&
         bridge_stclair_matrix_frame == frameToken &&
         BridgeRange((void *)(uintptr_t)bridge_stclair_matrix_palette,
-                    BRIDGE_STCLAIR_RIG_BONES * 64u, FALSE)) {
+                    bridge_retarget_profile.targetBoneCount * 64u, FALSE)) {
         *matrixOutput = bridge_stclair_matrix_palette;
         return TRUE;
     }
+    /* Some traversal animations reach piece drawing before the engine has
+       built this frame's player palette. Rebuild lazily once for this actor
+       and frame so a transient ordering difference cannot hide the character. */
+    if (bridge_stclair_matrix_attempt_actor == actorAddress &&
+        bridge_stclair_matrix_attempt_frame == frameToken) return FALSE;
+    bridge_stclair_matrix_attempt_actor = actorAddress;
+    bridge_stclair_matrix_attempt_frame = frameToken;
 
     BYTE *pose = NULL;
     SIZE_T poseLength = 0;
@@ -1703,7 +2018,7 @@ static BOOL BridgeAnimationRetargetGetStClairePalette(BYTE *component, DWORD arg
     memcpy(originalPose, pose, poseLength);
     if (!BridgeAnimationRetargetApplyPose(component, pose)) {
         memcpy(pose, originalPose, poseLength);
-        BridgeAnimationRetargetLogStClaireWait(BRIDGE_STCLAIR_MODEL_KEY,
+        BridgeAnimationRetargetLogStClaireWait(bridge_retarget_profile.renderRigKey,
                                                 "native pose conversion rejected a transform");
         return FALSE;
     }
@@ -1764,8 +2079,8 @@ static BOOL BridgeAnimationRetargetGetStClairePalette(BYTE *component, DWORD arg
             p10[0], p10[1], p10[2], p10[3], (unsigned long)palette14,
             p14[0], p14[1], p14[2], p14[3]);
     }
-    if (!BridgeRange((void *)(uintptr_t)palette, BRIDGE_STCLAIR_RIG_BONES * 64u, TRUE)) {
-        BridgeAnimationRetargetLogStClaireWait(BRIDGE_STCLAIR_MODEL_KEY,
+    if (!BridgeRange((void *)(uintptr_t)palette, bridge_retarget_profile.targetBoneCount * 64u, TRUE)) {
+        BridgeAnimationRetargetLogStClaireWait(bridge_retarget_profile.renderRigKey,
                                                 "native matrix builder returned no palette");
         return FALSE;
     }
@@ -1773,7 +2088,12 @@ static BOOL BridgeAnimationRetargetGetStClairePalette(BYTE *component, DWORD arg
 #ifdef GIZMO_RETARGET_HANDOFF_TRACE
     BridgeRetargetTraceHandoff(component, argument, palette, frameToken);
  #else
-    if (bridge_retarget_profile.dynamicGroundContactEnabled &&
+    if (bridge_retarget_profile.version == BRIDGE_RETARGET_ROSTER_SOLE_VERSION &&
+        bridge_retarget_profile.dynamicGroundContactEnabled &&
+        *(DWORD *)(component + 0x20) == frameToken)
+        BridgeRetargetMatchRosterSoles(*(DWORD *)(component + 0x04), palette);
+    else if (bridge_retarget_profile.version == BRIDGE_RETARGET_DYNAMIC_CONTACT_VERSION &&
+        bridge_retarget_profile.dynamicGroundContactEnabled &&
         bridge_retarget_profile.targetResourceKey != BRIDGE_STCLAIR_MODEL_KEY)
         BridgeRetargetApplyDynamicGroundContact(actorAddress, frameToken,
             *(DWORD *)(component + 0x04), palette, argument);
@@ -1785,7 +2105,7 @@ static BOOL BridgeAnimationRetargetGetStClairePalette(BYTE *component, DWORD arg
     BridgeRetargetTraceContacts(component, argument, palette, frameToken);
 #endif
     if (bridge_stclair_last_palette_build_log_actor != actorAddress) {
-        Log("StClaire native pose palette built: actor=%08lx frame=%08lx palette=%08lx source=%u target=%u mapped=%u",
+        Log("Native pose palette built: actor=%08lx frame=%08lx palette=%08lx source=%u target=%u mapped=%u",
             (unsigned long)actorAddress, (unsigned long)frameToken, (unsigned long)palette,
             (unsigned)bridge_retarget_profile.sourceBoneCount,
             (unsigned)bridge_retarget_profile.targetBoneCount,
@@ -1793,6 +2113,32 @@ static BOOL BridgeAnimationRetargetGetStClairePalette(BYTE *component, DWORD arg
         bridge_stclair_last_palette_build_log_actor = actorAddress;
     }
     *matrixOutput = palette;
+    return TRUE;
+}
+
+static BOOL BridgeAnimationRetargetResolveCurrentStClairePalette(void *component,
+                                                                  DWORD *matrixOutput,
+                                                                  DWORD *rejectReason) {
+    DWORD reason = 0;
+    if (BridgeAnimationRetargetCurrentStClairePalette(component, matrixOutput, &reason)) {
+        if (rejectReason) *rejectReason = 0;
+        return TRUE;
+    }
+    if (rejectReason) *rejectReason = reason;
+    if (reason != 11 && reason != 12 && reason != 13) return FALSE;
+
+    DWORD refreshedPalette = 0;
+    if (!BridgeAnimationRetargetGetStClairePalette((BYTE *)component,
+            bridge_stclair_matrix_build_argument, &refreshedPalette)) return FALSE;
+    if (matrixOutput) *matrixOutput = refreshedPalette;
+    static LONG lazyPaletteRefreshLogs;
+    LONG sample = InterlockedIncrement(&lazyPaletteRefreshLogs);
+    if (sample <= 8)
+        Log("Native pose palette refreshed at draw: sample=%ld actor=%08lx frame=%08lx previousReject=%lu palette=%08lx",
+            sample, (unsigned long)bridge_stclair_matrix_actor,
+            (unsigned long)bridge_stclair_matrix_frame, (unsigned long)reason,
+            (unsigned long)refreshedPalette);
+    if (rejectReason) *rejectReason = 0;
     return TRUE;
 }
 
@@ -2098,7 +2444,7 @@ static BOOL BridgeRetargetCanteenFrame(BYTE *item, BridgeRetargetMatrix *output)
     int targetHand = BridgeRetargetMappedTarget(sourceHand);
     DWORD palette = 0, reason = 0;
     BYTE *component = actor + BRIDGE_PLAYER_EIDY_OFFSET;
-    if (!BridgeAnimationRetargetCurrentStClairePalette(component, &palette, &reason))
+    if (!BridgeAnimationRetargetResolveCurrentStClairePalette(component, &palette, &reason))
         return FALSE;
     __attribute__((aligned(16))) BridgeRetargetMatrix source, target, current;
     if (!BridgeRetargetReadBoneFrames(component, palette, sourceHand, targetHand,
@@ -2172,7 +2518,7 @@ static BOOL BridgeAnimationRetargetInstallModelDrawHook(void) {
         !BridgeRange((void *)(uintptr_t)0x61e198, sizeof(callerReturn), FALSE) ||
         memcmp((void *)(uintptr_t)0x61e198, callerReturn, sizeof(callerReturn)) ||
         memcmp(call, expected, sizeof(expected)) != 0) {
-        Log("StClaire model-draw hook refused: source palette caller/callsite signature mismatch");
+        Log("player model-draw hook refused: source palette caller/callsite signature mismatch");
         return FALSE;
     }
     DWORD protection;
@@ -2183,7 +2529,7 @@ static BOOL BridgeAnimationRetargetInstallModelDrawHook(void) {
     DWORD ignored;
     BOOL restored = VirtualProtect(call, sizeof(expected), protection, &ignored);
     bridge_eidy_model_draw_hook_ready = TRUE;
-    Log("EIDY model-draw hook installed at %08lx", (unsigned long)BRIDGE_EIDY_MODEL_DRAW_CALL);
+    Log("player model-draw hook installed at %08lx", (unsigned long)BRIDGE_EIDY_MODEL_DRAW_CALL);
     return restored;
 }
 
@@ -2273,20 +2619,395 @@ static BOOL BridgeAnimationRetargetInstallRenderHooks(void) {
     return modelDraw && pieceDraw;
 }
 
+static void BridgeLiveGhostWriteStatus(const char *status) {
+    if (!status || !strcmp(bridge_live_ghost_status, status)) return;
+    size_t length = strlen(status);
+    if (!length || length >= sizeof(bridge_live_ghost_status)) return;
+    memcpy(bridge_live_ghost_status, status, length + 1);
+
+    WCHAR directory[MAX_PATH], leaf[MAX_PATH], temporary[MAX_PATH], result[MAX_PATH];
+    if (!BridgeLiveGameDirectory(directory, MAX_PATH)) return;
+    int count = _snwprintf(leaf, MAX_PATH, L"gizmo86-live-ghost-%lu.status",
+                           (unsigned long)GetCurrentProcessId());
+    if (count < 0 || count >= MAX_PATH ||
+        !BridgeLiveJoinPath(directory, leaf, result, MAX_PATH)) return;
+    count = _snwprintf(leaf, MAX_PATH, L"gizmo86-live-ghost-%lu.status.tmp",
+                       (unsigned long)GetCurrentProcessId());
+    if (count < 0 || count >= MAX_PATH ||
+        !BridgeLiveJoinPath(directory, leaf, temporary, MAX_PATH)) return;
+
+    char body[96];
+    int bodyLength = _snprintf(body, sizeof(body), BRIDGE_LIVE_GHOST_CONTROL_MAGIC "%s\n",
+                               status);
+    if (bodyLength < 0 || (SIZE_T)bodyLength >= sizeof(body)) return;
+    HANDLE file = CreateFileW(temporary, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return;
+    DWORD written = 0;
+    BOOL ok = WriteFile(file, body, (DWORD)bodyLength, &written, NULL) &&
+              written == (DWORD)bodyLength && FlushFileBuffers(file);
+    CloseHandle(file);
+    if (!ok || !MoveFileExW(temporary, result,
+                            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        DeleteFileW(temporary);
+}
+
+static void BridgeLiveGhostClearPoses(void) {
+    bridge_live_ghost_next = 0;
+    bridge_live_ghost_count = 0;
+    bridge_live_ghost_level_crc = 0;
+}
+
+static void BridgeLiveGhostReleaseHistory(void) {
+    if (bridge_live_ghost_history) {
+        VirtualFree(bridge_live_ghost_history, 0, MEM_RELEASE);
+        bridge_live_ghost_history = NULL;
+    }
+    BridgeLiveGhostClearPoses();
+}
+
+static void BridgeLiveGhostDisable(const char *status) {
+    BOOL wasEnabled = bridge_live_ghost_enabled;
+    bridge_live_ghost_enabled = FALSE;
+    BridgeLiveGhostReleaseHistory();
+    BridgeLiveGhostWriteStatus(status ? status : "OFF");
+    if (wasEnabled)
+        Log("live delayed ghost: disabled (%s); gameplay render continues unchanged",
+            status ? status : "OFF");
+}
+
+static BOOL BridgeLiveGhostEnsureHistory(void) {
+    if (bridge_live_ghost_history) return TRUE;
+    SIZE_T bytes = (SIZE_T)BRIDGE_LIVE_GHOST_HISTORY_CAPACITY *
+                   sizeof(BridgeLiveGhostSample);
+    bridge_live_ghost_history = (BridgeLiveGhostSample *)VirtualAlloc(
+        NULL, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!bridge_live_ghost_history) {
+        Log("live delayed ghost: bounded pose history allocation failed (%lu bytes)",
+            (unsigned long)bytes);
+        return FALSE;
+    }
+    bridge_live_ghost_next = 0;
+    bridge_live_ghost_count = 0;
+    return TRUE;
+}
+
+static void BridgeLiveGhostPoll(void) {
+    DWORD now = GetTickCount();
+    if ((DWORD)(now - bridge_live_ghost_last_poll) < 100u) return;
+    bridge_live_ghost_last_poll = now;
+
+    WCHAR directory[MAX_PATH], leaf[MAX_PATH], path[MAX_PATH];
+    if (!BridgeLiveGameDirectory(directory, MAX_PATH)) {
+        BridgeLiveGhostDisable("OFF");
+        return;
+    }
+    int count = _snwprintf(leaf, MAX_PATH, L"gizmo86-live-ghost-%lu.control",
+                           (unsigned long)GetCurrentProcessId());
+    if (count < 0 || count >= MAX_PATH ||
+        !BridgeLiveJoinPath(directory, leaf, path, MAX_PATH)) {
+        BridgeLiveGhostDisable("OFF");
+        return;
+    }
+    HANDLE file = CreateFileW(path, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        bridge_live_ghost_hook_refused = FALSE;
+        BridgeLiveGhostDisable("OFF");
+        return;
+    }
+    LARGE_INTEGER length;
+    char body[128];
+    DWORD bytesRead = 0;
+    BOOL readOk = GetFileSizeEx(file, &length) && length.QuadPart > 0 &&
+        length.QuadPart < (LONGLONG)sizeof(body) &&
+        ReadFile(file, body, (DWORD)length.QuadPart, &bytesRead, NULL) &&
+        bytesRead == (DWORD)length.QuadPart;
+    CloseHandle(file);
+    if (!readOk) {
+        BridgeLiveGhostDisable("INVALID_CONTROL");
+        return;
+    }
+    body[bytesRead] = '\0';
+
+    int enabledValue = 0;
+    unsigned long delayValue = 0;
+    int transparencyValue = 40;
+    unsigned long long updatedFileTime = 0;
+    if (sscanf(body, BRIDGE_LIVE_GHOST_CONTROL_MAGIC "%d\n%lu\n%d\n%llu",
+               &enabledValue, &delayValue, &transparencyValue, &updatedFileTime) != 4 ||
+        (enabledValue != 0 && enabledValue != 1) ||
+        (enabledValue && (delayValue < 500u || delayValue > BRIDGE_LIVE_GHOST_MAX_DELAY_MS)) ||
+        transparencyValue < 0 || transparencyValue > 100) {
+        BridgeLiveGhostDisable("INVALID_CONTROL");
+        return;
+    }
+    InterlockedExchange(&bridge_live_ghost_transparency_percent, transparencyValue);
+
+    FILETIME currentFileTime;
+    ULARGE_INTEGER currentTicks;
+    GetSystemTimeAsFileTime(&currentFileTime);
+    currentTicks.LowPart = currentFileTime.dwLowDateTime;
+    currentTicks.HighPart = currentFileTime.dwHighDateTime;
+    const unsigned long long maximumAge = 30000000ull; /* three seconds, FILETIME units */
+    if (updatedFileTime > currentTicks.QuadPart ||
+        currentTicks.QuadPart - updatedFileTime > maximumAge) {
+        BridgeLiveGhostDisable("OFF");
+        return;
+    }
+    if (!enabledValue) {
+        bridge_live_ghost_hook_refused = FALSE;
+        BridgeLiveGhostDisable("OFF");
+        return;
+    }
+    if (bridge_live_ghost_hook_refused) return;
+    if (!bridge_eidy_model_draw_hook_ready &&
+        !BridgeAnimationRetargetInstallModelDrawHook()) {
+        bridge_live_ghost_hook_refused = TRUE;
+        BridgeLiveGhostDisable("HOOK_REFUSED");
+        return;
+    }
+    if (!BridgeLiveGhostEnsureHistory()) {
+        BridgeLiveGhostDisable("MEMORY_LIMIT");
+        return;
+    }
+    bridge_live_ghost_delay_ms = (DWORD)delayValue;
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    if ((uintptr_t)base != 0x400000u || !BridgeLivePlayerReady(base)) {
+        BridgeLiveGhostClearPoses();
+        BridgeLiveGhostWriteStatus("WAITING");
+        return;
+    }
+    IDirect3DDevice9 **deviceCell = (IDirect3DDevice9 **)(base + 0x526790 + 0x74);
+    IDirect3DDevice9 *device = BridgeRange(deviceCell, sizeof(*deviceCell), FALSE)
+        ? *deviceCell : NULL;
+    if (!device || !BridgeLiveGhostInstallDrawHooks(device)) {
+        BridgeLiveGhostWriteStatus("BLEND_HOOK_REFUSED");
+        return;
+    }
+    DWORD actorAddress = *(DWORD *)(base + BRIDGE_PLAYER_ACTOR_RVA);
+    DWORD levelCrc = BridgeLiveGhostReadLevelCrc(base, actorAddress);
+    if (!levelCrc) {
+        BridgeLiveGhostClearPoses();
+        BridgeLiveGhostWriteStatus("WAITING");
+        return;
+    }
+    if (bridge_live_ghost_level_crc && bridge_live_ghost_level_crc != levelCrc)
+        BridgeLiveGhostClearPoses();
+    bridge_live_ghost_level_crc = levelCrc;
+    if (!bridge_live_ghost_enabled) {
+        bridge_live_ghost_enabled = TRUE;
+        InterlockedExchange(&bridge_live_ghost_first_draw_logged, 0);
+        BridgeLiveGhostWriteStatus("WAITING");
+        Log("live delayed ghost: enabled; delay=%lu ms; render-only; collision and control are unchanged",
+            (unsigned long)bridge_live_ghost_delay_ms);
+    }
+}
+
+static DWORD BridgeLiveGhostReadLevelCrc(BYTE *base, DWORD actorAddress) {
+    BYTE *actor = (BYTE *)(uintptr_t)actorAddress;
+    if (!BridgeRange(actor, 0x10, FALSE) || *(DWORD *)actor != BRIDGE_PLAYER_ACTOR_VTABLE)
+        return 0;
+    BYTE *level = (BYTE *)(uintptr_t)*(DWORD *)(actor + 0x0C);
+    if (!level || !BridgeRange(level, 0x10, FALSE) ||
+        *(DWORD *)level != (DWORD)(uintptr_t)(base + 0x4A5D08)) return 0;
+    return *(DWORD *)(level + 0x0C);
+}
+
+static BOOL BridgeLiveGhostCapture(void *matrices, DWORD boneCount, DWORD frame,
+                                   DWORD levelCrc, DWORD actorKey, DWORD modelKey) {
+    if (!bridge_live_ghost_enabled || !matrices || !levelCrc || !actorKey || !modelKey ||
+        boneCount == 0 || boneCount > BRIDGE_RETARGET_MAX_BONES ||
+        !BridgeRange(matrices, (SIZE_T)boneCount * BRIDGE_LIVE_GHOST_MATRIX_BYTES, FALSE) ||
+        !BridgeLiveGhostEnsureHistory()) return FALSE;
+
+    BridgeLiveGhostSample *latest = NULL;
+    if (bridge_live_ghost_count) {
+        DWORD latestIndex = (bridge_live_ghost_next + BRIDGE_LIVE_GHOST_HISTORY_CAPACITY - 1u) %
+                            BRIDGE_LIVE_GHOST_HISTORY_CAPACITY;
+        latest = &bridge_live_ghost_history[latestIndex];
+        if (latest->levelCrc != levelCrc || latest->actorKey != actorKey ||
+            latest->modelKey != modelKey || latest->boneCount != boneCount) {
+            bridge_live_ghost_next = 0;
+            bridge_live_ghost_count = 0;
+            latest = NULL;
+        }
+    }
+
+    ULONGLONG tickMs = GetTickCount64();
+    BridgeLiveGhostSample *sample = latest && frame != 0 && latest->frame == frame
+        ? latest : &bridge_live_ghost_history[bridge_live_ghost_next];
+    if (sample != latest) {
+        bridge_live_ghost_next = (bridge_live_ghost_next + 1u) % BRIDGE_LIVE_GHOST_HISTORY_CAPACITY;
+        if (bridge_live_ghost_count < BRIDGE_LIVE_GHOST_HISTORY_CAPACITY)
+            ++bridge_live_ghost_count;
+    }
+    sample->tickMs = tickMs;
+    sample->frame = frame;
+    sample->levelCrc = levelCrc;
+    sample->actorKey = actorKey;
+    sample->modelKey = modelKey;
+    sample->boneCount = boneCount;
+    sample->reserved = 0;
+    memcpy(sample->matrices, matrices, (SIZE_T)boneCount * BRIDGE_LIVE_GHOST_MATRIX_BYTES);
+    return TRUE;
+}
+
+static BridgeLiveGhostSample *BridgeLiveGhostFindDelayed(ULONGLONG targetTickMs,
+    DWORD levelCrc, DWORD actorKey, DWORD modelKey, DWORD boneCount) {
+    if (!bridge_live_ghost_history || !bridge_live_ghost_count) return NULL;
+    DWORD oldest = (bridge_live_ghost_next + BRIDGE_LIVE_GHOST_HISTORY_CAPACITY -
+                    bridge_live_ghost_count) % BRIDGE_LIVE_GHOST_HISTORY_CAPACITY;
+    BridgeLiveGhostSample *selected = NULL;
+    for (DWORD offset = 0; offset < bridge_live_ghost_count; ++offset) {
+        DWORD index = (oldest + offset) % BRIDGE_LIVE_GHOST_HISTORY_CAPACITY;
+        BridgeLiveGhostSample *candidate = &bridge_live_ghost_history[index];
+        if (candidate->tickMs > targetTickMs) break;
+        if (candidate->levelCrc == levelCrc && candidate->actorKey == actorKey &&
+            candidate->modelKey == modelKey && candidate->boneCount == boneCount)
+            selected = candidate;
+    }
+    return selected;
+}
+
+typedef HRESULT (STDMETHODCALLTYPE *BridgeLiveGhostDrawPrimitiveFn)(IDirect3DDevice9 *, D3DPRIMITIVETYPE, UINT, UINT);
+typedef HRESULT (STDMETHODCALLTYPE *BridgeLiveGhostDrawIndexedPrimitiveFn)(IDirect3DDevice9 *, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
+typedef HRESULT (STDMETHODCALLTYPE *BridgeLiveGhostDrawPrimitiveUPFn)(IDirect3DDevice9 *, D3DPRIMITIVETYPE, UINT, const void *, UINT);
+typedef HRESULT (STDMETHODCALLTYPE *BridgeLiveGhostDrawIndexedPrimitiveUPFn)(IDirect3DDevice9 *, D3DPRIMITIVETYPE, UINT, UINT, UINT, const void *, D3DFORMAT, const void *, UINT);
+
+static BridgeLiveGhostDrawPrimitiveFn bridge_live_ghost_draw_primitive;
+static BridgeLiveGhostDrawIndexedPrimitiveFn bridge_live_ghost_draw_indexed_primitive;
+static BridgeLiveGhostDrawPrimitiveUPFn bridge_live_ghost_draw_primitive_up;
+static BridgeLiveGhostDrawIndexedPrimitiveUPFn bridge_live_ghost_draw_indexed_primitive_up;
+
+typedef struct BridgeLiveGhostDrawState {
+    DWORD alphaBlend, sourceBlend, destinationBlend, blendOperation, blendFactor, zWrite, separateAlpha;
+} BridgeLiveGhostDrawState;
+
+static void BridgeLiveGhostAlphaEnd(IDirect3DDevice9 *device, const BridgeLiveGhostDrawState *state) {
+    IDirect3DDevice9_SetRenderState(device, D3DRS_ALPHABLENDENABLE, state->alphaBlend);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_SRCBLEND, state->sourceBlend);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_DESTBLEND, state->destinationBlend);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_BLENDOP, state->blendOperation);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_BLENDFACTOR, state->blendFactor);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_ZWRITEENABLE, state->zWrite);
+    IDirect3DDevice9_SetRenderState(device, D3DRS_SEPARATEALPHABLENDENABLE, state->separateAlpha);
+}
+
+static BOOL BridgeLiveGhostAlphaBegin(IDirect3DDevice9 *device, BridgeLiveGhostDrawState *state) {
+    LONG transparency = InterlockedCompareExchange(&bridge_live_ghost_transparency_percent, 0, 0);
+    if (!InterlockedCompareExchange(&bridge_live_ghost_render_pass, 0, 0) ||
+        device != bridge_live_ghost_d3d_device || transparency <= 0 || transparency >= 100 ||
+        FAILED(IDirect3DDevice9_GetRenderState(device, D3DRS_ALPHABLENDENABLE, &state->alphaBlend)) ||
+        FAILED(IDirect3DDevice9_GetRenderState(device, D3DRS_SRCBLEND, &state->sourceBlend)) ||
+        FAILED(IDirect3DDevice9_GetRenderState(device, D3DRS_DESTBLEND, &state->destinationBlend)) ||
+        FAILED(IDirect3DDevice9_GetRenderState(device, D3DRS_BLENDOP, &state->blendOperation)) ||
+        FAILED(IDirect3DDevice9_GetRenderState(device, D3DRS_BLENDFACTOR, &state->blendFactor)) ||
+        FAILED(IDirect3DDevice9_GetRenderState(device, D3DRS_ZWRITEENABLE, &state->zWrite)) ||
+        FAILED(IDirect3DDevice9_GetRenderState(device, D3DRS_SEPARATEALPHABLENDENABLE, &state->separateAlpha)))
+        return FALSE;
+
+    // Blend the submitted color with the framebuffer using a device constant.
+    // This works independently of material alpha and the pixel pipeline.
+    DWORD opacity = (DWORD)(100 - transparency) * 255u / 100u;
+    DWORD factor = D3DCOLOR_ARGB(opacity, opacity, opacity, opacity);
+    if (FAILED(IDirect3DDevice9_SetRenderState(device, D3DRS_ALPHABLENDENABLE, TRUE)) ||
+        FAILED(IDirect3DDevice9_SetRenderState(device, D3DRS_SRCBLEND, D3DBLEND_BLENDFACTOR)) ||
+        FAILED(IDirect3DDevice9_SetRenderState(device, D3DRS_DESTBLEND, D3DBLEND_INVBLENDFACTOR)) ||
+        FAILED(IDirect3DDevice9_SetRenderState(device, D3DRS_BLENDOP, D3DBLENDOP_ADD)) ||
+        FAILED(IDirect3DDevice9_SetRenderState(device, D3DRS_BLENDFACTOR, factor)) ||
+        FAILED(IDirect3DDevice9_SetRenderState(device, D3DRS_ZWRITEENABLE, FALSE)) ||
+        FAILED(IDirect3DDevice9_SetRenderState(device, D3DRS_SEPARATEALPHABLENDENABLE, FALSE))) {
+        BridgeLiveGhostAlphaEnd(device, state);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static HRESULT STDMETHODCALLTYPE BridgeLiveGhostDrawPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETYPE type, UINT startVertex, UINT primitiveCount) {
+    BridgeLiveGhostDrawState state; BOOL changed = BridgeLiveGhostAlphaBegin(device, &state);
+    HRESULT result = bridge_live_ghost_draw_primitive(device, type, startVertex, primitiveCount);
+    if (changed) BridgeLiveGhostAlphaEnd(device, &state);
+    return result;
+}
+static HRESULT STDMETHODCALLTYPE BridgeLiveGhostDrawIndexedPrimitive(IDirect3DDevice9 *device, D3DPRIMITIVETYPE type, INT baseVertexIndex, UINT minVertexIndex, UINT numVertices, UINT startIndex, UINT primitiveCount) {
+    BridgeLiveGhostDrawState state; BOOL changed = BridgeLiveGhostAlphaBegin(device, &state);
+    HRESULT result = bridge_live_ghost_draw_indexed_primitive(device, type, baseVertexIndex, minVertexIndex, numVertices, startIndex, primitiveCount);
+    if (changed) BridgeLiveGhostAlphaEnd(device, &state);
+    return result;
+}
+static HRESULT STDMETHODCALLTYPE BridgeLiveGhostDrawPrimitiveUP(IDirect3DDevice9 *device, D3DPRIMITIVETYPE type, UINT primitiveCount, const void *vertexData, UINT stride) {
+    BridgeLiveGhostDrawState state; BOOL changed = BridgeLiveGhostAlphaBegin(device, &state);
+    HRESULT result = bridge_live_ghost_draw_primitive_up(device, type, primitiveCount, vertexData, stride);
+    if (changed) BridgeLiveGhostAlphaEnd(device, &state);
+    return result;
+}
+static HRESULT STDMETHODCALLTYPE BridgeLiveGhostDrawIndexedPrimitiveUP(IDirect3DDevice9 *device, D3DPRIMITIVETYPE type, UINT minVertexIndex, UINT numVertices, UINT primitiveCount, const void *indexData, D3DFORMAT indexDataFormat, const void *vertexData, UINT stride) {
+    BridgeLiveGhostDrawState state; BOOL changed = BridgeLiveGhostAlphaBegin(device, &state);
+    HRESULT result = bridge_live_ghost_draw_indexed_primitive_up(device, type, minVertexIndex, numVertices, primitiveCount, indexData, indexDataFormat, vertexData, stride);
+    if (changed) BridgeLiveGhostAlphaEnd(device, &state);
+    return result;
+}
+
+static BOOL BridgeLiveGhostInstallDrawHooks(IDirect3DDevice9 *device) {
+    if (!device || !device->lpVtbl) return FALSE;
+    void **vtable = (void **)device->lpVtbl;
+    const size_t bytes = sizeof(struct IDirect3DDevice9Vtbl);
+    if (!BridgeRange(vtable, bytes, FALSE) || bytes / sizeof(void *) != 119) return FALSE;
+    if (bridge_live_ghost_d3d_vtable == vtable &&
+        vtable[81] == (void *)BridgeLiveGhostDrawPrimitive &&
+        vtable[82] == (void *)BridgeLiveGhostDrawIndexedPrimitive &&
+        vtable[83] == (void *)BridgeLiveGhostDrawPrimitiveUP &&
+        vtable[84] == (void *)BridgeLiveGhostDrawIndexedPrimitiveUP) {
+        bridge_live_ghost_d3d_device = device;
+        return TRUE;
+    }
+    if (vtable[81] == (void *)BridgeLiveGhostDrawPrimitive ||
+        vtable[82] == (void *)BridgeLiveGhostDrawIndexedPrimitive ||
+        vtable[83] == (void *)BridgeLiveGhostDrawPrimitiveUP ||
+        vtable[84] == (void *)BridgeLiveGhostDrawIndexedPrimitiveUP) return FALSE;
+    BridgeLiveGhostDrawPrimitiveFn drawPrimitive = (BridgeLiveGhostDrawPrimitiveFn)vtable[81];
+    BridgeLiveGhostDrawIndexedPrimitiveFn drawIndexedPrimitive = (BridgeLiveGhostDrawIndexedPrimitiveFn)vtable[82];
+    BridgeLiveGhostDrawPrimitiveUPFn drawPrimitiveUP = (BridgeLiveGhostDrawPrimitiveUPFn)vtable[83];
+    BridgeLiveGhostDrawIndexedPrimitiveUPFn drawIndexedPrimitiveUP = (BridgeLiveGhostDrawIndexedPrimitiveUPFn)vtable[84];
+    if (!drawPrimitive || !drawIndexedPrimitive || !drawPrimitiveUP || !drawIndexedPrimitiveUP) return FALSE;
+    DWORD oldProtection = 0, ignored = 0;
+    if (!VirtualProtect(vtable, bytes, PAGE_EXECUTE_READWRITE, &oldProtection)) return FALSE;
+    bridge_live_ghost_draw_primitive = drawPrimitive;
+    bridge_live_ghost_draw_indexed_primitive = drawIndexedPrimitive;
+    bridge_live_ghost_draw_primitive_up = drawPrimitiveUP;
+    bridge_live_ghost_draw_indexed_primitive_up = drawIndexedPrimitiveUP;
+    bridge_live_ghost_d3d_vtable = vtable;
+    bridge_live_ghost_d3d_device = device;
+    vtable[81] = (void *)BridgeLiveGhostDrawPrimitive;
+    vtable[82] = (void *)BridgeLiveGhostDrawIndexedPrimitive;
+    vtable[83] = (void *)BridgeLiveGhostDrawPrimitiveUP;
+    vtable[84] = (void *)BridgeLiveGhostDrawIndexedPrimitiveUP;
+    BOOL restored = VirtualProtect(vtable, bytes, oldProtection, &ignored);
+    FlushInstructionCache(GetCurrentProcess(), vtable, bytes);
+    if (!restored) Log("live delayed ghost: D3D draw-hook page protection restore failed");
+    else Log("live delayed ghost: installed alpha draw hooks for ghost-only D3D submissions");
+    return TRUE;
+}
+
 static void __fastcall BridgeEidyModelDrawHook(void *model, void *edx, void *renderContext,
                                                void *matrices, DWORD boneCount, DWORD flags) {
     (void)edx;
 #ifndef GIZMO_SHADOW_TRACE
-    /* This installed call hook can outlive a character/profile selection.
-     * Ordinary draws need no player/rig memory queries when no StClair
-     * palette can be substituted. Keep full inspection for shadow traces. */
-    if (!bridge_retarget_profile.active ||
-        bridge_retarget_profile.targetResourceKey != BRIDGE_STCLAIR_MODEL_KEY) {
+    /* Keep the original fast pass-through unless either experimental feature
+     * needs this verified player draw path. */
+    BOOL nativeRetargetActive = bridge_retarget_profile.active &&
+        bridge_retarget_profile.renderRigKey != 0;
+    if (!bridge_retarget_profile.active && !bridge_live_ghost_enabled) {
         typedef void (__thiscall *OriginalDrawFn)(void *, void *, void *, DWORD, DWORD);
         ((OriginalDrawFn)(uintptr_t)BRIDGE_EIDY_MODEL_DRAW)(
             model, renderContext, matrices, boneCount, flags);
         return;
     }
+#else
+    BOOL nativeRetargetActive = bridge_retarget_profile.active &&
+        bridge_retarget_profile.renderRigKey != 0;
 #endif
 
     DWORD palette = 0;
@@ -2338,25 +3059,40 @@ static void __fastcall BridgeEidyModelDrawHook(void *model, void *edx, void *ren
              * The verified caller at 0x61E150 supplies component+4 as matrices;
              * identify the owning animation palette, not just its shared model.
              * Piece draws already using the target palette pass through intact. */
-            if (isPlayerModel && matrices && actorComponent &&
+            /* Cinematic draws can submit Harry's mesh with the active player's
+             * palette even while the player retains the selected model. */
+            BOOL canUseSelectedModel = bridge_retarget_profile.active &&
+                drawModelResourceKeyValid &&
+                (drawModelResourceKey == BRIDGE_HARRY_RIG_KEY ||
+                 drawModelResourceKey == 0xC9252A08u) &&
+                actorModel && modelVtable &&
+                BridgeRange((void *)(uintptr_t)actorModel, 0x10, FALSE) &&
+                *(DWORD *)(uintptr_t)actorModel == modelVtable &&
+                modelResourceKey == bridge_retarget_profile.targetResourceKey;
+            if ((isPlayerModel || canUseSelectedModel) && matrices && actorComponent &&
                 BridgeRange((void *)(uintptr_t)actorComponent, 0x1c, FALSE)) {
                 DWORD sourcePalette = *(DWORD *)(uintptr_t)(actorComponent + 0x04);
-                isPlayerSourceDraw = sourcePalette != 0 &&
+                DWORD expectedSourceBones = componentRigBones;
+                if (nativeRetargetActive && bridge_retarget_profile.sourceBoneCount)
+                    expectedSourceBones = bridge_retarget_profile.sourceBoneCount;
+                isPlayerSourceDraw = sourcePalette != 0 && expectedSourceBones != 0 &&
                     (uintptr_t)matrices == (uintptr_t)sourcePalette &&
-                    boneCount == bridge_retarget_profile.sourceBoneCount;
+                    boneCount == expectedSourceBones;
             }
-            if (isPlayerModel && !isPlayerSourceDraw) {
+            if (nativeRetargetActive && isPlayerModel && !isPlayerSourceDraw) {
                 static volatile LONG preservedSharedDrawLogs;
                 if (preservedSharedDrawLogs < 8 && InterlockedIncrement(&preservedSharedDrawLogs) <= 8)
-                    Log("StClaire shared-model draw preserved: model=%08lx incomingPalette=%08lx incomingBones=%lu playerComponent=%08lx; not the player source palette",
+                    Log("player shared-model draw preserved: model=%08lx incomingPalette=%08lx incomingBones=%lu playerComponent=%08lx; not the player source palette",
                         (unsigned long)(uintptr_t)model, (unsigned long)(uintptr_t)matrices,
                         (unsigned long)boneCount, (unsigned long)actorComponent);
             }
-            if (isPlayerSourceDraw)
-                paletteRouted = BridgeAnimationRetargetCurrentStClairePalette(
+            if (isPlayerSourceDraw && nativeRetargetActive)
+                paletteRouted = BridgeAnimationRetargetResolveCurrentStClairePalette(
                     actor + BRIDGE_PLAYER_EIDY_OFFSET, &palette, &routeRejectReason);
-            if (bridge_retarget_profile.active &&
-                bridge_retarget_profile.targetResourceKey == BRIDGE_STCLAIR_MODEL_KEY) {
+            if (bridge_retarget_profile.version >= BRIDGE_RETARGET_ROSTER_RIG_VERSION &&
+                isPlayerModel && isPlayerSourceDraw && !paletteRouted)
+                return; /* Never skin the selected rig with a stale Harry palette during a swap. */
+            if (nativeRetargetActive) {
                 LONG sample = InterlockedIncrement(&bridge_stclair_model_draw_probe_count);
                 if (sample <= 8) {
                     Log("StClaire model draw probe: sample=%ld route=%u reject=%lu playerResource=%u sourceDraw=%u profile=%u target=%08lx model=%08lx modelVtable=%08lx actor=%08lx actorModel=%08lx modelKey=%08lx actorKeyField=%08lx component=%08lx rig=%08lx rigKey=%08lx rigBones=%lu frame=%08lx cachedActor=%08lx cachedFrame=%08lx cachedPalette=%08lx context=%08lx matrices=%08lx bones=%lu flags=%08lx",
@@ -2377,13 +3113,26 @@ static void __fastcall BridgeEidyModelDrawHook(void *model, void *edx, void *ren
                         (unsigned long)flags);
                 }
             }
+            if (canUseSelectedModel && isPlayerSourceDraw && !nativeRetargetActive &&
+                BridgeAnimationRetargetProfileMatches((void *)(uintptr_t)actorComponent, NULL, NULL)) {
+                model = (void *)(uintptr_t)actorModel;
+                static volatile LONG compatibleMeshSwapLogged;
+                if (InterlockedCompareExchange(&compatibleMeshSwapLogged, 1, 0) == 0)
+                    Log("selected model: replaced Harry mesh on active player draw (compatible palette)");
+            }
             if (isPlayerSourceDraw && paletteRouted) {
+                if (canUseSelectedModel) {
+                    model = (void *)(uintptr_t)actorModel;
+                    static volatile LONG cinematicSwapLogged;
+                    if (InterlockedCompareExchange(&cinematicSwapLogged, 1, 0) == 0)
+                        Log("selected model: replaced Harry mesh on active player draw (retargeted palette)");
+                }
                 matrices = (void *)(uintptr_t)palette;
-                boneCount = BRIDGE_STCLAIR_RIG_BONES;
+                boneCount = bridge_retarget_profile.targetBoneCount;
                 if (bridge_stclair_last_draw_log_actor != *actorCell) {
-                    Log("StClaire render palette routed: actor=%08lx palette=%08lx bones=%u",
+                    Log("Native render palette routed: actor=%08lx palette=%08lx bones=%u",
                         (unsigned long)*actorCell, (unsigned long)palette,
-                        (unsigned)BRIDGE_STCLAIR_RIG_BONES);
+                        (unsigned)bridge_retarget_profile.targetBoneCount);
                     bridge_stclair_last_draw_log_actor = *actorCell;
                 }
             }
@@ -2404,9 +3153,43 @@ static void __fastcall BridgeEidyModelDrawHook(void *model, void *edx, void *ren
             (unsigned long)flags);
     }
 #endif
+    BYTE *ghostMatrices = NULL;
+    DWORD ghostBoneCount = 0;
+    if (bridge_live_ghost_enabled && isPlayerSourceDraw &&
+        (!nativeRetargetActive || paletteRouted) && actorAddress &&
+        (uintptr_t)base == 0x400000) {
+        DWORD levelCrc = BridgeLiveGhostReadLevelCrc(base, actorAddress);
+        DWORD actorKey = actorModelField ? actorModelField : modelResourceKey;
+        DWORD modelKey = drawModelResourceKeyValid ? drawModelResourceKey : modelResourceKey;
+        if (BridgeLiveGhostCapture(matrices, boneCount, currentFrame, levelCrc,
+                                   actorKey, modelKey)) {
+            ULONGLONG nowMs = GetTickCount64();
+            ULONGLONG delayMs = bridge_live_ghost_delay_ms;
+            BridgeLiveGhostSample *delayed = nowMs > delayMs
+                ? BridgeLiveGhostFindDelayed(nowMs - delayMs, levelCrc, actorKey,
+                                             modelKey, boneCount)
+                : NULL;
+            if (delayed) {
+                ghostMatrices = delayed->matrices;
+                ghostBoneCount = delayed->boneCount;
+                BridgeLiveGhostWriteStatus("LIVE");
+                if (InterlockedCompareExchange(&bridge_live_ghost_first_draw_logged, 1, 0) == 0)
+                    Log("live delayed ghost: first delayed player pose selected; level=%08lx delay=%lu ms bones=%lu",
+                        (unsigned long)levelCrc, (unsigned long)bridge_live_ghost_delay_ms,
+                        (unsigned long)ghostBoneCount);
+            } else BridgeLiveGhostWriteStatus("BUFFERING");
+        } else BridgeLiveGhostWriteStatus("WAITING");
+    }
+
     typedef void (__thiscall *DrawModelFn)(void *, void *, void *, DWORD, DWORD);
     DrawModelFn drawModel = (DrawModelFn)(uintptr_t)BRIDGE_EIDY_MODEL_DRAW;
     drawModel(model, renderContext, matrices, boneCount, flags);
+    if (ghostMatrices && ghostBoneCount == boneCount && ghostMatrices != matrices &&
+        InterlockedCompareExchange(&bridge_live_ghost_transparency_percent, 0, 0) < 100) {
+        InterlockedExchange(&bridge_live_ghost_render_pass, 1);
+        drawModel(model, renderContext, ghostMatrices, ghostBoneCount, flags);
+        InterlockedExchange(&bridge_live_ghost_render_pass, 0);
+    }
 }
 
 static void __cdecl BridgeEidyPieceDrawHook(void *renderContext, void *piece,
@@ -2416,9 +3199,19 @@ static void __cdecl BridgeEidyPieceDrawHook(void *renderContext, void *piece,
     DrawPieceFn drawPiece = (DrawPieceFn)(uintptr_t)bridge_eidy_piece_draw_trampoline;
     DWORD palette = 0;
     DWORD routeRejectReason = 0;
-    BOOL currentActorPalette = component && BridgeAnimationRetargetCurrentStClairePalette(component, &palette, &routeRejectReason);
+    BOOL currentActorPalette = component && BridgeAnimationRetargetResolveCurrentStClairePalette(
+        component, &palette, &routeRejectReason);
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    DWORD *actorCell = (uintptr_t)base == 0x400000
+        ? (DWORD *)(base + BRIDGE_PLAYER_ACTOR_RVA) : NULL;
+    BOOL isPlayerComponent = actorCell && BridgeRange(actorCell, sizeof(*actorCell), FALSE) &&
+        *actorCell && (uintptr_t)component == (uintptr_t)*actorCell + BRIDGE_PLAYER_EIDY_OFFSET;
+    if (!currentActorPalette && isPlayerComponent && bridge_retarget_profile.active &&
+        bridge_retarget_profile.version >= BRIDGE_RETARGET_ROSTER_RIG_VERSION)
+        return; /* Do not feed Harry's source palette to a target-rig player mesh. */
     if (bridge_retarget_profile.active &&
-        bridge_retarget_profile.targetResourceKey == BRIDGE_STCLAIR_MODEL_KEY) {
+        (bridge_retarget_profile.renderRigKey != 0 ||
+         bridge_retarget_profile.targetResourceKey == BRIDGE_STCLAIR_MODEL_KEY)) {
         LONG sample = InterlockedIncrement(&bridge_stclair_piece_draw_probe_count);
         if (sample <= 8) {
             BYTE *base = (BYTE *)GetModuleHandleW(NULL);
@@ -2444,14 +3237,16 @@ static void __cdecl BridgeEidyPieceDrawHook(void *renderContext, void *piece,
             if (BridgeRange((void *)(uintptr_t)componentRig + 0x18, sizeof(componentRigBones), FALSE))
                 componentRigBones = *(DWORD *)(uintptr_t)(componentRig + 0x18);
             if (BridgeRange(piece, sizeof(pieceVtable), FALSE)) pieceVtable = *(DWORD *)piece;
-            Log("StClaire piece draw probe: sample=%ld route=%u reject=%lu component=%08lx componentVtable=%08lx actor=%08lx expectedComponent=%08lx rig=%08lx rigKey=%08lx rigBones=%lu piece=%08lx pieceVtable=%08lx context=%08lx palette=%08lx",
+            Log("retarget piece draw probe: sample=%ld route=%u reject=%lu component=%08lx componentVtable=%08lx playerActor=%08lx playerComponent=%08lx rig=%08lx rigKey=%08lx rigBones=%lu piece=%08lx pieceVtable=%08lx context=%08lx palette=%08lx targetModel=%08lx targetRig=%08lx",
                 sample, (unsigned)currentActorPalette, (unsigned long)routeRejectReason,
                 (unsigned long)(uintptr_t)component,
                 (unsigned long)componentVtable, (unsigned long)actorAddress,
                 (unsigned long)actorComponent, (unsigned long)componentRig,
                 (unsigned long)componentRigKey, (unsigned long)componentRigBones,
                 (unsigned long)(uintptr_t)piece, (unsigned long)pieceVtable,
-                (unsigned long)(uintptr_t)renderContext, (unsigned long)palette);
+                (unsigned long)(uintptr_t)renderContext, (unsigned long)palette,
+                (unsigned long)bridge_retarget_profile.targetResourceKey,
+                (unsigned long)bridge_retarget_profile.renderRigKey);
         }
 #ifdef GIZMO_STCLAIR_SCENE_TRACE
         /* The first-eight sampler above is useful for a quick smoke trace, but
@@ -2463,6 +3258,7 @@ static void __cdecl BridgeEidyPieceDrawHook(void *renderContext, void *piece,
             DWORD componentRig = 0;
             DWORD componentRigKey = 0;
             DWORD componentRigBones = 0;
+            DWORD componentPaletteCandidate = 0;
             DWORD componentKeyCandidate = 0;
             DWORD actorComponent = 0;
             DWORD frame = 0;
@@ -2476,6 +3272,11 @@ static void __cdecl BridgeEidyPieceDrawHook(void *renderContext, void *piece,
                 componentRigKey = *(DWORD *)(uintptr_t)(componentRig + 0x0C);
             if (BridgeRange((void *)(uintptr_t)componentRig + 0x18, sizeof(componentRigBones), FALSE))
                 componentRigBones = *(DWORD *)(uintptr_t)(componentRig + 0x18);
+            /* +0x04 is the verified player EIDY palette slot. For other scene
+             * components, keep this explicitly as a candidate until the trace
+             * correlates it with the model-draw matrices pointer. */
+            if (BridgeRange((BYTE *)component + 0x04, sizeof(componentPaletteCandidate), FALSE))
+                componentPaletteCandidate = *(DWORD *)((BYTE *)component + 0x04);
             /* On the verified player layout, actor+0x130 equals EIDY+0x7C.
              * This is deliberately logged as an untyped candidate for other actors. */
             if (BridgeRange((BYTE *)component + 0x7C, sizeof(componentKeyCandidate), FALSE))
@@ -2512,28 +3313,30 @@ static void __cdecl BridgeEidyPieceDrawHook(void *renderContext, void *piece,
                         if (logLimit) traceLimitLogged = TRUE;
                         InterlockedExchange(&traceLock, 0);
                         if (logLimit)
-                            Log("StClaire cutscene EIDY trace: unique component limit reached (128)");
+                            Log("retarget scene EIDY trace: unique component limit reached (128)");
                     }
                 }
                 if (sample) {
                     DWORD pieceVtable = 0;
                     if (BridgeRange(piece, sizeof(pieceVtable), FALSE)) pieceVtable = *(DWORD *)piece;
-                    Log("StClaire cutscene EIDY trace: sample=%lu component=%08lx componentKeyCandidate=%08lx rig=%08lx rigKey=%08lx rigBones=%lu stclairRig=%u stclairModelCandidate=%u playerComponent=%08lx isPlayerComponent=%u piece=%08lx pieceVtable=%08lx frame=%08lx profile=%u target=%08lx",
+                    Log("retarget scene EIDY trace: sample=%lu component=%08lx componentPaletteCandidate=%08lx componentKeyCandidate=%08lx rig=%08lx rigKey=%08lx rigBones=%lu targetRig=%u targetModelCandidate=%u playerComponent=%08lx isPlayerComponent=%u piece=%08lx pieceVtable=%08lx frame=%08lx profile=%u targetModel=%08lx targetRigKey=%08lx",
                         (unsigned long)sample,
                         (unsigned long)(uintptr_t)component,
+                        (unsigned long)componentPaletteCandidate,
                         (unsigned long)componentKeyCandidate,
                         (unsigned long)componentRig,
                         (unsigned long)componentRigKey,
                         (unsigned long)componentRigBones,
-                        (unsigned)(componentRigKey == BRIDGE_STCLAIR_RIG_KEY),
-                        (unsigned)(componentKeyCandidate == BRIDGE_STCLAIR_MODEL_KEY),
+                        (unsigned)(componentRigKey == bridge_retarget_profile.renderRigKey),
+                        (unsigned)(componentKeyCandidate == bridge_retarget_profile.targetResourceKey),
                         (unsigned long)actorComponent,
                         (unsigned)((uintptr_t)component == (uintptr_t)actorComponent),
                         (unsigned long)(uintptr_t)piece,
                         (unsigned long)pieceVtable,
                         (unsigned long)frame,
                         (unsigned)bridge_retarget_profile.active,
-                        (unsigned long)bridge_retarget_profile.targetResourceKey);
+                        (unsigned long)bridge_retarget_profile.targetResourceKey,
+                        (unsigned long)bridge_retarget_profile.renderRigKey);
                 }
             }
         }
@@ -2549,7 +3352,7 @@ static void __cdecl BridgeEidyPieceDrawHook(void *renderContext, void *piece,
             ? (DWORD *)(base + BRIDGE_PLAYER_ACTOR_RVA) : NULL;
         if (actorCell && BridgeRange(actorCell, sizeof(*actorCell), FALSE) && *actorCell &&
             bridge_stclair_last_piece_route_actor != *actorCell) {
-            Log("StClaire render palette routed through piece callback: actor=%08lx palette=%08lx",
+            Log("Native render palette routed through piece callback: actor=%08lx palette=%08lx",
                 (unsigned long)*actorCell, (unsigned long)palette);
             bridge_stclair_last_piece_route_actor = *actorCell;
         }
@@ -2561,9 +3364,13 @@ static void __cdecl BridgeEidyPieceDrawHook(void *renderContext, void *piece,
 
 static void __fastcall BridgeEidyMatrixBuildHook(void *self, void *edx, uint32_t argument) {
     (void)edx;
-    if (bridge_retarget_profile.active &&
-        bridge_retarget_profile.targetResourceKey == BRIDGE_STCLAIR_MODEL_KEY) {
-        /* Keep the game's actual animation component and its Harry palette untouched. */
+    BYTE savedHeadPose[BRIDGE_POSE_STRIDE];
+    BYTE *headPoseSlot = NULL;
+    BOOL restoreHeadPose = BridgeFirstPersonBeginHeadPoseOverride(
+        self, &headPoseSlot, savedHeadPose, sizeof(savedHeadPose));
+    if (bridge_retarget_profile.active && bridge_retarget_profile.renderRigKey) {
+        /* Preserve the animation component and build the selected mesh palette separately. */
+        bridge_stclair_matrix_build_argument = argument;
         bridge_eidy_matrix_build(self, argument);
         DWORD palette = 0;
         if (!BridgeAnimationRetargetGetStClairePalette((BYTE *)self, argument, &palette)) {
@@ -2571,6 +3378,7 @@ static void __fastcall BridgeEidyMatrixBuildHook(void *self, void *edx, uint32_t
             bridge_stclair_matrix_actor = 0;
             bridge_stclair_matrix_frame = 0;
         }
+        if (restoreHeadPose) BridgeFirstPersonEndHeadPoseOverride(headPoseSlot, savedHeadPose);
         return;
     }
     BYTE *pose = NULL;
@@ -2587,4 +3395,5 @@ static void __fastcall BridgeEidyMatrixBuildHook(void *self, void *edx, uint32_t
     }
     bridge_eidy_matrix_build(self, argument);
     if (restorePose) memcpy(pose, originalPose, poseLength);
+    if (restoreHeadPose) BridgeFirstPersonEndHeadPoseOverride(headPoseSlot, savedHeadPose);
 }

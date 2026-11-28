@@ -6,23 +6,46 @@
     <Version>1.0.1</Version>
     <Product>Gizmo86</Product>
     <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <DefineConstants>$(DefineConstants);GIZMO_NEXT</DefineConstants>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>../Gizmo86.Desktop/Assets/Gizmo86.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../docs/ui/assets/icon_magic_crystal.png" LogicalName="Gizmo86.Inventory.MagicCrystal" />
+    <EmbeddedResource Include="../../docs/data/pc-randomizer-world-model.json" LogicalName="Gizmo86.Map.World" />
+    <EmbeddedResource Include="../../docs/data/pc-level-requirements-research.json" LogicalName="Gizmo86.Map.LevelRequirements" />
+    <EmbeddedResource Include="../../docs/data/pc-load-script-candidates.json" LogicalName="Gizmo86.Map.Entrances" />
+    <EmbeddedResource Include="../../docs/data/pc-entrance-exit-atlas.json" LogicalName="Gizmo86.Map.EntranceAtlas" />
+    <EmbeddedResource Include="../../docs/data/pc-survey-map.json" LogicalName="Gizmo86.Map.Survey" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_torch.png" LogicalName="Gizmo.Map.Inventory.Torch" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_sling.png" LogicalName="Gizmo.Map.Inventory.Sling" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_canteen.png" LogicalName="Gizmo.Map.Inventory.Canteen" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_shield.png" LogicalName="Gizmo.Map.Inventory.Shield" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_tnt.png" LogicalName="Gizmo.Map.Inventory.Tnt" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_gasmask.png" LogicalName="Gizmo.Map.Inventory.GasMask" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_pickaxe.png" LogicalName="Gizmo.Map.Inventory.Pickaxe" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_raft.png" LogicalName="Gizmo.Map.Inventory.Raft" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_downsmash.png" LogicalName="Gizmo.Map.Inventory.SmashStrike" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_risingstrike.png" LogicalName="Gizmo.Map.Inventory.RisingStrike" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_superrun.png" LogicalName="Gizmo.Map.Inventory.SuperRun" />
+    <EmbeddedResource Include="../../native/d3d9proxy/pc_manual_level_routes.inc" LogicalName="Gizmo86.Map.ManualRoutes" />
     <PackageReference Include="NAudio" Version="2.2.1" />
-    <PackageReference Include="OpenTK.GLControl" Version="4.0.2" />
+    <PackageReference Include="OpenTK.Graphics" Version="4.9.3" />
     <Compile Include="../Gizmo86.Desktop/Audio/*.cs" LinkBase="Services/Audio" />
     <ProjectReference Include="../Gizmo86.Core/Gizmo86.Core.csproj" />
     <Compile Include="../Gizmo86.Desktop/PcLaunchCheatService*.cs" LinkBase="Services" />
     <Compile Include="../Gizmo86.Desktop/PcLiveInventoryGrantService.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/PcLiveItemRandomizerService.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/PcLevelRequirementGrantService.cs" LinkBase="Services" />
+    <Compile Include="../Gizmo86.Desktop/PcMapTeleportService.cs" LinkBase="Services" />
     <Compile Include="../Gizmo86.Desktop/PcLiveResourceAmountService.cs" LinkBase="Services" />
     <Compile Include="../Gizmo86.Desktop/ViewModels/PcLevelNames.cs" LinkBase="Services" />
     <Compile Include="../Gizmo86.Desktop/PcLiveDebug.cs" LinkBase="Services" />
     <Compile Include="../Gizmo86.Desktop/WindowsGpuEngineUsageMonitor.cs" LinkBase="Services" />
     <Compile Include="../Gizmo86.Desktop/ViewModels/Speedrun*.cs" LinkBase="Services" />
+    <Compile Remove="../Gizmo86.Desktop/ViewModels/SpeedrunComparisonRow.cs" />
     <Compile Include="../Gizmo86.Desktop/ViewModels/PitfallFrameCounterReader.cs" LinkBase="Services" />
     <Compile Include="../Gizmo86.Desktop/ViewModels/GameFunctionAtlas.cs" LinkBase="Services" />
     <Compile Include="../Gizmo86.Desktop/ViewModels/RandomizerPreviewViewModel.cs" Link="Services/RandomizerPreviewViewModel.cs" />

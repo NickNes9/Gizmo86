@@ -6,7 +6,8 @@ namespace Gizmo86.Desktop.ViewModels;
 
 public sealed record SpeedrunLevelSummary(uint LevelCrc, string LevelName,
     long? PersonalBestTicks, long LatestTicks, string StateText,
-    long? PersonalBestFramesInSecond = null, long? LatestFramesInSecond = null)
+    long? PersonalBestFramesInSecond = null, long? LatestFramesInSecond = null,
+    long? PersonalBestTotalFrames = null, long? LatestTotalFrames = null)
 {
     public string PersonalBestText => PersonalBestTicks is long ticks
         ? SpeedrunLevelSplit.Format(ticks)

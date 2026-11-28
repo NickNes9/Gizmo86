@@ -71,4 +71,6 @@ internal static class PcLevelNames
     public static string Resolve(uint crc) => Names.TryGetValue(crc, out string? name)
         ? name
         : $"Unknown level (0x{crc:X8})";
+
+    public static bool IsKnown(uint crc) => Names.ContainsKey(crc);
 }

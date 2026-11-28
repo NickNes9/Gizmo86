@@ -30,6 +30,10 @@ The first channel stores a quaternion track: every key stores an unsigned time d
 
 The C# decoder was run across all 1,518 extracted PC animation entries: 41,555 tracks (33,528 quaternion and 8,027 vector) and 4,380,218 keys decoded with no range or non-finite-value failures. HarryAnimIdle spans 81 decoded ticks against 3.745 in the duration field, while HarryAnimRun spans 39 ticks against 3.934. The duration field is used only as a candidate loop length; clips without a plausible value use an estimated tick rate.
 
+### Preview duration correction
+
+The animation preview had treated the unverified header duration candidate as authoritative, then generated a synthetic 30-fps frame count from it. This could display hundreds of preview frames and play them over a candidate duration that did not match the decoded key timeline. The preview now estimates duration from the maximum decoded key span at 30 ticks per second; the stored header field remains available for inspection and is not used for preview playback. For example, a 60-tick span now previews as about 2 seconds rather than inheriting an unrelated 25-second header value. This is the preview's estimated timeline, not a claim that every game's animation controller uses a universal 30-Hz clock.
+
 ### Runtime transform semantics verified (2026-10-16)
 
 A read-only trace of the archived loaded-image dump at base 0x00400000 corrected the earlier bind-local interpretation. In the normal skeleton path, the game builds a model-space deformation for each animated joint:
