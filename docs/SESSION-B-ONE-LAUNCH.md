@@ -4,7 +4,7 @@ Updated 2026-10-23 with the user-reported gameplay results. The run groups the o
 
 ## Candidate and launch
 
-- Target: D:\Games\Pitfall - TLE - disposable\Game, explicitly selected by the launch profile. The app's saved default pointed to D:\Games\Pitfall - TLE\Game, so the profile overrides it.
+- Target: <local-path> - TLE - disposable\Game, explicitly selected by the launch profile. The app's saved default pointed to <local-path> - TLE\Game, so the profile overrides it.
 - The earlier FPS pass used `artifacts\research\fps-top-left-20261021\Gizmo86\Gizmo86.exe`. The 2026-10-21 run used the package at `artifacts\publish\Gizmo86\win-x64\Gizmo86.exe` and its CLI against the same disposable install; the installed game remains untouched.
 - At the start of the run, CLI reported one Pitfall process, StClair selected, Normal (100%) speed, Crash Site (`0xEE8F6900`), and fresh XYZ `(-1.5907, 747.3477, -11.0410`). The existing keyboard/gamepad maps were read and left unchanged. The user later loaded the usual save and recorded the gameplay results below. The user confirmed baseline keyboard actions; the controller was disconnected, so gamepad response was not tested.
 - Before changing any binding, run `control status` and save both labeled maps. With Pitfall closed, apply a sparse patch that changes one labeled keyboard action to an unused key and one gamepad action to an unused axis/button; then launch the session profile. After the gameplay checks, close Pitfall and restore those slots from the saved maps.
@@ -63,7 +63,7 @@ Use one Pitfall process on the disposable install. Keep results beside each item
 
 ### 2026-10-22 launch preparation
 
-- The session profile validates and targets only D:\Games\Pitfall - TLE - disposable. It enables intro skip and the FPS counter, sets speed to Normal (100%), and is applied through the running Gizmo app.
+- The session profile validates and targets only <local-path> - TLE - disposable. It enables intro skip and the FPS counter, sets speed to Normal (100%), and is applied through the running Gizmo app.
 - The packaged CLI initially received access denied on Gizmo's control pipe from the regular command session. A read-only elevated status call connected successfully; applying the profile then launched one disposable Pitfall process.
 - Latest CLI status confirms gameRunning: true, StClair (retarget test), Normal (100%), and no pending settings. The current level is still waiting for a loaded level, so gameplay checks have not started.
 - A direct start of the disposable game's executable previously failed with a Windows relocation error. Launching through Gizmo succeeded; no game files were changed.

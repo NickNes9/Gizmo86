@@ -14,7 +14,7 @@ provenance are recorded in [GAME-RUNTIME §14](GAME-RUNTIME.md#2026-11-20-addend
 
 ## Recovery and provenance
 
-Found captures in `C:/Users/Nick/AppData/Local/Temp/opencode/engine-dump` using GAME-RUNTIME's Safety-section workspace clue. Preserved four inputs, inventory.json, an analysis-only PE and six disassembly extracts in ignored `artifacts/research/runtime-r00b-20261005/`. Do not commit/distribute proprietary captures.
+Found captures in `<local-path>` using GAME-RUNTIME's Safety-section workspace clue. Preserved four inputs, inventory.json, an analysis-only PE and six disassembly extracts in ignored `artifacts/research/runtime-r00b-20261005/`. Do not commit/distribute proprietary captures.
 
 Reproduce: `python scripts/research/runtime_capture_inventory.py --captures <directory> --out <new-directory>`. The utility is offline and refuses existing output. Pointer occurrences are byte evidence, not automatically instructions or patch signatures.
 

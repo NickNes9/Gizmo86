@@ -26,26 +26,8 @@ public static class GameSettingsApplication
     {
         if (!writer.SupportsCapturedRestore)
             return GameSettingsWriteResult.Failed("This settings writer does not support safe combined application.");
-        if (draft.Distance < GameSettingsVocabulary.DistanceMinimum ||
-            draft.Distance > GameSettingsVocabulary.DistanceMaximum)
-            return GameSettingsWriteResult.Failed("Distance must be between 1 and 100.");
-        if (!draft.Resolution.IsNative && (draft.Resolution.Width < 320 || draft.Resolution.Height < 240 ||
-            draft.Resolution.Width > 16384 || draft.Resolution.Height > 16384))
-            return GameSettingsWriteResult.Failed("Custom resolution must be between 320 × 240 and 16384 × 16384.");
-        if (!Enum.IsDefined(draft.VideoScaling))
-            return GameSettingsWriteResult.Failed("Choose a supported video scaling mode.");
-        if (!Enum.IsDefined(draft.Presentation))
-            return GameSettingsWriteResult.Failed("Choose a supported presentation mode.");
-        if (!float.IsFinite(draft.FovScale) || draft.FovScale < DisplayShim.MinimumFovScale ||
-            draft.FovScale > DisplayShim.MaximumFovScale)
-            return GameSettingsWriteResult.Failed(
-                $"FOV scale must be between {DisplayShim.MinimumFovScale:0.0} and {DisplayShim.MaximumFovScale:0.0}.");
-        if (draft.FrameLimitFps is < 0 or > 240)
-            return GameSettingsWriteResult.Failed("FPS limit must be off (0) or between 1 and 240.");
-        if (draft.EngineTickRate is < 0 or > 500)
-            return GameSettingsWriteResult.Failed("Engine rate must be Automatic or between 1 and 500 Hz.");
-        GameSettingsWriteResult? bindingFailure = ValidateControls(draft);
-        if (bindingFailure is not null) return bindingFailure;
+        GameSettingsWriteResult? validation = ValidateDraft(draft);
+        if (validation is not null) return validation;
 
         OwnedDisplayPreparation? files = null;
         GameRegistryCapture? capture = null;
@@ -101,6 +83,71 @@ public static class GameSettingsApplication
             string state = recoveryErrors.Count == 0 ? "Previous settings were preserved or restored."
                 : "Some changes could not be restored: " + string.Join(" ", recoveryErrors);
             return GameSettingsWriteResult.Failed($"Apply failed: {ex.Message} {state}");
+        }
+    }
+
+    /// <summary>Validates the complete persisted draft before it can affect a game launch.</summary>
+    public static GameSettingsWriteResult? ValidateDraft(GameSettingsDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        if (draft.Distance < GameSettingsVocabulary.DistanceMinimum ||
+            draft.Distance > GameSettingsVocabulary.DistanceMaximum)
+            return GameSettingsWriteResult.Failed("Distance must be between 1 and 100.");
+        if (!draft.Resolution.IsNative && (draft.Resolution.Width < 320 || draft.Resolution.Height < 240 ||
+            draft.Resolution.Width > 16384 || draft.Resolution.Height > 16384))
+            return GameSettingsWriteResult.Failed("Custom resolution must be between 320 × 240 and 16384 × 16384.");
+        if (!Enum.IsDefined(draft.VideoScaling))
+            return GameSettingsWriteResult.Failed("Choose a supported video scaling mode.");
+        if (!Enum.IsDefined(draft.Presentation))
+            return GameSettingsWriteResult.Failed("Choose a supported presentation mode.");
+        if (!float.IsFinite(draft.FovScale) || draft.FovScale < DisplayShim.MinimumFovScale ||
+            draft.FovScale > DisplayShim.MaximumFovScale)
+            return GameSettingsWriteResult.Failed(
+                $"FOV scale must be between {DisplayShim.MinimumFovScale:0.0} and {DisplayShim.MaximumFovScale:0.0}.");
+        if (draft.FrameLimitFps is < 0 or > 240)
+            return GameSettingsWriteResult.Failed("FPS limit must be off (0) or between 1 and 240.");
+        if (draft.EngineTickRate is < 0 or > 500)
+            return GameSettingsWriteResult.Failed("Engine rate must be Automatic or between 1 and 500 Hz.");
+        return ValidateControls(draft);
+    }
+
+    /// <summary>
+    /// Writes only the selected native settings groups. Launch transactions call this after
+    /// their durable before-image has been saved, so this method deliberately performs no
+    /// broad, transient rollback capture of its own.
+    /// </summary>
+    public static GameSettingsWriteResult ApplyNativeSettings(IGameSettingsWriter writer,
+        GameSettingsDraft draft, bool applyDisplaySettings, bool applyControls)
+    {
+        if (!writer.SupportsCapturedRestore)
+            return GameSettingsWriteResult.Failed("This settings writer cannot safely apply launch settings.");
+        if (!applyDisplaySettings && !applyControls)
+            return GameSettingsWriteResult.Failed("No native profile settings were selected for launch.");
+        GameSettingsWriteResult? validation = ValidateDraft(draft);
+        if (validation is not null) return validation;
+        try
+        {
+            if (applyDisplaySettings)
+            {
+                RequireSuccess(writer.SetGraphicsOptions(draft.Graphics));
+                RequireSuccess(writer.SetDistance(draft.Distance));
+                int index = Enumerable.Range(0, GameSettingsVocabulary.KnownResolutionCount)
+                    .FirstOrDefault(i => GameSettingsVocabulary.Resolutions[i].Width == draft.Resolution.Width &&
+                        GameSettingsVocabulary.Resolutions[i].Height == draft.Resolution.Height, -1);
+                if (!draft.Resolution.IsNative && index >= 0) RequireSuccess(writer.SetResolution(index));
+            }
+            if (applyControls)
+            {
+                if (draft.KeyboardBindings is not null) RequireSuccess(writer.SetKeyboardBindings(draft.KeyboardBindings));
+                if (draft.GamepadDevice is not null) RequireSuccess(writer.SetGamepadDevice(draft.GamepadDevice));
+                if (draft.GamepadBindings is not null) RequireSuccess(writer.SetGamepadBindings(draft.GamepadBindings));
+            }
+            return GameSettingsWriteResult.Ok("Selected profile settings applied and verified for launch.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            System.Security.SecurityException or InvalidOperationException or ArgumentException)
+        {
+            return GameSettingsWriteResult.Failed($"Could not apply profile settings: {ex.Message}");
         }
     }
 

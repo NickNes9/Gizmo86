@@ -56,21 +56,24 @@ static void BridgeFrameCounterStart(void) {
     if (n < 0 || n >= 96) return;
     SetLastError(ERROR_SUCCESS);
     bridge_frame_counter_mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE,
-        0, sizeof(LONG64), name);
+        0, 2 * sizeof(LONG64), name);
     if (!bridge_frame_counter_mapping) {
         Log("speedrun frame counter: shared mapping creation failed (error=%lu)", (unsigned long)GetLastError());
         return;
     }
     DWORD mappingError = GetLastError();
     bridge_frame_counter_shared = (volatile LONG64 *)MapViewOfFile(bridge_frame_counter_mapping,
-        FILE_MAP_WRITE, 0, 0, sizeof(LONG64));
+        FILE_MAP_WRITE, 0, 0, 2 * sizeof(LONG64));
     if (!bridge_frame_counter_shared) {
         Log("speedrun frame counter: mapping view failed (error=%lu)", (unsigned long)GetLastError());
         CloseHandle(bridge_frame_counter_mapping);
         bridge_frame_counter_mapping = NULL;
         return;
     }
-    if (mappingError != ERROR_ALREADY_EXISTS) InterlockedExchange64(bridge_frame_counter_shared, 0);
+    if (mappingError != ERROR_ALREADY_EXISTS) {
+        InterlockedExchange64(bridge_frame_counter_shared, 0);
+        InterlockedExchange64(bridge_frame_counter_shared + 1, 0);
+    }
     Log("speedrun frame counter: shared counter ready for process %lu", (unsigned long)GetCurrentProcessId());
 }
 
@@ -240,6 +243,8 @@ static const BYTE *BridgeFpsGlyph(char character) {
     static const BYTE slash[7] = {0x01,0x02,0x02,0x04,0x08,0x08,0x10};
     static const BYTE leftArrow[7] = {0x02,0x04,0x08,0x10,0x08,0x04,0x02};
     static const BYTE rightArrow[7] = {0x08,0x04,0x02,0x01,0x02,0x04,0x08};
+    static const BYTE leftBracket[7] = {0x0c,0x08,0x08,0x08,0x08,0x08,0x0c};
+    static const BYTE rightBracket[7] = {0x06,0x02,0x02,0x02,0x02,0x02,0x06};
     static const BYTE glyphs[][7] = {
         {0x1f,0x10,0x10,0x1e,0x10,0x10,0x10}, /* F */
         {0x1e,0x11,0x11,0x1e,0x10,0x10,0x10}, /* P */
@@ -274,6 +279,8 @@ static const BYTE *BridgeFpsGlyph(char character) {
     if (character == '/') return slash;
     if (character == '<') return leftArrow;
     if (character == '>') return rightArrow;
+    if (character == '[') return leftBracket;
+    if (character == ']') return rightBracket;
     if (character >= '0' && character <= '9') return glyphs[4 + character - '0'];
     return glyphs[3];
 }
@@ -373,7 +380,7 @@ static void BridgeSelectorDrawPageHint(IDirect3DDevice9 *device) {
         !bridge_fps_width || !bridge_fps_height || !BridgeFpsIsBackBuffer(device)) return;
     if (FAILED(IDirect3DStateBlock9_Capture(state))) return;
 
-    _snprintf_s(text, sizeof(text), _TRUNCATE, "ITEMS %u/%u < PGUP > PGDN",
+    _snprintf_s(text, sizeof(text), _TRUNCATE, "[ %u/%u ]",
         BridgeSelectorPage() + 1, pages);
     length = (UINT)strlen(text);
     scale = bridge_fps_height / 360;
@@ -381,8 +388,12 @@ static void BridgeSelectorDrawPageHint(IDirect3DDevice9 *device) {
     if (scale > 6) scale = 6;
     textWidth = (length * 6 - 1) * scale;
     textHeight = 7 * scale;
-    x = 8 * scale;
-    y = (g_cfg.fps_counter ? 22 : 8) * scale;
+    x = textWidth < bridge_fps_width
+        ? (bridge_fps_width - textWidth) / 2
+        : 8 * scale;
+    y = bridge_fps_height > textHeight + 24 * scale
+        ? bridge_fps_height - textHeight - 18 * scale
+        : (g_cfg.fps_counter ? 22 : 8) * scale;
 
     IDirect3DDevice9_SetVertexShader(device, NULL);
     IDirect3DDevice9_SetPixelShader(device, NULL);
@@ -464,6 +475,7 @@ static DWORD WINAPI BridgeFrameWatchdogThread(void *unused) {
     DWORD sampleWindowFrames = (DWORD)InterlockedCompareExchange(&bridge_fps_present_completion_count, 0, 0);
     ULONGLONG sampleWindowCpuTicks = 0;
     BOOL sampleWindowCpuAvailable = FALSE;
+    BridgeWindowWatchState windowObservation = {0};
     while (WaitForSingleObject(process, 250) == WAIT_TIMEOUT) {
         DWORD now = GetTickCount();
         LONG phase = InterlockedCompareExchange(&bridge_fps_present_phase, 0, 0);
@@ -476,6 +488,9 @@ static DWORD WINAPI BridgeFrameWatchdogThread(void *unused) {
         DWORD cpuMs = 0;
         DWORD cpuWallAge = now - lastProgress;
         BOOL cpuAvailable = FALSE;
+        BridgePollWindowObservation(&windowObservation, now, phase, cpuWallAge, observedThreadId,
+            (DWORD)InterlockedCompareExchange(&bridge_fps_present_completion_count, 0, 0),
+            lastPresentResult);
 
         if (observedThreadId != renderThreadId) {
             if (renderThread) CloseHandle(renderThread);
@@ -569,14 +584,38 @@ static void BridgeFrameWatchdogStart(void) {
     Log("frame watchdog: observing limiter and D3D Present progress");
 }
 
+/* Custom inventory artwork belongs to the live gameplay HUD only. During a
+ * level transition Pitfall can retain the old player pointer while replacing
+ * the world; requiring the player's world to match the committed controller
+ * prevents the page additions from leaking onto loading screens. */
+static BOOL BridgeFpsCustomInventoryHudReady(void) {
+    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
+    if ((uintptr_t)base != 0x00400000UL || !BridgeLivePlayerReady(base) ||
+        !BridgeRange(base + 0x517034, sizeof(BYTE *), FALSE)) return FALSE;
+    const BYTE *worldOwner = (const BYTE *)(uintptr_t)0x917028;
+    if (!BridgeRange(worldOwner, 0x64, FALSE) || worldOwner[0x5c] != 0) return FALSE;
+    BYTE *player = *(BYTE **)(base + 0x517034);
+    if (!BridgeRange(player, 0x10, FALSE)) return FALSE;
+    const BYTE *world = NULL;
+    DWORD worldKey = BridgeTimingReadWorld(worldOwner, &world);
+    return worldKey && world && *(const BYTE *const *)(player + 0x0c) == world;
+}
+
 static HRESULT STDMETHODCALLTYPE BridgeFpsEndScene(IDirect3DDevice9 *device) {
     if (device == bridge_fps_device) {
         BridgeSelectorPollPageKeys();
         BridgeLiveDebugPump(device);
-        if (InterlockedCompareExchange(&bridge_instance_bounds_enabled, 0, 0))
+        BridgePortalVisualPump(device);
+        if (BridgeInstanceBoundsNeedsCamera())
             BridgeInstanceBoundsDraw(device);
         if (g_cfg.fps_counter) BridgeFpsDraw(device);
-        BridgeCrystalDrawWheelIcon(device, bridge_fps_width, bridge_fps_height);
+        if (bridge_chooser_icon_count && BridgeFpsIsBackBuffer(device))
+            BridgeChooserDrawArtwork(device, bridge_fps_state_block, bridge_fps_width, bridge_fps_height);
+        BridgeSelectorDrawPageHint(device);
+        if (BridgeFpsCustomInventoryHudReady()) {
+            BridgeCrystalDrawWheelIcon(device, bridge_fps_width, bridge_fps_height);
+            BridgePuscaDrawWheelIcons(device, bridge_fps_width, bridge_fps_height);
+        }
     }
     return bridge_fps_real_end_scene(device);
 }
@@ -586,6 +625,9 @@ static HRESULT STDMETHODCALLTYPE BridgeFpsPresent(IDirect3DDevice9 *device,
     LARGE_INTEGER entry = { 0 }, presentStart = { 0 }, presentEnd = { 0 };
     static LONGLONG driverTicks;
     static unsigned driverPresents;
+    static BOOL bookOpen;
+    static unsigned bookMissingFrames;
+    static LONGLONG bookMissingSince;
     if (device == bridge_fps_device) {
         InterlockedExchange(&bridge_fps_present_thread_id, (LONG)GetCurrentThreadId());
         InterlockedExchange(&bridge_fps_present_phase_tick, (LONG)GetTickCount());
@@ -596,6 +638,22 @@ static HRESULT STDMETHODCALLTYPE BridgeFpsPresent(IDirect3DDevice9 *device,
                 bridge_fps_diagnostic_frequency = frequency.QuadPart;
         }
         if (bridge_fps_diagnostic_frequency && QueryPerformanceCounter(&entry)) {
+            if (bridge_frame_counter_shared) {
+                BOOL bookDrawn = InterlockedExchange(&bridge_book_timing_frame, 0) != 0;
+                if (bookDrawn) {
+                    bookMissingFrames = 0;
+                    if (!bookOpen) {
+                        bookOpen = TRUE;
+                        InterlockedExchange64(bridge_frame_counter_shared + 1, (entry.QuadPart << 1) | 1);
+                    }
+                } else if (bookOpen) {
+                    if (!bookMissingFrames++) bookMissingSince = entry.QuadPart;
+                    if (bookMissingFrames >= 3) {
+                        bookOpen = FALSE;
+                        InterlockedExchange64(bridge_frame_counter_shared + 1, bookMissingSince << 1);
+                    }
+                }
+            }
             if (bridge_fps_last_present_entry &&
                 entry.QuadPart - bridge_fps_last_present_entry > bridge_fps_diagnostic_frequency * 2 &&
                 (!bridge_fps_last_diagnostic_log ||
@@ -714,8 +772,13 @@ static HRESULT STDMETHODCALLTYPE BridgeFpsPresent(IDirect3DDevice9 *device,
 
 static void BridgeInstallFpsOverlay(IDirect3DDevice9 *device, UINT width, UINT height) {
     const BOOL debug = !g_cfg.performance_baseline;
-    const BOOL endScene = g_cfg.fps_counter || debug || bridge_crystal_native_registry_installed;
-    if ((!endScene && g_cfg.frame_limit_fps <= 0 && !g_cfg.frame_counter) || !device) return;
+    BridgePortalVisualStart();
+    const BOOL endScene = g_cfg.fps_counter || debug || bridge_crystal_native_registry_installed || bridge_portal_visual != NULL;
+    if (!device) return;
+    /* Presence of this PID-scoped channel tells Gizmo that the native helper
+       reached a real D3D device. It does not claim that gameplay is loaded. */
+    BridgeLiveDebugStart();
+    if (!endScene && g_cfg.frame_limit_fps <= 0 && !g_cfg.frame_counter) return;
     if (g_cfg.frame_limit_fps > 0) BridgeFrameLimitStart();
     IDirect3DDevice9Vtbl *vtable = device->lpVtbl;
     const size_t vtableBytes = sizeof(struct IDirect3DDevice9Vtbl);
@@ -766,7 +829,6 @@ static void BridgeInstallFpsOverlay(IDirect3DDevice9 *device, UINT width, UINT h
     bridge_fps_width = width;
     bridge_fps_height = height;
     if (endScene) vtable->EndScene = BridgeFpsEndScene;
-    if (debug) BridgeLiveDebugStart();
     vtable->Present = BridgeFpsPresent;
     BOOL protectionRestored = VirtualProtect(vtable, vtableBytes, oldProtect, &ignored);
     FlushInstructionCache(GetCurrentProcess(), vtable, vtableBytes);

@@ -28,6 +28,33 @@ public sealed class GizmoInventoryProtocolTests
         Assert.Equal('R', body[80]);
     }
 
+    [Theory]
+    [InlineData("REJECTED")]
+    [InlineData("EXPIRED")]
+    [InlineData("VERIFY_FAILED")]
+    public void FailedRemoveCannotConfirmTheDefaultFalseOwnership(string status)
+    {
+        Assert.False(GizmoInventoryProtocol.ConfirmsOwnership(new(status, 0x55A51DAB, false, 0), false));
+    }
+
+    [Fact]
+    public void AppliedOwnershipMustMatchTheRequestedChange()
+    {
+        Assert.True(GizmoInventoryProtocol.ConfirmsOwnership(new("APPLIED", 1, false, 0), false));
+        Assert.True(GizmoInventoryProtocol.ConfirmsOwnership(new("APPLIED", 1, true, 1), true));
+        Assert.False(GizmoInventoryProtocol.ConfirmsOwnership(new("APPLIED", 1, true, 1), false));
+    }
+
+    [Theory]
+    [InlineData(true, 'U')]
+    [InlineData(false, 'P')]
+    public void SelectorRequestsUseDistinctModeOperations(bool manual, char operation)
+    {
+        string body = Encoding.ASCII.GetString(GizmoInventoryProtocol.EncodeSelectorRequest(Guid.NewGuid(), 1, 2, manual));
+        Assert.Equal(operation, body[80]);
+        Assert.Equal("00000000", body.Substring(82, 8));
+    }
+
     [Fact]
     public void ResultMustMatchRequestIdentityItemAndCompleteFrame()
     {

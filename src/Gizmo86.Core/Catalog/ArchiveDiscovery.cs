@@ -4,4 +4,5 @@ public sealed record ArchiveDiscovery(
     string Archive,
     string? Category,
     IReadOnlyList<AssetCatalogEntry> Entries,
-    string? Note);
+    string? Note,
+    bool IsStandaloneImage = false);

@@ -715,6 +715,8 @@ static void __fastcall BridgeHudPositionInventory(void *owner, void *unused,
     bridge_hud_position_owner = previousOwner;
 }
 
+#include "item_chooser_rows.h"
+
 #ifndef GIZMO_INVENTORY_WHEEL_TRACE
 static void __fastcall BridgeHudPositionInventoryMappingGuard(void *owner, void *unused,
     void *context, void *mode) {
@@ -726,11 +728,7 @@ static void __fastcall BridgeHudPositionInventoryMappingGuard(void *owner, void 
         return;
     }
     BridgeHudTransitionSample(&hud_mapping_transition, "wheel mapping", owner, mode);
-    BridgeSelectorRefreshMappingRows(owner);
-    bridge_inventory_mapping_render_original(owner, context, mode);
-    /* The live item-to-key chooser is EUIHudInventoryMapping. This renderer
-     * remains active even when Pitfall does not render EUIInventoryMenu. */
-    BridgeSelectorNoteMenuRender();
+    BridgeSelectorRenderMapping(owner, context, mode, bridge_inventory_mapping_render_original);
 }
 
 static void __fastcall BridgeHudPositionInventoryMenuGuard(void *owner, void *unused,
@@ -744,8 +742,6 @@ static void __fastcall BridgeHudPositionInventoryMenuGuard(void *owner, void *un
     }
     BridgeHudTransitionSample(&hud_menu_transition, "selector", owner, mode);
     bridge_inventory_menu_render_original(owner, context, mode);
-    BridgeSelectorRefreshMappingRows(owner);
-    BridgeSelectorNoteMenuRender();
 }
 #endif
 
@@ -1330,10 +1326,8 @@ static void __fastcall BridgeTraceInventoryMapping(void *owner, void *unused,
     bridge_inventory_wheel_trace_owner = owner;
     BridgeSelectorTraceMappingBegin(owner);
     BridgeHudTransitionSample(&hud_mapping_transition, "wheel mapping", owner, mode);
-    BridgeSelectorRefreshMappingRows(owner);
-    bridge_inventory_mapping_render_original(owner, context, mode);
+    BridgeSelectorRenderMapping(owner, context, mode, bridge_inventory_mapping_render_original);
     BridgeSelectorTraceMappingEnd();
-    BridgeSelectorNoteMenuRender();
     bridge_inventory_wheel_trace_kind = previousKind;
     bridge_inventory_wheel_trace_owner = previousOwner;
 }
@@ -1357,8 +1351,6 @@ static void __fastcall BridgeTraceInventoryMenu(void *owner, void *unused,
     bridge_inventory_wheel_trace_owner = owner;
     BridgeHudTransitionSample(&hud_menu_transition, "selector", owner, mode);
     bridge_inventory_menu_render_original(owner, context, mode);
-    BridgeSelectorRefreshMappingRows(owner);
-    BridgeSelectorNoteMenuRender();
     bridge_inventory_wheel_trace_kind = previousKind;
     bridge_inventory_wheel_trace_owner = previousOwner;
 }
@@ -1411,6 +1403,7 @@ static void BridgeInstallInventoryWheelGuard(void) {
         BridgeInstallInventoryWheelRenderHook(menuSlot, 0x5d58f0, menuCode,
             sizeof(menuCode), 0x5d5954, BridgeHudPositionInventoryMenuGuard,
             &bridge_inventory_menu_render_original, "EUIInventoryMenu");
+    if (mapping) BridgeSelectorInstallMappingUpdate();
     if (mapping || menu)
         Log("inventory wheel empty guard installed: mapping=%d menu=%d; render suppressed only for validated empty inventory",
             mapping ? 1 : 0, menu ? 1 : 0);
@@ -1439,8 +1432,10 @@ static void BridgeInstallInventoryWheelTrace(void) {
     BOOL menu = BridgeInstallInventoryWheelRenderHook(menuSlot, 0x5d58f0,
         menuCode, sizeof(menuCode), 0x5d5954, BridgeTraceInventoryMenu,
         &bridge_inventory_menu_render_original, "EUIInventoryMenu");
+    if (mapping) BridgeSelectorInstallMappingUpdate();
     if (mapping || menu)
-        Log("inventory wheel trace: bounded owner/matrix samples; render calls are forwarded without suppression");
+        if (mapping) BridgeSelectorInstallMappingUpdate();
+    Log("inventory wheel trace: bounded owner/matrix samples");
 }
 #endif
 

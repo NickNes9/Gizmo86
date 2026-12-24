@@ -53,7 +53,7 @@ The PC `models.arc` inventory has no `nichole_stage4`/Nicole Stage 4 entry. Gizm
 
 ## Remaining model-import candidate
 
-The external collection at `C:\Users\Nick\Downloads\Sort\PITFALL\06-blender-and-linked-textures\CHARACTERS\Pitfall_Characters.blend` still provides useful Blender-side references. Kevin is no longer classified as import-only because `mcallister_dead` exists in the PC model archive; that archive resource still needs rig/runtime validation. SnowBowler remains import-only until a full-quality PC player-model resource is found.
+The external collection at `<local-path>` still provides useful Blender-side references. Kevin is no longer classified as import-only because `mcallister_dead` exists in the PC model archive; that archive resource still needs rig/runtime validation. SnowBowler remains import-only until a full-quality PC player-model resource is found.
 
 | Requested character | Current PC archive evidence | Roster decision |
 |---|---|---|
@@ -79,10 +79,18 @@ The current retargeter changes joint indices but does not transform the source r
 
 ## Provenance
 
-- PC resource presence and keys: disposable `D:\Games\Pitfall - TLE - disposable\Game\data\models.arc` and `index.ind`; all listing and CRC checks were read-only.
+- PC resource presence and keys: disposable `<local-path> - TLE - disposable\Game\data\models.arc` and `index.ind`; all listing and CRC checks were read-only.
 - Rig comparisons and counts: [U09 humanoid rig compatibility](RUNTIME-U09-HUMANOID-RIG-COMPATIBILITY.md).
 - External source collection: `Pitfall_Characters.blend` and adjacent character texture directories; inspected as read-only binary metadata. No Blender application was available during this pass, so object-to-armature links remain unverified.
 - No game archive or runtime process memory was changed during this pass.
+
+## 2026-11-29 carry-forward from the latest visual run
+
+The user subsequently reported that character facing and ground locations were now acceptable. Treat the per-character yaw and ground-contact correction as accepted; do not ask for another check or replace it with a shared offset.
+
+The remaining reports are separate: a switched character can look malformed until the player presses a key; a vine-swing transition can leave the alternate character model invisible while the camera follows the player; and switching while running can briefly spin the feet rapidly. These are live animation/actor-state issues, not evidence that the accepted ground offsets are wrong. No newer per-character failure evidence was supplied for individual roster members, so the older roster table above remains useful for identifying candidates but should not be used to override the later accepted location result.
+
+The realtime cutscene actor is still unresolved for the reason in [G86-36 cutscene trace status](G86-36-CUTSCENE-ACTOR-TRACE-STATUS.md): the player-scoped retarget cannot safely be extended to all draws sharing a model resource. Capture one cutscene with a non-default character and correlate component, palette, rig, and draw identities before routing a separate actor. No build or runtime test was performed for this note.
 
 ## 2026-10-20 current acceptance update
 

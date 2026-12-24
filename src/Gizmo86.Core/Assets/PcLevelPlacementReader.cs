@@ -5,18 +5,36 @@ using System.Text.RegularExpressions;
 
 namespace Gizmo86.Core.Assets;
 
-public enum PcPlacementKind { Idol, GoldIdol, GoldIdolReward, Explorer, Shaman, Effector, WebTorchRequirement, SlingRequirement }
+public enum PcPlacementKind { Idol, GoldIdol, GoldIdolReward, Artifact, Explorer, Shaman, Effector, WebTorchRequirement, SlingRequirement, RequirementHint }
 
 public sealed record PcLevelPlacement(PcPlacementKind Kind, uint Id, Vector3 Position,
-    string Name, uint ScriptCrc, int Offset);
+    string Name, uint ScriptCrc, int Offset)
+{
+    public int PositionOffset { get; init; } = -1;
+    public Quaternion? Rotation { get; init; }
+    public int RotationOffset { get; init; } = -1;
+    public Vector3? Scale { get; init; }
+    public int ScaleOffset { get; init; } = -1;
+    public uint? ModelCrc { get; init; }
+    public int ModelOffset { get; init; } = -1;
+}
+
+public sealed record PcWaterSurface(uint Id, Vector3 Center, float Width, float Length);
 
 public static class PcLevelPlacementReader
 {
     const uint GroupEnd = 0x900DBEEF;
+    static readonly IReadOnlyDictionary<uint, string> TempleArtifactModels = new Dictionary<uint, string>
+    {
+        [0x1EB77F70] = "artifact01",
+        [0x87BE2ECA] = "artifact02",
+        [0xF0B91E5C] = "artifact03",
+        [0x6EDD8BFF] = "artifact04"
+    };
     static readonly Regex TypeNames = new(@"[A-Za-z][A-Za-z0-9_]{1,60}\x00",
         RegexOptions.CultureInvariant | RegexOptions.RightToLeft);
 
-    public static IReadOnlyList<PcLevelPlacement> Read(byte[] bytes)
+    private static IEnumerable<(string Type, int Version, int Count, int Offset, int End)> ReadGroups(byte[] bytes)
     {
         if (bytes.Length < 18 || Word(bytes, bytes.Length - 4) != GroupEnd)
         {
@@ -48,7 +66,6 @@ public static class PcLevelPlacementReader
             }
         }
         if (first < 0) throw new InvalidDataException("PC level entity stream was not recognized.");
-        var result = new List<PcLevelPlacement>();
         for (int start = first; start < bytes.Length; start = chain[start].Next)
         {
             int terminator = Array.IndexOf(bytes, (byte)0, start);
@@ -58,6 +75,45 @@ public static class PcLevelPlacementReader
             int end = chain[start].Next - 4;
             int count = (int)Word(bytes, header + 2);
             int version = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(header));
+            yield return (type, version, count, offset, end);
+        }
+    }
+
+    public static IReadOnlyList<PcWaterSurface> ReadWaterSurfaces(byte[] bytes)
+    {
+        var surfaces = new List<PcWaterSurface>();
+        foreach (var (type, version, count, offset, end) in ReadGroups(bytes))
+        {
+            if (type is not ("EIWaterPatch" or "EIWaterType")) continue;
+            int stride = type == "EIWaterPatch" && version == 10 ? 112 :
+                type == "EIWaterType" && version == 1 ? 102 : 0;
+            if (stride == 0 || count * stride != end - offset)
+                throw new InvalidDataException($"Unsupported PC {type} version or record size.");
+            for (int i = 0; i < count; i++)
+            {
+                int at = offset + i * stride;
+                // Both native readers consume two Vector3 values. They pass
+                // the first vector's X/Y and the second vector (center) into
+                // 0x66c420, which computes center +/- half the dimensions.
+                float width = Float(bytes, at + 4), length = Float(bytes, at + 8);
+                Vector3 center = new(Float(bytes, at + 16), Float(bytes, at + 20), Float(bytes, at + 24));
+                if (!float.IsFinite(width) || !float.IsFinite(length) || width <= 0 || length <= 0 ||
+                    width > 100000 || length > 100000 ||
+                    !float.IsFinite(center.X) || !float.IsFinite(center.Y) || !float.IsFinite(center.Z) ||
+                    Math.Abs(center.X) > 100000 || Math.Abs(center.Y) > 100000 || Math.Abs(center.Z) > 100000)
+                    throw new InvalidDataException($"Invalid PC {type} dimensions or position.");
+                surfaces.Add(new(Word(bytes, at), center, width, length));
+            }
+        }
+        return surfaces;
+    }
+
+    public static IReadOnlyList<PcLevelPlacement> Read(byte[] bytes)
+    {
+        var result = new List<PcLevelPlacement>();
+        foreach (var (type, version, count, groupOffset, end) in ReadGroups(bytes))
+        {
+            int offset = groupOffset;
             if (type is not ("EITreasureIdol" or "EIExplorer" or "EIShaman" or "EIEffector" or "EIWebEffector")) continue;
             if (version != (type switch { "EITreasureIdol" => 3, "EIEffector" => 5, _ => 0 }))
                 throw new InvalidDataException($"Unsupported PC {type} version {version}.");
@@ -68,15 +124,21 @@ public static class PcLevelPlacementReader
                 uint id = Word(bytes, offset);
                 int positionOffset = offset + 4;
                 uint script = 0;
+                uint? modelCrc = null;
+                int modelOffset = -1;
                 string label;
                 PcPlacementKind kind;
                 if (type == "EITreasureIdol")
                 {
                     Require(offset, 48, end);
                     uint model = Word(bytes, offset + 32);
+                    modelCrc = model;
+                    modelOffset = offset + 32;
                     offset += 48;
                     if (model == 2171443135u) { kind = PcPlacementKind.Idol; label = "Idol"; }
                     else if (model == 4237178719u) { kind = PcPlacementKind.GoldIdol; label = "Gold idol"; }
+                    else if (TempleArtifactModels.TryGetValue(model, out string? artifactName))
+                    { kind = PcPlacementKind.Artifact; label = $"Temple artifact · {artifactName}"; }
                     else continue; // This class also places equipment and artifacts.
                 }
                 else if (type == "EIEffector")
@@ -143,7 +205,31 @@ public static class PcLevelPlacementReader
                     Float(bytes, positionOffset + 8));
                 if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || !float.IsFinite(position.Z))
                     throw new InvalidDataException("Non-finite PC entity position.");
-                result.Add(new(kind, id, position, label, script, record));
+                // These versioned PC loaders read XYZ followed by an XYZW quaternion.
+                // Only effectors consume a separate three-axis model scale. Web effectors
+                // also store three dimensions, but these describe their sensor bounds.
+                int rotationOffset = positionOffset + 12;
+                Require(rotationOffset, 16, end);
+                Quaternion rotation = new(Float(bytes, rotationOffset), Float(bytes, rotationOffset + 4),
+                    Float(bytes, rotationOffset + 8), Float(bytes, rotationOffset + 12));
+                bool hasRotation = PcLevelPlacementEditor.IsValidRotation(rotation);
+                int scaleOffset = type == "EIEffector" ? record + 52 : -1;
+                Vector3? scale = null;
+                if (scaleOffset >= 0)
+                {
+                    Vector3 candidate = new(Float(bytes, scaleOffset), Float(bytes, scaleOffset + 4), Float(bytes, scaleOffset + 8));
+                    if (PcLevelPlacementEditor.IsValidScale(candidate)) scale = candidate;
+                }
+                result.Add(new(kind, id, position, label, script, record)
+                {
+                    PositionOffset = positionOffset,
+                    Rotation = hasRotation ? rotation : null,
+                    RotationOffset = hasRotation ? rotationOffset : -1,
+                    Scale = scale,
+                    ScaleOffset = scale.HasValue ? scaleOffset : -1,
+                    ModelCrc = modelCrc,
+                    ModelOffset = modelOffset
+                });
             }
             if (offset != end) throw new InvalidDataException($"PC {type} records do not fill their group.");
         }

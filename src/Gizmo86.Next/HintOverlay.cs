@@ -8,9 +8,20 @@ sealed partial class Workspace
 
     void AddMessageInput(TableLayoutPanel table)
     {
-        Row(table, "Message status");
-        var message = new TextBox { MaxLength = 240, Width = Dips(280), AccessibleName = "Tutorial message" };
-        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Top };
+        var message = new V3TextBox
+        {
+            MaxLength = 240,
+            Width = Dips(320),
+            AccessibleName = "Tutorial message",
+            AccessibleDescription = "Message text using characters supported by Pitfall's hint font."
+        };
+        var actions = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            WrapContents = true,
+            Dock = DockStyle.Top,
+            Margin = new Padding(0)
+        };
         actions.Controls.Add(message);
         actions.Controls.Add(ButtonFor("Send message", () =>
         {
@@ -34,8 +45,15 @@ sealed partial class Workspace
             { Set("Message status", error.Message); }
         }, Dips(125)));
         actions.Controls.Add(ButtonFor("Clear", messageOverlay.Clear, Dips(80)));
-        table.Controls.Add(actions, 0, table.RowCount++);
-        table.SetColumnSpan(actions, 2);
+        int row = table.RowCount++;
+        table.Controls.Add(new Label
+        {
+            Text = "Message",
+            AutoSize = true,
+            ForeColor = Muted,
+            Margin = new Padding(0, Dips(8), Dips(12), Dips(8))
+        }, 0, row);
+        table.Controls.Add(actions, 1, row);
     }
 }
 

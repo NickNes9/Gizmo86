@@ -8,6 +8,10 @@ namespace Gizmo86.Core.Images;
 // three values cannot reproduce the file it was given.
 public sealed class BmpImage
 {
+    // 16 Mi pixels keeps the RGBA result bounded at 64 MiB even when a file declares enormous
+    // dimensions. The actual game splash is 512x512 and the other BMP is 64x64.
+    public const long MaximumDecodedPixels = 16L * 1024 * 1024;
+
     public BmpImage(int width, int height, byte[] rgba, uint sizeImage, int xPixelsPerMeter, int yPixelsPerMeter, int fileSize = 0, bool declaresFileSize = false)
     {
         ArgumentNullException.ThrowIfNull(rgba);
@@ -109,6 +113,10 @@ public sealed class BmpImage
         int compression = BinaryPrimitives.ReadInt32LittleEndian(file.Slice(30));
         if (compression != 0)
             throw new BmpFormatException(30, $"biCompression is {compression}; this codec reads BI_RGB (0) only, so the payload is read as rows of BGR rather than as something a codec would have to expand.");
+
+        long pixels = (long)width * height;
+        if (pixels > MaximumDecodedPixels)
+            throw new BmpFormatException(18, $"A {width}x{height} bitmap contains {pixels:N0} pixels; the safe decode limit is {MaximumDecodedPixels:N0} pixels.");
 
         // The stride is the row's three-bytes-a-pixel length rounded up to a four-byte boundary,
         // so it is a property of the width alone and does not depend on anything the file declares.

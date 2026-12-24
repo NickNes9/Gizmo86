@@ -8,6 +8,9 @@ static HWND (WINAPI *bridge_focus_original)(HWND);
 static BOOL (WINAPI *bridge_position_original)(HWND, HWND, int, int, int, int, UINT);
 static volatile LONG bridge_refusals;
 static LONG bridge_input_active = -1;
+/* Read by the window watchdog: 0 foreground/never, 1 entering the
+ * background suppression path, 2 keys cleared, 3 path about to return. */
+static volatile LONG bridge_keyboard_focus_diagnostic_stage;
 static volatile LONG bridge_startup_window_demotions;
 static BOOL (WINAPI *bridge_enable_window_original)(HWND, BOOL);
 static volatile LONG bridge_taskbar_disable_refusals;
@@ -46,10 +49,12 @@ static int BridgeExtraInventoryUnslottedState(BYTE *base);
 #include "live_crystal_projectile.h"
 #include "crystal_native_registry.h"
 #include "crystal_native_control.h"
+#include "pusca_native_inventory.h"
 
 static unsigned BridgeExtraInventoryOwnedCount(void) {
     return (BridgePogoLookupItem() ? 1u : 0u) +
-        (bridge_crystal_inventory_state && bridge_crystal_inventory_state->owned ? 1u : 0u);
+        (bridge_crystal_inventory_state && bridge_crystal_inventory_state->owned ? 1u : 0u) +
+        BridgePuscaOwnedCount();
 }
 
 static int BridgeExtraInventoryUnslottedState(BYTE *base) {
@@ -64,6 +69,7 @@ static int BridgeExtraInventoryUnslottedState(BYTE *base) {
         void *item = (void *)(uintptr_t)bridge_crystal_extra_row.object;
         if (!item || !BridgeCrystalNativeQuickSlotContains(hotbar, item)) unslotted = TRUE;
     }
+    if (BridgePuscaHasUnslotted(hotbar)) unslotted = TRUE;
     return unslotted ? 1 : 0;
 }
 static BOOL BridgeCrystalOwnsInventoryLookup(const BYTE *lookup) {
@@ -75,6 +81,8 @@ static BOOL BridgeCrystalOwnsInventoryLookup(const BYTE *lookup) {
         return FALSE;
     return BridgeCrystalProjectileCallTarget(lookup) == (DWORD)(uintptr_t)BridgeCrystalLookupObject;
 }
+#include "speedrun_boundaries.h"
+#include "live_motion_rules.h"
 #include "live_pogo.h"
 #include "live_infinite_jump.h"
 #include "level_load_observation.h"
@@ -261,7 +269,63 @@ static void BridgeAddFrameTiming(volatile LONG *total, LARGE_INTEGER before) {
 }
 
 
+/* Bounded startup diagnostics. Measures wall time on the game thread, not
+ * input-to-photon latency. No input values are recorded. */
+typedef struct {
+    LONGLONG frequency;
+    DWORD started, window;
+    LONG samples, blocked, helperSlow, keyboardSlow;
+    LONGLONG helperMax, keyboardMax;
+    BOOL finished;
+} BridgeStartupInputTiming;
+static BridgeStartupInputTiming bridge_startup_input_timing;
+
+static BOOL BridgeStartupInputTimingBegin(LARGE_INTEGER *begin) {
+    BridgeStartupInputTiming *timing = &bridge_startup_input_timing;
+    if (timing->finished) return FALSE;
+    if (!timing->frequency) {
+        LARGE_INTEGER frequency;
+        if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0) {
+            timing->finished = TRUE;
+            return FALSE;
+        }
+        timing->frequency = frequency.QuadPart;
+        timing->started = timing->window = GetTickCount();
+    }
+    if ((DWORD)(GetTickCount() - timing->started) >= 30000) {
+        timing->finished = TRUE;
+        return FALSE;
+    }
+    return QueryPerformanceCounter(begin);
+}
+
+static void BridgeStartupInputTimingEnd(LARGE_INTEGER begin, LARGE_INTEGER helperEnd,
+    LARGE_INTEGER keyboardBegin, LARGE_INTEGER keyboardEnd, BOOL blocked) {
+    BridgeStartupInputTiming *timing = &bridge_startup_input_timing;
+    if (!begin.QuadPart || !helperEnd.QuadPart || timing->frequency <= 0) return;
+    LONGLONG helper = helperEnd.QuadPart - begin.QuadPart;
+    LONGLONG keyboard = blocked ? 0 : keyboardEnd.QuadPart - keyboardBegin.QuadPart;
+    if (helper < 0 || keyboard < 0) return;
+    ++timing->samples;
+    if (blocked) ++timing->blocked;
+    if (helper > timing->helperMax) timing->helperMax = helper;
+    if (keyboard > timing->keyboardMax) timing->keyboardMax = keyboard;
+    if (helper * 1000 >= timing->frequency * 8) ++timing->helperSlow;
+    if (keyboard * 1000 >= timing->frequency * 8) ++timing->keyboardSlow;
+    DWORD now = GetTickCount();
+    if ((DWORD)(now - timing->window) < 5000) return;
+    Log("startup input timing: elapsed=%lu ms samples=%ld background=%ld helper max=%.2f ms slow=%ld keyboard max=%.2f ms slow=%ld (threshold 8 ms)",
+        (unsigned long)(now - timing->started), (long)timing->samples, (long)timing->blocked,
+        1000.0 * timing->helperMax / timing->frequency, (long)timing->helperSlow,
+        1000.0 * timing->keyboardMax / timing->frequency, (long)timing->keyboardSlow);
+    timing->window = now;
+    timing->samples = timing->blocked = timing->helperSlow = timing->keyboardSlow = 0;
+    timing->helperMax = timing->keyboardMax = 0;
+}
+
 static void __cdecl BridgeKeyboardPoll(void) {
+    LARGE_INTEGER inputBegin = {0}, helperEnd = {0}, keyboardBegin = {0}, keyboardEnd = {0};
+    BOOL measureStartup = BridgeStartupInputTimingBegin(&inputBegin);
     LARGE_INTEGER helperStart = {0};
     if (g_cfg.frame_limit_fps > 60) {
         InterlockedIncrement(&bridge_game_input_ticks);
@@ -281,6 +345,7 @@ static void __cdecl BridgeKeyboardPoll(void) {
         BridgeCrystalExpireProjectiles();
         BridgeCrystalExpirePendingThrow();
     }
+    BridgeProcessPuscaInventoryRequest();
     BridgeProcessLiveItemRandomizerRequest();
     BridgePogoProcessInventory();
     BridgePogoPoll();
@@ -288,15 +353,27 @@ static void __cdecl BridgeKeyboardPoll(void) {
     BridgeRefreshCamera();
     BridgeRefreshVideoCrop();
     BridgeAddFrameTiming(&bridge_helper_update_us, helperStart);
+    if (measureStartup) QueryPerformanceCounter(&helperEnd);
     BOOL active = !BridgeBackground(bridge_window);
-    if (InterlockedExchange(&bridge_input_active, active) != active)
-        Log("engine bridge: keyboard input %s", active ? "enabled (foreground)" : "blocked (background); cleared current/previous state");
+    BOOL focusChanged = InterlockedExchange(&bridge_input_active, active) != active;
+    if (focusChanged) {
+        InterlockedExchange(&bridge_keyboard_focus_diagnostic_stage, active ? 0 : 1);
+        Log("engine bridge: keyboard input %s", active ? "enabled (foreground)" : "blocked (background); clearing current/previous state");
+    }
     if (!active) {
         BridgeClearKeyboard();
+        if (focusChanged) InterlockedExchange(&bridge_keyboard_focus_diagnostic_stage, 2);
         BridgeFirstPersonResetMouseLookInput();
+        if (focusChanged) InterlockedExchange(&bridge_keyboard_focus_diagnostic_stage, 3);
+        if (measureStartup) BridgeStartupInputTimingEnd(inputBegin, helperEnd, keyboardBegin, keyboardEnd, TRUE);
         return;
     }
+    if (measureStartup) QueryPerformanceCounter(&keyboardBegin);
     ((void (__cdecl *)(void))(uintptr_t)0x6e8a80)();
+    if (measureStartup) {
+        QueryPerformanceCounter(&keyboardEnd);
+        BridgeStartupInputTimingEnd(inputBegin, helperEnd, keyboardBegin, keyboardEnd, FALSE);
+    }
     /* Focus can change while DirectInput is reading the device. */
     if (BridgeBackground(bridge_window)) {
         BridgeClearKeyboard();

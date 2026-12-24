@@ -24,7 +24,7 @@ These offsets describe the measured reference pose only. They are not applied to
 
 ## Verification and provenance
 
-- Source: read-only `D:\Games\Pitfall - TLE - disposable\Game\data\characte.arc`; the game install was not changed.
+- Source: read-only `<local-path> - TLE - disposable\Game\data\characte.arc`; the game install was not changed.
 - The exporter identified Harry as the 76-bone source rig and parsed 268 rig records.
 - `dotnet build src/Gizmo86.Cli/Gizmo86.Cli.csproj --no-restore` succeeded with no warnings or errors.
 - The .NET test suite passed: 1,064 passed, 12 skipped, 0 failed.

@@ -8,16 +8,15 @@ using Gizmo86.Core.Particles;
 using Gizmo86.Core.Scripts;
 using Gizmo86.Core.Shaders;
 using Gizmo86.Core.Images;
+using Gizmo86.Core.Media;
 using Gizmo86.Core.Textures;
 using Gizmo86.Core.Textures.Encoding;
 
 namespace Gizmo86.Core.Export;
 
 // Mirrors the game's archive tree onto disk: Category/entryName, one directory per canonical
-// category. Raw is always written; the ExportOptions flags add decoded artifacts next to it.
-// A decoded artifact is a convenience, so a failure to decode is a note, never a stop: the raw
-// copy is already on disk by then, and refusing to finish would throw away a file the caller
-// can still use.
+// category. Only formats selected in ExportOptions are written. A decoded artifact is a
+// convenience, so a failure to decode is reported as a note; there is no implicit raw fallback.
 public static class AssetExporter
 {
     private static readonly JsonSerializerOptions StructuredJsonOptions = new()
@@ -35,7 +34,9 @@ public static class AssetExporter
         Action<string>? note = null,
         CancellationToken cancellationToken = default,
         Action<ExportProgress>? progress = null,
-        bool allowExistingDestination = false)
+        bool allowExistingDestination = false,
+        Func<byte[], CancellationToken, byte[]>? decodeAudio = null,
+        Func<IReadOnlyList<string>, bool>? confirmOverwrite = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (!options.WriteRaw && !options.WritePng && !options.WriteDds && !options.WriteJpeg && !options.WriteFbx && !options.WriteWav && !options.WriteJson && !options.WriteText && !options.WriteJbsp)
@@ -59,8 +60,24 @@ public static class AssetExporter
         bool preserveStagingForRecovery = false;
         try
         {
-            var artifacts = ExportIntoDirectory(dataDirectory, staging, options, category, entryName, note, cancellationToken, progress);
+            var artifacts = ExportIntoDirectory(dataDirectory, staging, options, category, entryName, note,
+                cancellationToken, progress, decodeAudio);
             cancellationToken.ThrowIfCancellationRequested();
+            if (Directory.Exists(destination) && allowExistingDestination)
+            {
+                string[] conflicts = Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories)
+                    .Select(path => Path.GetRelativePath(staging, path).Replace(Path.DirectorySeparatorChar, '/'))
+                    .Where(relative => File.Exists(Path.Combine(destination, relative)))
+                    .OrderBy(relative => relative, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                if (conflicts.Length > 0)
+                {
+                    if (confirmOverwrite is null)
+                        throw new IOException("The export matches existing files. Explicit overwrite confirmation is required.");
+                    if (!confirmOverwrite(conflicts))
+                        throw new OperationCanceledException("Export cancelled; existing files were left unchanged.");
+                }
+            }
             if (!Directory.Exists(destination))
             {
                 Directory.Move(staging, destination);
@@ -196,13 +213,16 @@ public static class AssetExporter
     private static IReadOnlyList<ExportArtifact> ExportIntoDirectory(
         string dataDirectory, string outputDirectory, ExportOptions options,
         string? category, string? entryName, Action<string>? note,
-        CancellationToken cancellationToken, Action<ExportProgress>? progress)
+        CancellationToken cancellationToken, Action<ExportProgress>? progress,
+        Func<byte[], CancellationToken, byte[]>? decodeAudio)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (entryName is not null && category is null)
             throw new ArgumentException("An entry filter also requires a category filter.", nameof(entryName));
 
         IReadOnlyList<ArchiveDiscovery> discoveries = GameDataCatalog.Discover(dataDirectory);
+        foreach (ArchiveDiscovery skipped in discoveries.Where(discovery => discovery.Note is not null))
+            note?.Invoke($"SKIP {skipped.Note}");
         // Every archive that read, not only the ones that hold something. movies.arc is 0 bytes
         // and is a real, readable category that ships no entries on PC; dropping it here made
         // `export --category Movies` fail as "not found", left a whole-game export one directory
@@ -239,9 +259,10 @@ public static class AssetExporter
         if (options.WriteJbsp && selected.All(d => CategoryOf(d) != "Levels"))
             throw new ArgumentException("JBSP block extraction requires the Levels category.", nameof(options));
         bool hasAudioCategory = selected.Any(d => CategoryOf(d) is "Sounds" or "AudioStreams");
-        PcAudioResources? pcAudioResources = options.WriteJson && hasAudioCategory ? PcAudioResources.Find(dataDirectory) : null;
-        if (options.WriteJson && hasAudioCategory && pcAudioResources is null)
-            note?.Invoke("SKIP JSON audio links: the PC audio identity index could not be read; raw assets are still exported.");
+        PcAudioResources? pcAudioResources = (options.WriteJson || options.WriteWav) && hasAudioCategory
+            ? PcAudioResources.Find(dataDirectory) : null;
+        if ((options.WriteJson || options.WriteWav) && hasAudioCategory && pcAudioResources is null)
+            note?.Invoke("Audio link exports skipped: the PC audio identity index could not be read; original assets are still exported.");
         ScriptResourceKeyIndex? scriptResourceKeyIndex = null;
         if (options.WriteText && selected.Any(d => CategoryOf(d) == "Scripts"))
         {
@@ -257,7 +278,11 @@ public static class AssetExporter
             : null;
         bool matchedEntry = entryName is null;
 
-        int total = selected.Sum(d => d.Category is null ? 1 : d.Entries.Count(e => entryName is null || e.EntryName == entryName));
+        int total = selected.Sum(d => d.IsStandaloneImage
+            ? (entryName is null || string.Equals(d.Archive, entryName, StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            : d.Category is null
+            ? 1
+            : d.Entries.Count(e => entryName is null || e.EntryName == entryName));
         int completed = 0;
         progress?.Invoke(new ExportProgress(0, total, "Preparing export"));
         foreach (ArchiveDiscovery discovery in selected)
@@ -267,13 +292,11 @@ public static class AssetExporter
             string categoryDirectory = Path.Combine(outputDirectory, categoryName);
             Directory.CreateDirectory(categoryDirectory);
 
-            // A null category on a discovery that got past the filter means AssetCategory named
-            // the file, so it is one of the four that is not an archive. There is no entry table
-            // to read and no ArcArchiveReader that would accept a bitmap, so the file is its own
-            // payload and the whole of it is copied.
-            if (discovery.Category is null)
+            // A validated standalone image has no ARC entry table. Its file is its own payload,
+            // with an optional decoded PNG beside the byte-exact copy.
+            if (discovery.IsStandaloneImage)
             {
-                if (entryName is not null && !string.Equals(discovery.Archive, entryName, StringComparison.Ordinal))
+                if (entryName is not null && !string.Equals(discovery.Archive, entryName, StringComparison.OrdinalIgnoreCase))
                     continue;
                 matchedEntry = true;
                 ExportWholeFile(Path.Combine(dataDirectory, discovery.Archive), categoryName,
@@ -281,6 +304,9 @@ public static class AssetExporter
                 progress?.Invoke(new ExportProgress(++completed, total, discovery.Archive));
                 continue;
             }
+
+            if (discovery.Category is null)
+                continue;
 
             // Per category directory, not per run: two categories may each hold an entry
             // called "readme", and neither is a collision with the other. One shared set
@@ -297,7 +323,9 @@ public static class AssetExporter
                         continue;
                     cancellationToken.ThrowIfCancellationRequested();
                     matchedEntry = true;
-                    ExportEntry(reader, entry, categoryName, discovery.Archive, categoryDirectory, options, artifacts, writtenKeys, note, cancellationToken, dataDirectory, fbxContext, pcAudioResources, scriptResourceKeyIndex, entryName is not null);
+                    ExportEntry(reader, entry, categoryName, discovery.Archive, categoryDirectory, options, artifacts,
+                        writtenKeys, note, cancellationToken, dataDirectory, fbxContext, pcAudioResources,
+                        scriptResourceKeyIndex, entryName is not null, decodeAudio);
                     progress?.Invoke(new ExportProgress(++completed, total, entry.Name));
                 }
             }
@@ -350,7 +378,8 @@ public static class AssetExporter
         ArcArchiveReader reader, ArcEntry entry, string category, string archiveName, string categoryDirectory,
         ExportOptions options, List<ExportArtifact> artifacts, HashSet<string> writtenKeys, Action<string>? note, CancellationToken cancellationToken, string dataDirectory,
         FbxExportArchiveContext? fbxContext, PcAudioResources? pcAudioResources,
-        ScriptResourceKeyIndex? scriptResourceKeyIndex, bool selectedEntry)
+        ScriptResourceKeyIndex? scriptResourceKeyIndex, bool selectedEntry,
+        Func<byte[], CancellationToken, byte[]>? decodeAudio)
     {
         string crc = entry.StoredCrc.ToString("X8");
 
@@ -475,6 +504,71 @@ public static class AssetExporter
             }
             catch (InvalidDataException error)
             { note?.Invoke($"SKIP wav {category}/{entry.Name}: {error.Message}"); }
+        }
+
+        if (options.WriteWav && category.Equals("Sounds", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                if (pcAudioResources is null)
+                    throw new InvalidDataException("The PC audio identity index is unavailable.");
+                byte[] cuePayload = ReadEntryBytes(reader, entry);
+                IReadOnlyList<PcAudioResource> clips = pcAudioResources.CueClips(cuePayload);
+                var decoded = new List<(PcAudioResource Clip, byte[] Wave)>(clips.Count);
+                foreach (PcAudioResource clip in clips)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    byte[] wave = pcAudioResources.ReadAudio(clip, cancellationToken);
+                    if (Gizmo86.Core.Audio.GebReader.Read(wave) is null)
+                        throw new InvalidDataException($"Linked sample {clip.Identity:X8} is not a supported WAVE stream.");
+                    decoded.Add((clip, wave));
+                }
+                foreach ((PcAudioResource clip, byte[] wave) in decoded)
+                {
+                    string cueName = SafeAudioFileStem(entry.Name);
+                    string clipName = SafeAudioFileStem(clip.Name);
+                    WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory,
+                        $"{cueName}_{clipName}.wav", ExportConversions.FormatWav, wave,
+                        ExportConversions.PcSoundCueWave, alphaDropped: false, artifacts, writtenKeys);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
+                ArcFormatException or ArgumentException or OverflowException)
+            {
+                note?.Invoke($"SKIP wav {category}/{entry.Name}: {error.Message}");
+            }
+        }
+
+        if (options.WriteWav && category.Equals("AudioStreams", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                if (pcAudioResources is null)
+                    throw new InvalidDataException("The PC audio identity index is unavailable.");
+                PcAudioResource stream = pcAudioResources.Stream(entry.StoredCrc)
+                    ?? throw new InvalidDataException("No Dee audio stream is linked to this entry.");
+                byte[] sourceAudio = pcAudioResources.ReadAudio(stream, cancellationToken);
+                byte[] wave;
+                if (GebReader.Read(sourceAudio) is { Format.IsPcm: true })
+                    wave = sourceAudio;
+                else if (BinkReader.IsBink(sourceAudio) && decodeAudio is not null)
+                    wave = decodeAudio(sourceAudio, cancellationToken);
+                else
+                    throw new InvalidDataException(BinkReader.IsBink(sourceAudio)
+                        ? "This Bink stream needs the desktop FFmpeg decoder; raw Bink bytes remain available."
+                        : "The linked audio stream is neither supported WAVE nor Bink audio.");
+
+                if (GebReader.Read(wave) is not { Format.IsPcm: true })
+                    throw new InvalidDataException("The audio decoder did not return a supported PCM WAVE stream.");
+                WriteDecoded(category, archiveName, entry.Name, crc, categoryDirectory,
+                    SafeAudioFileStem(entry.Name) + ".wav", ExportConversions.FormatWav, wave,
+                    ExportConversions.PcAudioStreamWave, alphaDropped: false, artifacts, writtenKeys);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
+                ArcFormatException or ArgumentException or OverflowException or InvalidOperationException or TimeoutException)
+            {
+                note?.Invoke($"SKIP wav {category}/{entry.Name}: {error.Message}");
+            }
         }
 
         if (options.WriteJson && category is "Sounds" or "AudioStreams" or "Fonts" or "Datasets" or "QuickDatas" or "Levels")
@@ -776,6 +870,14 @@ public static class AssetExporter
 
     private static string RelativeAudioPath(PcAudioResource resource)
         => $"{Path.GetFileName(Path.GetDirectoryName(resource.Path))}/{Path.GetFileName(resource.Path)}";
+
+    private static string SafeAudioFileStem(string value)
+    {
+        char[] invalid = Path.GetInvalidFileNameChars();
+        var safe = new string(value.Select(character =>
+            character is '/' or '\\' || invalid.Contains(character) ? '_' : character).ToArray()).Trim(' ', '.');
+        return safe.Length == 0 ? "audio" : safe;
+    }
 
     /// <summary>Reads the same structured interpretation used for text exports.</summary>
     public static string? PreviewStructuredText(string category, byte[] payload, string entryName,
@@ -1197,7 +1299,8 @@ public static class AssetExporter
         string sourcePath, string category, string fileName, string categoryDirectory,
         ExportOptions options, List<ExportArtifact> artifacts, Action<string>? note)
     {
-        byte[] bytes = File.ReadAllBytes(sourcePath);
+        byte[] bytes = StandaloneImageDecoder.ReadFileBytes(sourcePath);
+        StandaloneDecodedImage decodedImage = StandaloneImageDecoder.Decode(fileName, bytes);
 
         // The file is its own archive and its own entry: the bytes came from fileName, and the
         // only name that file has is fileName. storedCrc is the one field with nothing honest to
@@ -1218,53 +1321,26 @@ public static class AssetExporter
         {
             try
             {
-                DecodedRaster raster = DecodeStandaloneRaster(bytes);
                 var writtenKeys = new HashSet<string>(StringComparer.Ordinal);
                 if (options.WritePng)
                     WriteDecoded(category, fileName, fileName, crc, categoryDirectory,
                         Path.ChangeExtension(fileName, ".png"), ExportConversions.FormatPng,
-                        PngWriter.Encode(raster.Width, raster.Height, raster.Rgba32),
+                        PngWriter.Encode(decodedImage.Width, decodedImage.Height, decodedImage.Rgba32),
                         ExportConversions.Raster, false, artifacts, writtenKeys);
                 if (options.WriteJpeg)
                     WriteDecoded(category, fileName, fileName, crc, categoryDirectory,
                         Path.ChangeExtension(fileName, ".jpg"), ExportConversions.FormatJpeg,
-                        JpegWriter.Encode(raster.Width, raster.Height, raster.Rgba32,
+                        JpegWriter.Encode(decodedImage.Width, decodedImage.Height, decodedImage.Rgba32,
                             options.JpegQuality, options.JpegFlattenOntoBlack),
                         ExportConversions.Jpeg, false, artifacts, writtenKeys);
             }
-            catch (Exception error) when (error is BmpFormatException or InvalidDataException or ArgumentException)
+            catch (Exception error) when (error is InvalidDataException or ArgumentException)
             {
                 note?.Invoke($"SKIP image conversion {fileName}: {error.Message}");
             }
         }
         if (options.WriteDds)
             note?.Invoke($"SKIP DDS {fileName}: the standalone BMP/Targa image is not a TXFL or Xbox texture.");
-    }
-
-    private static DecodedRaster DecodeStandaloneRaster(ReadOnlySpan<byte> bytes)
-    {
-        if (bytes.Length >= 2 && bytes[0] == (byte)'B' && bytes[1] == (byte)'M')
-        {
-            BmpImage image = BmpImage.Decode(bytes);
-            return new DecodedRaster(image.Width, image.Height, image.Rgba);
-        }
-
-        if (bytes.Length >= 2 && bytes[0] == 0 && bytes[1] <= 1)
-        {
-            GreyscaleImage image = GreyscaleImage.Decode(bytes);
-            var rgba = new byte[checked(image.Levels.Length * 4)];
-            for (int index = 0; index < image.Levels.Length; index++)
-            {
-                byte level = image.Levels[index];
-                rgba[index * 4] = level;
-                rgba[index * 4 + 1] = level;
-                rgba[index * 4 + 2] = level;
-                rgba[index * 4 + 3] = 255;
-            }
-            return new DecodedRaster(image.Width, image.Height, rgba);
-        }
-
-        throw new InvalidDataException("No supported standalone image decoder recognizes these bytes.");
     }
 
     // Reflected CRC-32 over polynomial 0xEDB88320, initial and final complement 0xFFFFFFFF: the

@@ -11,7 +11,7 @@
 
 ### Separate runtime-performance experiment
 
-- Candidate package: `C:\Users\Nick\Documents\ChatGPT\Personal Projects\Gizmo86-runtime-on12-candidate-20261114-r2\package\Gizmo86`
+- Candidate package: `<local-path> Projects\Gizmo86-runtime-on12-candidate-20261114-r2\package\Gizmo86`
 - Desktop app: `...\Desktop\Gizmo86.exe`
 - Acceptance sheet: `...\ACCEPTANCE-PLAN.md`
 - This is an isolated test package based on the release candidate above. It replaces only the packaged x86 D3D9 proxy with the compiled runtime r2 helper. The helper contains the VSync pacing adjustment and the inventory ownership diagnostic used to investigate the last-item wheel visibility report. Native D3D9 remains the default; D3D9On12 is enabled only by the optional sidecar.

@@ -8,7 +8,7 @@ Now the browser/tree and search expose normalized display aliases for uniquely m
 
 ## Resource tables
 
-Source: `D:/Games/Pitfall - TLE/Game/data`, original installed PC release.
+Source: `<local-path> - TLE/Game/data`, original installed PC release.
 
 | Source | What it contains | Preview source |
 | --- | --- | --- |
@@ -54,18 +54,38 @@ PcSampleWave preserves fmt bytes8..27 and data29 onward in RIFF/WAVE, with fact 
 
 ## Implemented validation and limits
 
-CLI harness in `C:/Users/Nick/Documents/ChatGPT/Personal Projects/gizmo-audio-smoke` calls the actual Core resolver/wrapper and Desktop decoder. Results:1813 cues,3301 references,2084 valid wrappers, **all25 missing-Geb samples decoded and all68 streamed tracks decoded** to nonempty PCM. The26 missing loose reference slots represent25 distinct samples. Representative stream scene66mx: stereo44000Hz,7991040 PCM bytes,45.403636s. Missing sample19-SneakersSoftwood_7:14080 PCM bytes/7040frames at16000Hz,0.44s. Packet/container duration estimates are not the decoded PCM duration.
+CLI harness in `<local-path> Projects/gizmo-audio-smoke` calls the actual Core resolver/wrapper and Desktop decoder. Results:1813 cues,3301 references,2084 valid wrappers, **all25 missing-Geb samples decoded and all68 streamed tracks decoded** to nonempty PCM. The26 missing loose reference slots represent25 distinct samples. Representative stream scene66mx: stereo44000Hz,7991040 PCM bytes,45.403636s. Missing sample19-SneakersSoftwood_7:14080 PCM bytes/7040frames at16000Hz,0.44s. Packet/container duration estimates are not the decoded PCM duration.
 
 Decoder uses locally installed FFmpeg; it is not bundled or downloaded. Finds app tools/ffmpeg.exe, PATH or existing Gyan WinGet installation. Missing codec yields visible status. It selects the first audio stream, skips video, converts to16-bit PCM while retaining rate/channels, uses unique temporary files and cleans up; selection cancellation stops its owned decoder process. Caps128MiB input, output near256MiB and two-minute decode. Oversized output is rejected, not advertised as a complete clip. Source audio/archive files remain untouched.
 
 FFmpeg stream selection/codec arguments follow its [official documentation](https://ffmpeg.org/ffmpeg.html). This stage verifies mapping and decoding through CLI, not audible device playback or full UI interaction. No unit suite, game launch, mods or source file renames. Publish the corrected Windows EXE and refresh both established publish paths.
 
 Release/win-x64 self-contained single-file Desktop publish succeeded, and the canonical artifacts EXE plus the former bin/Release publish EXE were refreshed together. Window title: `Gizmo 86 — Audio preview (2026-10-05)`. No commit/push. Existing current scene controls are retained.
-## PC sample export formats — 2026-11-16
+## PC sample, cue and stream WAV export — 2026-11-29
 
-Gizmo's Export As dialog now includes **WAV (PC sample audio)**. The shared exporter writes one WAV for each valid selected `samples.arc` entry, and for each embedded Samples record in a selected `datasets.arc` bundle. The original raw entry remains controlled by the separate original-bytes option. CLI equivalent: `--formats raw,wav` (or `--formats wav` for converted-only output). Both use the same guarded `PcSampleWave` wrapper; unsupported headers report a conversion note and do not get guessed. Conversion identifiers are recorded in the optional manifest.
+The desktop Export dialog and CLI include WAV output for selected `samples.arc` entries, embedded Samples records in a selected `datasets.arc` bundle, each confirmed `.geb` clip referenced by a selected sound cue, and linked `.dee` audio streams decoded through a locally installed FFmpeg. The original raw entry remains controlled by the separate original-bytes option. CLI `--formats raw,wav` (or `--formats wav`) uses the same `PcSampleWave` wrapper and local-FFmpeg Bink audio decoder as the desktop app. Sample entries use the guarded `PcSampleWave` wrapper; cue links must resolve through the measured identity index. Unsupported headers, unresolved links, or missing FFmpeg report a conversion note rather than guessing. Conversion identifiers are recorded in the optional manifest.
 
-Build evidence: the solution compiled successfully. Against the installed PC files, `19-SneakersSoftwood_7` exported as a 3,989-byte raw record and a 4,020-byte WAV; FFprobe identified Xbox IMA ADPCM, mono, 16 kHz. `004 icepickwinlose` exported five embedded sample WAVs; a representative wrapper was identified by FFprobe as the same codec. These checks exercise the CLI path shared with the desktop exporter; the desktop dialog itself was not opened. Original game files remained read-only.
+Prior build evidence: the solution compiled successfully. Against the installed PC files, `19-SneakersSoftwood_7` exported as a 3,989-byte raw record and a 4,020-byte WAV; FFprobe identified Xbox IMA ADPCM, mono, 16 kHz. `004 icepickwinlose` exported five embedded sample WAVs; a representative wrapper was identified by FFprobe as the same codec. These checks exercise the CLI path shared with the desktop exporter; the desktop dialog itself was not opened. Original game files remained read-only.
+
+The 2026-11-29 source update moved the bounded Bink audio decoder into Core and connected it to both desktop and CLI export. Cue-linked `.geb` files are validated as WAVE before copying. `.dee` Bink audio is sent through the local FFmpeg decoder and must return supported PCM WAVE before an artifact is recorded. This source change has not been built or run; no new runtime claim is made.
+
+### Preview decoding coverage — source review, 2026-11-29
+
+The Files preview also routes PC `samples.arc` records through the same local
+FFmpeg path: `PcSampleWave` first validates and wraps the Xbox IMA ADPCM payload
+as RIFF/WAVE, then `AssetMediaTransport.LoadAudioAsync` detects its non-PCM
+format and decodes it to PCM for the waveform and transport. Direct `.geb`
+files that are already PCM play without that conversion; cue and stream entries
+resolve their linked sample or `.dee` resource before preview. This closes the
+source path for every identified PC audio family used by the browser. It does
+not add native playback of the compressed formats, nor does this source review
+replace a later desktop playback check.
+
+The desktop waveform now also supports drag scrubbing: it pauses once at drag
+start, updates the playhead and linked video preview while dragging, then starts
+playback from the release point. Losing mouse capture before release cancels the
+pending playback start. This is a source-only UI change; audible playback and
+pointer behavior have not been checked in a running build.
 
 ## PC cue and stream metadata JSON — 2026-11-16
 
@@ -89,6 +109,6 @@ Representative installed exports verified: `scene10leechline2` linked sample
 identity `0009AB59` to `Dee/0009ab59.dee` and preserved payload `0e000000`.
 Both raw and JSON artifact hashes matched their export manifests, and both
 referenced loose audio files exist. Outputs were written outside the game
-install under `C:\Users\Nick\Documents\ChatGPT\Personal Projects\gizmo-pc-audio-cue-json-20261116`
+install under `<local-path> Projects\gizmo-pc-audio-cue-json-20261116`
 and `...\gizmo-pc-audio-stream-json-20261116`. Desktop visual acceptance was
 not performed.

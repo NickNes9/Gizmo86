@@ -7,6 +7,8 @@ namespace Gizmo86.Core.Models;
 public sealed record SurfaceSkinBinding(int[] BonePalette, byte[]? VertexWeights);
 public sealed record SurfacePart(uint MaterialId, Vector3[] Positions, Vector2[] Uvs, int[] Triangles)
 {
+    /// <summary>Native level entity ID for placed geometry, or null for static scene geometry.</summary>
+    public uint? PlacementId { get; init; }
     /// <summary>Joint slots and optional four byte weights for this geometry block.</summary>
     public SurfaceSkinBinding? Skinning { get; init; }
     /// <summary>Optional per-vertex normals, in the same source coordinate space as Positions.</summary>
@@ -32,6 +34,8 @@ public sealed record ModelSurface(string Name, SurfacePart[] Parts, IReadOnlyDic
     public IReadOnlyList<Matrix4x4>? PoseSkinningMatrices { get; init; }
     public IReadOnlySet<uint> CollisionMaterialIds { get; init; } = new HashSet<uint>();
     public IReadOnlySet<uint> HiddenMaterialIds { get; init; } = new HashSet<uint>();
+    /// <summary>Names of resolved shader entries, including shaders without a decodable texture.</summary>
+    public IReadOnlyDictionary<uint, string> MaterialNames { get; init; } = new Dictionary<uint, string>();
     /// <summary>Materials whose shader explicitly provides no base texture.</summary>
     public IReadOnlySet<uint> UntexturedMaterialIds { get; init; } = new HashSet<uint>();
     public int VertexCount => Parts.Sum(p => p.Positions.Length);
@@ -274,11 +278,13 @@ public static class ModelSurfaceReader
         var collision = new HashSet<uint>();
         var hidden = new HashSet<uint>();
         var untextured = new HashSet<uint>();
+        var materialNames = new Dictionary<uint, string>();
         var decodedTextures = new Dictionary<uint, SurfaceTexture>();
         foreach (uint id in model.Parts.Select(p => p.MaterialId).Distinct())
         {
             token.ThrowIfCancellationRequested();
             if (!shaderIds.TryGetValue(id, out ArcEntry? shader)) continue;
+            materialNames[id] = shader.Name;
             // An explicit preview filter for collision-named shaders, not a claim about shader flags.
             if (shader.Name.Contains("collision", StringComparison.OrdinalIgnoreCase) ||
                 shader.Name is "gp_occluder" or "gp_effector" or "gp_wall_native") 
@@ -344,6 +350,7 @@ public static class ModelSurfaceReader
             Textures = resolved,
             CollisionMaterialIds = collision,
             HiddenMaterialIds = hidden,
+            MaterialNames = materialNames,
             UntexturedMaterialIds = untextured
         };
     }

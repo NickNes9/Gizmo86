@@ -1,6 +1,6 @@
 # Pitfall prototype data access
 
-The local collection supplied by Nick is under `PITFALL/02-other-editions/prototypes-and-prehistory/prototypes`. The directory listing and disc descriptor bytes establish three sources:
+The local collection supplied by the tester is under `PITFALL/02-other-editions/prototypes-and-prehistory/prototypes`. The directory listing and disc descriptor bytes establish three sources:
 
 | Source | Observed on disk |
 | --- | --- |

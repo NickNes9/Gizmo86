@@ -7,10 +7,13 @@ sealed class ModelViewport : Control
     readonly GpuModelPreviewControl gpu = new() { Dock = DockStyle.Fill };
     readonly Button bonesButton = new()
     {
-        Text = "Bones ▾", AccessibleName = "Bone hierarchy", Visible = false,
-        FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = Color.FromArgb(35, 38, 44)
+        Text = "Skeleton ▾", AccessibleName = "Skeleton hierarchy", Visible = false,
+        FlatStyle = FlatStyle.Flat, ForeColor = V3UiTheme.Text, BackColor = V3UiTheme.Raised
     };
     readonly System.Windows.Forms.Timer frames = new() { Interval = 16 };
+    readonly LevelPlacementPoints placementPoints = new();
+    readonly LevelPlacementMarker placementMarker = new();
+    bool markerVisible;
     ModelSurface? model;
     ModelSurface? posedModel;
     AnimationPoseSample? animationPose;
@@ -26,6 +29,7 @@ sealed class ModelViewport : Control
     ModelRigPanel? rigTools;
     bool hierarchyOpen;
     int firstBoneRow;
+    int? preferredRigToolsHeight;
     bool preparing, rendering, dirty, softwareOnly, useBounds, helpers, lighting = true;
     string backend = "";
     PreviewRenderMode mode;
@@ -34,16 +38,37 @@ sealed class ModelViewport : Control
     Point gestureStart;
     bool moved;
     MouseButtons drag;
+    Vector3? placement;
+    Vector3? framePivot;
+    IReadOnlyDictionary<uint, Vector3> placements = new Dictionary<uint, Vector3>();
+    IReadOnlyDictionary<uint, Matrix4x4> placementTransforms = new Dictionary<uint, Matrix4x4>();
+    uint? activePlacementId;
+    HashSet<uint> renderedPlacementIds = [];
+    bool HasRenderedPlacement(uint id) => renderedPlacementIds.Contains(id);
+    LevelPlacementTransform? dragStartPlacement;
+    Vector2 dragTangent;
+    Matrix4x4 dragStartTransform = Matrix4x4.Identity;
+    IReadOnlySet<int>? selectedParts;
+    Vector3? selectionCenter;
+    float selectionRadius;
+    LevelSceneTool placementTool;
+    bool draggingPlacement;
+    int placementAxis = -1;
+    Quaternion? placementRotation;
+    Vector3? placementScale;
+    bool uniformPlacementScale;
 
     public ModelViewport()
     {
-        BackColor = Color.FromArgb(35, 38, 44);
+        BackColor = V3UiTheme.Input;
         AccessibleName = "3D model viewport";
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
             ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         TabStop = true;
         Controls.Add(gpu);
         Controls.Add(bonesButton);
+        V3UiTheme.ApplyPage(this);
+
         bonesButton.BringToFront();
         bonesButton.Click += (_, _) => SetHierarchyOpen(!hierarchyOpen);
         ResetCamera();
@@ -57,6 +82,7 @@ sealed class ModelViewport : Control
         gpu.FramePresented += () => Report("GPU · " + gpu.RendererName);
         BindPointer(this);
         BindPointer(gpu);
+
     }
 
     int CanvasHeight => Math.Max(0, ClientSize.Height - (rigTools?.Height ?? 0));
@@ -92,8 +118,19 @@ sealed class ModelViewport : Control
     void SizeRigTools()
     {
         if (rigTools is not { } panel) return;
-        panel.Height = Math.Min(Scale(205), ClientSize.Height * 45 / 100);
-        bonesButton.Bounds = new Rectangle(Scale(8), Scale(8), Scale(83), Scale(28));
+        int maximum = Math.Max(Scale(110), ClientSize.Height * 75 / 100);
+        int minimum = Math.Min(Scale(140), maximum);
+        int requested = preferredRigToolsHeight ?? Math.Min(Scale(205), ClientSize.Height * 45 / 100);
+        panel.Height = Math.Clamp(requested, minimum, maximum);
+        bonesButton.Bounds = new Rectangle(Scale(8), Scale(8), Scale(112), Scale(40));
+    }
+
+    internal void SetRigToolsHeight(int height)
+    {
+        if (rigTools is null) return;
+        preferredRigToolsHeight = height;
+        SizeRigTools();
+        RequestFrame();
     }
 
     internal void RefreshRigHierarchy()
@@ -107,7 +144,7 @@ sealed class ModelViewport : Control
     void SetHierarchyOpen(bool value)
     {
         hierarchyOpen = value;
-        bonesButton.Text = value ? "Bones ▴" : "Bones ▾";
+        bonesButton.Text = value ? "Skeleton ▴" : "Skeleton ▾";
         firstBoneRow = 0;
         if (value)
         {
@@ -129,6 +166,117 @@ sealed class ModelViewport : Control
     bool IsOverBoneList(Point point) => hierarchyOpen && BoneListArea.Contains(point);
 
     public event Action<string>? BackendChanged;
+    public event Action<Keys>? PlacementShortcut;
+    public event Action<LevelPlacementTransform>? PlacementEdited;
+    public event Action<uint?, int?>? ScenePicked;
+
+    public void SetPlacements(IReadOnlyDictionary<uint, Vector3> values)
+    {
+        placements = values;
+        UpdatePlacementMarker();
+    }
+
+    public void SetPlacementTransforms(IReadOnlyDictionary<uint, Matrix4x4> transforms)
+    {
+        placementTransforms = transforms;
+        RefreshSelectionBounds();
+        RequestFrame();
+    }
+
+    Matrix4x4 TransformFor(SurfacePart part) => part.PlacementId is uint id
+        ? placementTransforms.GetValueOrDefault(id, Matrix4x4.Identity) : Matrix4x4.Identity;
+
+    public void SelectParts(IReadOnlySet<int>? parts)
+    {
+        selectedParts = parts;
+        RefreshSelectionBounds();
+        RequestFrame();
+    }
+
+    void RefreshSelectionBounds()
+    {
+        var parts = selectedParts;
+        selectionCenter = null;
+        selectionRadius = 0;
+        if (model is not null && parts is { Count: > 0 })
+        {
+            Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
+            foreach (int index in parts)
+            {
+                if ((uint)index >= (uint)model.Parts.Length) continue;
+                var part = model.Parts[index];
+                if (!ModelSurfacePreviewVisibility.TryGetPartBounds(part, part.Positions, out var low, out var high)) continue;
+                var transform = TransformFor(part);
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    Vector3 point = new((corner&1)==0 ? low.X : high.X, (corner&2)==0 ? low.Y : high.Y, (corner&4)==0 ? low.Z : high.Z);
+                    point = Vector3.Transform(point,transform);
+                    min = Vector3.Min(min,point);
+                    max = Vector3.Max(max,point);
+                }
+            }
+            if (float.IsFinite(min.X))
+            {
+                selectionCenter = (min + max) * .5f;
+                selectionRadius = Math.Max(.1f, (max - min).Length() * .5f);
+            }
+        }
+    }
+
+    public void TopView()
+    {
+        yaw = 0;
+        pitch = MathF.PI / 2;
+        RecenterPivot();
+        RequestFrame();
+    }
+
+    public void FrameSelection()
+    {
+        if (!TryPlacementFrame(out _, out float radius, out _)) return;
+        if (selectionCenter is Vector3 center)
+        {
+            framePivot = center;
+            zoom = Math.Clamp(radius / Math.Max(.1f, selectionRadius * 1.25f), .15f, 150f);
+        }
+        else if (placement is Vector3 point)
+        {
+            framePivot = point;
+            zoom = Math.Clamp(radius / 5f, .15f, 150f);
+        }
+        else return;
+        RecenterPivot();
+        RequestFrame();
+    }
+
+    void RecenterPivot()
+    {
+        if (framePivot is not Vector3 point || !TryPlacementFrame(out var center, out var radius, out _)) return;
+        Vector3 local = Vector3.Transform(PreviewAxes(point) - center, CameraRotation);
+        panX = -local.X / radius;
+        panY = -local.Y / radius;
+    }
+
+    public void SelectPlacement(LevelPlacementTransform? value, uint? id = null)
+    {
+        activePlacementId = id;
+        placement = value?.Position;
+        placementRotation = value?.Rotation;
+        placementScale = value?.Scale;
+        uniformPlacementScale = value?.UniformScaleOnly == true;
+        UpdatePlacementMarker();
+    }
+
+    LevelSceneTool ActiveTool => !placement.HasValue ||
+        (placementTool == LevelSceneTool.Rotate && !placementRotation.HasValue) ||
+        (placementTool == LevelSceneTool.Scale && !placementScale.HasValue)
+        ? LevelSceneTool.Select : placementTool;
+
+    public void SetPlacementTool(LevelSceneTool tool)
+    {
+        placementTool = tool;
+        UpdatePlacementMarker();
+    }
 
     public void SetModel(ModelSurface? value)
     {
@@ -137,6 +285,10 @@ sealed class ModelViewport : Control
         lifetime?.Dispose();
         lifetime = value is null ? null : new();
         model = value;
+        renderedPlacementIds = value?.Parts.Where(p=>p.PlacementId.HasValue).Select(p=>p.PlacementId!.Value).ToHashSet() ?? [];
+        placementTransforms = new Dictionary<uint, Matrix4x4>();
+        selectedParts = null;
+        selectionCenter = null;
         posedModel = null;
         animationPose = null;
         skeletonVisible = false;
@@ -151,6 +303,7 @@ sealed class ModelViewport : Control
         softwareFrame = null;
         displayedJoints = null;
         displayedRig = null;
+        markerVisible = false;
         Report("");
         RequestFrame();
     }
@@ -158,7 +311,6 @@ sealed class ModelViewport : Control
     public void SetOptions(PreviewRenderMode style, bool showHelpers, bool useLighting, bool showBounds)
     {
         (mode, helpers, lighting, useBounds) = (style, showHelpers, useLighting, showBounds);
-        if (useBounds) gpu.Hide();
         RequestFrame();
     }
 
@@ -178,17 +330,26 @@ sealed class ModelViewport : Control
         RequestFrame();
     }
 
-    bool NeedsSoftware => softwareOnly || useBounds || hierarchyOpen || skeletonVisible || posedModel is not null;
+    bool NeedsSoftware => softwareOnly || hierarchyOpen || skeletonVisible || posedModel is not null;
 
     public void ResetCamera()
     {
+        framePivot = null;
         (yaw, pitch, zoom, panX, panY) = (.65f, .2f, 1f, 0f, 0f);
         RequestFrame();
     }
 
     void BindPointer(Control source)
     {
+        Point Location(MouseEventArgs e) => source == this ? e.Location : PointToClient(source.PointToScreen(e.Location));
         source.MouseEnter += (_, _) => source.Focus();
+        source.KeyDown += (_, e) =>
+        {
+            if (e.Modifiers != Keys.None || e.KeyCode is not (Keys.Q or Keys.W or Keys.E or Keys.R or Keys.F or Keys.Decimal or Keys.NumPad7) ||
+                PlacementShortcut is null) return;
+            PlacementShortcut(e.KeyCode);
+            e.SuppressKeyPress = true;
+        };
         source.MouseDown += (_, e) =>
         {
             if (e.Button is not (MouseButtons.Left or MouseButtons.Middle or MouseButtons.Right)) return;
@@ -208,25 +369,42 @@ sealed class ModelViewport : Control
             }
             source.Focus();
             source.Capture = true;
-            pointer = gestureStart = e.Location;
+            pointer = gestureStart = Location(e);
             moved = false;
             drag = e.Button;
+            Point gizmoPoint = new(pointer.X-placementMarker.Left,pointer.Y-placementMarker.Top);
+            placementAxis = markerVisible && ActiveTool != LevelSceneTool.Select &&
+                drag == MouseButtons.Left && placementMarker.ClientRectangle.Contains(gizmoPoint)
+                ? placementMarker.HitAxis(gizmoPoint) : -1;
+            dragTangent = placementMarker.DragTangent;
+            dragStartPlacement = placement is Vector3 p ? new(p,placementRotation,placementScale,uniformPlacementScale) : null;
+            dragStartTransform = activePlacementId is uint id ? placementTransforms.GetValueOrDefault(id,Matrix4x4.Identity) : Matrix4x4.Identity;
+            draggingPlacement = placement.HasValue && drag == MouseButtons.Left &&
+                ActiveTool != LevelSceneTool.Select && placementAxis >= 0;
         };
         source.MouseMove += (_, e) =>
         {
             if (drag == MouseButtons.None || !source.Capture) return;
-            if (!moved && Math.Abs(e.X - gestureStart.X) + Math.Abs(e.Y - gestureStart.Y) < Scale(4)) return;
+            Point location = Location(e);
+            if (!moved && Math.Abs(location.X - gestureStart.X) + Math.Abs(location.Y - gestureStart.Y) < Scale(4)) return;
             moved = true;
-            int dx = e.X - pointer.X, dy = e.Y - pointer.Y;
-            pointer = e.Location;
+            int dx = location.X - pointer.X, dy = location.Y - pointer.Y;
+            pointer = location;
             if (dx == 0 && dy == 0) return;
+            if (draggingPlacement)
+            {
+                MovePlacementMarker(dx, dy);
+                return;
+            }
             if (drag == MouseButtons.Left)
             {
                 yaw = MathF.IEEERemainder(yaw + dx * .01f, MathF.Tau);
-                pitch = Math.Clamp(pitch + dy * .01f, -1.55f, 1.55f);
+                pitch = Math.Clamp(pitch + dy * .01f, -MathF.PI / 2, MathF.PI / 2);
+                RecenterPivot();
             }
             else
             {
+                framePivot = null;
                 int edge = Math.Max(1, Math.Min(ClientSize.Width, CanvasHeight));
                 panX += 2f * dx / (edge * zoom);
                 panY -= 2f * dy / (edge * zoom);
@@ -235,17 +413,23 @@ sealed class ModelViewport : Control
         };
         source.MouseUp += (_, e) =>
         {
-            bool pick = source == this && drag == MouseButtons.Left && !moved &&
-                Math.Abs(e.X - gestureStart.X) + Math.Abs(e.Y - gestureStart.Y) < Scale(4);
+            bool pick = drag == MouseButtons.Left && !moved;
+            bool placementMoved = draggingPlacement && moved;
+            draggingPlacement = false;
             drag = MouseButtons.None;
             source.Capture = false;
-            if (pick) PickBone(e.Location);
+            if (pick && ScenePicked is not null) PickScene(Location(e));
+            else if (pick && source == this) PickBone(e.Location);
+            if (placementMoved && placement is Vector3 position) PlacementEdited?.Invoke(new(position,placementRotation,placementScale,uniformPlacementScale));
             RequestFrame();
         };
         source.MouseCaptureChanged += (_, _) =>
         {
             if (source.Capture || drag == MouseButtons.None) return;
+            bool placementMoved = draggingPlacement && moved;
+            draggingPlacement = false;
             drag = MouseButtons.None;
+            if (placementMoved && placement is Vector3 position) PlacementEdited?.Invoke(new(position,placementRotation,placementScale,uniformPlacementScale));
             RequestFrame();
         };
         source.MouseWheel += (_, e) =>
@@ -257,31 +441,189 @@ sealed class ModelViewport : Control
                 Invalidate();
                 return;
             }
-            zoom = Math.Clamp(zoom * MathF.Pow(1.16f, e.Delta / 120f), .15f, 12f);
+            zoom = Math.Clamp(zoom * MathF.Pow(1.16f, e.Delta / 120f), .15f, ScenePicked is null ? 10f : 150f);
             RequestFrame();
         };
+    }
+
+    bool TryPlacementFrame(out Vector3 center, out float radius, out float pixelsPerUnit)
+    {
+        center = default;
+        radius = pixelsPerUnit = 0;
+        if (mesh is not null && !NeedsSoftware)
+        {
+            // The GPU mesh stores the renderer's Y-up coordinates.
+            center = helpers ? mesh.CenterWithHelpers : mesh.Center;
+            radius = helpers ? mesh.RadiusWithHelpers : mesh.Radius;
+        }
+        else if (softwareGeometry is not null)
+        {
+            center = PreviewAxes(softwareGeometry.Center(helpers));
+            radius = softwareGeometry.Radius(helpers);
+        }
+        if (!(radius > 0) || ClientSize.Width <= 0 || CanvasHeight <= 0) return false;
+        pixelsPerUnit = Math.Max(1, Math.Min(ClientSize.Width, CanvasHeight) - 8) /
+            (2 * radius) * Math.Clamp(zoom, .1f, 150f);
+        return float.IsFinite(pixelsPerUnit) && pixelsPerUnit > 0;
+    }
+
+    static Vector3 PreviewAxes(Vector3 value) => new(value.X, value.Z, -value.Y);
+    Matrix4x4 CameraRotation => Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateRotationX(pitch);
+
+    Vector3 ProjectScene(Vector3 point, Vector3 center, float radius, float scale)
+    {
+        Vector3 v = Vector3.Transform(PreviewAxes(point) - center, CameraRotation);
+        return new(ClientSize.Width / 2f + (v.X + panX * radius) * scale,
+            CanvasHeight / 2f - (v.Y + panY * radius) * scale, v.Z);
+    }
+
+    void PickScene(Point click)
+    {
+        if (!TryPlacementFrame(out var center, out var radius, out var scale)) return;
+        var hit = placements.Where(pair => !HasRenderedPlacement(pair.Key)).Select(pair => (pair.Key, P: ProjectScene(pair.Value, center, radius, scale)))
+            .Where(p => Vector2.DistanceSquared(new(p.P.X, p.P.Y), new(click.X, click.Y)) <= Scale(10)*Scale(10))
+            .OrderBy(p => Vector2.DistanceSquared(new(p.P.X, p.P.Y), new(click.X, click.Y))).ThenByDescending(p => p.P.Z)
+            .Select(p => (uint?)p.Key).FirstOrDefault();
+        if (hit.HasValue) { ScenePicked?.Invoke(hit, null); return; }
+        int? selected = null;
+        float depth = float.NegativeInfinity;
+        if (model is not null)
+        for (int partIndex = 0; partIndex < model.Parts.Length; partIndex++)
+        {
+            var part = model.Parts[partIndex];
+            if (!ModelSurfacePreviewVisibility.IsPartVisible(model, part.MaterialId, helpers, false)) continue;
+            var transform = TransformFor(part);
+            for (int i = 0; i + 2 < part.Triangles.Length; i += 3)
+            {
+                if ((uint)part.Triangles[i] >= (uint)part.Positions.Length || (uint)part.Triangles[i+1] >= (uint)part.Positions.Length || (uint)part.Triangles[i+2] >= (uint)part.Positions.Length) continue;
+                Vector3 a = ProjectScene(Vector3.Transform(part.Positions[part.Triangles[i]],transform), center, radius, scale);
+                Vector3 b = ProjectScene(Vector3.Transform(part.Positions[part.Triangles[i+1]],transform), center, radius, scale);
+                Vector3 c = ProjectScene(Vector3.Transform(part.Positions[part.Triangles[i+2]],transform), center, radius, scale);
+                float cross(float x, float y, float u, float v) => x*v-y*u;
+                float area = cross(b.X-a.X,b.Y-a.Y,c.X-a.X,c.Y-a.Y);
+                if (Math.Abs(area) < .0001f) continue;
+                float u = cross(click.X-a.X,click.Y-a.Y,c.X-a.X,c.Y-a.Y)/area;
+                float v = cross(b.X-a.X,b.Y-a.Y,click.X-a.X,click.Y-a.Y)/area;
+                if (u < 0 || v < 0 || u+v > 1) continue;
+                float z = a.Z*(1-u-v)+b.Z*u+c.Z*v;
+                if (z > depth) { depth=z; selected=partIndex; }
+            }
+        }
+        ScenePicked?.Invoke(selected is int index ? model?.Parts[index].PlacementId : null, selected);
+    }
+
+    void UpdatePlacementMarker()
+    {
+        gpu.SceneOverlay = ScenePicked is null ? null : DrawSceneOverlay;
+        if (ScenePicked is not null)
+        {
+            gpu.Invalidate();
+            if (NeedsSoftware) Invalidate();
+        }
+        if (ScenePicked is not null && placements.Count > 0 && TryPlacementFrame(out var origin, out var extent, out var pixels))
+        {
+            placementPoints.SetPoints(placements.Where(pair => !HasRenderedPlacement(pair.Key)).Select(pair => ProjectScene(pair.Key == activePlacementId && placement.HasValue ? placement.Value : pair.Value, origin, extent, pixels))
+                .Where(p => p.X >= 0 && p.Y >= 0 && p.X < ClientSize.Width && p.Y < CanvasHeight)
+                .Select(p => new PointF(p.X,p.Y)).ToArray());
+
+        }
+        else placementPoints.SetPoints([]);
+        if ((placement ?? selectionCenter) is not Vector3 position || !TryPlacementFrame(out var center, out var radius, out var scale))
+        {
+            markerVisible = false;
+            return;
+        }
+        Vector3 view = Vector3.Transform(PreviewAxes(position) - center, CameraRotation);
+        float x = ClientSize.Width / 2f + (view.X + panX * radius) * scale;
+        float y = CanvasHeight / 2f - (view.Y + panY * radius) * scale;
+        if (!float.IsFinite(x) || !float.IsFinite(y) || x < 0 || x >= ClientSize.Width || y < 0 || y >= CanvasHeight)
+        {
+            // Keep an active drag captured even when the marker leaves the viewport.
+            if (!draggingPlacement) markerVisible = false;
+            return;
+        }
+        int size = Scale(176);
+        placementMarker.Bounds = new Rectangle((int)x - size / 2, (int)y - size / 2, size, size);
+        placementMarker.SetPose(CameraRotation, placementRotation ?? Quaternion.Identity, placementTool, uniformPlacementScale, ActiveTool != LevelSceneTool.Select);
+        markerVisible = true;
+    }
+
+    void DrawSceneOverlay(Graphics graphics)
+    {
+        if (ScenePicked is null) return;
+        var saved = graphics.Save();
+        try
+        {
+            graphics.SetClip(new Rectangle(0, 0, ClientSize.Width, CanvasHeight));
+            placementPoints.DrawOverlay(graphics);
+            if (markerVisible) placementMarker.DrawOverlay(graphics);
+        }
+        finally { graphics.Restore(saved); }
+    }
+
+    void MovePlacementMarker(int dx, int dy)
+    {
+        if (placement is not Vector3 position || dragStartPlacement is not LevelPlacementTransform start || placementAxis < 0) return;
+        Vector2 delta = new(dx,dy);
+        Vector3 axis = placementAxis switch { 0 => Vector3.UnitX, 1 => Vector3.UnitY, _ => Vector3.UnitZ };
+        if (ActiveTool == LevelSceneTool.Move && TryPlacementFrame(out _, out _, out float pixelsPerUnit))
+        {
+            Vector3 motion;
+            if (placementAxis == 3)
+            {
+                Vector3 local = Vector3.TransformNormal(new(dx/pixelsPerUnit,-dy/pixelsPerUnit,0),Matrix4x4.Transpose(CameraRotation));
+                motion = new(local.X,-local.Z,local.Y);
+            }
+            else
+            {
+                var projectedAxis = placementMarker.AxisDirection(placementAxis);
+                float length = projectedAxis.LengthSquared();
+                if (length < .02f) return;
+                motion = axis * (Vector2.Dot(delta, projectedAxis) / (pixelsPerUnit * length));
+            }
+            placement = Vector3.Clamp(position + motion, new Vector3(-100000), new Vector3(100000));
+        }
+        else if (ActiveTool == LevelSceneTool.Rotate && placementRotation is Quaternion rotation && placementAxis < 3)
+        {
+            float angle = Vector2.Dot(delta,dragTangent) * .018f;
+            placementRotation = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(axis,angle) * rotation);
+        }
+        else if (ActiveTool == LevelSceneTool.Scale && placementScale is Vector3 scale)
+        {
+            float amount = placementAxis == 3 || uniformPlacementScale ? (dx-dy)*.01f : Vector2.Dot(delta,dragTangent)*.015f;
+            float factor = MathF.Exp(Math.Clamp(amount,-2f,2f));
+            Vector3 multiplier = placementAxis == 3 || uniformPlacementScale ? new(factor) : Vector3.One + axis*(factor-1);
+            placementScale = Vector3.Clamp(scale*multiplier,new(.0001f),new(100000f));
+        }
+        var current = new LevelPlacementTransform(placement.Value,placementRotation,placementScale,uniformPlacementScale);
+        if (activePlacementId is uint id && Matrix4x4.Invert(start.Matrix,out var inverse))
+        {
+            var updated = new Dictionary<uint,Matrix4x4>(placementTransforms);
+            updated[id] = dragStartTransform * inverse * current.Matrix;
+            placementTransforms = updated;
+            RefreshSelectionBounds();
+        }
+        RequestFrame();
     }
 
     void PickBone(Point click)
     {
         if (rigTools is not { } tools || displayedJoints is not { } joints ||
             displayedRig is not { } rig || softwareFrame is not { } bitmap) return;
-        int edge = Math.Min(ClientSize.Width, CanvasHeight);
-        if (edge <= 0) return;
-        Vector2 origin = new((ClientSize.Width - edge) / 2, (CanvasHeight - edge) / 2);
+        if (ClientSize.Width <= 0 || CanvasHeight <= 0) return;
         Vector2 cursor = new(click.X, click.Y);
-        float scale = (float)edge / bitmap.Width;
+        Vector2 displayScale = new(ClientSize.Width / (float)bitmap.Width, CanvasHeight / (float)bitmap.Height);
         float limit = Scale(9), bestScore = limit * limit, bestDepth = float.NegativeInfinity;
         int nearest = -1;
         foreach (var bone in rig.Bones)
         {
             if ((uint)bone.Index >= (uint)joints.Length) continue;
             Vector3 tip = joints[bone.Index];
-            Vector2 b = origin + new Vector2(tip.X, tip.Y) * scale;
+            Vector2 b = new(tip.X * displayScale.X, tip.Y * displayScale.Y);
             Consider(Vector2.DistanceSquared(cursor, b), tip.Z, bone.Index);
             if ((uint)bone.ParentIndex >= (uint)joints.Length) continue;
             Vector3 root = joints[bone.ParentIndex];
-            Vector2 a = origin + new Vector2(root.X, root.Y) * scale;
+            Vector2 a = new(root.X * displayScale.X, root.Y * displayScale.Y);
             Vector2 ab = b - a;
             float span = ab.LengthSquared();
             if (span < 1) continue;
@@ -316,6 +658,7 @@ sealed class ModelViewport : Control
 
     void RequestFrame()
     {
+        UpdatePlacementMarker();
         dirty = true;
         if (Visible && mesh is not null && !NeedsSoftware) RenderPending();
         else if (model is not null && Visible) frames.Start();
@@ -343,8 +686,10 @@ sealed class ModelViewport : Control
             }
             dirty = false;
             float radius = helpers ? mesh.RadiusWithHelpers : mesh.Radius;
-            gpu.SetFrame(mesh, yaw, pitch, panX * radius, panY * radius, zoom, mode, helpers, lighting);
+            gpu.SetFrame(mesh, yaw, pitch, panX * radius, panY * radius, zoom, mode, helpers, lighting,
+                selectedParts, placementTransforms, useBounds);
             gpu.Show();
+            UpdatePlacementMarker();
             return;
         }
         if (rendering) return;
@@ -380,9 +725,21 @@ sealed class ModelViewport : Control
     async Task RenderSoftwareAsync(ModelSurface value, CancellationTokenSource owner)
     {
         rendering = true;
-        int edge = Math.Clamp(Math.Min(ClientSize.Width, CanvasHeight), 16, ModelSurfaceRasterizer.MaximumEdge);
+        int viewportWidth = Math.Max(16, ClientSize.Width);
+        int viewportHeight = Math.Max(16, CanvasHeight);
+        int edge = Math.Clamp(Math.Min(viewportWidth, viewportHeight), 16, ModelSurfaceRasterizer.MaximumEdge);
+        bool renderBounds = useBounds;
+        int targetEdge = renderBounds ? Math.Min(edge, 512) : edge;
+        // Preserve the available preview aspect ratio while keeping the CPU raster's pixel count
+        // close to the old square fallback. Mesh bounds should not make the preview crop square
+        // or add work solely because the pane is wide. Bounds are diagnostic, so cap their CPU
+        // preview resolution to avoid making a large viewport feel sluggish.
+        double density = targetEdge / Math.Sqrt((double)viewportWidth * viewportHeight);
+        density = Math.Min(density, (double)ModelSurfaceRasterizer.MaximumEdge / Math.Max(viewportWidth, viewportHeight));
+        int renderWidth = Math.Clamp((int)Math.Round(viewportWidth * density), 16, ModelSurfaceRasterizer.MaximumEdge);
+        int renderHeight = Math.Clamp((int)Math.Round(viewportHeight * density), 16, ModelSurfaceRasterizer.MaximumEdge);
         var token = owner.Token;
-        var camera = (yaw, pitch, zoom, panX, panY, mode, helpers, lighting, useBounds);
+        var camera = (yaw, pitch, zoom, panX, panY, mode, helpers, lighting, useBounds: renderBounds, selectedParts, placementTransforms);
         var geometry = softwareGeometry;
         bool showSkeleton = skeletonVisible;
         var bones = animationPose?.TargetBoneTransforms;
@@ -396,12 +753,12 @@ sealed class ModelViewport : Control
                 var prepared = ReferenceEquals(geometry?.SourceModel, value) ? geometry! : ModelSurfaceRasterizer.Prepare(value, token);
                 float radius = prepared.Radius(camera.helpers);
                 Vector3[]? joints = null;
-                byte[] pixels = ModelSurfaceRasterizer.Render(value, edge, camera.yaw, camera.pitch,
+                byte[] pixels = ModelSurfaceRasterizer.Render(value, renderWidth, renderHeight, camera.yaw, camera.pitch,
                     camera.panX * radius, camera.panY * radius, camera.zoom, camera.mode, camera.helpers,
                     false, showSkeleton, camera.lighting, token, showPartBounds: camera.useBounds,
                     prepared: prepared, previewBoneTransforms: bones, highlightedBone: selectedBone,
-                    skeletonProjected: projected => joints = projected);
-                return (Workspace.BitmapFromRgba(pixels, edge, edge), prepared, joints);
+                    skeletonProjected: projected => joints = projected, selectedParts: camera.selectedParts, placementTransforms: camera.placementTransforms);
+                return (Workspace.BitmapFromRgba(pixels, renderWidth, renderHeight), prepared, joints);
             }, token);
             if (!ReferenceEquals(lifetime, owner) || IsDisposed)
             {
@@ -413,6 +770,7 @@ sealed class ModelViewport : Control
             displayedJoints = joints;
             displayedRig = joints is null ? null : value.Skeleton;
             softwareGeometry = prepared;
+            UpdatePlacementMarker();
             Report(animated ? "CPU · animation" : showSkeleton ? "CPU · skeleton" :
                 useBounds ? "CPU · mesh bounds" : "CPU preview");
             Invalidate();
@@ -436,18 +794,18 @@ sealed class ModelViewport : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        int edge = Math.Min(ClientSize.Width, CanvasHeight);
-        if (edge <= 0) return;
+        int width = ClientSize.Width, height = CanvasHeight;
+        if (width <= 0 || height <= 0) return;
         if (softwareFrame is { } image)
         {
-            int x = (ClientSize.Width - edge) / 2, y = (CanvasHeight - edge) / 2;
-            if (image.Width == edge) e.Graphics.DrawImageUnscaled(image, x, y);
+            if (image.Width == width && image.Height == height) e.Graphics.DrawImageUnscaled(image, 0, 0);
             else
             {
                 e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
-                e.Graphics.DrawImage(image, x, y, edge, edge);
+                e.Graphics.DrawImage(image, 0, 0, width, height);
             }
         }
+        DrawSceneOverlay(e.Graphics);
         if (hierarchyOpen && rigTools is { } tools)
         {
             Rectangle area = BoneListArea;
@@ -472,12 +830,12 @@ sealed class ModelViewport : Control
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding;
                     TextRenderer.DrawText(e.Graphics, bone.Expanded ? "−" : "+", font, markerShadow, Color.Black, markerFlags);
                     TextRenderer.DrawText(e.Graphics, bone.Expanded ? "−" : "+", font, marker,
-                        selected ? Color.White : Color.LightSteelBlue, markerFlags);
+                        selected ? V3UiTheme.Text : V3UiTheme.Muted, markerFlags);
                 }
                 var shadow = row;
                 shadow.Offset(1, 1);
                 TextRenderer.DrawText(e.Graphics, bone.Name, font, shadow, Color.Black, flags);
-                TextRenderer.DrawText(e.Graphics, bone.Name, font, row, selected ? Color.White : Color.Gainsboro, flags);
+                TextRenderer.DrawText(e.Graphics, bone.Name, font, row, selected ? V3UiTheme.Text : V3UiTheme.Muted, flags);
             }
         }
     }
@@ -538,6 +896,7 @@ sealed class ModelViewport : Control
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
+        UpdatePlacementMarker();
         SizeRigTools();
         firstBoneRow = Math.Clamp(firstBoneRow, 0, Math.Max(0, (rigTools?.BoneRows.Count ?? 0) - VisibleBoneRows));
         if (model is not null && NeedsSoftware) RequestFrame();

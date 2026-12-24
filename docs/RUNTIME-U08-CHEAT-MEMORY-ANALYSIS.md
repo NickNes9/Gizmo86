@@ -6,7 +6,7 @@ Recorded 2026-10-14. This report links the user's successful cheat-entry session
 
 Gizmo Memory Watch session: %LOCALAPPDATA%\Gizmo86\MemoryWatch\20261014-083324-14884-303c3e2dfe6d4d22b99635a82c4bf0b3.
 
-- Process: PID 14884, D:\Games\Pitfall - TLE\Game\PITFALL The Lost Expedition.exe (installed PC copy).
+- Process: PID 14884, <local-path> - TLE\Game\PITFALL The Lost Expedition.exe (installed PC copy).
 - Executable SHA-256: 1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F.
 - Loaded module base: 0x00400000. Code addresses below are runtime virtual addresses (VA); RVA is VA minus this base.
 - One automatic launch baseline plus eleven user-labelled full readable-region snapshots, one after each cheat. The baseline covered 359,591,936 readable bytes; manual snapshots covered about 418-420 MB each. The twelve compressed captures occupy 1,582,025,617 bytes in the local session folder.
@@ -187,7 +187,7 @@ After testing the retargeted choice, the user reported that Micah looked good an
 
 ### Stale helper rejected retarget requests — 2026-10-15
 
-The disposable install's `d3d9.dll` and settings matched Gizmo's ownership record. The installed helper came from the earlier 20:26 build, while `live_character.h` had gained the expanded retarget-key allowlist afterward. Its runtime log showed character requests ending as `REJECTED`, leaving the active resource as Harry or standard Nicole. On 2026-10-15 the desktop app and 32-bit helper were rebuilt, and the helper was installed to `D:\Games\Pitfall - TLE - disposable\Game\d3d9.dll`. The published helper, installed helper, and updated ownership record now have the same SHA-256; the existing display settings and a byte-for-byte pre-update helper backup were preserved. Live visual confirmation of Nicole outfit and NPC retargets remains pending.
+The disposable install's `d3d9.dll` and settings matched Gizmo's ownership record. The installed helper came from the earlier 20:26 build, while `live_character.h` had gained the expanded retarget-key allowlist afterward. Its runtime log showed character requests ending as `REJECTED`, leaving the active resource as Harry or standard Nicole. On 2026-10-15 the desktop app and 32-bit helper were rebuilt, and the helper was installed to `<local-path> - TLE - disposable\Game\d3d9.dll`. The published helper, installed helper, and updated ownership record now have the same SHA-256; the existing display settings and a byte-for-byte pre-update helper backup were preserved. Live visual confirmation of Nicole outfit and NPC retargets remains pending.
 ### Follow-up user runtime confirmation
 
 On 2026-10-14, the user confirmed that all four supported character choices can be changed live. They noted a slight visual glitch during some changes that resolves after a moment. This establishes that the helper refresh path works in the tested run; it does not identify the source of the transient visual artifact. The live UI action has since been generalized to all eleven confirmed cheat bytes. Gameplay behavior for the non-character cheats after applying them during an active run remains to be checked.
@@ -207,7 +207,7 @@ The existing Native Outfit cheat flag selects the full-quality `nativeathletemod
 
 The in-process live bridge refreshes the primary actor appearance resource for key `182A7689`; it does not explicitly refresh the companion lookup associated with `NativePlayer`. The user previously confirmed the Native Outfit live character choice worked, but the companion lookup's manager/type and refresh behavior have not been independently established. Keep the selector mapped to the existing verified flag/key and do not add speculative memory writes.
 
-Provenance: disposable PC copy `D:\Games\Pitfall - TLE - disposable\Game\data\index.ind` and its `characte.arc`, `models.arc`, and `datasets.arc` entries; CRC-32 of uppercase resource names; existing same-build runtime capture and live bridge source. The files and game memory were read only.
+Provenance: disposable PC copy `<local-path> - TLE - disposable\Game\data\index.ind` and its `characte.arc`, `models.arc`, and `datasets.arc` entries; CRC-32 of uppercase resource names; existing same-build runtime capture and live bridge source. The files and game memory were read only.
 
 
 ## Planned health and canteen amount controls (2026-10-14)

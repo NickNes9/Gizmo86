@@ -42,6 +42,13 @@ internal sealed class GameMessageOverlayController : IDisposable
     }
 
     public GizmoControlResponse Show(string? message, int? durationSeconds, string executablePath)
+        => ShowCore(message, durationSeconds, executablePath, requirePitfallStyle: false);
+
+    private GizmoControlResponse ShowPitfallStyle(string? message, int? durationSeconds, string executablePath)
+        => ShowCore(message, durationSeconds, executablePath, requirePitfallStyle: true);
+
+    private GizmoControlResponse ShowCore(string? message, int? durationSeconds, string executablePath,
+        bool requirePitfallStyle)
     {
         if (!OperatingSystem.IsWindows())
             return new(false, "The gameplay message overlay is available on Windows.");
@@ -58,13 +65,15 @@ internal sealed class GameMessageOverlayController : IDisposable
         if (!TryFindGameWindow(executablePath, out int processId, out _))
             return new(false, "Pitfall is not running from the selected installation.");
 
+        PitfallHintArt? art = GetHintArt(executablePath, normalized);
+        if (requirePitfallStyle && art is null)
+            return new(false, "Pitfall's message font and plaque could not be loaded; the page hint was not shown in the wrong style.");
         _message = normalized;
         _messageProcessId = processId;
         _messageDuration = _remainingDuration = TimeSpan.FromSeconds(duration);
         _expiresAtUtc = null;
         _shownProcessId = 0;
         EnsureWindow();
-        PitfallHintArt? art = GetHintArt(executablePath, normalized);
         _window!.SetMessage(normalized, art);
         if (!_timer.IsEnabled) _timer.Start();
         UpdateOverlay();
@@ -135,7 +144,7 @@ internal sealed class GameMessageOverlayController : IDisposable
                 return;
 
             string message = $"Item page {page} of {pages}";
-            _ = Show(message, 3, executablePath);
+            _ = ShowPitfallStyle(message, 3, executablePath);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {

@@ -38,6 +38,9 @@ public static class GizmoInventoryProtocol
         bool unlockImmediately) => EncodeFrame(id, processCreationFileTime, expiryFileTime,
             unlockImmediately ? 'U' : 'P', 0);
 
+    public static bool ConfirmsOwnership(GizmoInventoryResult result, bool requestedOwned) =>
+        result.Status == "APPLIED" && result.Owned == requestedOwned;
+
     private static byte[] EncodeFrame(Guid id, long processCreationFileTime, long expiryFileTime,
         char operation, uint hash)
     {

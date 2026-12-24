@@ -1,7 +1,0 @@
-candidate,model_entry,source_rig,target_rig,source_bones,target_bones,direct_matches,parent_compatible_direct_matches,parent_fallbacks,notes
-"Nicole Stage 1","nichole","Nichole","nichole_AS_HARRY",68,76,40,38,28,"Named Nicole rig."
-"Nicole Stage 2","nichole_stage2","nichole_stage2","nichole_AS_HARRY",68,76,40,38,28,"Named Nicole rig."
-"Nicole Stage 3","nichole_stage3","Nichole","nichole_AS_HARRY",68,76,40,38,28,"Inferred shared Nichole rig; no dedicated character rig entry."
-"Nicole Stage 5","nicole_stage5","Nichole","nichole_AS_HARRY",68,76,40,38,28,"Inferred shared Nichole rig; no dedicated character rig entry."
-"Nicole Stage 6","nichole_stage6","Nichole","nichole_AS_HARRY",68,76,40,38,28,"Inferred shared Nichole rig; no dedicated character rig entry."
-"Nicole Snow Gear","nichole_snowgear","Nichole","nichole_AS_HARRY",68,76,40,38,28,"Known alias to Nichole rig."

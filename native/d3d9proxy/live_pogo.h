@@ -47,12 +47,15 @@ static BridgePogoClips bridge_pogo_stick_clips, bridge_pogo_rider_clips;
 static BOOL bridge_pogo_airborne, bridge_pogo_has_landed, bridge_pogo_buffered, bridge_pogo_timed;
 static DWORD bridge_pogo_phase_start, bridge_pogo_airtime, bridge_pogo_pressed_at;
 static unsigned bridge_pogo_tier;
+static unsigned bridge_pogo_cycle;
+static BOOL bridge_pogo_advance_cycle;
 static BOOL bridge_pogo_forward, bridge_pogo_bounce_flight, bridge_pogo_falling;
 static DWORD bridge_pogo_release_start, bridge_pogo_release_ms;
 static float bridge_pogo_release_offset[3];
 static const float bridge_pogo_stick_lift = 0.40f;
 static float bridge_pogo_rider_center_height = 2.0f;
 static void BridgeInfiniteJumpObserveInput(BYTE *actor);
+static void BridgeInfiniteJumpUpdate(BYTE *player, void (__thiscall *update)(void *));
 static struct {
     BOOL valid, contactsReady, stockPoseReady;
     DWORD frame, clip;
@@ -159,6 +162,8 @@ static void BridgePogoRelease(void) {
     bridge_pogo_forward = bridge_pogo_bounce_flight = bridge_pogo_falling = FALSE;
     bridge_pogo_airborne = bridge_pogo_has_landed = bridge_pogo_buffered = bridge_pogo_timed = FALSE;
     bridge_pogo_tier = 0;
+    bridge_pogo_cycle = 0;
+    bridge_pogo_advance_cycle = FALSE;
     bridge_pogo_phase_start = bridge_pogo_airtime = bridge_pogo_pressed_at = 0;
     bridge_pogo_sample.valid = FALSE;
     bridge_pogo_rider_center_height = 2.0f;
@@ -213,7 +218,13 @@ static BridgePogoClips BridgePogoLoadClips(void *controller, BOOL rider) {
 }
 
 static BOOL BridgePogoHasPair(DWORD clip) {
-    return bridge_pogo_rider_clips.frames[clip] != 0 && bridge_pogo_stick_clips.frames[clip] != 0;
+    DWORD rider = bridge_pogo_rider_clips.frames[clip];
+    DWORD stick = bridge_pogo_stick_clips.frames[clip];
+    /* The shared bounce clock uses the authored 113/193-frame cycles.
+     * A forward pair with different lengths cannot share that phase safely. */
+    if (clip == POGO_FORWARD_LOW) return rider == 113 && stick == 113;
+    if (clip == POGO_FORWARD_HIGH) return rider == 193 && stick == 193;
+    return rider != 0 && stick != 0;
 }
 
 static BOOL BridgePogoIsHarryModel(const DWORD *model) {
@@ -412,20 +423,156 @@ static void __fastcall BridgePogoJump(BYTE *actor, void *unused, BYTE option) {
 
 static BYTE __fastcall BridgePogoLedge(void *actor, void *unused, float reachAdjustment) {
     (void)unused;
-    if (actor && actor == bridge_pogo_actor && bridge_pogo->request) return 0;
     return ((BridgePogoLedgeFn)(uintptr_t)0x4b7d10)(actor, reachAdjustment);
 }
 
-static void BridgePogoSuppressActions(BYTE *actor) {
-    /* These are Harry's per-tick input latches, populated by UpdateInput.
-     * Preserve steering, Jump, and global Pause. */
-    static const unsigned blocked[] = {
-        0xbbc, 0xbc8, 0xbcc, 0xbd8, 0xbdc, 0xbe0, 0xbe4, 0xbe8, 0xbec,
-        0xbf4, 0xbf8, 0xbfc, 0xc00
-    };
-    for (unsigned i = 0; i < sizeof(blocked) / sizeof(blocked[0]); ++i)
-        *(DWORD *)(actor + blocked[i]) = 0;
-    actor[0xbf0] = actor[0xbf1] = 0;
+/* The retail Harry constructor initializes the Power Gloves render object at
+ * +0x19b4 with harrymodel_super only if that model is registered at the time.
+ * Its native draw path already uses the player's transform. A later flag write
+ * alone cannot populate the object. Reuse the native binding routine when the
+ * exact stock Harry rig and registered resource are available. The game owns
+ * the resulting reference and releases it with the object. */
+typedef BYTE (__thiscall *BridgeSuperHarryRegisteredFn)(void *, DWORD);
+typedef void (__thiscall *BridgeSuperHarryBindFn)(void *, DWORD);
+static BYTE *bridge_super_harry_actor;
+static DWORD bridge_super_harry_checked_at;
+static int bridge_super_harry_last_result = -1;
+
+static void BridgeEnsureSuperHarryOverlay(BYTE *actor) {
+    const DWORD key = 0xc51db329;
+    if (!BridgePogoPlayerValid(actor) || !BridgeRange(actor, 0x1a08, FALSE) ||
+        actor[0x19b4] != 1) {
+        bridge_super_harry_actor = NULL;
+        bridge_super_harry_last_result = -1;
+        return;
+    }
+    if (bridge_super_harry_actor != actor) {
+        bridge_super_harry_actor = actor;
+        bridge_super_harry_checked_at = 0;
+        bridge_super_harry_last_result = -1;
+    }
+    const DWORD *rig = *(const DWORD *const *)(actor + 0xcc);
+    BYTE *object = actor + 0x19b4;
+    if (!BridgePogoIsHarryModel(*(const DWORD *const *)(actor + 0x1b4)) ||
+        !BridgeRange(rig, 0x1c, FALSE) || rig[0] != 0x8a6258 ||
+        rig[3] != 0x780bf795 || rig[6] != 76 ||
+        *(BYTE **)(object + 0x14) != actor) return;
+
+    DWORD *model = *(DWORD **)(object + 0x50);
+    if (model) return; /* Preserve the game's existing binding. */
+
+    DWORD now = GetTickCount();
+    if (bridge_super_harry_last_result != -1 &&
+        now - bridge_super_harry_checked_at < 2000) return;
+    bridge_super_harry_checked_at = now;
+    const BYTE *registered = (const BYTE *)(uintptr_t)0x6219b0;
+    const BYTE *bind = (const BYTE *)(uintptr_t)0x4ebc00;
+    if (!BridgeRange(registered, 5, FALSE) || !BridgeRange(bind, 5, FALSE) ||
+        registered[0] != 0x55 || bind[0] != 0x55) return;
+
+    int result = 0;
+    if (((BridgeSuperHarryRegisteredFn)(uintptr_t)0x6219b0)((void *)(uintptr_t)0x91a9b8, key)) {
+        BridgeSuperHarryBindFn bindModel = (BridgeSuperHarryBindFn)(uintptr_t)0x4ebc00;
+        bindModel(object, key);
+        model = *(DWORD **)(object + 0x50);
+        if (BridgeRange(model, 0x10, FALSE) && model[0] == 0x8a5b4c && model[3] == key)
+            result = 1;
+        else if (model)
+            bindModel(object, 0);
+    }
+    if (result != bridge_super_harry_last_result) {
+        Log("Super Harry native overlay: %s", result ? "bound to stock Harry" :
+            "model not registered or binding unavailable");
+        bridge_super_harry_last_result = result;
+    }
+}
+
+/* PC R00B Global opcode 3 resolves the typed key in the VM global tree.
+ * The breath scripts use int key AF09E1B0 (the older exported listing
+ * accidentally ORed the type byte into the key). Never create a global.
+ * The native tree lookup at 6F3A50 uses root +8, key +18, value +1C,
+ * and child links +0/+4. Bound traversal and validate every pointer. */
+typedef struct { volatile LONG magic, requested, status; } BridgeBreathControl;
+#define GZ_BREATH_MAGIC 0x47384231L
+static BridgeBreathControl *bridge_breath;
+static HANDLE bridge_breath_map;
+static LONG *bridge_breath_changed;
+static void *bridge_breath_world;
+static BYTE *bridge_breath_actor;
+static DWORD bridge_breath_last_idle_probe;
+static BOOL bridge_breath_observed;
+static DWORD bridge_breath_suppressions;
+static DWORD bridge_breath_last_report;
+
+#include "breath_global.h"
+
+static void BridgeBreathStatus(LONG status) {
+    if (InterlockedExchange(&bridge_breath->status, status) != status)
+        Log("Infinite oxygen: requested=%ld status=%ld (0=waiting, 1=ready, 2=suppression observed, 3=awaiting breath flag)",
+            (long)bridge_breath->requested, (long)status);
+}
+
+static void BridgeBreathUpdate(BYTE *actor) {
+    if (!bridge_breath) return;
+    if (!bridge_breath->requested && !bridge_breath_changed) {
+        DWORD now = GetTickCount();
+        if (now - bridge_breath_last_idle_probe < 250) return;
+        bridge_breath_last_idle_probe = now;
+    }
+    LONG *value = BridgeFindBreathGlobal((const BYTE *)(uintptr_t)(0x91f918 + 0x514));
+    BOOL valid = BridgePogoPlayerValid(actor);
+    void *world = valid ? *(void **)(actor + 0xc) : NULL;
+    if (bridge_breath_changed && (value != bridge_breath_changed ||
+        actor != bridge_breath_actor || world != bridge_breath_world)) {
+        /* A new world owns its own state. Never restore a stale pointer. */
+        bridge_breath_changed = NULL;
+        bridge_breath_actor = NULL;
+        bridge_breath_world = NULL;
+        bridge_breath_observed = FALSE;
+        bridge_breath_suppressions = 0;
+    }
+    if (!bridge_breath->requested || !valid || !value) {
+        if (bridge_breath_changed && value == bridge_breath_changed && *value == 0) {
+            /* Restore an interrupted breath cycle only while still underwater. */
+            short state = *(short *)(actor + 0x3dc);
+            if (state == 54 || state == 89 || state == 92) *value = 1;
+        }
+        bridge_breath_changed = NULL;
+        bridge_breath_actor = NULL;
+        bridge_breath_world = NULL;
+        bridge_breath_observed = FALSE;
+        bridge_breath_suppressions = 0;
+        BridgeBreathStatus(valid && value ? 1 : 0);
+        return;
+    }
+    if (*value == 1) {
+        bridge_breath_changed = value;
+        bridge_breath_actor = actor;
+        bridge_breath_world = world;
+        *value = 0;
+        bridge_breath_observed = TRUE;
+        bridge_breath_suppressions++;
+        DWORD now = GetTickCount();
+        if (bridge_breath_suppressions == 1 || now - bridge_breath_last_report >= 5000) {
+            Log("Infinite oxygen: breath flag suppressed; observed writes=%lu", (unsigned long)bridge_breath_suppressions);
+            bridge_breath_last_report = now;
+        }
+    }
+    BridgeBreathStatus(bridge_breath_observed ? 2 : 3);
+}
+
+static void BridgeInstallBreathControl(void) {
+    WCHAR name[80];
+    _snwprintf(name, 80, L"Local\\Gizmo86-Breath-v1-%lu", (unsigned long)GetCurrentProcessId());
+    HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0,
+                                    sizeof(BridgeBreathControl), name);
+    if (!map) return;
+    if (GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(map); return; }
+    BridgeBreathControl *control = MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(*control));
+    if (!control) { CloseHandle(map); return; }
+    bridge_breath_map = map;
+    bridge_breath = control;
+    InterlockedExchange(&control->magic, GZ_BREATH_MAGIC);
 }
 
 /* Runs even when Harry's gameplay tick has stopped during a world load. */
@@ -447,13 +594,16 @@ static void BridgePogoPoll(void) {
 
 static void __fastcall BridgePogoUpdate(BYTE *actor, void *unused) {
     (void)unused;
+    BridgeTimingObservePlayerTick(actor);
+    BridgeEnsureSuperHarryOverlay(actor);
+    BridgeBreathUpdate(actor);
     BridgePogoActorFn update = (BridgePogoActorFn)(uintptr_t)0x4b2210;
     /* Sample the native Jump request on every player update, not only while
      * state 11 is active. This lets Infinite Jump see a release/re-press
      * during the game's other airborne states. */
     BridgeInfiniteJumpObserveInput(actor);
     if (!bridge_pogo || *(BYTE *const *)(uintptr_t)0x917034 != actor) {
-        update(actor);
+        BridgeInfiniteJumpUpdate(actor, update);
         return;
     }
     BridgePogoPoll();
@@ -468,7 +618,7 @@ static void __fastcall BridgePogoUpdate(BYTE *actor, void *unused) {
     }
     bridge_pogo_was_selected = selected;
     if (!bridge_pogo->request) {
-        update(actor);
+        BridgeInfiniteJumpUpdate(actor, update);
         return;
     }
     int state = BridgePogoPlayerValid(actor) ? *(const short *)(actor + 0x3dc) : -1;
@@ -488,6 +638,8 @@ static void __fastcall BridgePogoUpdate(BYTE *actor, void *unused) {
                 bridge_pogo_airtime = 350;
                 bridge_pogo_airborne = bridge_pogo_has_landed = bridge_pogo_buffered = bridge_pogo_timed = FALSE;
                 bridge_pogo_tier = 0;
+                bridge_pogo_cycle = 0;
+                bridge_pogo_advance_cycle = FALSE;
                 InterlockedExchange(&bridge_pogo->status, POGO_RIDING);
                 Log("PogoStilt: mounted; optional paired clips forward low=%d high=%d falling=%d release=%d",
                     BridgePogoHasPair(POGO_FORWARD_LOW), BridgePogoHasPair(POGO_FORWARD_HIGH),
@@ -499,20 +651,18 @@ static void __fastcall BridgePogoUpdate(BYTE *actor, void *unused) {
     }
 
     if (bridge_pogo_actor != actor || !BridgeRange(actor + 0xbb4, 0x50, TRUE)) {
-        update(actor);
+        BridgeInfiniteJumpUpdate(actor, update);
         return;
     }
     BridgePogoStartCamera();
-    BridgePogoSuppressActions(actor);
-    /* The native HOTCOAL sampler fills this timer; the state machine then
-     * dispatches HotCoalBurn and a hit if it crosses its threshold. */
-    if (BridgeRange(actor + 0x16a4, sizeof(float), TRUE))
-        *(float *)(actor + 0x16a4) = 0.0f;
     DWORD *jump = (DWORD *)(actor + 0xbb4);
-    DWORD *held = (DWORD *)(actor + 0xbb8);
     DWORD now = GetTickCount();
     BOOL airborne = !actor[0x118];
     if (bridge_pogo_airborne != airborne) {
+        if (airborne && bridge_pogo_advance_cycle) {
+            bridge_pogo_cycle = (bridge_pogo_cycle + 1) % 4;
+            bridge_pogo_advance_cycle = FALSE;
+        }
         if (!airborne) {
             DWORD duration = now - bridge_pogo_phase_start;
             if (duration >= 180 && duration <= 1000) bridge_pogo_airtime = duration;
@@ -526,10 +676,10 @@ static void __fastcall BridgePogoUpdate(BYTE *actor, void *unused) {
     }
     if (!airborne && state != 10) bridge_pogo_forward = state == 8;
     BOOL falling = airborne && state == 11 && !bridge_pogo_bounce_flight;
-    if (falling && !bridge_pogo_falling && !BridgePogoBeginLossOfControl()) {
-        Log("PogoStilt: Release pair unavailable; returning control to the game");
+    if (falling && !bridge_pogo_falling) {
+        Log("PogoStilt: uncontrolled fall; returning control to the game");
         BridgePogoDismount(POGO_DISMOUNTED);
-        update(actor);
+        BridgeInfiniteJumpUpdate(actor, update);
         return;
     }
     bridge_pogo_falling = falling;
@@ -555,19 +705,17 @@ static void __fastcall BridgePogoUpdate(BYTE *actor, void *unused) {
             --bridge_pogo_tier;
         }
     }
-    BOOL timedBounce = bridge_pogo_timed;
-    DWORD heldBefore = *held;
-    /* Consume human presses for timing. The engine gets one ordinary takeoff
-     * request after compression, with no native midair double jump. */
-    *jump = bounce;
-    *held = 1;
+    DWORD jumpBefore = *jump;
+    /* Request a normal takeoff after compression. Leave the other input
+     * latches and held state with the game. */
+    if (bounce) *jump = 1;
     update(actor);
-    *jump = 0;
-    *held = heldBefore;
+    if (bounce && *jump == 1) *jump = jumpBefore;
     if (bounce) {
         int next = *(const short *)(actor + 0x3dc);
         if (next == 26 || next == 9) {
-            bridge_pogo_bounce_flight = timedBounce;
+            bridge_pogo_bounce_flight = TRUE;
+            bridge_pogo_advance_cycle = TRUE;
             bridge_pogo_timed = bridge_pogo_has_landed = bridge_pogo_buffered = FALSE;
             InterlockedExchange(&bridge_pogo->tier, (LONG)bridge_pogo_tier);
         } else {
@@ -590,7 +738,9 @@ static void BridgePogoSeekBounce(void *controller, BridgePogoClips *clips) {
         DWORD forward = high ? POGO_FORWARD_HIGH : POGO_FORWARD_LOW;
         bridge_pogo_sample.clip = bridge_pogo_forward && BridgePogoHasPair(forward) ? forward
             : high ? POGO_IDLE_HIGH : POGO_IDLE_LOW;
-        bridge_pogo_sample.progress = phase;
+        /* The paired idle/forward clips contain four successive bounce cycles.
+         * Advance through them instead of restarting at frame zero on each hop. */
+        bridge_pogo_sample.progress = BridgePogoCycleFrame(bridge_pogo_cycle, high, phase);
         if (bridge_pogo_release_ms) {
             bridge_pogo_sample.clip = POGO_RELEASE;
             bridge_pogo_sample.progress = fminf((float)(GetTickCount() - bridge_pogo_release_start) /
@@ -714,8 +864,36 @@ static void __fastcall BridgePogoPrepareRiderPose(void *controller, void *unused
     pose(controller, transform, frame);
 }
 
+/* This callback replaces the retail call immediately following the native
+ * Power Gloves draw. It establishes that the call site was reached, not that
+ * pixels were visible. Report changes only, and never modify the render path. */
+static void BridgeObserveSuperHarryDraw(void *inventory, void *context) {
+    static BYTE *lastActor;
+    static DWORD lastResult;
+    BYTE *actor = *(BYTE *const *)(uintptr_t)0x917034;
+    if (!context || !BridgePogoPlayerValid(actor) || !BridgeRange(actor, 0x1a08, FALSE) ||
+        *(void **)(actor + 0x93c) != inventory || actor[0x19b4] != 1) {
+        lastActor = NULL;
+        lastResult = 0;
+        return;
+    }
+    const DWORD *model = *(const DWORD *const *)(actor + 0x1a04);
+    const DWORD *rig = *(const DWORD *const *)(actor + 0xcc);
+    DWORD result = !model ? 1 :
+        !BridgeRange(model, 0x10, FALSE) || model[0] != 0x8a5b4c || model[3] != 0xc51db329 ? 2 :
+        !BridgeRange(rig, 0x1c, FALSE) || rig[0] != 0x8a6258 ? 3 : 4;
+    if (actor != lastActor || result != lastResult) {
+        Log("Super Harry native draw call site reached: %s",
+            result == 1 ? "model unbound" : result == 2 ? "unexpected model" :
+            result == 3 ? "rig unavailable" : "model and rig present; visibility unverified");
+        lastActor = actor;
+        lastResult = result;
+    }
+}
+
 static void __fastcall BridgePogoRender(void *inventory, void *unused, void *context, DWORD flags) {
     (void)unused;
+    BridgeObserveSuperHarryDraw(inventory, context);
     ((BridgePogoItemRenderFn)(uintptr_t)0x506900)(inventory, context, flags);
     BYTE *actor = bridge_pogo_actor;
     if (!actor || !bridge_pogo_model || (!bridge_pogo->request && !bridge_pogo_release_ms) ||
@@ -837,6 +1015,7 @@ static void BridgeInstallPogo(void) {
         --writable;
         VirtualProtect(sites[writable].call, 5, sites[writable].protection, &unused);
     }
+    BridgeInstallBreathControl();
     InterlockedExchange(&control->magic, 0x47385034);
     Log("PogoStilt inventory and ride control ready");
 }

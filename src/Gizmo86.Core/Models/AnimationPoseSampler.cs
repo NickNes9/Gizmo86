@@ -64,9 +64,22 @@ public static class AnimationPoseSampler
     }
 
     /// <summary>
-    /// Estimates preview playback length from decoded key times. The stored header float is not
-    /// verified as a duration and can inflate the preview timeline by an order of magnitude.
+    /// Uses the clip's stored duration field when it is finite and plausible. Decoded key ticks
+    /// are a seek timeline, not a universal count of real-time frames; treating them as 30 Hz made
+    /// some short clips play many times too slowly. The 30-tick estimate is only a fallback.
     /// </summary>
+    public static double GetPreviewDurationSeconds(AnimationClip clip, AnimationClipChannelData channels)
+    {
+        ArgumentNullException.ThrowIfNull(clip);
+        ArgumentNullException.ThrowIfNull(channels);
+        if (float.IsFinite(clip.DurationCandidateSeconds) &&
+            clip.DurationCandidateSeconds is > 0 and <= 60)
+            return clip.DurationCandidateSeconds;
+
+        return GetPreviewDurationSeconds(channels);
+    }
+
+    /// <summary>Fallback playback length when a clip has no plausible stored duration candidate.</summary>
     public static double GetPreviewDurationSeconds(AnimationClipChannelData channels)
     {
         ArgumentNullException.ThrowIfNull(channels);

@@ -10,8 +10,8 @@ SHA-256 and PE headers measured directly from installed files using a read-only 
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `D:/Games/Pitfall - TLE/Game/PITFALL The Lost Expedition.exe` | 1,850,880 | `0cd03152b19d72a9d68430e7be40d501dc511a29b1423288a5c7729bcfa0eaf7` |
-| `D:/Games/Pitfall - TLE/Start.exe` | 487,424 | `d978306323691c9c0f05f2c32613ab9b97ac8478b1f88bdbda731b128188d75c` |
+| `<local-path> - TLE/Game/PITFALL The Lost Expedition.exe` | 1,850,880 | `0cd03152b19d72a9d68430e7be40d501dc511a29b1423288a5c7729bcfa0eaf7` |
+| `<local-path> - TLE/Start.exe` | 487,424 | `d978306323691c9c0f05f2c32613ab9b97ac8478b1f88bdbda731b128188d75c` |
 
 Both are x86 (`Machine=0x014c`), PE32 (`0x010b`), preferred image base `0x400000`. Game entry RVA `0x1000`; Start.exe entry RVA `0x7ba4`. Game `.text`: virtual size 5,611,520, raw size 1,795,072, RVA 0x1000, file offset 1024. Game `.rsrc`: virtual size 57,344, raw size 54,784, RVA 0x55b000. This agrees with the documented packed layout; size disparity alone is not a packer algorithm identification.
 

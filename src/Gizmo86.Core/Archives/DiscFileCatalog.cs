@@ -47,7 +47,9 @@ public static class DiscFileCatalog
             long offset = sector * (long)SectorSize;
             if (size > MaximumDirectoryBytes || offset > source.Length - size || depth > 64)
                 throw new InvalidDataException("Disc directory extent exceeds the supported bounds.");
-            if (size == 0 || !visited.Add(offset)) return [];
+            if (size == 0) return [];
+            if (!visited.Add(offset))
+                throw new InvalidDataException($"Disc directory extent at sector {sector} is repeated or cyclic.");
             var bytes = new byte[checked((int)size)];
             source.Position = offset;
             source.ReadExactly(bytes);

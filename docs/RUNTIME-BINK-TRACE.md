@@ -11,7 +11,7 @@ The captured image proves a Bink frame-to-buffer copy call, but it does not prov
 - File: `display-input-capture-01/module.bin`
 - SHA-256: `CE6C9F3972664AD48DD69EFD22E5BC90EBA5DF5584431CB06019A8D303DC7A7B`
 - PE32 preferred base: `0x400000`; file is 5,672,960 bytes. The inspected VAs below are based at `0x400000`.
-- Existing video inventory in `D:\AI\Projects\Gizmo86\docs\formats\external-media.md`: six SMO Bink 1 files, four 640x480 and two 512x448.
+- Existing video inventory in `<local-path>`: six SMO Bink 1 files, four 640x480 and two 512x448.
 
 ## Static call evidence
 

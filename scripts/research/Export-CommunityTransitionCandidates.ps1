@@ -1,11 +1,14 @@
 [CmdletBinding()]
-param()
+param(
+    [Parameter(Mandatory = $true)]
+    [string] $TransitionPath
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$transitionPath = Join-Path $repoRoot 'artifacts\workspace-archive\PersonalProjects-20261016\gizmo-runtime-tools\dave-ptle-source\Mods\PTLE_Mods\src\Randomizer\config\Randomizer\transition_infos.json'
+$transitionPath = (Resolve-Path -LiteralPath $TransitionPath).Path
 $levelListPath = Join-Path $repoRoot 'docs\PC-LEVEL-LIST.md'
 $pcNamesPath = Join-Path $repoRoot 'src\Gizmo86.Desktop\ViewModels\PcLevelNames.cs'
 $outputPath = Join-Path $repoRoot 'docs\data\pc-community-transition-candidates.json'
@@ -102,7 +105,7 @@ foreach ($area in $sourceAreas) {
     }
 }
 
-$sourceRelativePath = 'artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Mods/PTLE_Mods/src/Randomizer/config/Randomizer/transition_infos.json'
+$sourceRelativePath = 'local research archive (not included)'
 $document = [ordered]@{
     schemaVersion = 1
     generatedAtUtc = [DateTimeOffset]::UtcNow.ToString('O')

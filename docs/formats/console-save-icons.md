@@ -35,7 +35,7 @@ Both local Xbox entries have `XPR0` magic, a 0x800-byte header area, one texture
 
 ## Provenance and references
 
-- **Game data evidence:** the read-only PC archive `D:\Games\Pitfall - TLE\Game\data\binaries.arc`; entry names, sizes, magic, and header fields are recorded in [ARC format notes](arc.md) and [platform notes](platforms.md). No game archive was modified.
+- **Game data evidence:** the read-only PC archive `<local-path> - TLE\Game\data\binaries.arc`; entry names, sizes, magic, and header fields are recorded in [ARC format notes](arc.md) and [platform notes](platforms.md). No game archive was modified.
 - **PS2 layout:** [PS2 Developer Wiki — ICN Files](https://www.psdevwiki.com/ps2/ICN_Files).
 - **Independent parser cross-check:** [DISC-Manchester / PS2-ICON-PARSER](https://github.com/DISC-Manchester/PS2-ICON-PARSER) documents ICN shapes, triangle vertex order, texture flags, and RLE texture handling. It was consulted as a format reference; its code was not copied.
 - **Xbox container and GPU fields:** [XboxDevWiki — XPR](https://xboxdevwiki.net/XPR) and [nickheyer/discoxip `xpr.go`](https://github.com/nickheyer/discoxip/blob/v1.0.0/pkg/texture/xpr.go). These were used to cross-check XPR0 resource fields and NV2A format-register extraction; no source code was copied.

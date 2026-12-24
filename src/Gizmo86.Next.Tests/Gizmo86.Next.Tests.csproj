@@ -1,0 +1,75 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <IsTestProject>true</IsTestProject>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Gizmo86.Next.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.1" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <ProjectReference Include="../Gizmo86.Core/Gizmo86.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Compile the production controls into the test host so no duplicate implementation or
+         reflection-only access is involved. This host never reads the installed game or starts it. -->
+    <Compile Include="../Gizmo86.Next/AssetThumbnailGrid.cs" Link="Production/AssetThumbnailGrid.cs" />
+    <Compile Include="../Gizmo86.Next/AssetBrowserResizeController.cs" Link="Production/AssetBrowserResizeController.cs" />
+    <Compile Include="../Gizmo86.Next/AssetPanelExportCommand.cs" Link="Production/AssetPanelExportCommand.cs" />
+    <Compile Include="../Gizmo86.Next/V3UiTheme.cs" Link="Production/V3UiTheme.cs" />
+    <Compile Include="../Gizmo86.Next/LevelPlacementMarker.cs" Link="Production/LevelPlacementMarker.cs" />
+    <Compile Include="../Gizmo86.Next/LevelPlacementTransform.cs" Link="Production/LevelPlacementTransform.cs" />
+    <Compile Include="../Gizmo86.Next/LevelTransformInspector.cs" Link="Production/LevelTransformInspector.cs" />
+    <Compile Include="../Gizmo86.Next/V3Slider.cs" Link="Production/V3Slider.cs" />
+    <Compile Include="../Gizmo86.Next/CenteredNumberControl.cs" Link="Production/CenteredNumberControl.cs" />
+    <Compile Include="../Gizmo86.Next/ContrastButton.cs" Link="Production/ContrastButton.cs" />
+    <Compile Include="../Gizmo86.Next/AssetPreviewLayout.cs" Link="Production/AssetPreviewLayout.cs" />
+    <Compile Include="../Gizmo86.Next/AssetPreviewTimeline.cs" Link="Production/AssetPreviewTimeline.cs" />
+    <Compile Include="../Gizmo86.Next/AudioPreviewTimeline.cs" Link="Production/AudioPreviewTimeline.cs" />
+    <Compile Include="../Gizmo86.Next/AssetMediaTransport.cs" Link="Production/AssetMediaTransport.cs" />
+    <Compile Include="../Gizmo86.Desktop/Audio/AudioPlayer.cs" Link="Production/AudioPlayer.cs" />
+    <Compile Include="../Gizmo86.Desktop/Audio/BinkVideoPreviewDecoder.cs" Link="Production/BinkVideoPreviewDecoder.cs" />
+    <Compile Include="../Gizmo86.Next/LooseBinkMovieCatalog.cs" Link="Production/LooseBinkMovieCatalog.cs" />
+    <Compile Include="../Gizmo86.Next/PitfallProcessDiscovery.cs" Link="Production/PitfallProcessDiscovery.cs" />
+    <Compile Include="../Gizmo86.Next/AssetQuickBrowse.cs" Link="Production/AssetQuickBrowse.cs" />
+    <Compile Include="../Gizmo86.Next/AnimationAssetModelResolver.cs" Link="Production/AnimationAssetModelResolver.cs" />
+    <Compile Include="../Gizmo86.Next/AnimationPlaybackClock.cs" Link="Production/AnimationPlaybackClock.cs" />
+    <Compile Include="../Gizmo86.Next/AnimationPreviewSession.cs" Link="Production/AnimationPreviewSession.cs" />
+    <Compile Include="../Gizmo86.Next/ModelRigPanel.cs" Link="Production/ModelRigPanel.cs" />
+    <Compile Include="../Gizmo86.Next/SpeedrunFocusPresentation.cs" Link="Production/SpeedrunFocusPresentation.cs" />
+    <Compile Include="../Gizmo86.Next/InfiniteJumpRuntimeStatus.cs" Link="Production/InfiniteJumpRuntimeStatus.cs" />
+    <Compile Include="../Gizmo86.Next/CharacterChangeInputPulse.cs" Link="Production/CharacterChangeInputPulse.cs" />
+    <Compile Include="../Gizmo86.Next/ManualSpeedrunReference.cs" Link="Production/ManualSpeedrunReference.cs" />
+    <Compile Include="../Gizmo86.Next/SpeedrunComClient.cs" Link="Production/SpeedrunComClient.cs" />
+    <Compile Include="../Gizmo86.Desktop/ViewModels/SpeedrunComparisonCsvImporter.cs" Link="Production/SpeedrunComparisonCsvImporter.cs" />
+    <Compile Include="../Gizmo86.Next/AnimatedGhostFileWorkflow.cs" Link="Production/AnimatedGhostFileWorkflow.cs" />
+    <Compile Include="../Gizmo86.Next/AnimatedGhostRecordingsPanel.cs" Link="Production/AnimatedGhostRecordingsPanel.cs" />
+    <Compile Include="../Gizmo86.Desktop/ViewModels/PcLevelNames.cs" Link="Production/PcLevelNames.cs" />
+    <Compile Include="../Gizmo86.Next/ControllerInputPreview.cs" Link="Production/ControllerInputPreview.cs" />
+    <Compile Include="../Gizmo86.Next/ControllerInputDiagram.cs" Link="Production/ControllerInputDiagram.cs" />
+    <EmbeddedResource Include="../../docs/ui/assets/xbox360-controller-shell.svg" LogicalName="Gizmo.Controller.Xbox360Shell" />
+    <Compile Include="../Gizmo86.Next/ControllerProfileDraft.cs" Link="Production/ControllerProfileDraft.cs" />
+    <Compile Include="../Gizmo86.Next/OverviewAreaBackdropIndex.cs" Link="Production/OverviewAreaBackdropIndex.cs" />
+    <Compile Include="../Gizmo86.Next/OverviewTelemetryStrip.cs" Link="Production/OverviewTelemetryStrip.cs" />
+    <Compile Include="../Gizmo86.Next/SettingsPageCatalog.cs" Link="Production/SettingsPageCatalog.cs" />
+    <Compile Include="../Gizmo86.Next/AssetExportOptionsLayout.cs" Link="Production/AssetExportOptionsLayout.cs" />
+    <Compile Include="../Gizmo86.Next/ProfileLaunchPlanPresentation.cs" Link="Production/ProfileLaunchPlanPresentation.cs" />
+    <Compile Include="../Gizmo86.Next/InventorySectionsLayout.cs" Link="Production/InventorySectionsLayout.cs" />
+    <Compile Include="../Gizmo86.Next/InventorySessionPresentation.cs" Link="Production/InventorySessionPresentation.cs" />
+    <Compile Include="../Gizmo86.Next/LocalMapRouteOverlay.cs" Link="Production/LocalMapRouteOverlay.cs" />
+    <Compile Include="../Gizmo86.Next/LocalLevelMapRenderer.cs" Link="Production/LocalLevelMapRenderer.cs" />
+    <Compile Include="../Gizmo86.Next/MapPresentation.cs" Link="Production/MapPresentation.cs" />
+    <Compile Include="../Gizmo86.Next/LocalMapTerrainClassifier.cs" Link="Production/LocalMapTerrainClassifier.cs" />
+    <Compile Include="../Gizmo86.Next/PitfallExitWatch.cs" Link="Production/PitfallExitWatch.cs" />
+    <Compile Include="../Gizmo86.Desktop/DirectInputGamepadDiscovery.cs" Link="Production/DirectInputGamepadDiscovery.cs" />
+    <Compile Include="../Gizmo86.Desktop/DirectInputGamepadCapture.cs" Link="Production/DirectInputGamepadCapture.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../../docs/controller-layout-from-user-screenshot.json" Link="controller-layout-from-user-screenshot.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

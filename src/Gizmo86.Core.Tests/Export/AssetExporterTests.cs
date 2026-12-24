@@ -39,7 +39,7 @@ public sealed class AssetExporterTests : IDisposable
     // "Read without a note" is what separates it from a file the catalog could not read: one of
     // those also holds no entries, and it holds none because it is not an archive at all.
     private string EmptyCategory => GameDataCatalog.Discover(_data)
-        .Single(d => d.Note is null && d.Entries.Count == 0).Category!;
+        .Single(d => d.Note is null && !d.IsStandaloneImage && d.Entries.Count == 0).Category!;
 
     private static byte[] Txfl(int w, int h, bool writeAlpha)
     {
@@ -63,6 +63,51 @@ public sealed class AssetExporterTests : IDisposable
         Assert.Throws<IOException>(() => AssetExporter.Export(_data, _out, new(false, false), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal("original", File.ReadAllText(sentinel));
         Assert.Single(Directory.EnumerateFiles(_out));
+    }
+
+    [Fact]
+    public void ExistingExportCollisionRequiresExplicitConfirmation()
+    {
+        string target = Path.Combine(_out, "Textures", "quickclaw_body");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, "original user file");
+
+        IReadOnlyList<string>? presented = null;
+        Assert.Throws<IOException>(() => AssetExporter.Export(_data, _out,
+            new ExportOptions(false, false), category: "Textures", allowExistingDestination: true,
+            cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("original user file", File.ReadAllText(target));
+
+        Assert.Throws<OperationCanceledException>(() => AssetExporter.Export(_data, _out,
+            new ExportOptions(false, false), category: "Textures", allowExistingDestination: true,
+            confirmOverwrite: paths => { presented = paths; return false; },
+            cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.NotNull(presented);
+        Assert.Equal(new[] { "Textures/quickclaw_body" }, presented);
+        Assert.Equal("original user file", File.ReadAllText(target));
+        Assert.Empty(Directory.EnumerateDirectories(_root, ".gizmo-export-*"));
+    }
+
+    [Fact]
+    public void ConfirmedExportCollisionReplacesOnlyAfterApproval()
+    {
+        string target = Path.Combine(_out, "Textures", "quickclaw_body");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, "original user file");
+
+        IReadOnlyList<ExportArtifact> artifacts = AssetExporter.Export(_data, _out,
+            new ExportOptions(false, false), category: "Textures", allowExistingDestination: true,
+            confirmOverwrite: paths =>
+            {
+                Assert.Equal(new[] { "Textures/quickclaw_body" }, paths);
+                return true;
+            },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Single(artifacts);
+        Assert.Equal(ExtractQuickclaw(File.ReadAllBytes(Path.Combine(_data, "textures.arc"))), File.ReadAllBytes(target));
+        Assert.Empty(Directory.EnumerateDirectories(_root, ".gizmo-export-*"));
     }
 
     [Fact]
@@ -270,10 +315,10 @@ public sealed class AssetExporterTests : IDisposable
         Assert.Equal(new[]
         {
             "dds", "fbx", "gizmo86-dds-1", "gizmo86-fbx-1", "gizmo86-image-1", "gizmo86-jpeg-1",
-            "gizmo86-pc-audio-stream-map-1", "gizmo86-pc-dataset-sections-1", "gizmo86-pc-font-atlas-png-1",
+            "gizmo86-pc-audio-stream-map-1", "gizmo86-pc-audio-stream-wave-1", "gizmo86-pc-dataset-sections-1", "gizmo86-pc-font-atlas-png-1",
             "gizmo86-pc-font-metadata-1", "gizmo86-pc-jbsp-level-block-1", "gizmo86-pc-jbsp-level-map-1",
             "gizmo86-pc-jbsp-partition-obj-1",
-            "gizmo86-pc-quickdata-structure-map-1", "gizmo86-pc-sample-wave-1", "gizmo86-pc-sound-cue-map-1",
+            "gizmo86-pc-quickdata-structure-map-1", "gizmo86-pc-sample-wave-1", "gizmo86-pc-sound-cue-map-1", "gizmo86-pc-sound-cue-wave-1",
             "gizmo86-pc-structured-text-1", "jpeg", "jbsp", "json", "obj", "png", "raw", "txt", "wav"
         }.Order(StringComparer.Ordinal).ToArray(), ids);
     }
@@ -507,6 +552,24 @@ public sealed class AssetExporterTests : IDisposable
         Assert.Equal(source, written);                       // verbatim: no re-encode of any kind
         Assert.Equal(source.Length, brush.Size);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(source)).ToLowerInvariant(), brush.Sha256);
+    }
+
+    [Fact]
+    public void CorruptKnownStandaloneImageIsSkippedWithAFormatSpecificNote()
+    {
+        WriteTheFourNonArchiveImages();
+        File.WriteAllBytes(Path.Combine(_data, "damp.arc"), [0x00, 0x00, 0x03, 0xFF]);
+        var notes = new List<string>();
+
+        var artifacts = AssetExporter.Export(_data, _out, new ExportOptions(WritePng: true, WriteDds: false),
+            category: "Images", note: notes.Add, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(6, artifacts.Count); // the three remaining valid images, raw and PNG
+        Assert.DoesNotContain(artifacts, artifact => artifact.Archive == "damp.arc");
+        Assert.Contains(notes, note => note.Contains("damp.arc", StringComparison.Ordinal) &&
+                                       note.Contains("corrupt or unsupported", StringComparison.Ordinal) &&
+                                       note.Contains("Targa", StringComparison.Ordinal));
+        Assert.False(File.Exists(Path.Combine(_out, "Images", "damp.arc")));
     }
 
     [Fact]

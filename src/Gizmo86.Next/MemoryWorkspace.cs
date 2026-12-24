@@ -1,32 +1,44 @@
 using Gizmo86.Core.GameSettings;
 using Gizmo86.Core.Memory;
+using Gizmo86.Next;
 
 sealed partial class Workspace
 {
     void OpenMemoryWatch(TableLayoutPanel table)
     {
+        pageHost.AutoScroll = false;
+        table.SuspendLayout();
+        table.AutoSize = false;
+        table.Dock = DockStyle.Fill;
+        table.RowStyles.Clear();
         Row(table, "Capture");
         Set("Capture", "Start a read-only snapshot of the selected Pitfall process.");
         var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Top };
-        var results = new RichTextBox { Dock = DockStyle.Top, Height = Dips(300), ReadOnly = true,
+        var results = new V3RichTextBox { Dock = DockStyle.Fill, MinimumSize = Size.Empty, ReadOnly = true,
             WordWrap = false, BackColor = PanelColor, ForeColor = Ink, AccessibleName = "Memory changes" };
         var cancellation = new CancellationTokenSource();
         var watchPage = pageHost;
-        var live = new CheckBox { Text = "Scan live", AutoSize = true, Enabled = false,
-            Margin = new(6, 8, 0, 0) };
+        var live = new V3CheckBox
+        {
+            Text = "Scan live", AutoSize = true, Enabled = false,
+            ForeColor = Ink, BackColor = PanelColor, FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false, Margin = new(6, 8, 0, 0)
+        };
         var scanTimer = new System.Windows.Forms.Timer { Interval = 1500 };
         IReadOnlyList<KnownMemorySymbol> known = [];
         ReadOnlyMemoryWatchSession? watch = null;
         MemoryWatchSnapshot? latest = null;
         bool busy = false;
         Button[] captureButtons = [];
-        string output = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Gizmo86.Next", "memory-captures");
+        string output = GizmoUserDataPaths.NextFile("memory-captures");
         var baseline = ButtonFor("Start capture", () => _ = Work(async () =>
         {
             if (install?.IsPlausible != true) { Set("Capture", "Choose your Pitfall folder first."); return; }
             string executable = PitfallExecutablePath;
-            if (FindGameProcess(executable) is not int pid) { Set("Capture", "Launch Pitfall first."); return; }
+            PitfallProcessLookup lookup = InspectGameProcess(executable);
+            if (lookup.State == PitfallProcessLookupState.Unknown) { Set("Capture", lookup.Message); return; }
+            if (lookup.State != PitfallProcessLookupState.Running || lookup.ProcessId is not int pid)
+            { Set("Capture", "Launch Pitfall first."); return; }
             Set("Capture", "Reading the baseline snapshot...");
             var selectedSymbols = known;
             var session = await Task.Run(() => ReadOnlyMemoryWatchSession.Start(pid, output, selectedSymbols,
@@ -102,6 +114,9 @@ sealed partial class Workspace
         actions.Controls.AddRange([..captureButtons, symbols, folder, live]);
         AddWide(actions);
         AddWide(results);
+        for (int row = 0; row < table.RowCount; row++)
+            table.RowStyles.Add(new RowStyle(row == table.RowCount - 1 ? SizeType.Percent : SizeType.AutoSize,
+                row == table.RowCount - 1 ? 100 : 0));
         table.Disposed += (_, _) =>
         {
             scanTimer.Dispose();
@@ -109,6 +124,7 @@ sealed partial class Workspace
             if (!busy) CloseSession();
         };
         UpdateButtons();
+        table.ResumeLayout(true);
 
         async Task Work(Func<Task> action)
         {

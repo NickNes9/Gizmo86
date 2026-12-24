@@ -5,7 +5,7 @@ Open PLAYTEST.html from the RC93 Desktop folder. The interactive checklist cover
 ## Run order
 
 1. Open the RC93 Gizmo86.exe; check the app layout and any controls-only save without changing unrelated settings.
-2. Select D:\Games\Pitfall - TLE - disposable as the game folder before launching. Do not use the main Pitfall install for the bind-pose roster check.
+2. Select <local-path> - TLE - disposable as the game folder before launching. Do not use the main Pitfall install for the bind-pose roster check.
 3. Launch Pitfall once. Perform only the unverified checks: chooser pages, player-attributed kill counter, gravity modes if a safe object is available, randomizer fixed-seed preview, open statistics/timer checks, and the roster sweep.
 4. If available, inspect one Blender export and the animation frame count in Files. Skip PS2-only, item-placement, and full placed-level graph checks.
 5. Mark each card Pass, Issue, or Skip and add notes. Use Copy report and paste the JSON back into chat.

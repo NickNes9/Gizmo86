@@ -1043,10 +1043,12 @@ internal static partial class PcLaunchCheatService
                 return false;
             }
 
+            // Both the system D3D runtime and the local proxy can have the same basename.
+            string expectedProxy = Path.GetFullPath(DisplayShim.ShimPath(gameDirectory));
             ProcessModule? loadedProxy = process.Modules.Cast<ProcessModule>().FirstOrDefault(module =>
-                string.Equals(module.ModuleName, DisplayShim.ShimFileName, StringComparison.OrdinalIgnoreCase));
-            if (loadedProxy is null || !string.Equals(Path.GetFullPath(loadedProxy.FileName),
-                    Path.GetFullPath(DisplayShim.ShimPath(gameDirectory)), StringComparison.OrdinalIgnoreCase))
+                string.Equals(module.ModuleName, DisplayShim.ShimFileName, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(Path.GetFullPath(module.FileName), expectedProxy, StringComparison.OrdinalIgnoreCase));
+            if (loadedProxy is null)
             {
                 error = "the running game did not load Gizmo's display helper from the selected folder. Restart it after applying Gizmo settings.";
                 return false;
@@ -1060,7 +1062,7 @@ internal static partial class PcLaunchCheatService
             byte[] installedHash = SHA256.HashData(installed);
             if (!CryptographicOperations.FixedTimeEquals(expectedHash, installedHash))
             {
-                error = "the running game loaded an older display helper. Apply the current Gizmo settings and restart Pitfall.";
+                error = "the loaded display helper differs from this Gizmo build. Restart Pitfall through this copy of Gizmo.";
                 return false;
             }
             return true;

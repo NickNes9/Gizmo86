@@ -11,7 +11,7 @@ public sealed class RandomizerPreviewViewModel : INotifyPropertyChanged
 {
     private string _seedInput = string.Empty;
     private string _selectedGameMode = "Vanilla";
-    private string _selectedItemPolicy = "Grant Items";
+    private string _selectedItemPolicy = "Shuffle pickups + grant required gear";
     private string _status = "Generate an offline preview. It will not change Pitfall or its save.";
     private string _summary = "No preview generated.";
     private bool _isGenerating;
@@ -24,7 +24,8 @@ public sealed class RandomizerPreviewViewModel : INotifyPropertyChanged
     }
 
     public IReadOnlyList<string> GameModes { get; } = ["Vanilla", "Modded"];
-    public IReadOnlyList<string> ItemPolicies { get; } = ["Grant Items", "No Items"];
+    public IReadOnlyList<string> ItemPolicies { get; } =
+        ["Shuffle pickups + grant required gear", "Shuffle pickups only", "Grant required gear on entry", "No item rewards"];
     public ObservableCollection<RandomizerPreviewLevel> Levels { get; } = [];
     public ICommand GenerateSeedCommand { get; }
     public ICommand GeneratePreviewCommand { get; }
@@ -94,10 +95,12 @@ public sealed class RandomizerPreviewViewModel : INotifyPropertyChanged
     public IReadOnlyList<RandomizerInventoryPreviewEntry> InventoryPoolDraft =>
         _currentReport?.InventoryPoolDraft?.Assignments ?? [];
 
-    public bool TryGetLiveItemPolicy(out uint[] mapping, out bool grantItems, out string reason)
+    public bool TryGetLiveItemPolicy(out uint[] mapping, out bool enableItemRewards,
+        out bool grantRequirements, out string reason)
     {
         mapping = [];
-        grantItems = false;
+        enableItemRewards = false;
+        grantRequirements = false;
         if (!CanExportManifest || _currentReport is null)
         {
             reason = "Generate a fresh preview for the current seed before applying it.";
@@ -108,17 +111,19 @@ public sealed class RandomizerPreviewViewModel : INotifyPropertyChanged
             reason = "Live apply currently supports Vanilla only; Modded route rules are not implemented.";
             return false;
         }
-        if (_currentReport.Ruleset.ItemPolicy == "no-items")
-        {
-            reason = "";
-            return true;
-        }
-        if (_currentReport.Ruleset.ItemPolicy != "grant")
+        if (!RandomizerRulesetProfile.TryParseItemPolicy(_currentReport.Ruleset.ItemPolicy,
+                out RandomizerItemPolicy policy))
         {
             reason = "This item policy is not supported for live apply.";
             return false;
         }
-        grantItems = true;
+        if (policy == RandomizerItemPolicy.NoItems)
+        {
+            reason = "";
+            return true;
+        }
+        enableItemRewards = true;
+        grantRequirements = policy is RandomizerItemPolicy.Grant or RandomizerItemPolicy.GrantRequirementsOnly;
         if (_currentReport.InventoryPoolDraft?.Assignments is not { Count: 8 } assignments)
         {
             reason = "The preview does not contain the complete eight-item pool.";
@@ -197,7 +202,7 @@ public sealed class RandomizerPreviewViewModel : INotifyPropertyChanged
             RandomizerPreviewManifestSettings settings = RandomizerPreviewBuilder.ReadManifestSettings(manifestBytes);
             RandomizerPreviewReport? previousReport = _currentReport;
             SelectedGameMode = settings.Profile.GameMode.ToString();
-            SelectedItemPolicy = settings.Profile.ItemPolicy == RandomizerItemPolicy.Grant ? "Grant Items" : "No Items";
+            SelectedItemPolicy = ItemPolicyLabel(settings.Profile.ItemPolicy);
             SeedInput = settings.Seed;
             Status = "Manifest loaded. Regenerating its preview against Gizmo's bundled world model…";
             await GeneratePreviewAsync();
@@ -228,11 +233,10 @@ public sealed class RandomizerPreviewViewModel : INotifyPropertyChanged
             return;
         }
 
-        string itemToken = SelectedItemPolicy == "Grant Items" ? "grant" :
-            SelectedItemPolicy == "No Items" ? "no-items" : string.Empty;
+        string itemToken = ItemPolicyToken(SelectedItemPolicy);
         if (!RandomizerRulesetProfile.TryParseItemPolicy(itemToken, out RandomizerItemPolicy itemPolicy))
         {
-            Status = "Choose Grant Items or No Items.";
+            Status = "Choose an item behavior.";
             return;
         }
 
@@ -292,9 +296,8 @@ public sealed class RandomizerPreviewViewModel : INotifyPropertyChanged
             !RandomizerRulesetProfile.TryParseGameMode(SelectedGameMode, out RandomizerGameMode gameMode))
             return false;
 
-        string itemToken = SelectedItemPolicy == "Grant Items" ? "grant" :
-            SelectedItemPolicy == "No Items" ? "no-items" : string.Empty;
-        if (!RandomizerRulesetProfile.TryParseItemPolicy(itemToken, out RandomizerItemPolicy itemPolicy))
+        string itemToken = ItemPolicyToken(SelectedItemPolicy);
+        if (!RandomizerRulesetProfile.TryParseItemPolicy(itemToken, out _))
             return false;
 
         try
@@ -302,14 +305,32 @@ public sealed class RandomizerPreviewViewModel : INotifyPropertyChanged
             return string.Equals(RandomizerSeededOrder.NormalizeSeed(SeedInput), _currentReport.Seed,
                        StringComparison.Ordinal) &&
                    _currentReport.Ruleset.GameMode == gameMode.ToString().ToLowerInvariant() &&
-                   _currentReport.Ruleset.ItemPolicy ==
-                       (itemPolicy == RandomizerItemPolicy.Grant ? "grant" : "no-items");
+                   _currentReport.Ruleset.ItemPolicy == ItemPolicyToken(SelectedItemPolicy);
         }
         catch (ArgumentException)
         {
             return false;
         }
     }
+
+    private static string ItemPolicyToken(string label) => label switch
+    {
+        "Grant Items" or "Shuffle + requirements" or "Shuffle items + grant missing gear" or
+            "Shuffle pickups + grant required gear" => "grant",
+        "Shuffle only" or "Shuffle items only" or "Shuffle pickups only" => "shuffle-only",
+        "Grant requirements only" or "Grant missing gear only" or "Grant required gear on entry" => "grant-requirements-only",
+        "No Items" or "No item rewards" => "no-items",
+        _ => string.Empty
+    };
+
+    private static string ItemPolicyLabel(RandomizerItemPolicy policy) => policy switch
+    {
+        RandomizerItemPolicy.Grant => "Shuffle pickups + grant required gear",
+        RandomizerItemPolicy.ShuffleOnly => "Shuffle pickups only",
+        RandomizerItemPolicy.GrantRequirementsOnly => "Grant required gear on entry",
+        RandomizerItemPolicy.NoItems => "No item rewards",
+        _ => ""
+    };
 
     private void NotifyPreviewFreshness()
     {

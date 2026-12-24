@@ -52,7 +52,7 @@ Only consider parallelizing a game subsystem if a trace identifies expensive ind
 
 ## Sources and provenance
 
-- Local executable header: D:\Games\Pitfall - TLE\Game\PITFALL The Lost Expedition.exe, SHA-256 1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F; read only on 2026-10-23.
+- Local executable header: <local-path> - TLE\Game\PITFALL The Lost Expedition.exe, SHA-256 1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F; read only on 2026-10-23.
 - native/d3d9proxy/proxy.c forwards BehaviorFlags to the real D3D9 CreateDevice.
 - Microsoft: Threading Differences between Direct3D Versions: https://learn.microsoft.com/en-us/windows/win32/direct3d11/overviews-direct3d-11-render-multi-thread-differences
 - Microsoft: D3DCREATE flags: https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dcreate
@@ -65,7 +65,7 @@ Only consider parallelizing a game subsystem if a trace identifies expensive ind
 
 ### Read-only executable import audit — 2026-11-14
 
-Re-read the installed file D:\Games\Pitfall - TLE\Game\PITFALL The Lost Expedition.exe. SHA-256 remains 1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F. llvm-readobj reports COFF-i386, 32-bit address size, and COFF characteristics 0x012F (including Large Address Aware). Its visible static import table contains only kernel32.dll with LoadLibraryA, GetProcAddress, VirtualAlloc, and VirtualFree.
+Re-read the installed file <local-path> - TLE\Game\PITFALL The Lost Expedition.exe. SHA-256 remains 1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F. llvm-readobj reports COFF-i386, 32-bit address size, and COFF characteristics 0x012F (including Large Address Aware). Its visible static import table contains only kernel32.dll with LoadLibraryA, GetProcAddress, VirtualAlloc, and VirtualFree.
 
 A bounded raw-byte scan found none of the plain ASCII or UTF-16 names CreateThread, _beginthread, timeGetTime, QueryPerformanceCounter, GetTickCount, Sleep, WaitForSingleObject, or SetThreadPriority. This does not prove that the game has no threads or timing calls: the image is packed, and LoadLibraryA/GetProcAddress allow late resolution after unpacking. Static import inspection therefore cannot answer the thread-count or engine-clock question. A runtime thread/stack trace or unpacked image is needed.
 
@@ -73,7 +73,7 @@ No game was launched and no executable bytes were changed.
 
 ### Supported versus disposable executable flag comparison — 2026-11-14
 
-The supported executable at `D:\Games\Pitfall - TLE\Game\PITFALL The Lost Expedition.exe` has SHA-256 `1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F`. The disposable copy at `D:\Games\Pitfall - TLE - disposable\Game\PITFALL The Lost Expedition.exe` has SHA-256 `0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`. A byte comparison found a single differing byte at offset `0x13E`, which changes the PE COFF characteristics from `0x012F` to `0x010F` and clears `IMAGE_FILE_LARGE_ADDRESS_AWARE` in the disposable copy. Both files are 1,850,880 bytes and have the same 2004-09-08 PE timestamp.
+The supported executable at `<local-path> - TLE\Game\PITFALL The Lost Expedition.exe` has SHA-256 `1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F`. The disposable copy at `<local-path> - TLE - disposable\Game\PITFALL The Lost Expedition.exe` has SHA-256 `0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`. A byte comparison found a single differing byte at offset `0x13E`, which changes the PE COFF characteristics from `0x012F` to `0x010F` and clears `IMAGE_FILE_LARGE_ADDRESS_AWARE` in the disposable copy. Both files are 1,850,880 bytes and have the same 2004-09-08 PE timestamp.
 
 On 64-bit Windows, the flag gives a compatible 32-bit process up to 4 GB of user virtual address space; with the flag cleared, the limit is 2 GB. Address space is not the same as physical RAM, and this flag does not make the game 64-bit or multithreaded. It is a plausible memory-stability difference worth retaining as a controlled variable, not an FPS fix. No executable was modified or launched for this comparison.
 ### Community mod threading example — DaveUltra PTLE CheatLab
@@ -152,7 +152,7 @@ The isolated r2 proxy includes a targeted pacing adjustment: when the actual dev
 
 The r2 executable is based on the unchanged release-candidate-20261114-runtime-baseline-r1 app package. Its replacement x86 D3D9 proxy compiled and was copied into a separate candidate folder. Native D3D9 stays the default; the D3D9On12 path stays opt-in through the sidecar. No game, automated suite, WPR trace, or performance capture was run. The change needs a same-scene 60-cap then 165-cap VSync-on comparison; only after that should the optional On12 path be compared.
 
-Candidate: `C:\Users\Nick\Documents\ChatGPT\Personal Projects\Gizmo86-runtime-on12-candidate-20261114-r2\package\Gizmo86\Desktop\Gizmo86.exe`. Proxy SHA-256: `A06BD7FF7AD5730530161C415B75C212F48D6ED76463EB37BA88FCD42422AC0A`.
+Candidate: `<local-path> Projects\Gizmo86-runtime-on12-candidate-20261114-r2\package\Gizmo86\Desktop\Gizmo86.exe`. Proxy SHA-256: `A06BD7FF7AD5730530161C415B75C212F48D6ED76463EB37BA88FCD42422AC0A`.
 
 **Sources:** Microsoft Learn, [D3DPRESENT](https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dpresent), [D3DCREATE flags](https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dcreate), and [Top Issues for Windows Titles — excessive synchronization](https://learn.microsoft.com/en-us/windows/win32/dxtecharts/top-issues-for-windows-titles). These establish API behavior and general cautions; they do not predict Pitfall's measured performance.
 

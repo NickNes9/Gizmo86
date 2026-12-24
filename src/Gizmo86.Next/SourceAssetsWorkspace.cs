@@ -4,61 +4,225 @@ using Gizmo86.Core.Media;
 using Gizmo86.Core.Models;
 using Gizmo86.Core.Previews;
 using Gizmo86.Core.Textures;
+using Gizmo86.Next;
 
 sealed partial class Workspace
 {
-    sealed record SourceFile(string Path, ArcEntry Entry);
+    sealed record SourceFile(string Path, ArcEntry Entry, SourceContainerNavigation? Navigation = null,
+        SourceContainerNavigation? ChildNavigation = null, string? DiscFormat = null, string? ContainerDiagnostic = null);
     sealed record SourceFolder(string Path);
-    sealed record SourceMovies(string Root);
     sealed record SourcePreview(string Format, AssetInspection Inspection, byte[]? Image = null,
-        ModelSurface? Model = null, byte[]? Video = null, string? VideoExtension = null, string? Note = null);
+        ModelSurface? Model = null, byte[]? Video = null, string? VideoExtension = null, string? Note = null,
+        bool IsTexture = false);
 
     void OpenSourceAssets(string root)
     {
         pageHost.AutoScroll = false;
         var tree = new TreeView { Dock = DockStyle.Fill, BackColor = PanelColor, ForeColor = Ink,
-            HideSelection = false, AccessibleName = "Source files, disc images and archives" };
-        var details = new TextBox { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true,
+            HideSelection = false, ShowNodeToolTips = true,
+            AccessibleName = "Game files and folders, including archives" };
+        var details = new V3TextBox { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true,
             ScrollBars = ScrollBars.Both, BackColor = PanelColor, ForeColor = Ink };
-        var image = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom };
+        var previewSurface = new Panel { Dock = DockStyle.Fill, BackColor = Surface };
+        var image = new AssetImagePreview { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Surface,
+            AccessibleName = "Source asset preview" };
         var model = new ModelViewport { Dock = DockStyle.Fill, Visible = false };
-        var views = new TabControl { Dock = DockStyle.Fill };
-        var preview = new TabPage("Preview") { BackColor = Surface };
-        var info = new TabPage("File details") { BackColor = PanelColor };
-        preview.Controls.Add(image);
-        preview.Controls.Add(model);
-        info.Controls.Add(details);
-        views.TabPages.AddRange([info, preview]);
+        previewSurface.Controls.Add(image);
+        previewSurface.Controls.Add(model);
+        previewSurface.Controls.Add(details);
+        details.BringToFront();
         var status = new Label { Dock = DockStyle.Bottom, Height = Dips(29), ForeColor = Muted, AutoEllipsis = true,
             Text = root };
-        var media = new AssetMediaTransport(preview, image, (label, action) => ButtonFor(label, action, Dips(78)),
-            Dips(180), message => status.Text = message);
-        preview.Controls.Add(media.Controls);
-        media.Controls.BringToFront();
+        var media = new AssetMediaTransport(image, (label, action) => ButtonFor(label, action, Dips(78)),
+            message => status.Text = message);
+        media.Controls.Dock = DockStyle.Fill;
+        var previewLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
+            Margin = Padding.Empty, Padding = Padding.Empty, BackColor = Surface };
+        previewLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var mediaRow = new RowStyle(SizeType.Absolute, media.Controls.Visible ? Dips(108) : 0);
+        previewLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        previewLayout.RowStyles.Add(mediaRow);
+        previewLayout.Controls.Add(previewSurface, 0, 0);
+        previewLayout.Controls.Add(media.Controls, 0, 1);
+        media.Controls.VisibleChanged += (_, _) =>
+        {
+            mediaRow.Height = media.Controls.Visible ? Dips(108) : 0;
+            previewLayout.PerformLayout();
+        };
         var export = ButtonFor("Export original…", null, Dips(155));
         export.Enabled = false;
-        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
+        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true,
+            Padding = new Padding(Dips(8), Dips(5), Dips(8), Dips(5)), Margin = Padding.Empty };
+        var sourceViewToolTips = V3UiTheme.CreateToolTip();
+        string[] sourceViewGlyphs = ["◉", "≡", "0x", "¶"];
+        string[] sourceViewNames = ["Preview", "Metadata", "Hex", "Text"];
+        var sourceViewButtons = new List<Button>(sourceViewNames.Length);
+        var textureScale = new V3ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(75),
+            AccessibleName = "Texture preview scale", Visible = false };
+        textureScale.Items.AddRange(["Fit", "1:1"]);
+        textureScale.SelectedIndex = 0;
+        var textureInterpolation = new V3ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(104),
+            AccessibleName = "Texture interpolation",
+            AccessibleDescription = "Nearest keeps pixel edges sharp; Linear smooths scaled previews.", Visible = false };
+        textureInterpolation.Items.AddRange(["Linear", "Nearest"]);
+        textureInterpolation.SelectedIndex = 1;
+        int sourceViewMode = 0;
+        SourceFile? selectedSourceFile = null;
+        SourcePreview? selectedSourcePreview = null;
+        string sourceSelectionMessage = "Select a file to preview it.";
+        bool textureFlipped = false;
+        var flipTexture = ButtonFor("Flip V", null, Dips(90));
+        flipTexture.Click += (_, _) =>
+        {
+            if (selectedSourcePreview?.IsTexture != true || image.Image is not { } current) return;
+            current.RotateFlip(RotateFlipType.RotateNoneFlipY);
+            textureFlipped = !textureFlipped;
+            flipTexture.Text = textureFlipped ? "Flip V ✓" : "Flip V";
+            image.Invalidate();
+        };
+        flipTexture.Visible = false;
+        void ApplySourceTextureScale()
+        {
+            if (textureScale.SelectedIndex == 1 && image.Image is { } source)
+            {
+                previewSurface.AutoScroll = true;
+                image.Dock = DockStyle.None;
+                image.SizeMode = PictureBoxSizeMode.Normal;
+                image.Location = Point.Empty;
+                image.Size = source.Size;
+            }
+            else
+            {
+                previewSurface.AutoScroll = false;
+                image.Dock = DockStyle.Fill;
+                image.SizeMode = PictureBoxSizeMode.Zoom;
+            }
+            image.Invalidate();
+        }
+        textureScale.SelectedIndexChanged += (_, _) => ApplySourceTextureScale();
+        textureInterpolation.SelectedIndexChanged += (_, _) =>
+        {
+            image.PreviewInterpolation = textureInterpolation.SelectedIndex == 1
+                ? System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor
+                : System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+            image.Invalidate();
+        };
+        void UpdateSourceView()
+        {
+            for (int index = 0; index < sourceViewButtons.Count; index++)
+            {
+                bool selected = index == sourceViewMode;
+                Button button = sourceViewButtons[index];
+                button.ForeColor = selected ? Accent : Ink;
+                button.BackColor = selected ? V3UiTheme.Raised : PanelColor;
+                button.FlatAppearance.BorderSize = selected ? 1 : 0;
+                button.FlatAppearance.BorderColor = selected ? Accent : PanelColor;
+                button.AccessibleDescription = selected
+                    ? $"Show the selected source file as {sourceViewNames[index]}. Selected."
+                    : $"Show the selected source file as {sourceViewNames[index]}.";
+            }
+
+            bool previewMode = sourceViewMode == 0;
+            bool showModel = previewMode && selectedSourcePreview?.Model is not null;
+            bool showImage = previewMode && !showModel &&
+                (selectedSourcePreview?.Image is not null || selectedSourcePreview?.Video is not null);
+            bool showTextureControls = previewMode && selectedSourcePreview?.IsTexture == true;
+            image.PreviewInterpolation = selectedSourcePreview?.IsTexture == true && textureInterpolation.SelectedIndex == 1
+                ? System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor
+                : System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+            textureScale.Visible = textureInterpolation.Visible = flipTexture.Visible = showTextureControls;
+            model.Visible = showModel;
+            image.Visible = showImage;
+            details.Visible = !showModel && !showImage;
+
+            if (sourceViewMode == 1)
+            {
+                details.Text = selectedSourcePreview is { } data && selectedSourceFile is { } file
+                    ? $"{file.Entry.Name}\r\nFormat: {data.Format}\r\nSize: {file.Entry.Size:N0} bytes\r\n" +
+                        $"Preview-prefix SHA-256 ({Math.Min(file.Entry.Size, AssetInspection.PrefixLimit):N0} bytes): {data.Inspection.Sha256}\r\nSource: {file.Path}" +
+                        (string.IsNullOrWhiteSpace(data.Note) ? "" : $"\r\n\r\n{data.Note}")
+                    : sourceSelectionMessage;
+            }
+            else if (sourceViewMode == 2)
+                details.Text = selectedSourcePreview is { } data && selectedSourceFile is { } file
+                    ? $"First {Math.Min(file.Entry.Size, AssetInspection.PrefixLimit):N0} of {file.Entry.Size:N0} bytes\r\n\r\n{data.Inspection.Hex}"
+                    : sourceSelectionMessage;
+            else if (sourceViewMode == 3)
+                details.Text = selectedSourcePreview is { } data && selectedSourceFile is { } file
+                    ? $"Text decoded from the first {Math.Min(file.Entry.Size, AssetInspection.PrefixLimit):N0} of {file.Entry.Size:N0} bytes\r\n\r\n{data.Inspection.Text}"
+                    : sourceSelectionMessage;
+            else if (!showModel && !showImage)
+                details.Text = selectedSourcePreview is { } data
+                    ? $"{data.Format}\r\n{data.Note ?? "No preview is available for this file."}"
+                    : sourceSelectionMessage;
+        }
+        for (int index = 0; index < sourceViewNames.Length; index++)
+        {
+            int selectedMode = index;
+            var button = ButtonFor(sourceViewGlyphs[index], () =>
+            {
+                sourceViewMode = selectedMode;
+                if (sourceViewMode != 0) media.PauseForNavigation();
+                UpdateSourceView();
+            }, Dips(index == 2 ? 42 : 36));
+            button.Height = Dips(34);
+            button.Margin = new Padding(Dips(3), Dips(2), Dips(3), Dips(2));
+            button.Font = new Font("Segoe UI Symbol", 12f, FontStyle.Regular);
+            button.AccessibleName = sourceViewNames[index];
+            button.AccessibleRole = AccessibleRole.RadioButton;
+            sourceViewToolTips.SetToolTip(button, sourceViewNames[index]);
+            sourceViewButtons.Add(button);
+            toolbar.Controls.Add(button);
+        }
+        toolbar.Controls.AddRange([textureScale, textureInterpolation, image.CreateBackdropButton(ButtonFor("Checkerboard", () => { }, Dips(115)), textureInterpolation), flipTexture]);
         toolbar.Controls.Add(export);
-        var split = new SplitContainer { Dock = DockStyle.Fill, SplitterWidth = Dips(5) };
+        var split = new SplitContainer { Dock = DockStyle.Fill, SplitterWidth = Dips(6), BorderStyle = BorderStyle.None };
+        int sourceTreeMinimum = Dips(160);
+        int sourcePreviewMinimum = Dips(260);
         split.Panel1.Controls.Add(tree);
-        split.Panel2.Controls.Add(views);
+        split.Panel2.Controls.Add(previewLayout);
         var host = pageHost;
         host.Controls.Add(split);
+        int preferredSourceTreeWidth = preferredAssetBrowserWidth > 0
+            ? preferredAssetBrowserWidth
+            : Math.Max(Dips(220), host.ClientSize.Width / 3);
+        void FitSourceTreePane()
+        {
+            if (split.IsDisposed || !split.IsHandleCreated) return;
+            int available = split.ClientSize.Width - split.SplitterWidth;
+            if (available < sourceTreeMinimum + sourcePreviewMinimum)
+            {
+                split.Panel1MinSize = 0;
+                split.Panel2MinSize = 0;
+                return;
+            }
+            int maximumTreeWidth = available - sourcePreviewMinimum;
+            int target = Math.Clamp(preferredSourceTreeWidth, sourceTreeMinimum, maximumTreeWidth);
+            if (split.SplitterDistance != target) split.SplitterDistance = target;
+            split.Panel1MinSize = sourceTreeMinimum;
+            split.Panel2MinSize = sourcePreviewMinimum;
+        }
+        split.HandleCreated += (_, _) => FitSourceTreePane();
+        split.SizeChanged += (_, _) => FitSourceTreePane();
+        split.SplitterMoved += (_, _) =>
+        {
+            if (split.IsDisposed || !split.IsHandleCreated) return;
+            preferredSourceTreeWidth = preferredAssetBrowserWidth = split.SplitterDistance;
+        };
         host.Controls.Add(status);
         host.Controls.Add(toolbar);
         var lifetime = new CancellationTokenSource();
         CancellationToken lifetimeToken = lifetime.Token;
         CancellationTokenSource? selection = null;
-        var rootNode = new TreeNode(root) { Tag = new SourceFolder(root) };
+        var rootName = Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (string.IsNullOrWhiteSpace(rootName)) rootName = root;
+        var rootNode = new TreeNode(rootName) { Tag = new SourceFolder(root), ToolTipText = root };
         rootNode.Nodes.Add("Loading…");
-        var movieNode = new TreeNode("Movies") { Tag = new SourceMovies(root) };
-        movieNode.Nodes.Add("Loading…");
-        tree.Nodes.Add(movieNode);
         tree.Nodes.Add(rootNode);
         bool exporting = false;
         string? selectedVideoExtension = null;
 
-        static bool IsDisc(string name) => Path.GetExtension(name).ToLowerInvariant() is ".bin" or ".iso";
+        static bool IsDiscCandidate(string name) => SourceDiscImageProbe.IsCandidateName(name);
         static bool IsArchive(string name) => name.EndsWith(".arc", StringComparison.OrdinalIgnoreCase);
 
         static string? VideoExtension(string name, ReadOnlySpan<byte> prefix)
@@ -70,10 +234,43 @@ sealed partial class Workspace
             return null;
         }
 
-        static TreeNode FileNode(SourceFile file, bool physical)
+        SourceFile PrepareContainer(SourceFile file)
         {
+            bool archive = IsArchive(file.Entry.Name);
+            if (!archive && !IsDiscCandidate(file.Entry.Name)) return file;
+
+            SourceContainerNavigation navigation = file.Navigation ?? SourceContainerNavigation.Root;
+            var extent = new SourceContainerExtent(file.Path, file.Entry.Offset, file.Entry.Size);
+            if (archive)
+            {
+                if (!navigation.TryEnter(extent, out SourceContainerNavigation childNavigation, out string? reason))
+                    return file with { ContainerDiagnostic = reason };
+                return file with { ChildNavigation = childNavigation };
+            }
+
+            try
+            {
+                using var physical = File.OpenRead(file.Path);
+                using var payload = new ArcArchiveReader(physical).OpenEntry(file.Entry);
+                SourceDiscImageProbeResult probe = SourceDiscImageProbe.Probe(file.Entry.Name, payload);
+                if (!probe.IsSupported)
+                    return file with { ContainerDiagnostic = probe.Diagnostic };
+                if (!navigation.TryEnter(extent, out SourceContainerNavigation childNavigation, out string? reason))
+                    return file with { DiscFormat = probe.Format, ContainerDiagnostic = reason };
+                return file with { DiscFormat = probe.Format, ChildNavigation = childNavigation };
+            }
+            catch (Exception error) when (IsReadError(error))
+            {
+                return file with { ContainerDiagnostic = $"Could not inspect the disc-image candidate: {error.Message}" };
+            }
+        }
+
+        TreeNode FileNode(SourceFile source)
+        {
+            SourceFile file = PrepareContainer(source);
             var node = new TreeNode(file.Entry.Name) { Tag = file };
-            if (IsArchive(file.Entry.Name) || physical && IsDisc(file.Entry.Name)) node.Nodes.Add("Loading…");
+            if (file.ContainerDiagnostic is null && (IsArchive(file.Entry.Name) || file.DiscFormat is not null))
+                node.Nodes.Add("Loading…");
             return node;
         }
 
@@ -81,9 +278,8 @@ sealed partial class Workspace
             InvalidDataException or ArcFormatException or ArgumentException or OverflowException or
             TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception or TxflException;
 
-        static TreeNode[] ListChildren(object? item, CancellationToken token)
+        TreeNode[] ListChildren(object? item, CancellationToken token)
         {
-            if (item is SourceMovies movies) return FindSourceMovies(movies.Root, token);
             if (item is SourceFolder folder)
             {
                 var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
@@ -98,7 +294,8 @@ sealed partial class Workspace
                 foreach (var path in Directory.EnumerateFiles(folder.Path, "*", options).Order(StringComparer.OrdinalIgnoreCase))
                 {
                     token.ThrowIfCancellationRequested();
-                    children.Add(FileNode(new(path, new(Path.GetFileName(path), 0, new FileInfo(path).Length, 0, 0)), true));
+                    children.Add(FileNode(new(path, new(Path.GetFileName(path), 0, new FileInfo(path).Length, 0, 0),
+                        SourceContainerNavigation.Root)));
                 }
                 return children.ToArray();
             }
@@ -106,20 +303,29 @@ sealed partial class Workspace
             if (item is not SourceFile file) return [];
             using var physical = File.OpenRead(file.Path);
             using var payload = new ArcArchiveReader(physical).OpenEntry(file.Entry);
+            if (file.ContainerDiagnostic is { } blocked)
+                throw new InvalidDataException(blocked);
             IReadOnlyList<ArcEntry> entries = IsArchive(file.Entry.Name)
                 ? new ArcArchiveReader(payload, allowUnsortedEntries: true).Read(file.Entry.Name).Entries
-                : DiscFileCatalog.Read(payload, token);
+                : file.DiscFormat is not null
+                    ? DiscFileCatalog.Read(payload, token)
+                    : throw new InvalidDataException("This input is not a verified supported disc image or ARC archive.");
+            SourceContainerNavigation childNavigation = file.ChildNavigation
+                ?? throw new InvalidOperationException("The container navigation guard was not prepared.");
             return entries.OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(entry => FileNode(new(file.Path, entry with { Offset = checked(file.Entry.Offset + entry.Offset) }), false))
+                .Select(entry => FileNode(new(file.Path,
+                    entry with { Offset = checked(file.Entry.Offset + entry.Offset) }, childNavigation)))
                 .ToArray();
         }
 
         void ShowContainerDetails(SourceFile file, string message)
         {
-            string kind = IsArchive(file.Entry.Name) ? "ARC archive" : "Disc image";
-            details.Text = $"{file.Entry.Name}\r\n{kind} · {file.Entry.Size:N0} bytes\r\nSource: {file.Path}\r\n\r\n{message}";
+            string kind = IsArchive(file.Entry.Name) ? "ARC archive" : file.DiscFormat ?? "Disc-image candidate";
+            selectedSourceFile = file;
+            selectedSourcePreview = null;
+            sourceSelectionMessage = $"{file.Entry.Name}\r\n{kind} · {file.Entry.Size:N0} bytes\r\nSource: {file.Path}\r\n\r\n{message}";
             status.Text = message;
-            views.SelectedTab = info;
+            UpdateSourceView();
         }
 
         tree.AfterExpand += async (_, args) =>
@@ -136,8 +342,6 @@ sealed partial class Workspace
                 if (tree.SelectedNode == node && node.Tag is SourceFile file)
                     ShowContainerDetails(file, children.Length == 0 ? "This container is empty."
                         : $"{children.Length:N0} entries. Select a file under this container to preview it.");
-                else if (tree.SelectedNode == node && node.Tag is SourceMovies)
-                    status.Text = $"{children.Count(child => child.Tag is SourceFile):N0} movies found.";
             }
             catch (OperationCanceledException) { }
             catch (Exception error) when (IsReadError(error))
@@ -157,6 +361,15 @@ sealed partial class Workspace
             selection = null;
             selectedVideoExtension = null;
             media.Reset();
+            selectedSourcePreview = null;
+            selectedSourceFile = args.Node?.Tag as SourceFile;
+            sourceSelectionMessage = "Select a file to preview it.";
+            textureFlipped = false;
+            flipTexture.Text = "Flip V";
+            previewSurface.AutoScroll = false;
+            image.Dock = DockStyle.Fill;
+            image.SizeMode = PictureBoxSizeMode.Zoom;
+            textureScale.SelectedIndex = 0;
             model.Visible = false;
             model.SetModel(null);
             var oldImage = image.Image;
@@ -165,14 +378,13 @@ sealed partial class Workspace
             export.Enabled = !exporting && args.Node?.Tag is SourceFile;
             if (args.Node?.Tag is not SourceFile file)
             {
-                if (args.Node?.Tag is SourceMovies)
-                {
-                    views.SelectedTab = info;
-                    details.Text = "Select a movie to preview it or export the original video.";
-                    args.Node.Expand();
-                    return;
-                }
-                details.Text = "Expand a folder, disc image or ARC archive to browse its files.";
+                sourceSelectionMessage = "Expand a folder, disc image or ARC archive to browse its files. Loose video appears under its actual game folder.";
+                UpdateSourceView();
+                return;
+            }
+            if (file.ContainerDiagnostic is { } containerDiagnostic)
+            {
+                ShowContainerDetails(file, containerDiagnostic);
                 return;
             }
             if (args.Node.Nodes.Count > 0)
@@ -192,10 +404,14 @@ sealed partial class Workspace
 
             var work = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
             selection = work;
-            SourceFile? parentArchive = args.Node.Parent?.Tag as SourceFile;
-            var neighbors = args.Node.Parent?.Parent?.Nodes.Cast<TreeNode>().Select(node => node.Tag)
+            TreeNode? sourceContainer = args.Node.Parent;
+            SourceFile? parentArchive = sourceContainer?.Tag as SourceFile;
+            TreeNodeCollection? siblingNodes = parentArchive is null ? sourceContainer?.Nodes : sourceContainer?.Parent?.Nodes;
+            var neighbors = siblingNodes?.Cast<TreeNode>().Select(node => node.Tag)
                 .OfType<SourceFile>().ToArray() ?? [];
             details.Text = $"{file.Entry.Name}\r\n{file.Entry.Size:N0} bytes\r\nSource: {file.Path}";
+            sourceSelectionMessage = details.Text;
+            UpdateSourceView();
             status.Text = $"Reading {file.Entry.Name}…";
             try
             {
@@ -215,9 +431,10 @@ sealed partial class Workspace
                         ".mpeg" => ".mpg",
                         _ => null
                     });
-                    bool isModel = format.Kind == AssetKind.Model ||
+                    bool isModel = format.Kind is AssetKind.Model or AssetKind.Geometry ||
                         string.Equals(Path.GetFileName(parentArchive?.Entry.Name), "models.arc", StringComparison.OrdinalIgnoreCase);
-                    var result = new SourcePreview(format.Name, inspection);
+                    var result = new SourcePreview(format.Name, inspection,
+                        IsTexture: format.Kind == AssetKind.Texture);
                     if (videoExtension is null && !isModel && format.Kind is not (AssetKind.Texture or AssetKind.Image) &&
                         suffix is not (".jpg" or ".jpeg")) return result;
                     long limit = (videoExtension is null ? 32L : 128L) * 1024 * 1024;
@@ -264,31 +481,36 @@ sealed partial class Workspace
                 }, work.Token);
                 if (work.IsCancellationRequested || host.IsDisposed) return;
                 selectedVideoExtension = result.VideoExtension;
+                selectedSourcePreview = result;
+                sourceSelectionMessage = $"{file.Entry.Name}\r\n{file.Entry.Size:N0} bytes\r\nSource: {file.Path}";
                 status.Text = result.Note ?? result.Format;
-                details.AppendText($"\r\nFormat: {result.Format}\r\n{result.Note}\r\nFirst {Math.Min(file.Entry.Size, AssetInspection.PrefixLimit):N0} bytes\r\n\r\n{result.Inspection.Hex}\r\n{result.Inspection.Text}");
                 if (result.Model is { } surface)
                 {
                     model.SetModel(surface);
-                    model.Visible = true;
                     model.BringToFront();
-                    views.SelectedTab = preview;
                 }
                 else if (result.Video is { } video)
                 {
                     status.Text = "Decoding video preview…";
                     await media.LoadAsync(video, work.Token, result.VideoExtension);
                     if (work.IsCancellationRequested || host.IsDisposed) return;
-                    views.SelectedTab = preview;
                     status.Text = media.Info;
                 }
                 else if (result.Image is { } bytes)
                 {
                     using var stream = new MemoryStream(bytes, writable: false);
                     using var decoded = Image.FromStream(stream);
-                    image.Image = new Bitmap(decoded);
-                    views.SelectedTab = preview;
+                    var bitmap = new Bitmap(decoded);
+                    if (result.IsTexture)
+                    {
+                        bitmap.RotateFlip(RotateFlipType.RotateNoneFlipY);
+                        textureFlipped = true;
+                        flipTexture.Text = "Flip V ✓";
+                    }
+                    image.Image = bitmap;
+                    if (result.IsTexture) ApplySourceTextureScale();
                 }
-                else views.SelectedTab = info;
+                UpdateSourceView();
             }
             catch (OperationCanceledException) { }
             catch (Exception error) when (IsReadError(error))
@@ -296,8 +518,9 @@ sealed partial class Workspace
                 if (!host.IsDisposed && !work.IsCancellationRequested)
                 {
                     details.AppendText("\r\n" + error.Message);
+                    sourceSelectionMessage = details.Text;
                     status.Text = error.Message;
-                    views.SelectedTab = info;
+                    UpdateSourceView();
                 }
             }
             finally
@@ -328,7 +551,8 @@ sealed partial class Workspace
                     return;
                 }
             }
-            if (extension is not null && !Path.GetExtension(name).Equals(extension, StringComparison.OrdinalIgnoreCase) &&
+            bool keepMovieSourceExtension = extension == ".bik" && Path.GetExtension(name).Equals(".smo", StringComparison.OrdinalIgnoreCase);
+            if (extension is not null && !keepMovieSourceExtension && !Path.GetExtension(name).Equals(extension, StringComparison.OrdinalIgnoreCase) &&
                 !(extension == ".mpg" && Path.GetExtension(name).Equals(".mpeg", StringComparison.OrdinalIgnoreCase)))
                 name += extension;
             foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
@@ -371,87 +595,16 @@ sealed partial class Workspace
             }
         };
 
-        views.SelectedIndexChanged += (_, _) =>
-        {
-            if (views.SelectedTab != preview) media.PauseForNavigation();
-        };
         host.VisibleChanged += (_, _) => { if (!host.Visible) media.PauseForNavigation(); };
-        host.Disposed += (_, _) =>
+        split.Disposed += (_, _) =>
         {
             lifetime.Cancel();
             lifetime.Dispose();
             image.Image?.Dispose();
             media.Dispose();
+            sourceViewToolTips.Dispose();
+            flipTexture.Dispose();
         };
         rootNode.Expand();
-
-        static TreeNode[] FindSourceMovies(string root, CancellationToken token)
-        {
-            var results = new List<TreeNode>();
-            var warnings = new List<TreeNode>();
-            var options = new EnumerationOptions { RecurseSubdirectories = true,
-                AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
-            foreach (string path in Directory.EnumerateFiles(root, "*", options))
-            {
-                token.ThrowIfCancellationRequested();
-                string relative = Path.GetRelativePath(root, path);
-                try
-                {
-                    using var physical = File.OpenRead(path);
-                    var file = new ArcEntry(Path.GetFileName(path), 0, physical.Length, 0, 0);
-                    if (IsDisc(relative) && LooksLikeDisc(physical))
-                    {
-                        foreach (ArcEntry entry in DiscFileCatalog.Read(physical, token))
-                            Inspect(physical, path, entry, $"{relative} / {entry.Name}");
-                    }
-                    else Inspect(physical, path, file, relative);
-                }
-                catch (Exception error) when (IsReadError(error))
-                {
-                    warnings.Add(new TreeNode($"Could not scan {relative}: {error.Message}"));
-                }
-            }
-            if (results.Count == 0) results.Add(new TreeNode("No movies found"));
-            return results.OrderBy(node => node.Text, StringComparer.OrdinalIgnoreCase).Concat(warnings).ToArray();
-
-            void Inspect(Stream physical, string path, ArcEntry file, string label)
-            {
-                token.ThrowIfCancellationRequested();
-                using var payload = new ArcArchiveReader(physical).OpenEntry(file);
-                AddIfMovie(payload, path, file, label);
-                if (!IsArchive(file.Name)) return;
-                var archive = new ArcArchiveReader(payload, allowUnsortedEntries: true);
-                foreach (ArcEntry entry in archive.Read(file.Name).Entries)
-                {
-                    token.ThrowIfCancellationRequested();
-                    using Stream data = archive.OpenEntry(entry);
-                    AddIfMovie(data, path, entry with { Offset = checked(file.Offset + entry.Offset) },
-                        $"{label} / {entry.Name}");
-                }
-            }
-
-            void AddIfMovie(Stream data, string path, ArcEntry file, string label)
-            {
-                Span<byte> prefix = stackalloc byte[(int)Math.Min(data.Length, 64)];
-                data.ReadExactly(prefix);
-                if (VideoExtension(file.Name, prefix) is { } extension)
-                    results.Add(new TreeNode($"{label}  ({extension[1..].ToUpperInvariant()})")
-                    {
-                        Tag = new SourceFile(path, file)
-                    });
-            }
-
-            static bool LooksLikeDisc(Stream source)
-            {
-                if (source.Length < 33L * 2048) return false;
-                Span<byte> signature = stackalloc byte[20];
-                source.Position = 32L * 2048;
-                source.ReadExactly(signature);
-                if (signature.SequenceEqual("MICROSOFT*XBOX*MEDIA"u8)) return true;
-                source.Position = 16L * 2048 + 1;
-                source.ReadExactly(signature[..5]);
-                return signature[..5].SequenceEqual("CD001"u8);
-            }
-        }
     }
 }

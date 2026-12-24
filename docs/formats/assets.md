@@ -200,7 +200,7 @@ conversion attempt against the installed PC build rejected all 90 entries at
 the model header check. In the extracted corpus, every level begins with the
 four bytes `8F 62 6B F7` at offset 8, but the preceding eight bytes vary. The
 collected script at
-`C:\Users\Nick\Downloads\Sort\PITFALL\04-format-research\blender-importers\LevelsPC.py`
+`<local-path>`
 scans for candidate vertex blocks, guesses nearby 16-bit index lists, and makes
 fallback triangles if none are found. Those choices are not safe evidence for
 level topology; the script is retained as a research lead only.
@@ -256,7 +256,7 @@ research](datasets.md) and the [PC ARC coverage matrix](pc-arc-coverage.md).
 
 ### PC `samples.arc` is Xbox IMA ADPCM
 
-All 2,084 PC entries use a validated 29-byte game header followed by block-aligned Xbox IMA ADPCM. `PcSampleWave` checks the format tag, rate, channel count, byte-rate formula, block alignment and sample count, then wraps the compressed data in RIFF/WAVE. It does not decode or repack the samples. FFmpeg identifies the output codec as `adpcm_ima_xbox`. Gizmo's Export As dialog now offers WAV output for selected `Samples` entries and embedded sample records in selected `Datasets` bundles; original payloads remain available separately. Details, measurements and comparison limits are in [PC audio identities, cues and playback](pc-audio-links.md).
+All 2,084 PC entries use a validated 29-byte game header followed by block-aligned Xbox IMA ADPCM. `PcSampleWave` checks the format tag, rate, channel count, byte-rate formula, block alignment and sample count, then wraps the compressed data in RIFF/WAVE. It does not decode or repack the samples. FFmpeg identifies the output codec as `adpcm_ima_xbox`. WAV export covers selected `Samples` entries and embedded Samples records in selected `Datasets` bundles. It also exports a `Sounds` cue's confirmed linked `.geb` clips and decodes a linked Bink `.dee` stream for `AudioStreams` entries through a locally installed FFmpeg. Original payloads remain available separately; unresolved links or unavailable decoders are reported rather than guessed. Details, measurements and comparison limits are in [PC audio identities, cues and playback](pc-audio-links.md).
 
 A real installed PC sample with no loose `.geb` file exported as both raw bytes and WAV. FFprobe recognized the WAV as mono 16 kHz Xbox IMA ADPCM. Selecting the embedded Samples section of `004 icepickwinlose` produced five WAV artifacts; FFprobe recognized the representative output. The desktop project compiled; interactive UI acceptance remains unverified.
 

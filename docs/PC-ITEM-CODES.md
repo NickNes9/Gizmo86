@@ -115,6 +115,8 @@ This catalog follows the user's supplied [Pitfall Wiki game and gear page](https
 | Native Notes | 7 | Reveals Native Territory map information |
 | Cavern Notes | 7 | Reveals Lost Caverns map information |
 | Mountain Notes | 8 | Reveals Mountains map information |
+
+The world-map progress groups use the game's four note areas: A / Heart of the Jungle, B / Native Territory, C / Lost Caverns, and S / Mountains. The Pitfall overview describes Native Notes as Native Territory; the dedicated Native Notes page has a contradictory Heart of the Jungle sentence, so the overview and the checked-in catalog mapping are followed.
 | Mystery Item | 0 | Unlocks the Pitfall Atari game in Punchua Shrine |
 | Rising Strike | Story reward | Handbook page from Bittenbinder |
 | Heroic Dash | Story reward | Handbook page from Quickclaw at Flooded Courtyard |
@@ -122,7 +124,7 @@ This catalog follows the user's supplied [Pitfall Wiki game and gear page](https
 
 ## PC player move unlocks
 
-The decoded `ScriptTables.json` lists `IsHarryRisingStrike()` and the `HarryBlockAction` / `HarryUnBlockAction` calls. The preserved PC mod source [`EIHarry.h`](../artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Mods/PTLE_Mods/src/shared/ptle/EIHarry.h) declares six learned-move integer fields in this order: Rising Strike, Super Sling, Breakdance, Heroic Dash, Heroic Dive, Smash Strike. The existing source assertions and player layout anchor these fields at the offsets below. The source uses 32-bit integers set to `0` / `1`.
+The decoded `ScriptTables.json` lists `IsHarryRisingStrike()` and the `HarryBlockAction` / `HarryUnBlockAction` calls. The preserved PC mod source `EIHarry.h` (local research archive, not included) declares six learned-move integer fields in this order: Rising Strike, Super Sling, Breakdance, Heroic Dash, Heroic Dive, Smash Strike. The existing source assertions and player layout anchor these fields at the offsets below. The source uses 32-bit integers set to `0` / `1`.
 
 | Learned move | Player-object offset | Evidence / acquisition |
 |---|---:|---|
@@ -157,7 +159,7 @@ See the [test plan](TEST-SESSION-PLAN.md#c4-idol-collection-and-shaman-purchases
 
 ## Provenance
 
-The local index was generated 2026-10-20 from D:/Games/Pitfall - TLE/Game/data and reports zero script decode issues. scripts.arc SHA-256: ce331f516a50801187642072eb01d063fbd731eb8a5850014fb5e108200ffa61. models.arc SHA-256: f6c29545001decb78b051de6b576524071c465718139d8b995a4b01198a1d963. The PC ownership offsets are cross-referenced against [Avasam's Pitfall TLE AutoSplitter source](https://github.com/Avasam/Avasam.AutoSplitters/blob/main/Pitfall%20The%20Lost%20Expedition/Pitfall-TLE.asl); this supports reading them as booleans, not runtime proof that direct writes fully grant usable items.
+The local index was generated 2026-10-20 from <local-path> - TLE/Game/data and reports zero script decode issues. scripts.arc SHA-256: ce331f516a50801187642072eb01d063fbd731eb8a5850014fb5e108200ffa61. models.arc SHA-256: f6c29545001decb78b051de6b576524071c465718139d8b995a4b01198a1d963. The PC ownership offsets are cross-referenced against [Avasam's Pitfall TLE AutoSplitter source](https://github.com/Avasam/Avasam.AutoSplitters/blob/main/Pitfall%20The%20Lost%20Expedition/Pitfall-TLE.asl); this supports reading them as booleans, not runtime proof that direct writes fully grant usable items.
 
 Related records: [PC cheat catalog](U07-CHEAT-CATALOG.md), [PC candidate memory table](RUNTIME-U07-CHEATS-CHARACTER-SWAP.md), [U08 memory analysis](RUNTIME-U08-CHEAT-MEMORY-ANALYSIS.md), and [live cheat writer](../src/Gizmo86.Desktop/PcLaunchCheatService.cs).
 ## GitHub cross-check
@@ -198,3 +200,15 @@ The archived PC Randomizer provides the complete hash catalog in `InventoryItem.
 | TNT | `9608A818` | 3 |
 
 The saved unpacked module proves script wrapper Add VA `0x4E9E00` → native `0x506170` and Remove VA `0x4E9E60` → native `0x5061B0`, using `[global Harry pointer + 0x93C]` as the hotbar `this` pointer. Add also registers save state and assigns the first empty quick slot; Remove clears matching quick slots and the held item before disabling save state. See [U06 candidate and exact provenance](RUNTIME-U06-INVENTORY.md#source-only-native-inventory-candidate--2026-10-21). The isolated queued source implementation has not been run in the game and is not yet a confirmed live grant/removal feature.
+
+### Power Gloves native byte correction (RC192 follow-up)
+
+The archived R00B image's setter at `0x4C0230` writes a byte to player +`0x19B4`, and consumers at `0x4B4349` and `0x4B8E2C` read a byte. This overrides the earlier inference from the header declaration: the app now reads and writes only the native byte, preserving adjacent data. The flag alone does not prove the Supai visual overlay is loaded. Overlay resource binding and the story transition still require live verification.
+
+### Super Harry overlay binding follow-up
+
+The archived retail constructor at 0x4ACFBF checks whether C51DB329 is registered before initializing the Power Gloves render object at player +0x19B4. Its native setter at 0x4EBC00 owns the model reference at object +0x50. The native draw path at 0x4B4349 checks the enable byte and calls the existing object renderer.
+
+The helper now attempts the same native binding when the enable byte is already set, the object has no model, the registered resource is available, and the stock Harry model and 76-bone rig match. It leaves existing bindings and the ability flag alone. Binding and appearance in Supai remain unverified in a live game. Other rigs and unregistered resources remain unsupported.
+
+Infinite oxygen remains unavailable pending the breath-only validation described in RUNTIME-OXYGEN-AND-BREATH-CONTROL.md.

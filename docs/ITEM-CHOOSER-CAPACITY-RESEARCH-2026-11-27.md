@@ -24,7 +24,7 @@ The native selector population path filters the eight stock outer choices separa
 
 The first navigation input is the dedicated **Page Up / Page Down** key pair, read from Windows keyboard state only while the chooser has rendered recently. It leaves the four directional item-selection keys untouched. Page changes update the process-local page state. The initial version depended on the chooser's next native population call and could only update the page indicator while the chooser remained open.
 
-The page-two center Hand behavior is built into the candidate source, but still needs in-game confirmation. Page navigation remains keyboard-only. The `INVENTORY_PREV/NEXT` codes below are still candidates for matching the book's native page controls; their physical bindings and consumer are unknown. Don't claim gamepad paging or same-as-book controls until that route is verified.
+The page-two center Hand behavior is built into source by assigning the local empty/Hand descriptor and clearing the old center child mark, but still needs in-game confirmation. A page transition also now recreates an existing native row mark after changing that row's descriptor; this reuses the current generic mark key and does not yet establish that each item has a distinct icon. Page navigation remains keyboard-only. The `INVENTORY_PREV/NEXT` codes below are still candidates for matching the book's native page controls; their physical bindings and consumer are unknown. Don't claim gamepad paging or same-as-book controls until that route is verified.
 
 ### RC88 input and indicator correction
 
@@ -56,8 +56,8 @@ The source-only Page Up/Down pass is a safe fallback, not proof that the native 
 
 ## Jira scope
 
-- [G86-54 — Player loadout and live item-choice UI](https://nicknes.atlassian.net/browse/G86-54)
-- [G86-45 — Item switching beyond four slots and Stink Bomb access](https://nicknes.atlassian.net/browse/G86-45)
+- G86-54 — Player loadout and live item-choice UI
+- G86-45 — Item switching beyond four slots and Stink Bomb access
 
 These tickets are still open. G86-45 combines beyond-four selection with Stink Bomb access; the user's RC85 report marked Stink Bomb removal as passing, so that slice can be treated as accepted while chooser expansion remains open.
 

@@ -2,14 +2,14 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Gizmo86.Core.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageReference Include="xunit.v3" Version="4.0.1" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.0" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Gizmo86.Core/Gizmo86.Core.csproj" />
@@ -18,6 +18,8 @@
          is otherwise fine: the test host loads the assembly as a plain library and never needs a
          running Avalonia application to construct a view model. DesktopReferenceTests exists to
          keep that true. -->
-    <ProjectReference Include="../Gizmo86.Desktop/Gizmo86.Desktop.csproj" />
+    <ProjectReference Include="../Gizmo86.Desktop/Gizmo86.Desktop.csproj"
+                      SetTargetFramework="TargetFramework=net10.0"
+                      SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
 </Project>

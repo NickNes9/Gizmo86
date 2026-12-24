@@ -624,7 +624,7 @@
                   <TextBlock Text="{Binding GameplayEventExportStatus}" Foreground="Gray"
                              FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" />
                 </StackPanel>
-                <TextBlock Text="Next counters need a verified event signal before Gizmo can count them: jumps, punches and hits, sling shots, TNT throws, enemy defeats, deaths and causes, health changes, and item use."
+                <TextBlock Text="Counts use the evidence described above. Player-kill attribution is still limited to native hit-source evidence; a death by itself is not treated as a player kill."
                            Foreground="Gray" FontSize="11" TextWrapping="Wrap" />
               </StackPanel>
             </ScrollViewer>
@@ -640,7 +640,7 @@
               <StackPanel MaxWidth="850" HorizontalAlignment="Left">
                 <TextBlock Text="Display" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
                 <Border BorderBrush="#3A3A3A" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,12">
-                <StackPanel Spacing="7">
+                  <StackPanel Spacing="7">
                     <TextBlock Text="Game install" FontWeight="SemiBold" />
                     <TextBlock Foreground="Gray" FontSize="11" TextWrapping="Wrap"
                                Text="Choose which Pitfall copy Gizmo launches and prepares its display helper for. By default, Gizmo uses the install recorded by Pitfall in Windows." />

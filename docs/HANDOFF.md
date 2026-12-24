@@ -24,7 +24,7 @@
 > **Audio stage (2026-10-05):** [formats/pc-audio-links.md](formats/pc-audio-links.md) establishes human-readable Geb/Dee aliases, sound-cue sample references and streamed audio. All25 missing-Geb archive fallbacks and68 streamed tracks decoded through the actual implementation. Audio controls are wired; engine cue effects and audible UI acceptance are separate. FFmpeg is locally required for compressed audio, not bundled.
 
 A handoff for a model with more budget than the session that wrote this. Everything here was
-measured against the installed game at `D:\Games\Pitfall - TLE`, read-only. Provenance for each
+measured against the installed game at `<local-path> - TLE`, read-only. Provenance for each
 claim is in `docs/GAME-RUNTIME.md`; this file is the map, not the evidence.
 
 Historical baseline: **1037 tests passing**, clean/pushed at the earlier handoff. This is not the current working-tree or test status.

@@ -4,7 +4,7 @@ Updated 2026-10-23 after read-only header and project-source review.
 
 ## Current executable
 
-Installed file: D:\Games\Pitfall - TLE\Game\PITFALL The Lost Expedition.exe
+Installed file: <local-path> - TLE\Game\PITFALL The Lost Expedition.exe
 
 | Field | Observed value |
 |---|---|
@@ -34,7 +34,7 @@ Adjacent binkw32.dll, KBhook.dll, and the local D3D9 proxy are x86 too. A 64-bit
 
 The archived PC reference includes:
 
-artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Memory Research/PC/Ghidra/PITFALL The Lost Expedition.exe.gzf
+local research archive (not included) Research/PC/Ghidra/PITFALL The Lost Expedition.exe.gzf
 
 The file is 36,060,485 bytes, SHA-256 F119502B8C6DDBA72418694C0F44F12F1E3782CF23EAA9B7189612480645E836. Its outer header names a Ghidra Program. This review did not open, import, or modify it. Its internal executable identity, architecture configuration, analysis coverage, and annotations remain unverified.
 

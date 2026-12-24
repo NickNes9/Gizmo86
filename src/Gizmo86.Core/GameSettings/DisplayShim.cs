@@ -108,14 +108,16 @@ public static class DisplayShim
     public static DisplayShimOutcome Install(string gameDirectory, string shimSourcePath, DisplayModeChoice mode,
         VideoScalingMode videoScalingMode = VideoScalingMode.Fit, bool skipIntro = false,
         bool modernHudCorners = false, bool showFpsCounter = false, int frameLimitFps = 0, bool vSync = true,
-        bool skipAllCutscenes = false)
+        bool skipAllCutscenes = false, string? recoveryRoot = null)
     {
         OwnedDisplayPreparation? prepared = null;
         try
         {
-            string recoveryRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86", "backup");
+            string resolvedRecoveryRoot = string.IsNullOrWhiteSpace(recoveryRoot)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86", "backup")
+                : Path.GetFullPath(recoveryRoot);
             prepared = OwnedDisplayPreparation.Prepare(gameDirectory, shimSourcePath, mode, videoScalingMode,
-                recoveryRoot, skipIntro: skipIntro, modernHudCorners: modernHudCorners,
+                resolvedRecoveryRoot, skipIntro: skipIntro, modernHudCorners: modernHudCorners,
                 showFpsCounter: showFpsCounter, frameLimitFps: frameLimitFps, vSync: vSync,
                 skipAllCutscenes: skipAllCutscenes);
             prepared.Commit();

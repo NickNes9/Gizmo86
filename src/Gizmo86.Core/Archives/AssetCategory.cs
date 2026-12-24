@@ -39,6 +39,7 @@ public static class AssetCategory
     // table's does.
     private static readonly string[] StandaloneImages =
         ["brush.arc", "Splash.arc", "damp.arc", "fade.arc"];
+    private static readonly IReadOnlyList<string> ReadOnlyStandaloneImages = Array.AsReadOnly(StandaloneImages);
 
     // One category for all four, not one per format. A category here says what a file is inside
     // the game, and these four are the game's own standalone display images; which codec reads
@@ -46,6 +47,8 @@ public static class AssetCategory
     // category per format would split four files across two nearly empty directories and give
     // the exporter two names for the same thing.
     public const string ImagesCategory = "Images";
+
+    public static IReadOnlyList<string> StandaloneImageFileNames => ReadOnlyStandaloneImages;
 
     public static IReadOnlyList<(string Name, string Archive)> All => Pairs;
 

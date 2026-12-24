@@ -1,6 +1,6 @@
 # R02A — live startup camera sampling
 
-2026-10-05. Read-only process sampling on a fresh full copy of the installed PC Game directory at `C:/Users/Nick/Documents/ChatGPT/Personal Projects/gizmo-camera-r02a/Game`. No memory patch, injected code, synthetic input or installed game write. **Startup-only evidence: gameplay, title/menu and individual intro stages were not visually classified.** R02A remains open.
+2026-10-05. Read-only process sampling on a fresh full copy of the installed PC Game directory at `<local-path> Projects/gizmo-camera-r02a/Game`. No memory patch, injected code, synthetic input or installed game write. **Startup-only evidence: gameplay, title/menu and individual intro stages were not visually classified.** R02A remains open.
 
 ## Captures and provenance
 

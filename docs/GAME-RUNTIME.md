@@ -1,7 +1,7 @@
 # The game process at runtime
 
 Everything here was measured on **2026-10-02** against the installed PC game at
-`D:\Games\Pitfall - TLE`. Nothing was inferred from documentation, and nothing is
+`<local-path> - TLE`. Nothing was inferred from documentation, and nothing is
 carried over from a previous session without a measurement attached.
 
 The rule that made these findings safe: **the installed game was never written
@@ -1016,7 +1016,7 @@ behaviour alone, and a settings page should not offer it.
 
 ## 19. The models.arc format, from an external Blender importer
 
-`C:\Users\Nick\Downloads\Sort\PITFALL\q` holds a set of Blender importers for this game's models -
+`<local-path>` holds a set of Blender importers for this game's models -
 `working_v1.py` through `working_v6.py`, plus `ObjectScriptV1.3.1.txt` and
 `ObjectScriptV2_UV.py`. They are someone else's reverse-engineering of the same formats, and they
 answer questions that cost this project a lot of time to reach badly.

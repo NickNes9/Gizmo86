@@ -38,7 +38,7 @@ The generated schema-4 snapshot is `artifacts/research/game-asset-lookup-2026102
 Run from the Gizmo86 repository root:
 
 ~~~powershell
-$data = 'D:\Games\Pitfall - TLE\Game\data'
+$data = '<local-path> - TLE\Game\data'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $lookupDirectory = ".\artifacts\research\game-asset-lookup-$stamp"
 $lookup = Join-Path $lookupDirectory 'asset-function-lookup.json'

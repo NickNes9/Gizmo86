@@ -27,6 +27,8 @@ public static class ExportConversions
     public const string Jpeg = "gizmo86-jpeg-1";     // SkiaSharp JPEG, alpha flattened
     public const string Fbx = "gizmo86-fbx-1";       // ASCII FBX, sidecar PNG textures
     public const string PcSampleWave = "gizmo86-pc-sample-wave-1"; // Wrap PC Xbox IMA ADPCM samples in RIFF/WAVE
+    public const string PcSoundCueWave = "gizmo86-pc-sound-cue-wave-1"; // Export every confirmed cue-linked external WAV unchanged
+    public const string PcAudioStreamWave = "gizmo86-pc-audio-stream-wave-1"; // Decode linked Bink audio through a caller-supplied decoder
     public const string PcSoundCueJson = "gizmo86-pc-sound-cue-map-1"; // Confirmed cue-to-sample IDs only
     public const string PcAudioStreamJson = "gizmo86-pc-audio-stream-map-1"; // Raw metadata plus exact external identity
     public const string PcFontMetadataJson = "gizmo86-pc-font-metadata-1"; // Fingerprint-gated known font profiles

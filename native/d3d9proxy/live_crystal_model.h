@@ -1,4 +1,4 @@
-/* Render only the independent Crystal projectile with the Crystal model. */
+/* Render tracked or exact pending Crystal projectile instances with the Crystal model. */
 #ifndef GIZMO86_LIVE_CRYSTAL_MODEL_H
 #define GIZMO86_LIVE_CRYSTAL_MODEL_H
 
@@ -6,11 +6,7 @@
 
 static BOOL BridgeCrystalProjectileIsTracked(void *projectile);
 static void *BridgeCrystalPendingProjectile(void);
-/* The shared EIProjectile_Throw observer is the primary binding point. If this
- * specific factory-created object reaches render first, bind that exact pending
- * candidate there so its Crystal mesh and impact behavior do not fall back to
- * the coconut model. Implemented after the native item state helpers. */
-static BOOL BridgeCrystalBindFactoryProjectileForRender(void *projectile);
+static DWORD BridgeCrystalPendingSequence(void);
 
 typedef void (__thiscall *BridgeCrystalRenderFn)(void *, void *, DWORD);
 typedef void *(__thiscall *BridgeCrystalLoadModelFn)(void *, DWORD, void *, void *);
@@ -45,33 +41,35 @@ static void __fastcall BridgeCrystalRenderModel(void *projectile, void *unused,
     BOOL projectileClass = projectile && BridgeRange(projectile, sizeof(DWORD), FALSE) &&
         *(const DWORD *)projectile == 0x893210;
     BOOL tracked = projectileClass && BridgeCrystalProjectileIsTracked(projectile);
-    if (projectileClass && !tracked && projectile == BridgeCrystalPendingProjectile()) {
-        BridgeCrystalBindFactoryProjectileForRender(projectile);
-        tracked = BridgeCrystalProjectileIsTracked(projectile);
-    }
+    /* Render the exact Crystal factory candidate as the Crystal even if the
+     * game's owner/world fields are not ready for teleport tracking until hit. */
+    BOOL candidate = projectileClass && BridgeCrystalPendingSequence() != 0 &&
+        projectile == BridgeCrystalPendingProjectile();
+    BOOL crystalVisual = tracked || candidate;
     LONG trace = 0;
     if (projectileClass) {
         trace = InterlockedIncrement(&bridge_crystal_render_trace_count);
         if (trace <= 16)
-            Log("Magic Crystal render route: sample=%ld projectile=%p tracked=%d mesh=%p model=%p",
-                (long)trace, projectile, tracked ? 1 : 0, bridge_crystal_mesh,
+            Log("Magic Crystal render route: sample=%ld projectile=%p tracked=%d exactCandidate=%d mesh=%p model=%p",
+                (long)trace, projectile, tracked ? 1 : 0, candidate ? 1 : 0, bridge_crystal_mesh,
                 BridgeRange((BYTE *)projectile + 0x15c, sizeof(void *), FALSE)
                     ? *(void **)((BYTE *)projectile + 0x15c) : NULL);
     }
-    if (!bridge_crystal_mesh || !tracked ||
+    if (!bridge_crystal_mesh || !crystalVisual ||
         !BridgeRange(projectile, 0x160, TRUE) || !projectileClass) {
         render(projectile, context, flags);
         return;
     }
-    /* The retail render function reads +0x15C. Keep the stock resource pointer
-     * for object ownership, physics, destruction and save behavior. */
+    /* Normal operation assigns the Crystal resource to the projectile instance
+     * before release. Keep this narrow temporary swap as a fallback if a model
+     * reference could not be safely attached. */
     void **slot = (void **)((BYTE *)projectile + 0x15c);
     void *originalModel = *slot;
     *slot = bridge_crystal_mesh;
 
-    /* Keep the projectile collision/physics size intact; scale only its temporary
-     * render transform. The prior one-hundredth scale made the Crystal vanish;
-     * keep it one-tenth size while leaving collision and physics unchanged. */
+    /* Use the same Crystal asset and render scale as the held inventory model.
+     * Only the temporary render transform changes; coconut collision/physics
+     * dimensions stay untouched. */
     float *matrix = (float *)((BYTE *)projectile + BRIDGE_CRYSTAL_MODEL_TRANSFORM_OFFSET);
     float originalBasis[9];
     static const unsigned basisIndices[9] = { 0, 1, 2, 4, 5, 6, 8, 9, 10 };
@@ -80,7 +78,7 @@ static void __fastcall BridgeCrystalRenderModel(void *projectile, void *unused,
         for (unsigned index = 0; index < 9; ++index) {
             unsigned component = basisIndices[index];
             originalBasis[index] = matrix[component];
-            matrix[component] *= 0.1f;
+            matrix[component] *= BRIDGE_CRYSTAL_RENDER_SCALE;
         }
     }
     render(projectile, context, flags);

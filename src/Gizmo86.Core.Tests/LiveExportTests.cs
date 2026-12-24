@@ -9,26 +9,29 @@ namespace Gizmo86.Core.Tests;
 public sealed class LiveExportTests
 {
     [GameFact]
-    public void CatalogCoversAllSixteenCategoriesAndSkipsTheImages()
+    public void CatalogCoversAllSixteenArchiveCategoriesAndFourStandaloneImages()
     {
-        // The catalog reads the archive table, so a file that is not an archive has no category to
-        // give it and is reported with a note instead. That is still what it does, and it is not
-        // the exporter: AssetExporter names these four by file and files them under "Images", so
-        // no category in this list is a category a file cannot be exported under.
+        // Valid standalone images are recognized without archive entries or error notes.
         var fixture = GameFixture.Discover();
         var dataDirectory = Path.Combine(fixture.Root!, "Game", "data");
         var discoveries = GameDataCatalog.Discover(dataDirectory);
 
         Assert.Equal(20, discoveries.Count);
-        Assert.Equal(16, discoveries.Count(d => d.Note is null));
-        Assert.Equal(4, discoveries.Count(d => d.Note is not null));
+        Assert.All(discoveries, discovery => Assert.Null(discovery.Note));
+        var images = discoveries.Where(d => d.IsStandaloneImage).ToArray();
+        Assert.Equal(new[] { "Splash.arc", "brush.arc", "damp.arc", "fade.arc" },
+            images.Select(d => d.Archive).Order(StringComparer.Ordinal));
+        Assert.All(images, image =>
+        {
+            Assert.Equal(AssetCategory.ImagesCategory, image.Category);
+            Assert.Empty(image.Entries);
+        });
 
         string[] expected = ["Levels", "QuickDatas", "Characters", "Models", "Animations", "Fonts",
                              "Movies", "ParticleTypes", "Shaders", "Textures", "Sounds", "Binaries",
                              "Samples", "AudioStreams", "Scripts", "Datasets"];
-        Assert.Equal(expected.Order(StringComparer.Ordinal).ToArray(),
-                     discoveries.Where(d => d.Category is not null).Select(d => d.Category!).Order(StringComparer.Ordinal).ToArray());
-
+        Assert.Equal(expected.Order(StringComparer.Ordinal),
+            discoveries.Where(d => !d.IsStandaloneImage).Select(d => d.Category!).Order(StringComparer.Ordinal));
         // Real names, so the total is the archive-entry census: 16,322 (Movies ships 0 entries on PC).
         Assert.Equal(16_322, discoveries.Sum(d => d.Entries.Count));
         Assert.DoesNotContain(discoveries.SelectMany(d => d.Entries), e =>

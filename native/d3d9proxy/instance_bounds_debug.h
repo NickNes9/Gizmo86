@@ -89,8 +89,59 @@ static BOOL BridgeInstanceBoundsProjectionPlausible(const D3DMATRIX *matrix) {
         fabsf(matrix->_34) > 0.05f;
 }
 
+/* Render-only portal definitions supplied by the desktop through a PID-scoped
+ * shared view. The sequence and heartbeat keep stale or torn data invisible. */
+#define GZ_PORTAL_VISUAL_MAGIC 0x475A5056L
+#define GZ_PORTAL_VISUAL_LIMIT 16
+typedef struct { DWORD level; float x, y, z, radius; } BridgePortalVisualRow;
+typedef struct {
+    volatile LONG magic, sequence, heartbeat, count;
+    BridgePortalVisualRow rows[GZ_PORTAL_VISUAL_LIMIT];
+} BridgePortalVisualControl;
+static BridgePortalVisualControl *bridge_portal_visual;
+static HANDLE bridge_portal_visual_map;
+static BridgePortalVisualRow bridge_portal_rows[GZ_PORTAL_VISUAL_LIMIT];
+static UINT bridge_portal_count;
+static BOOL bridge_portal_renderer_attempted;
+static LONG bridge_portal_draw_logs;
+
+static void BridgePortalVisualStart(void) {
+    if (bridge_portal_visual || !BridgeFingerprint()) return;
+    WCHAR name[80];
+    _snwprintf(name, 80, L"Local\\Gizmo86-PortalVisual-v1-%lu", (unsigned long)GetCurrentProcessId());
+    HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0,
+                                    sizeof(BridgePortalVisualControl), name);
+    if (!map) return;
+    if (GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(map); return; }
+    BridgePortalVisualControl *control = MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(*control));
+    if (!control) { CloseHandle(map); return; }
+    bridge_portal_visual_map = map;
+    bridge_portal_visual = control;
+    InterlockedExchange(&control->magic, GZ_PORTAL_VISUAL_MAGIC);
+}
+
+static void BridgePortalVisualRead(void) {
+    bridge_portal_count = 0;
+    BridgePortalVisualControl *control = bridge_portal_visual;
+    if (!control) return;
+    LONG seq = InterlockedCompareExchange(&control->sequence, 0, 0);
+    if (!seq || (seq & 1)) return;
+    LONG count = control->count;
+    DWORD heartbeat = (DWORD)control->heartbeat;
+    if (count <= 0 || count > GZ_PORTAL_VISUAL_LIMIT || GetTickCount() - heartbeat > 2000) return;
+    memcpy(bridge_portal_rows, control->rows, (size_t)count * sizeof(BridgePortalVisualRow));
+    if (seq != InterlockedCompareExchange(&control->sequence, 0, 0)) return;
+    for (LONG i = 0; i < count; ++i) {
+        BridgePortalVisualRow *r = &bridge_portal_rows[i];
+        if (!r->level || !BridgeInstanceBoundsFloat(r->x) || !BridgeInstanceBoundsFloat(r->y) ||
+            !BridgeInstanceBoundsFloat(r->z) || !isfinite(r->radius) || r->radius <= 0 || r->radius > 100)
+            return;
+    }
+    bridge_portal_count = (UINT)count;
+}
+
 static BOOL BridgeInstanceBoundsNeedsCamera(void) {
-    return InterlockedCompareExchange(&bridge_instance_bounds_enabled, 0, 0) != 0;
+    return InterlockedCompareExchange(&bridge_instance_bounds_enabled, 0, 0) != 0 || bridge_portal_count != 0;
 }
 
 static void BridgeInstanceBoundsCaptureCamera(IDirect3DDevice9 *device, const void *view,
@@ -318,6 +369,34 @@ static void BridgeInstanceBoundsDrawBox(UINT *vertexCount, const BridgeInstanceB
     }
 }
 
+static void BridgePortalVisualLines(UINT *count) {
+    DWORD world, crc;
+    if (!bridge_portal_count || !BridgeFreeCameraReadLevel(&world, &crc)) return;
+    const BYTE *owner = (const BYTE *)(uintptr_t)0x917028;
+    const BYTE *committedWorld = NULL;
+    if (!BridgeRange(owner, 0x64, FALSE) || owner[0x5c] != 0 ||
+        BridgeTimingReadWorld(owner, &committedWorld) != crc ||
+        (DWORD)(uintptr_t)committedWorld != world) return;
+    const D3DCOLOR color = D3DCOLOR_ARGB(245, 87, 231, 255);
+    const D3DCOLOR core = D3DCOLOR_ARGB(245, 239, 250, 255);
+    const UINT segments = 32;
+    for (UINT index = 0; index < bridge_portal_count; ++index) {
+        const BridgePortalVisualRow *r = &bridge_portal_rows[index];
+        if (r->level != crc) continue;
+        for (UINT i = 0; i < segments; ++i) {
+            float a = 6.28318530718f * (float)i / segments;
+            float b = 6.28318530718f * (float)(i + 1) / segments;
+            float ca = cosf(a) * r->radius, sa = sinf(a) * r->radius;
+            float cb = cosf(b) * r->radius, sb = sinf(b) * r->radius;
+            BridgeInstanceBoundsAddLine(count, r->x+ca,r->y+sa,r->z, r->x+cb,r->y+sb,r->z,color);
+            BridgeInstanceBoundsAddLine(count, r->x+ca,r->y,r->z+sa, r->x+cb,r->y,r->z+sb,color);
+            BridgeInstanceBoundsAddLine(count, r->x,r->y+ca,r->z+sa, r->x,r->y+cb,r->z+sb,color);
+        }
+        /* Central beacon remains visible even when the lower sphere is below ground. */
+        BridgeInstanceBoundsAddLine(count,r->x,r->y,r->z,r->x,r->y,r->z+r->radius*1.5f,core);
+    }
+}
+
 static void BridgeInstanceBoundsDraw(IDirect3DDevice9 *device) {
     UINT vertexCount = 0;
     IDirect3DStateBlock9 *state = bridge_instance_bounds_state;
@@ -328,6 +407,8 @@ static void BridgeInstanceBoundsDraw(IDirect3DDevice9 *device) {
     if (FAILED(IDirect3DDevice9_GetViewport(device, &previousViewport)) ||
         FAILED(IDirect3DStateBlock9_Capture(state))) return;
 
+    BridgePortalVisualLines(&vertexCount);
+    UINT portalVertices = vertexCount;
     AcquireSRWLockShared(&bridge_instance_bounds_lock);
     UINT boxCount = bridge_instance_bounds_box_count;
     DWORD world = bridge_instance_bounds_world, crc = bridge_instance_bounds_level_crc;
@@ -394,7 +475,9 @@ static void BridgeInstanceBoundsDraw(IDirect3DDevice9 *device) {
         bridge_instance_bounds_vertices, sizeof(BridgeInstanceBoundsVertex));
     IDirect3DStateBlock9_Apply(state);
     IDirect3DDevice9_SetViewport(device, &previousViewport);
-    if (bridge_instance_bounds_draw_logs++ < 6)
+    if (portalVertices && bridge_portal_draw_logs++ < 6)
+        Log("portal visual: submitted %u world-space lines, hr=0x%08lx", portalVertices / 2, (unsigned long)draw);
+    if (vertexCount > portalVertices && bridge_instance_bounds_draw_logs++ < 6)
         Log("instance bounds: submitted %u lines using engine world camera, hr=0x%08lx",
             vertexCount / 2, (unsigned long)draw);
 }
@@ -427,6 +510,15 @@ static void BridgeInstallInstanceBoundsDebug(IDirect3DDevice9 *device) {
     }
     Log("instance bounds: engine world camera selected; capped at %u boxes",
         (unsigned)BRIDGE_INSTANCE_BOUNDS_DRAW_LIMIT);
+}
+
+static void BridgePortalVisualPump(IDirect3DDevice9 *device) {
+    BridgePortalVisualRead();
+    if (bridge_portal_count && bridge_instance_bounds_device != device && !bridge_portal_renderer_attempted) {
+        bridge_portal_renderer_attempted = TRUE;
+        BridgeInstallInstanceBoundsDebug(device);
+    }
+    if (bridge_portal_count && bridge_instance_bounds_device != device) bridge_portal_count = 0;
 }
 
 static BOOL BridgeSetInstanceBounds(IDirect3DDevice9 *device, BOOL enabled) {

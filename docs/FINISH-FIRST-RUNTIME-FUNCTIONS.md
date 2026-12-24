@@ -1,6 +1,6 @@
 # Finish-first runtime feature queue
 
-Updated 2026-11-07. This index supports the active goal: finish source-complete and app-only work first, then ship useful visible features, while leaving live-game acceptance explicitly pending. The current task order and result state are in the [Jira G86 board](https://nicknes.atlassian.net/secure/RapidBoard.jspa?rapidView=34) and the [runtime test session plan](TEST-SESSION-PLAN.md).
+Updated 2026-11-07. This index supports the active goal: finish source-complete and app-only work first, then ship useful visible features, while leaving live-game acceptance explicitly pending. The current task order and result state are in the Jira G86 board and the [runtime test session plan](TEST-SESSION-PLAN.md).
 
 ## Current progress — 2026-11-07
 

@@ -2,6 +2,7 @@
 static float bridge_book_fx = 1.0f, bridge_book_fy = 1.0f;
 static LONG bridge_book_logs;
 static volatile LONG bridge_book_frame;
+static volatile LONG bridge_book_timing_frame;
 
 static void BridgeUiPerspective(BYTE *camera, float fov, float aspect, float nearPlane,
     float farPlane, const char *kind, LONG *logs) {
@@ -25,11 +26,12 @@ static void __fastcall BridgeBookPerspective(BYTE *camera, void *unused,
     float fov, float aspect, float nearPlane, float farPlane) {
     (void)unused;
     if (g_cfg.frame_limit_fps > 60) InterlockedExchange(&bridge_book_frame, 1);
+    if (g_cfg.frame_counter) InterlockedExchange(&bridge_book_timing_frame, 1);
     BridgeUiPerspective(camera, fov, aspect, nearPlane, farPlane, "book", &bridge_book_logs);
 }
 
 static void BridgeInstallBookScale(const D3DPRESENT_PARAMETERS *actual) {
-    if ((!g_cfg.ui_scale && g_cfg.frame_limit_fps <= 60) ||
+    if ((!g_cfg.ui_scale && g_cfg.frame_limit_fps <= 60 && !g_cfg.frame_counter) ||
         !actual->BackBufferWidth || !actual->BackBufferHeight) return;
     BYTE *calls[] = {(BYTE *)(uintptr_t)0x5dcdc7, (BYTE *)(uintptr_t)0x5dd1fa};
     static const BYTE expected[] = {0x8b,0x82,0xc0,0,0,0,0xff,0x50,0x24};

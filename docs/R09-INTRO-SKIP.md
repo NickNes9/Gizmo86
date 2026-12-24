@@ -44,4 +44,30 @@ The Video tab setting is named **Skip intro sequence**, is off by default, persi
 
 ## Remaining acceptance
 
+### Follow-up — startup scope and real-time auto-skip
+
+The existing default-off setting is now labeled **Skip startup movies**. It uses
+the helper's Bink-open path and never sends Escape. The gate accepts only the
+observed ordered sequence `001b`, `001`, `001c`, `002`, `003`. An unexpected
+`.smo` closes the gate for the rest of the process; `.dee` audio does not
+advance it. `004.smo` and later movies remain untouched. The initial copyright
+screen is outside this movie gate. The existing `skip_intro` profile/config key
+is retained.
+
+The native gate was exercised with synthetic ordered, disabled, unexpected,
+case-varied and audio inputs. The x86 helper and the managed Debug app compiled
+in isolated verification output. No game or live settings were used. This
+follow-up still needs a fresh startup visual check.
+
+Real-time auto-skip remains unavailable. the tester observed Escape skipping the Crash
+Site cinematic after focus, while the opening boss scene did not visibly skip
+immediately. Neither observation proves a universal skippable state. The
+archived CheatLab branch modification is build-dependent; the saved R00B image
+contains a candidate `EICinematic_SkipCutscene` call but does not establish a
+safe current-object lifetime, eligibility gate, or invocation contract for the
+supported build. Do not send repeated Escape keys into menus or gameplay.
+Next verify the native action's eligibility and game-thread ownership on a
+skippable scene and a progression-sensitive scene before enabling a separate
+default-off real-time option.
+
 The user confirmed the prompt text, Main Menu backdrop, and selection squiggle are correct with the opening still visible and the five movie skips active. Next verify the published Gizmo executable exposes and saves the checkbox and launch through Gizmo with it enabled and disabled on a disposable copy. Confirm disabled startup follows the original full sequence and enabled startup reaches Press ESC, then Main Menu after Escape. Later story, attract, and credits movies remain outside the skip scope by filename boundary; test them if runtime validation reaches those scenes.

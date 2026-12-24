@@ -20,6 +20,10 @@ namespace Gizmo86.Core.Images;
 // corrupt such a file.
 public sealed class GreyscaleImage
 {
+    // Bound decoded allocations even though the dimensions fit their 16-bit header fields.
+    // The game's images are only 128x128.
+    public const long MaximumDecodedPixels = 16L * 1024 * 1024;
+
     // Bit 5 of the descriptor, which the format sets for a file whose first row is its top row.
     private const byte TopDownBit = 0x20;
 
@@ -153,6 +157,8 @@ public sealed class GreyscaleImage
         // One byte a pixel, and nothing else: 128*128 = 16,384 is both game files' exact payload
         // length between the header and the trailer, so there is no second channel to skip past.
         long levelCount = (long)width * height;
+        if (levelCount > MaximumDecodedPixels)
+            throw new GreyscaleFormatException(12, $"A {width}x{height} image contains {levelCount:N0} pixels; the safe decode limit is {MaximumDecodedPixels:N0} pixels.");
         if (levelCount > int.MaxValue)
             throw new GreyscaleFormatException(12, $"A {width}x{height} image is {levelCount} level bytes, which is more than a single array can hold.");
         if (file.Length - GreyscaleWriter.HeaderLength < levelCount)

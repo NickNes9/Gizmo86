@@ -2082,7 +2082,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
         {
             if (Modes.Count == 0)
             {
-                foreach (DisplayModeChoice mode in DisplayModes.All)
+                foreach (DisplayModeChoice mode in DisplayModes.SelectionOrder)
                     Modes.Add(new(mode, mode.IsNative ? "Current desktop size" : mode.Label, ""));
                 Modes.Add(new(new("Custom", 1280, 720, "custom", false), "Custom", ""));
             }
@@ -5428,9 +5428,12 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                     _currentLevelCrc == projectile.LevelCrc
                     ? GetGameplayEventLevelVisit(projectile.LevelCrc)
                     : null;
-                string candidate = projectile.TypeInfoResourceCrcCandidate == 0
+                string candidate = projectile.ProjectileTypeIdCandidate == 0
                     ? "none"
-                    : $"0x{projectile.TypeInfoResourceCrcCandidate:X8}";
+                    : $"0x{projectile.ProjectileTypeIdCandidate:X8}";
+                string factoryType = projectile.FactoryTypeId == 0
+                    ? "none"
+                    : $"0x{projectile.FactoryTypeId:X8}";
                 var observation = new GameplayEventObservation(
                     $"projectile-launch:{targetProcessId}:{projectile.Sequence}",
                     GameplayEventKind.ProjectileLaunched,
@@ -5440,7 +5443,7 @@ public sealed class GameSettingsViewModel : INotifyPropertyChanged
                     null,
                     "unclassified",
                     1,
-                    $"player-owned throw; vtableRva=0x{projectile.ProjectileVtableRva:X8}; candidateTypeInfoResourceCrc={candidate}; gameTickMs={unchecked((uint)projectile.TickMs)}");
+                    $"player-owned throw; vtableRva=0x{projectile.ProjectileVtableRva:X8}; factoryTypeId={factoryType}; candidateProjectileTypeInfoId={candidate}; gameTickMs={unchecked((uint)projectile.TickMs)}");
                 if (_gameplayEventLedger.TryRecord(observation)) recorded = true;
             }
         }

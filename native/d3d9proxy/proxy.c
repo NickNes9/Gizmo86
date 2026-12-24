@@ -389,9 +389,10 @@ static void LoadConfig(void) {
     }
 
     LoadRuntimeExperimentConfig();
-    Log("config: windowed=%d width=%d height=%d log=%d skip_intro=%d skip_all_cutscenes=%d fps_counter=%d fps_limit=%d vsync=%d frame_counter=%d d3d9on12=%d wireframe=%d effector_debug_draw=%d instance_bounds_debug=%d free_camera_experiment=%d hud_position=%s",
+    Log("config: windowed=%d width=%d height=%d log=%d skip_intro=%d skip_all_cutscenes=%d fps_counter=%d fps_limit=%d vsync=%d engine_tick_rate_override=%d frame_counter=%d d3d9on12=%d wireframe=%d effector_debug_draw=%d instance_bounds_debug=%d free_camera_experiment=%d hud_position=%s",
         g_cfg.windowed, g_cfg.width, g_cfg.height, g_cfg.log, g_cfg.skip_intro, g_cfg.skip_all_cutscenes,
-        g_cfg.fps_counter, g_cfg.frame_limit_fps, g_cfg.vsync, g_cfg.frame_counter, g_cfg.d3d9on12, g_cfg.wireframe_mode,
+        g_cfg.fps_counter, g_cfg.frame_limit_fps, g_cfg.vsync, g_cfg.engine_tick_rate, g_cfg.frame_counter,
+        g_cfg.d3d9on12, g_cfg.wireframe_mode,
         g_cfg.effector_debug_draw, g_cfg.instance_bounds_debug, g_cfg.free_camera_experiment,
         g_cfg.hud_position ? "modern" : "original");
     Log("HUD diagnostic toggles: cachedReplay=%d replayList=%d cachedMatrix=%d genericMatrix=%d scopedOnly=%d replayFast=%d",
@@ -540,6 +541,7 @@ static void LogOn12Device(IDirect3DDevice9 *device) {
 #include "free_camera.h"
 #include "instance_bounds_debug.h"
 #include "live_debug.h"
+#include "window_diagnostics.h"
 #include "fps_overlay.h"
 #ifdef GIZMO_BINK_DISPLAY_TRACE
 #include "bink_display_mode_trace.h"
@@ -742,7 +744,7 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
                 (unsigned long)GetLastError());
         } else if ((actual.right - actual.left) != (LONG)mod.BackBufferWidth ||
                    (actual.bottom - actual.top) != (LONG)mod.BackBufferHeight) {
-            Log("   resizing client area %dx%d -> %ux%u; outer size %ldx%ld (dpi=%u, dpi-aware=%d)",
+            Log("   resizing client area %dx%d -> %ux%u; outer size %ldx%ld (dpi=%u, adjusted-for-dpi=%d)",
                 actual.right - actual.left, actual.bottom - actual.top,
                 (unsigned)mod.BackBufferWidth, (unsigned)mod.BackBufferHeight,
                 client.right - client.left, client.bottom - client.top,
@@ -793,16 +795,26 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
              * EIProjectile_Throw entry and changes the signature Crystal validates. */
             BOOL crystalModelReady = BridgeInstallCrystalModel();
             BOOL crystalProjectileReady = BridgeInstallCrystalProjectile();
-            BOOL crystalAimReady = crystalModelReady && crystalProjectileReady && BridgeInstallCrystalAim();
+            /* This guarded pass-through also captures the factory type argument for
+             * the generic TNT/Sling statistics, so install it independently of
+             * optional Crystal render/model hooks. Ordinary factory calls pass through. */
+            BOOL projectileFactoryReady = BridgeCrystalInstallProjectileFactory();
+            BOOL crystalAimReady = crystalModelReady && crystalProjectileReady && projectileFactoryReady &&
+                BridgeInstallCrystalAim();
             BOOL crystalRegistryReady = BridgeInstallCrystalNativeRegistry();
             BOOL crystalInventoryReady = crystalAimReady && crystalRegistryReady && BridgeInstallCrystalInventory();
+            BOOL puscaInventoryReady = crystalRegistryReady && BridgeInstallPuscaInventory();
 
             if (!crystalModelReady)
                 Log("Magic Crystal unavailable: model render hook could not be installed");
             if (!crystalProjectileReady)
                 Log("Magic Crystal unavailable: projectile hooks could not be installed");
+            if (!projectileFactoryReady)
+                Log("projectile type capture unavailable: guarded factory pass-through could not be installed");
             if (!crystalRegistryReady)
                 Log("Extended item registry unavailable");
+            if (crystalRegistryReady && !puscaInventoryReady)
+                Log("Pusca attack inventory unavailable: session control channel could not be created");
             if (!crystalAimReady)
                 Log("Magic Crystal unavailable: native aim route could not be installed");
             else if (crystalRegistryReady && !crystalInventoryReady)
@@ -814,6 +826,7 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
                 crystalRegistryReady ? "ready" : "unavailable");
 
             BridgeInstallLevelLoadRequestObservation();
+            BridgeInstallTimingCommitObservation();
             BridgeInstallLiveInvincibility();
             BridgeInstallPogo();
             BridgeInstallLiveInfiniteJump();
@@ -854,10 +867,25 @@ static HRESULT STDMETHODCALLTYPE P9_CreateDevice(IDirect3D9 *s, UINT Adapter, D3
         }
     }
 #endif
+#ifdef GIZMO_GHOST_CAPTURE_TRACE
+    if (SUCCEEDED(hr) && ppDevice && *ppDevice) {
+        BYTE *game = (BYTE *)GetModuleHandleW(NULL);
+        if ((uintptr_t)game == 0x400000 && BridgeFingerprint()) {
+            if (BridgeAnimationRetargetInstallModelDrawHook())
+                Log("ghost transform trace: installed bounded read-only probe at the supported player model-draw callsite");
+            else
+                Log("ghost transform trace: probe refused because the supported player model-draw signature did not match");
+        } else {
+            Log("ghost transform trace: probe skipped because the game executable fingerprint did not match");
+        }
+    }
+#endif
 
     if (!g_cfg.performance_baseline && SUCCEEDED(hr) && ppDevice && *ppDevice) BridgeInstallUiQuadScale(*ppDevice);
-    if (SUCCEEDED(hr) && ppDevice && *ppDevice)
+    if (SUCCEEDED(hr) && ppDevice && *ppDevice) {
+        BridgeObserveCreatedWindow(*ppDevice, &mod, hFocusWindow, wantW, wantH);
         BridgeInstallFpsOverlay(*ppDevice, mod.BackBufferWidth, mod.BackBufferHeight);
+    }
     return hr;
 }
 

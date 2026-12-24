@@ -1,6 +1,6 @@
 # Pitfall PC event scripts
 
-Initial research and implementation: 2026-10-17. Opcode census added 2026-10-25. Source archive: `D:\Games\Pitfall - TLE\Game\data\scripts.arc` (read-only).
+Initial research and implementation: 2026-10-17. Opcode census added 2026-10-25. Source archive: `<local-path> - TLE\Game\data\scripts.arc` (read-only).
 
 ## What is decoded
 
@@ -40,6 +40,12 @@ The pinned [census](../data/pc-script-stack-operand-bounds.json) records the cou
 
 Jump destinations count encoded instruction words, while the listing numbers logical instructions; a `Global` instruction consumes a second encoded word for its extension. Gizmo maps each destination across those two numbering systems and labels end-of-stream targets. A corpus scan of the current schema-19 snapshot found 4,562 jump destinations: 3,430 map to logical instruction starts, 1,132 point to the encoded stream end, and none point into a `Global` extension or outside the stream. This structural cross-reference does not execute conditions or establish which paths the game takes.
 
+### Native conditional mode evidence
+
+The saved PC R00B module (SHA-256 `5f52450c7fc026df7e955661274928213f9e9fbb84f46937447a3ace40e97909`) dispatches opcode `0x7` to `0x6C3310`. The handler extracts the upper 8-bit mode, then tests `[context + 0x17]`. Mode 0 reaches the jump at `0x6C335A` when that byte is zero; mode 1 reaches it when the byte is nonzero. The jump masks the 20-bit word destination and stores it at `[context + 4]`. These opposite tests establish the native `if-not` and `if` encodings for this module.
+
+The copied PC stock `scripts.arc` from `artifacts/verification/rc170-kbhook-ab-20261204-235025/Game-stock/data/` contains `m05_bittenbinderfirstmeet` instruction #28 at offset `0xF2`, raw `0x00000307` (mode 0, word 48), and `b15-windonrocks2` instruction #8 at offset `0x79`, raw `0x010000B7` (mode 1, word 11). The level editor permits polarity changes on fully decoded supported conditional instructions with a valid existing target. It preserves the opcode and target bits and can combine an existing supported destination edit in the same project. Scripts with unsupported opcode layouts and other jump modes remain outside this edit. The structural and module evidence do not establish the resulting gameplay behavior of a particular edited script.
+
 ### Installed PC opcode census — 2026-10-25
 
 The current schema-19 lookup disassembly contains 122,616 logical instruction rows across 3,584 scripts. Counts by low-nibble opcode are: `0x0` 103; `0x1` 60,035; `0x2` 13,892; `0x3` 1,462; `0x5` 7,612; `0x6` 3,297; `0x7` 4,562; `0x8` 31,651; `0xC` 2. Each `Global` row has one `0x4` continuation word; these 1,462 words are counted separately and are not logical instructions. No logical rows with `0x4`, `0x9`–`0xB`, or `0xD`–`0xF` appeared in this corpus. Zero observed rows do not prove those values are invalid in other game versions.
@@ -50,7 +56,7 @@ The 2026-10-25 lookup finds exactly two occurrences of opcode `0xC`, operand `0x
 
 ### Native verification of opcode `0xC` — PC R00B
 
-The preserved, unpacked PC module at `D:\AI\Projects\Gizmo86\artifacts\research\runtime-r00b-20261005\module.bin` (image base `0x400000`, SHA-256 `5f52450c7fc026df7e955661274928213f9e9fbb84f46937447a3ace40e97909`) resolves the ambiguity left by the reference enum. At `0x6C3062` the interpreter increments the active instruction index before dispatch. At `0x6C3071`–`0x6C308B` it reads the instruction word, masks its low nibble, and calls the handler through the table at `0x90013C`. Entry 12 is at `0x90016C` and contains `0x006C3450`.
+The preserved, unpacked PC module at `<local-path>` (image base `0x400000`, SHA-256 `5f52450c7fc026df7e955661274928213f9e9fbb84f46937447a3ace40e97909`) resolves the ambiguity left by the reference enum. At `0x6C3062` the interpreter increments the active instruction index before dispatch. At `0x6C3071`–`0x6C308B` it reads the instruction word, masks its low nibble, and calls the handler through the table at `0x90013C`. Entry 12 is at `0x90016C` and contains `0x006C3450`.
 
 The handler at `0x6C3450` is exactly `push ebp; mov ebp, esp; pop ebp; ret` (`55 8B EC 5D C3`). It does not read the instruction operand, inspect or change VM stack data, or write VM state. Since the interpreter has already advanced the instruction index, opcode `0xC` is a genuine no-op in this saved PC module; the upper 28-bit operand (`0xD` in the two corpus examples) is ignored. The corpus and native evidence together support calling it `NopC` for this PC build. This does not establish behavior for console editions or a different PC executable.
 
@@ -82,7 +88,7 @@ The highest-value next families are table 6 (health, inventory, level/map, camer
 
 The format and engine function-name table were compared against the public [Helco/Pitfall reverse-engineering repository](https://github.com/Helco/Pitfall), especially its `ScriptDisassembler`, `ERScript`, `EScriptData`, and `ScriptTables.json`. The `NopC` label specifically comes from `Pitfall/Storables/ERScript.cs`'s enum; the reference parser's enum does not establish actual engine execution behavior. Gizmo uses the public function-name table as embedded data; the decoder is a separate bounded implementation and fixes the reference reader's zero-count type-row loop for this corpus. Attribution and the upstream MIT text are in [`THIRD-PARTY-NOTICES.md`](../../THIRD-PARTY-NOTICES.md).
 
-The disassembly is read-only. Gizmo does not rewrite scripts, reconstruct editable source, infer meanings for unknown opcodes, or simulate engine behavior. `gizmo86 lookup export-text <lookup.json> <out.txt> scripts` writes the indexed disassemblies into one searchable UTF-8 text file, with a source snapshot hash and per-entry CRC labels; see the current [full scripts and shaders text export](../../artifacts/research/decoded-text-export-script-resource-keys-20261025/pc-scripts-and-shaders.txt). The associated structured text views are documented in [text and structured asset views](text-views.md), with particle fields detailed in [particle definitions](particles.md).
+The disassembly is read-only. The level editor separately supports bounded fixed-size operand edits in `.croc` projects, while original script bytes remain available to browse and export. `gizmo86 lookup export-text <lookup.json> <out.txt> scripts` writes the indexed disassemblies into one searchable UTF-8 text file, with a source snapshot hash and per-entry CRC labels; see the current [full scripts and shaders text export](../../artifacts/research/decoded-text-export-script-resource-keys-20261025/pc-scripts-and-shaders.txt). The associated structured text views are documented in [text and structured asset views](text-views.md), with particle fields detailed in [particle definitions](particles.md).
 
 ## Searchable literal index
 

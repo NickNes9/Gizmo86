@@ -113,7 +113,14 @@ public static class RandomizerPreviewBuilder
             Ruleset: new RandomizerPreviewRuleSet(
                 RandomizerRulesetProfile.ProfileVersion,
                 profile.GameMode.ToString().ToLowerInvariant(),
-                profile.ItemPolicy == RandomizerItemPolicy.Grant ? "grant" : "no-items",
+                profile.ItemPolicy switch
+                {
+                    RandomizerItemPolicy.Grant => "grant",
+                    RandomizerItemPolicy.ShuffleOnly => "shuffle-only",
+                    RandomizerItemPolicy.GrantRequirementsOnly => "grant-requirements-only",
+                    RandomizerItemPolicy.NoItems => "no-items",
+                    _ => throw new ArgumentOutOfRangeException(nameof(profile))
+                },
                 profileFingerprint,
                 PreviewStreamScopedByProfile: true,
                 GameplayRulesApplied: false),
@@ -125,11 +132,11 @@ public static class RandomizerPreviewBuilder
             Warning: "This is a reproducible ordering preview, not a playable route. The profile scopes the deterministic stream but does not filter the candidate pool or apply vanilla/modded route rules or item behavior. Current route and loadability evidence does not authorize transitions.",
             Levels: orderedLevels)
         {
-            InventoryPoolDraft = BuildInventoryDraft(seed)
+            InventoryPoolDraft = BuildInventoryDraft(seed, profile.ItemPolicy)
         };
     }
 
-    private static RandomizerInventoryPreview BuildInventoryDraft(string seed)
+    private static RandomizerInventoryPreview BuildInventoryDraft(string seed, RandomizerItemPolicy policy)
     {
         const string stream = "pc-core-inventory-pool-draft-v1";
         // The original eight inventory-table entries are the core equipment pool.
@@ -137,8 +144,9 @@ public static class RandomizerPreviewBuilder
         GizmoInventoryItem[] originals = GizmoInventoryProtocol.Items
             .Where(item => item.TableIndex is >= 0 and < 8)
             .OrderBy(item => item.TableIndex).ToArray();
-        IReadOnlyList<GizmoInventoryItem> replacements = RandomizerSeededOrder.Shuffle(
-            originals, seed, item => item.Id, stream);
+        IReadOnlyList<GizmoInventoryItem> replacements = policy == RandomizerItemPolicy.GrantRequirementsOnly
+            ? originals
+            : RandomizerSeededOrder.Shuffle(originals, seed, item => item.Id, stream);
         var assignments = originals.Zip(replacements, (original, replacement) =>
             new RandomizerInventoryPreviewEntry(original.Id, original.Name, replacement.Id, replacement.Name))
             .ToArray();

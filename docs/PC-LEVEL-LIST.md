@@ -2,7 +2,7 @@
 
 See the [PC entrance and exit atlas](PC-ENTRANCE-EXIT-ATLAS.md) for the per-level route inventory and start-marker evidence.
 
-**Source:** `D:\Games\Pitfall - TLE\Game\data\levels.arc` — 12,783,280 bytes, SHA-256 `78739192C1D284BE8788135481A1EDBA345BF23DC65E00C70CAD4398423A71EA`.
+**Source:** `<local-path> - TLE\Game\data\levels.arc` — 12,783,280 bytes, SHA-256 `78739192C1D284BE8788135481A1EDBA345BF23DC65E00C70CAD4398423A71EA`.
 **Inventory checked:** 2026-10-22 using the existing read-only ARC listing command. Entry names and order match the preserved `PC\levels\files.list` manifest exactly (90/90).
 
 ## What is in the archive
@@ -196,7 +196,7 @@ See the [level-connection graph](ui/level-connections.html) and its [graph-ready
 ## Source notes and limits
 
 - Installed level archive: read-only listing of the PC game install; `levels.arc` was not modified or extracted for this inventory. The small QuickData map records were extracted read-only to a temporary directory for string inspection.
-- Manifest cross-check: `C:\Users\Nick\Downloads\Sort\PITFALL\99-duplicates-preserved\PC-mirror-of-01\levels\files.list`, 598 bytes and 90 names; names and order equal the installed archive listing.
+- Manifest cross-check: `<local-path>`, 598 bytes and 90 names; names and order equal the installed archive listing.
 - Runtime display-name source: `src/Gizmo86.Desktop/ViewModels/PcLevelNames.cs`, the table Gizmo uses for current-level telemetry and speedrun splits.
 - Existing reference work records 75 distinct UTF-16 strings (display names and internal labels) in `quickdat.arc` entry `Levels`; the installed entry is 31,324 bytes and was hash-compared against the preserved PC mirror. These strings are not a direct mapping to the 90 short archive IDs. See [external reference comparison](EXTERNAL-REFERENCES.md#1-blupeecounterpitfall-tracker--an-archipelago-item-tracker-pack) and [current-level telemetry](RUNTIME-CURRENTLEVEL-AND-POSITION.md).
 - No level was loaded or launched as part of this inventory.

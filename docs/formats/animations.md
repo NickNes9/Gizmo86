@@ -7,7 +7,7 @@ clip is valid for every rig. Hex and raw export preserve the original bytes.
 
 ## Stored envelope
 
-Source: installed PC `D:\Games\Pitfall - TLE\Game\data\animatio.arc`, read-only.
+Source: installed PC `<local-path> - TLE\Game\data\animatio.arc`, read-only.
 All **1,518** clips passed the bounded reader and channel decoder.
 
 ```text
@@ -36,6 +36,19 @@ per track; if a track has more, it reports how many keys were omitted. The
 channel row view is capped at 256, and the event view at 64. In this corpus the
 largest clip has 122 channel rows and 45 events, so all rows and events are
 shown.
+
+The model inspector's **Frames** column and seek controls use the decoded preview
+timeline (`maximum decoded key tick + 1`). Each displayed frame number maps to one
+timeline tick, so frame 1 is tick 0 and frame N is tick N−1. This is the exact
+frame count of Gizmo's deterministic preview timeline; it is not a verified count
+of native game render frames. Playback now uses the clip's stored duration field
+when it is finite and between 0 and 60 seconds; only clips outside that range fall
+back to a 30-tick-per-second estimate. The stored field remains a candidate rather
+than a universally verified runtime duration, but it avoids treating high-resolution
+key timestamps as 30-Hz frames. For example, `SpiderAmbAnimWalkStraightSlow040ft`
+stores 1.183 seconds while its 738-tick key span would be incorrectly previewed as
+24.6 seconds at 30 ticks per second. No gameplay timing capture was used for that
+comparison.
 
 Each 80-byte event has a stored 4x4 matrix, bone index, integer time index, resource ID and
 type ID. Text now prints the complete matrix and these values, while leaving the

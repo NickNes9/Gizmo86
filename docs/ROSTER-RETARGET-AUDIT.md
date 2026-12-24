@@ -24,7 +24,7 @@ This makes additional name aliases or blanket motion scaling unsupported as a fi
 | bernardmodel | 61 bones | Core arm/hand names match | Shoulder alignment wrong |
 | Pilot (Graham) | 63 bones | Core arm/hand names match | Reported totally broken despite grounded feet |
 
-The CSV rows come from the archived mesh reindex preparation under workspace-archive/PersonalProjects-20261016/pitfall-mesh-investigation. The table is structural evidence only; it is not evidence that the old retargeted meshes are installed or that any listed character passes in-game.
+The CSV rows come from the archived mesh reindex preparation under local research archive (not included) The table is structural evidence only; it is not evidence that the old retargeted meshes are installed or that any listed character passes in-game.
 
 ## Next safe technical step
 
@@ -40,8 +40,8 @@ Files: `artifacts/research/rig-crosswalk-20261025/harry-to-character-rigs.csv`, 
 
 ## Provenance
 
-- Archived generator: artifacts/workspace-archive/PersonalProjects-20261016/pitfall-mesh-investigation/profile-staging/Prepare-Profile.ps1
-- Archived profile README: artifacts/workspace-archive/PersonalProjects-20261016/pitfall-mesh-investigation/profile-staging/README.md
-- Per-resource maps: artifacts/workspace-archive/PersonalProjects-20261016/pitfall-mesh-investigation/retargeted/*.map.csv
+- Archived generator: local research archive (not included)
+- Archived profile README: local research archive (not included)
+- Per-resource maps: local research archive (not included)
 - User-observed roster status: RUNTIME-U10-PLAYABLE-CHARACTER-ROSTER.md
 - Current native render-rig behavior and limits: RUNTIME-U17-PLAYER-ANIMATION-RETARGET.md

@@ -8,6 +8,12 @@ User-provided lead from a Discord discussion. It has not yet been checked agains
 
 The discussion reportedly connects a thread stall to a resource-prefetcher thread, a global scratch buffer used by that thread, and a global memory manager. Treat each link as a hypothesis until the exact thread, buffer ownership, and allocation path are identified in the PC build.
 
+## Static script-level prefetch evidence — 2026-11-29
+
+The archived PC script-call census contains **244 `PreFetchLevel(resource)` call sites across 170 distinct scripts**. Several small resources are explicitly named for neighboring directions, such as `a03-prefetch_east` and `a03-prefetch_rising_strike_north`. A decoded example, `a17-prefetch_north`, passes the `a53` level resource and prints “Prefetching a53...”. The full census is `artifacts/research/archive/2026-11-28/root-experiments/gizmo-function-census/all-calls.csv`; bounded script disassemblies and resolved call arguments are in the adjacent `fresh-lookup.json`.
+
+This establishes a script/engine request to prefetch level resources. It does **not** establish that `PreFetchLevel` creates or owns a worker thread, nor that it uses the scratch buffer or global memory manager from the Discord report. Keep those as separate layers: script request → engine prefetch service → resource I/O/decode → allocator handoff. The census is static data from the archived PC resource corpus; it is not a runtime thread trace.
+
 ## Evidence needed
 
 1. Identify the prefetcher thread entry point, creation site, work queue, and shutdown/join behavior.

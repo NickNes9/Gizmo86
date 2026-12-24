@@ -33,8 +33,18 @@ public interface IGameSettingsWriter
 {
     bool SupportsCapturedRestore => false;
     GameRegistryCapture Capture() => throw new NotSupportedException("This settings writer cannot capture rollback state.");
+    GameRegistryCapture Capture(IReadOnlyCollection<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        var all = Capture();
+        return new GameRegistryCapture(names.Distinct(StringComparer.Ordinal)
+            .ToDictionary(name => name, name => all.Values.GetValueOrDefault(name,
+                new GameRegistryValue(null, null)), StringComparer.Ordinal));
+    }
     GameSettingsWriteResult RestoreCaptured(GameRegistryCapture capture) =>
         GameSettingsWriteResult.Failed("This settings writer cannot restore captured values.");
+    GameSettingsWriteResult RestoreCapturedIfUnchanged(GameRegistryCapture before, GameRegistryCapture expected) =>
+        GameSettingsWriteResult.Failed("This settings writer cannot safely compare captured values before rollback.");
     GameSettingsWriteResult SetGraphicsOptions(GameGraphicsOptions wanted);
     GameSettingsWriteResult SetResolution(int index);
 
@@ -75,11 +85,18 @@ public sealed class AspyrGameSettingsWriter : IGameSettingsWriter
     public bool SupportsCapturedRestore => true;
 
     public GameRegistryCapture Capture()
+        => Capture(CapturedRegistryNames);
+
+    public GameRegistryCapture Capture(IReadOnlyCollection<string> names)
     {
+        ArgumentNullException.ThrowIfNull(names);
+        string[] selected = names.Distinct(StringComparer.Ordinal).ToArray();
+        if (selected.Any(name => !SupportedCapturedNames.Contains(name)))
+            throw new ArgumentException("The capture contains an unsupported registry value name.", nameof(names));
         using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
         if (key is null) throw new IOException(failure!.Message);
         var values = new Dictionary<string, GameRegistryValue>();
-        foreach (string name in CapturedRegistryNames)
+        foreach (string name in selected)
         {
             object? value = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
             values.Add(name, new GameRegistryValue(value, value is null ? null : key.GetValueKind(name)));
@@ -119,6 +136,65 @@ public sealed class AspyrGameSettingsWriter : IGameSettingsWriter
         {
             return GameSettingsWriteResult.Failed($"Registry rollback failed: {ex.Message}");
         }
+    }
+
+    public GameSettingsWriteResult RestoreCapturedIfUnchanged(GameRegistryCapture before, GameRegistryCapture expected)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(expected);
+        if (!before.Values.Keys.Order(StringComparer.Ordinal).SequenceEqual(
+                expected.Values.Keys.Order(StringComparer.Ordinal), StringComparer.Ordinal))
+            return GameSettingsWriteResult.Failed("Rollback snapshot and expected values do not cover the same settings.");
+        try
+        {
+            using RegistryKey? key = TryOpenForWrite(out GameSettingsWriteResult? failure);
+            if (key is null) return failure!;
+            int preserved = 0;
+            var restore = new List<KeyValuePair<string, GameRegistryValue>>();
+            foreach ((string name, GameRegistryValue original) in before.Values)
+            {
+                if (!SupportedCapturedNames.Contains(name))
+                    return GameSettingsWriteResult.Failed("Rollback contains an unsupported registry value.");
+                object? currentValue = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                var current = new GameRegistryValue(currentValue, currentValue is null ? null : key.GetValueKind(name));
+                GameRegistryValue applied = expected.Values[name];
+                if (SameRegistryValue(current, original)) continue;
+                if (SameRegistryValue(current, applied)) restore.Add(new(name, original));
+                else preserved++;
+            }
+
+            foreach ((string name, GameRegistryValue saved) in restore)
+            {
+                if (saved.Value is null) key.DeleteValue(name, throwOnMissingValue: false);
+                else key.SetValue(name, saved.Value, saved.Kind!.Value);
+            }
+            foreach ((string name, GameRegistryValue saved) in restore)
+            {
+                object? actualValue = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                var actual = new GameRegistryValue(actualValue, actualValue is null ? null : key.GetValueKind(name));
+                if (!SameRegistryValue(actual, saved))
+                    return GameSettingsWriteResult.Failed($"Could not confirm rollback of {name}.");
+            }
+            string message = preserved == 0
+                ? "Previous profile settings restored."
+                : $"Previous profile settings restored; {preserved} value(s) changed later and were preserved.";
+            return GameSettingsWriteResult.Ok(message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return GameSettingsWriteResult.Failed($"Registry rollback failed: {ex.Message}");
+        }
+    }
+
+    private static bool SameRegistryValue(GameRegistryValue left, GameRegistryValue right)
+    {
+        bool sameValue = (left.Value, right.Value) switch
+        {
+            (byte[] a, byte[] b) => a.AsSpan().SequenceEqual(b),
+            (string[] a, string[] b) => a.SequenceEqual(b),
+            _ => Equals(left.Value, right.Value)
+        };
+        return sameValue && (left.Value is null || left.Kind == right.Kind);
     }
 
     /// <summary>Writes the game's own key by default; the path is a parameter for tests.</summary>

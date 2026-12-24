@@ -40,7 +40,7 @@ public class LiveBundleTextureFacts
         return count;
     }
 
-    [Fact]
+    [GameFact]
     public void HarryPlayerListsItsThreeTextures()
     {
         byte[] data = Read("HarryPlayer");
@@ -54,7 +54,7 @@ public class LiveBundleTextureFacts
                      textures.Select(t => t.Name));
     }
 
-    [Fact]
+    [GameFact]
     public void TheSecondItemSitsWhereTheStridePredicts()
     {
         IReadOnlyList<BundleTexture> textures = BundleTextureLister.List(Read("HarryPlayer"));
@@ -65,7 +65,7 @@ public class LiveBundleTextureFacts
         Assert.Equal(42 + 65_577 + 12, second.Offset);
     }
 
-    [Fact]
+    [GameFact]
     public void UiPageBombermanListsItsSingleTexture()
     {
         byte[] data = Read("ui_page_bomberman");
@@ -77,7 +77,7 @@ public class LiveBundleTextureFacts
         Assert.Equal("book_page_bomberman", only.Name);
     }
 
-    [Fact]
+    [GameFact]
     public void ABundleWithNoSectionYieldsNothing()
     {
         byte[] data = Read("ui_page_journal_17");
@@ -86,7 +86,7 @@ public class LiveBundleTextureFacts
         Assert.Empty(BundleTextureLister.List(data));
     }
 
-    [Fact]
+    [GameFact]
     public void AScriptsBundleYieldsNoTextures()
     {
         // a01 opens with a Scripts section, whose items are not TXFL records. The lister must

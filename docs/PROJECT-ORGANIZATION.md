@@ -10,9 +10,9 @@ Updated 2026-11-17. Source and unique research remain intact; generated caches a
 - `artifacts/builds/` is reserved for at most one unpublished candidate; it is empty after the 2026-11-04 source rebuild. The superseded candidate is preserved in the dated archive.
 - `artifacts/candidate-builds/` contains isolated builds for specific runtime attempts. The [current candidate pointer](../artifacts/candidate-builds/CURRENT.md) is authoritative; the current test candidate is `pc-arc-jbsp-raw-sample-font-pairs-20261117-r6`. It includes the paired Files/JBSP/font/OBJ-export and in-game debug/free-camera/entity-bounds/AABB-overlay checklists plus raw-array and font-pair inspection. The standard publish and older candidates remain available for comparison. Dated folders are build history, not cumulative versions to merge.
 - `artifacts/share/` contains the 2026-11-04 portable Desktop + CLI ZIP. It is historical and does not include the later 2026-11-07 candidate changes.
-- The [G86 Jira board](https://nicknes.atlassian.net/secure/RapidBoard.jspa?rapidView=34) in the G86 / Gizmo86 project is the only project Kanban. Do not recreate or use a local HTML Kanban board.
+- The G86 Jira board in the G86 / Gizmo86 project is the only project Kanban. Do not recreate or use a local HTML Kanban board.
 - `artifacts/research/` contains unique traces, memory captures, videos, and extracted research output. The 17 PC gameplay memory snapshots formerly repeated in three candidate packages and one scratch build are consolidated at `artifacts/research/runtime-memory-captures-2026-10/`; the manifest records SHA-256 values and former paths. Preserve unique captures; deduplicate only after whole-file hashes and linked metadata prove they are redundant.
-- `artifacts/workspace-archive/` is a recoverable archive from the earlier workspace cleanup. It is intentionally retained.
+- `local research archives (outside the repository)` is a recoverable archive from the earlier workspace cleanup. It is intentionally retained.
 
 ## Current candidate — 2026-11-17
 

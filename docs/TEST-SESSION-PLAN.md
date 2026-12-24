@@ -2,6 +2,17 @@ Current combined build: [2026-11-16 batch 2 checklist](ui/single-run-runtime-che
 
 # Runtime test session plan
 
+## Pitfall menu navigation (the tester's instructions)
+
+In the windowed game, wait for each screen and its animation to finish before sending the next key.
+
+1. If a skippable intro or cutscene is playing, press Esc and wait for the title screen.
+2. At “Press [Esc] to Begin”, press Esc again and wait for the animated book menu.
+3. Use the arrow keys to select New Game or Load Game, then Space to select. For Load Game, choose the saved slot and confirm.
+4. In gameplay, Esc opens the pause book. Quit from that book returns to the title screen, and the game remains open.
+
+the tester reports that Escape closes ChatGPT desktop control when it is active instead of reaching Pitfall. Verify game focus and the visible effect of each key. If desktop control intercepts Escape, ask the tester to press it in the game and wait for confirmation before continuing. Do not assume a key reached the game.
+
 Updated 2026-11-07. Put each result beside its check. Use the latest result beside each check; older session tables below retain the original baseline. Build/source results and live gameplay acceptance are tracked separately.
 
 State key: 🟢 accepted in the stated scope; 🔵 implemented, needs app/runtime acceptance; 🟡 partial or further testing needed; 🔴 currently failing; ⚪ not tested.

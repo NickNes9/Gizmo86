@@ -7,7 +7,7 @@
   "semantics": {
     "communityRequirementArray": "Each nested array is one OR option; all strings inside an option are AND requirements. A flat string array is normalized as one AND option. Empty arrays mean no requirement is listed by that source; null means the source did not provide a condition.",
     "mapUse": "Attach objective requirement badges to a pin only when join.status is exact-id-match or singleton-kind-and-area-match. Show unmatched requirements without a fabricated position. Exit candidates have no verified trigger position.",
-    "randomizerUse": "Do not auto-grant from this data yet. Validate community requirements against PC gameplay and identify whether each label is an item, ability, movement technique, character, or glitch category before using it as logic."
+    "randomizerUse": "Gizmo's explicit Grant Items session mode currently consumes only safely mapped inventory items and Rising/Smash Strike unlocks from accepted objective joins and parsed transition candidates. It skips unsupported or unreadable alternatives and chooses the least-missing OR branch, counting earlier planned grants for later requirements and using the seed only to break ties. This remains community-derived logic that has not been verified against PC gameplay; it is an assist, not proof that a level is completable or a complete progression solver. No Items does not use these grants."
   },
   "coverage": {
     "installedPcArchiveEntries": 90,
@@ -25,14 +25,14 @@
   "sources": [
     {
       "id": "community-idol-and-npc-requirements",
-      "path": "artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Mods/PTLE_Mods/src/Randomizer/config/Randomizer/idols_infos.json",
+      "path": "idols_infos.json",
       "url": "https://github.com/DaveUltra/ptle/blob/master/Mods/PTLE_Mods/src/Randomizer/config/Randomizer/idols_infos.json",
       "sha256": "167ac548ee727a0e68cb66536e954d6d1aebd7e9bbd7c65ca75cc943c57649c7",
       "use": "Community objective-level requirements for idol, explorer, and shaman targets; not verified in PC gameplay."
     },
     {
       "id": "community-exit-requirements",
-      "path": "artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Mods/PTLE_Mods/src/Randomizer/config/Randomizer/transition_infos.json",
+      "path": "transition_infos.json",
       "url": "https://github.com/DaveUltra/ptle/blob/master/Mods/PTLE_Mods/src/Randomizer/config/Randomizer/transition_infos.json",
       "sha256": "3837be4d558aea923c19b79750f668bff9a147ed34c54cd2a24f2c559a1a9acf",
       "use": "Candidate directed exits and access requirements; trigger positions are not tied to PC effectors."
@@ -49,7 +49,7 @@
     },
     {
       "id": "pc-level-assets",
-      "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels",
+      "path": "levels",
       "use": "Read-only extracted PC level placement streams used to validate entity IDs and positions."
     }
   ],
@@ -93,7 +93,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-tom",
+        "path": "0-tom",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "65894db1a8e7a08f8fef389cd305af4051fbaa0c189ce78f81444a48d5146378"
       },
@@ -108,7 +108,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-jamey",
+        "path": "0-jamey",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "c7b6ee8f6e2ec086b7a133b6c5f2209d3ff9035b24124514fe7bccbbe675540d"
       },
@@ -123,7 +123,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-jason",
+        "path": "0-jason",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "b8ca2ec112351854785b82f292b64971d665712a5c096297b7b62056100c0018"
       },
@@ -138,7 +138,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-lonnie",
+        "path": "0-lonnie",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "a753d1faaa31a6c4d79aa3c82776eb41140684435669c4723bfc630a7f765137"
       },
@@ -222,7 +222,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-geoff",
+        "path": "0-geoff",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "635fff74ab35324165adfaba7b883c012098968562a1482ab5c470e940919fc8"
       },
@@ -237,7 +237,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-quentin",
+        "path": "0-quentin",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "441ac7a8b17939724a28d08e9a1f94e47e504e3b73817348703a18aa78d5c227"
       },
@@ -252,7 +252,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "The Great Tree",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a202",
+        "path": "a202",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "578bb5201585f4157a0c0c2db73b3e4883cc04897e42316582a64eb59c1ded0d"
       },
@@ -362,7 +362,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-evan",
+        "path": "0-evan",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "4c343a2da8545129b00a44458b5f4dd12c635e3e8275b7944bd0563f23053706"
       },
@@ -377,7 +377,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-beasties",
+        "path": "0-beasties",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "2d811056501364760e2c5ccb404e232dcadcf07b688b3b096f3fd203bace2826"
       },
@@ -392,7 +392,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Viracocha Monoliths",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s04",
+        "path": "s04",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "2ad39068dc7a9dbefcd55ab6398c713b7a6d33eae1fe92d831443417df62300a"
       },
@@ -537,7 +537,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Raft Bowling",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\o02",
+        "path": "o02",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "da153d0694ea7ddc0e5bf5eefc871b258056cf5dc8303b339007c63795cdd344"
       },
@@ -584,7 +584,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Jungle Trail",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a55",
+        "path": "a55",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "9135fb9ef1bc6f390c2f2623e4de7c60191eac51f99946ed46766a2b99232c13"
       },
@@ -712,7 +712,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Statues of Ayar",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a202b",
+        "path": "a202b",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "fc4b394ebc2ab7eaab60d9451dbf8d9da2cf7d674581d1e44480dc15d080e3f8"
       },
@@ -813,7 +813,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "White Valley",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s51",
+        "path": "s51",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "25e9421c765d1cf78952b833bf8c107b0a6935422cee55ed3964368026af6b6c"
       },
@@ -1015,7 +1015,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Underground Dam",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\c06",
+        "path": "c06",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "95c0a6f7c19bcf750a286af9ed65ee1288eec69bbb98a7a0ecf482fe6f3d31e0"
       },
@@ -1148,7 +1148,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Copacanti Lake",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s06",
+        "path": "s06",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "409f3c6f8f57a3661df581b9f3e94141c5c400a11fb6eadc03bb1c334fee11ff"
       },
@@ -1284,7 +1284,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Pickaxe Race",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\o04",
+        "path": "o04",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "ea70698b5f04d9115cbd614bb9f65955aecb18be40d499ceb010590d40754553"
       },
@@ -1331,7 +1331,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\gym",
+        "path": "gym",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "667fa28861eb5462203ba7995508d6cc4fffb95b2b9e0e94f7f70f873722d12b"
       },
@@ -1364,7 +1364,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Mountain Sled Run",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s58",
+        "path": "s58",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "8c1e34402ea4746f1dd62bd7e9e981f00015cdad9a12b266ec3ea64ab351131f"
       },
@@ -1445,7 +1445,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Whack-A-Tuco",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\o01",
+        "path": "o01",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "bc2c70a292b26c974da7a714010ecac66837cf8dd4d60e60dea5a9fc5f289f67"
       },
@@ -1492,7 +1492,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "St. Claire's Excavation Camp (Day)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b63",
+        "path": "b63",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "f636c2dd0c3457ccf956fe93dea336f3b2ea63d7757bd13dfe25330821d0814a"
       },
@@ -1616,7 +1616,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Native Village",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b05",
+        "path": "b05",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "338e13431f897168dc5c5a02aef8cb10a1157239be55a79bd377dc731b5d27b8"
       },
@@ -1710,7 +1710,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-bunn",
+        "path": "0-bunn",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "8f296874c86698d14648c682c2fc3a2e000fd075c425da634128285cda54125f"
       },
@@ -1725,7 +1725,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Crystal Cavern",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\c09",
+        "path": "c09",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "c789bb091174836b648e436148a7be9d7d7326018eb3f9869e5636c23fff51b9"
       },
@@ -1831,7 +1831,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Altar of Huitaca",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a04",
+        "path": "a04",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "145d61e08314621f2f0feb09372491937402c7ec210b2ad9fc5ba6ff8e434783"
       },
@@ -1977,7 +1977,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Crash Site",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a03",
+        "path": "a03",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "672bcce3e6725c455f903d7ce1d59cc8f2e4ea4e69151b740a7efdccf4c500a9"
       },
@@ -2087,7 +2087,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Flooded Courtyard",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b03",
+        "path": "b03",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "730be6da44e9dfd53280fcb7195dd751b4c324eb86b3c872e7837cd74b207219"
       },
@@ -2256,7 +2256,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-brad",
+        "path": "0-brad",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "83f6621d21bd1508bfce44e02436f4dbf67e49d9682b703327a06633275d43c1"
       },
@@ -2271,7 +2271,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Gates of El Dorado",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a53",
+        "path": "a53",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "bf6b6422aedf7d5cdc4de9451e1378d13987bca9ef5eb7f733406aa007bda715"
       },
@@ -2313,7 +2313,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Twin Outposts",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b52",
+        "path": "b52",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "bbbda1fd6af380abb449048d86af520ba44e04a5e2c81335bab733b2aa382a68"
       },
@@ -2434,7 +2434,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Tuco Shoot",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\o05",
+        "path": "o05",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "07c48b314ea9b8d53541c904e59359879225df35362aed5598e0ba610fa8f0bc"
       },
@@ -2481,7 +2481,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Apu Illapu Shrine",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s58b",
+        "path": "s58b",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "d59061e9f4f3a6b139d4c352eb38b0a6e3d953b0414d19a5eaaa15fc2eaf9848"
       },
@@ -2510,7 +2510,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Plane Cockpit",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a03b",
+        "path": "a03b",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "91d82b705a30d4d4d0c3316821afd80fef2210c547d38ead26fe526ee9e44910"
       },
@@ -2575,7 +2575,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Abandoned Cavern",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\c07",
+        "path": "c07",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "6b7203f4c79a1cf3e3d25b27a5959bcf90074a1b899e654efb15df24dd07f85f"
       },
@@ -2691,7 +2691,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Penguin Temple (Harry)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s01a",
+        "path": "s01a",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "72e98f5b97abcc816e632f36acdce861c4ef38e4f90250d392d4caffc3f3fbe1"
       },
@@ -2733,7 +2733,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Mountain Overlook",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\c53",
+        "path": "c53",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "f65df0ffb5f047906d0212c82947422bcc6e38134ff2991ed43d14bad3ae5c1d"
       },
@@ -2799,7 +2799,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Renegade Headquarters",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b15",
+        "path": "b15",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "9c57c422aefee6d99a75a79de0fa2af01781da97367732ac668b851808245fe8"
       },
@@ -2907,7 +2907,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "KaBOOM!",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\o03",
+        "path": "o03",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "5d640357c30229d06c150b764c5df819bcff689db6ccf8f0426381b1f57e217a"
       },
@@ -2954,7 +2954,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Mouth of Inti",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a63",
+        "path": "a63",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "347d09e6c77cff7d9e8c96c9c8a0252752751e348865497d96b22ffedf2cd1a1"
       },
@@ -3012,7 +3012,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Twin Outposts (Underwater Cave)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b52a",
+        "path": "b52a",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "2ea69c8767576856857094cc1af9c25a8fd5b08918f1eeda353cfb077b84bd42"
       },
@@ -3041,7 +3041,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Spinja Lair",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s14",
+        "path": "s14",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "6befd165886294baaf8a47eb55f33ffb838ccadd8725db224bf2176564da5096"
       },
@@ -3173,7 +3173,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Monkey Temple (Spirit)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b01",
+        "path": "b01",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "313de3743adf18ee8c6931194d02a451b5195a902f5ceb59bf2621bad0e1b30d"
       },
@@ -3202,7 +3202,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-alan",
+        "path": "0-alan",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "f51722f673587af2d741aef0516f9225995b443c419be632fc2f925abbf011c8"
       },
@@ -3217,7 +3217,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "St. Claire's Excavation Camp (Night)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b04",
+        "path": "b04",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "b920940ce29c3ad6f5b937d7e92f112e125823ed16baafe1cd0b56c566221af1"
       },
@@ -3296,7 +3296,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Chameleon Temple",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a01",
+        "path": "a01",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "aef65c4dce1a37f246d0832d3dee81065da46dbde4a69f5762093e6c1a1092e1"
       },
@@ -3321,7 +3321,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Bittenbinder's Camp",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\m05",
+        "path": "m05",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "063e163ce0eb26e4fdd93cad7215c7c7b14034ec4a2bbf4313508c2f5015b7b9"
       },
@@ -3473,7 +3473,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-paul",
+        "path": "0-paul",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "4538dbb1463b319d31480adec6f9acbc6f002a8e4cd09b77e2ea4aa5b7eb0395"
       },
@@ -3506,7 +3506,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Beta Volcano Crash Site",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-justin",
+        "path": "0-justin",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "d75a0c420d7aa05c32e3dbbdde2c060772d30ae06fcb55e758f8ff4c3b1a820e"
       },
@@ -3600,7 +3600,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Jungle Canyon",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a100",
+        "path": "a100",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "46b69559863d034cc5b4ea8856173f5500654babc78500e594e0db0d20f6e4e7"
       },
@@ -3730,7 +3730,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-richard",
+        "path": "0-richard",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "dbf11b387f31ef983f8a54afcc178128d2d7a5962b7e613f7b71b8f253178422"
       },
@@ -3745,7 +3745,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Eyes of Doom",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\c02",
+        "path": "c02",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "f73c4fa04bb6454281c19004668a499e1433b80edf16fffc7f2533057da4bc05"
       },
@@ -3823,7 +3823,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Scorpion Temple (Harry)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\c01a",
+        "path": "c01a",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "112eb08c280bda445d1060d290b7009a0a7f3fb70f251eb80e6023fa5894d4a9"
       },
@@ -3865,7 +3865,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Mysterious Temple",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\m01",
+        "path": "m01",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "8db319c01281d3860c3ec24e4a047dfef66597726f87a5a4e92a78afe29bbf47"
       },
@@ -3899,7 +3899,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Ruins of El Dorado (Jaguar)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a02",
+        "path": "a02",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "71b4cd3b72e6e9ee2df8f347d430bfc51359025a3014d808db81355678378dff"
       },
@@ -3941,7 +3941,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Butterfly Glade",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b62",
+        "path": "b62",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "96eb1cce373ab9a80d058e5d483fd6bc8d04c579052615e15a75bb86ece92fac"
       },
@@ -4047,7 +4047,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Flooded Cave",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b70",
+        "path": "b70",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "35fadb0d2ff40402f9992c6c46e2082a3cd7450d0c6a189d5a30f6bc98d03bfa"
       },
@@ -4089,7 +4089,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-lacy",
+        "path": "0-lacy",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "984b7d89fb7910679968457c283053c1072251560655b34d41253f70883d4ae5"
       },
@@ -4479,7 +4479,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-andy",
+        "path": "0-andy",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "187580a5c3e8899b08300596325ff969604939f378f8673b3affce1fa71145f7"
       },
@@ -4494,7 +4494,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Ladder of Miles",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\save_a3",
+        "path": "save_a3",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "123244a3737c8549b7c2fb2a181475936d64f49a616fd4aae47f9128394f196f"
       },
@@ -4552,7 +4552,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Plane Crash (CUTSCENE)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a02b",
+        "path": "a02b",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "4257d9af1813476ae5fa5d164ed4a6476b864a8d39dc892c8513b42622d45aa7"
       },
@@ -4581,7 +4581,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Viracocha Monoliths (CUTSCENE)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s13",
+        "path": "s13",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "c11fcc37d575f9af8fea034723351fcdf5a860e7d4b7dedd2769e0a6a07ef845"
       },
@@ -4610,7 +4610,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-sound",
+        "path": "0-sound",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "5489ec9e4eb762fa7995f91a0e6a80a781e53bcd9bf6f5a9d621462508768476"
       },
@@ -4625,7 +4625,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Ekkeko Ice Cavern",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s60",
+        "path": "s60",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "5037df7ac84882358dac826f88de65788e0daed858efd4c6757e504c4c127415"
       },
@@ -4881,7 +4881,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-derek",
+        "path": "0-derek",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "7dae344bb7853ef6056511866bc0bc53a7d9c573d6de3116ed90acf2d34418d4"
       },
@@ -4914,7 +4914,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "The Altar of Ages",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\m01a",
+        "path": "m01a",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "b39b38b9ae0c50af38a70305e12180b0316729c53f07c9a3cff0d7bc88e1cd48"
       },
@@ -4943,7 +4943,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Cavern Lake",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s57",
+        "path": "s57",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "a25ec9fcbfdc7c5658f3cb14a7e6bcdf9663449e68d10d759563b69d251ba70a"
       },
@@ -5044,7 +5044,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0jacobm",
+        "path": "0jacobm",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "04adfac9e62876f86158944e370daef1dda1d6315b397b4dbb6095ad14e0cfc4"
       },
@@ -5077,7 +5077,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-stan",
+        "path": "0-stan",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "e2ff1de13d31e3d26adb0b4ef42348180007fa9848a4a235b71ccb197178588d"
       },
@@ -5092,7 +5092,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-sneath",
+        "path": "0-sneath",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "5a7e8e26c5b0796e7a82bc7701ca15ffb808f661514897d199aa8712b35a3dd5"
       },
@@ -5107,7 +5107,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Scorpion Temple (Spirit)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\c01",
+        "path": "c01",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "e858f496c3e2eba55dd50c3a2757ad771c7a033d63b88c9ad4fa4c545e189297"
       },
@@ -5136,7 +5136,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Penguin Temple (Spirit)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s01",
+        "path": "s01",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "767ba31f9d5c0b3513e97527c367b2b303d5f87692fa89aaea9c10526eee807a"
       },
@@ -5165,7 +5165,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Turtle Monument",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b60",
+        "path": "b60",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "8be3d13a618d7ceff2a1e3a23e1d738aa7fea0f337f0740a3e87e1313154c66f"
       },
@@ -5320,7 +5320,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-michael",
+        "path": "0-michael",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "3c41a63704de1424eaf7536282d2db9660210a71cbab723261ab873cb60c3c59"
       },
@@ -5370,7 +5370,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-mike",
+        "path": "0-mike",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "c7f12fa67f5b766ebe339c8c636df80378a92324d9f4f1aa341cd5aec58297ed"
       },
@@ -5403,7 +5403,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Teleports",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\save_warp_b_master",
+        "path": "save_warp_b_master",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "bd372049162c4b6c408843ac38455b0c563c7199be3af034b250f6b7ba62237c"
       },
@@ -5446,7 +5446,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Mama-Oullo Tower",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a05",
+        "path": "a05",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "c4decdfd1ece091252eb13ad3f6d8a86ae796ebd308503834d43b75702b06b5f"
       },
@@ -5572,7 +5572,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-kreitler",
+        "path": "0-kreitler",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "a84a11f8e5a7604e508e23388c530b4efd159ca1fd7c13f2ae505f9c657a3f05"
       },
@@ -5605,7 +5605,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-ryan",
+        "path": "0-ryan",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "aab8b8a13eb1420891d07e6d63881d0288651b25b7d7b7b0b43e62bee1ea9f10"
       },
@@ -5620,7 +5620,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Battered Bridge",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a14",
+        "path": "a14",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "f2df2d5adaa852288c217507251c69094472664ff5325f936615de2a69c361eb"
       },
@@ -5706,7 +5706,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Ancient El Dorado (Pusca)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a62",
+        "path": "a62",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "f20d29c7a0cf647fd923fc85833ca861595eea44562bf22e4c92852085ac88dc"
       },
@@ -5735,7 +5735,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Penguin Den",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s50",
+        "path": "s50",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "c201034cc7dc082407df6dcf76b5fd6a8721d1899edb8003a2a952b227ec6688"
       },
@@ -5806,7 +5806,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Native Jungle",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a50",
+        "path": "a50",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "862a795914398f470e296fb68a1f477613fcc94513fa63c0bc61104542e38167"
       },
@@ -5863,7 +5863,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Renegade Fort",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b09",
+        "path": "b09",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "113eb699aecbc3170907b5576c8523869e2b0564692e4188c847c6666d60d205"
       },
@@ -5983,7 +5983,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-joe",
+        "path": "0-joe",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "b072ef492fe5d5f77ef44a47f3fd43e8ac234f2de22c7bcae22bd4d70d83dd6b"
       },
@@ -5998,7 +5998,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Monkey Temple (Harry)",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\b01a",
+        "path": "b01a",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "85f4f42fc2666d185e6db17a0773f969350bc50a3a2eb33ec01d90db1f86b2b5"
       },
@@ -6040,7 +6040,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Valley of the Spirits",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\s19",
+        "path": "s19",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "5dedcc2ffab0885c3b2a740defd8193ca632c9c08e86157613f69481a97f52a0"
       },
@@ -6154,7 +6154,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-karl",
+        "path": "0-karl",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "a1c9de4fd81313a0275f9518ff383b40523120dce0b9ae9e9522f59983c7dfab"
       },
@@ -6169,7 +6169,7 @@
       "requirementsCoverage": "no-community-objective-record",
       "communityAreaName": null,
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\0-stanbeasts",
+        "path": "0-stanbeasts",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "7c420fe13f0e9963fea3c35505bea75a81db6ac825be571f186db71f568d1b45"
       },
@@ -6202,7 +6202,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Punchau Shrine",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a70",
+        "path": "a70",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "86be338214e1d465beeb3199f4b9054447b7f9ef57e2d6a0bfea492533500f43"
       },
@@ -6314,7 +6314,7 @@
       "requirementsCoverage": "community-objectives-available",
       "communityAreaName": "Fire-bombed Towers",
       "placementSource": {
-        "path": "C:\\Users\\Nick\\Downloads\\Sort\\PITFALL\\01-target-platform-data\\pc-extracted\\levels\\a17",
+        "path": "a17",
         "status": "parsed-standard-PC-placement-stream",
         "sha256": "1461c41a05c6229d92abe8b53e88f63cbee50dac8b2a0c97bb47e807fbf047f2"
       },

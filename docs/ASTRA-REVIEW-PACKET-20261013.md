@@ -4,7 +4,7 @@ Scope: independent, read-only diagnosis of the menu underline fit and a safe sta
 
 ## Fresh runtime evidence
 
-The disposable PC game was launched and left on CREDITS. Process: PID 7372, executable `D:\Games\Pitfall - TLE - disposable\Game\PITFALL The Lost Expedition.exe`. The active display shim used 1280x720 windowed mode, UI scale enabled, and video Fit. The fresh trace snapshot is `artifacts/research/startup-underline/underline-fit-probe/pid7372/gizmo86-d3d9-menu-underline-fit-probe-pid7372.log` (208,845 bytes, SHA-256 `2554A6B692CD09774A1BA77C92A8B4F1812A81F7E02B2D4FBEFF30CE26DD71D`). The staged and loaded d3d9.dll match exactly (SHA-256 `35E9D4DE2BFC126B7204B986C69EF2EEED35C2D91125066C6F99866FD1987B9C`). The game INI was read and not changed.
+The disposable PC game was launched and left on CREDITS. Process: PID 7372, executable `<local-path> - TLE - disposable\Game\PITFALL The Lost Expedition.exe`. The active display shim used 1280x720 windowed mode, UI scale enabled, and video Fit. The fresh trace snapshot is `artifacts/research/startup-underline/underline-fit-probe/pid7372/gizmo86-d3d9-menu-underline-fit-probe-pid7372.log` (208,845 bytes, SHA-256 `2554A6B692CD09774A1BA77C92A8B4F1812A81F7E02B2D4FBEFF30CE26DD71D`). The staged and loaded d3d9.dll match exactly (SHA-256 `35E9D4DE2BFC126B7204B986C69EF2EEED35C2D91125066C6F99866FD1987B9C`). The game INI was read and not changed.
 
 Captured 128x64 DDS files from this run are beside the log: `gizmo86-menu-texture-7372-03.dds`, `-04.dds`, `-05.dds`. Their SHA-256 values exactly match the prior PID 8504 captures that were pixel-diffed to source assets (after expected vertical texture flip):
 

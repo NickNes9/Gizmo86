@@ -196,7 +196,11 @@ internal static class PcLevelRequirementGrantService
                     {
                         bool? owned = ReadOwnership(grant, inventory.OwnedItems, moves.UnlockedMoves);
                         if (owned is null) { unreadable.Add(grant.Token); continue; }
-                        if (!owned.Value) missing++;
+                        // A previous requirement in this same entry pass may
+                        // already have selected this grant. Count the planned
+                        // grant as available so shared requirements do not
+                        // cause an unnecessary second branch to be chosen.
+                        if (!owned.Value && !selected.ContainsKey(grant.Token)) missing++;
                     }
                     if (unreadable.Count > 0)
                     {

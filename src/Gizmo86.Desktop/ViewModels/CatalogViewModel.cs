@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using Gizmo86.Desktop.Audio;
 using Gizmo86.Core;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Assets;
@@ -14,7 +15,6 @@ using Gizmo86.Core.Scripts;
 using Gizmo86.Core.Shaders;
 using Gizmo86.Core.Particles;
 using Gizmo86.Core.Textures.Encoding;
-using Gizmo86.Desktop.Audio;
 
 namespace Gizmo86.Desktop.ViewModels;
 
@@ -529,7 +529,8 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         {
             var artifacts = await Task.Run(() => AssetExporter.Export(source, outputDirectory, options, category, entryName,
                 note: _ => skipped++, cancellationToken: cancellation.Token,
-                allowExistingDestination: true));
+                allowExistingDestination: true,
+                decodeAudio: (bytes, token) => BinkAudioDecoder.DecodeAsync(bytes, token).GetAwaiter().GetResult()));
             Status = $"Exported {artifacts.Count:N0} files to {outputDirectory}. " +
                 (skipped == 0 ? "" : $"{skipped:N0} decoded conversions unavailable; original bytes preserved.");
         }
@@ -1028,7 +1029,9 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         foreach (ArchiveDiscovery discovery in discovered)
         {
             total += discovery.Entries.Count;
-            if (discovery.Category is not null)
+            if (discovery.IsStandaloneImage)
+                standalone.Add(discovery);
+            else if (discovery.Category is not null)
             {
                 if (!categories.TryGetValue(discovery.Category, out List<ArchiveDiscovery>? group))
                     categories[discovery.Category] = group = [];
@@ -1060,7 +1063,7 @@ public sealed class CatalogViewModel : INotifyPropertyChanged, IDisposable
         // knows how to walk. Neither touches a payload.
         _catalog = discovered;
         _allArchiveEntries = discovered
-            .Where(discovery => discovery.Category is not null)
+            .Where(discovery => discovery.Category is not null && !discovery.IsStandaloneImage)
             .SelectMany(discovery => discovery.Entries)
             .ToArray();
         _looseFiles = await Task.Run(() => EnumerateLooseFiles(dataDirectory), cancellationToken);

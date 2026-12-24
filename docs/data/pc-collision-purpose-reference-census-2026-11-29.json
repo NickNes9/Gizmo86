@@ -1,0 +1,540 @@
+{
+  "format": "gizmo86-pc-collision-purpose-model-reference-census",
+  "schemaVersion": 1,
+  "source": {
+    "levelsArc": "levels.arc",
+    "levelsArcSha256": "78739192C1D284BE8788135481A1EDBA345BF23DC65E00C70CAD4398423A71EA",
+    "levelsArcBytes": 12783280,
+    "modelsArc": "models.arc",
+    "modelsArcSha256": "F6C29545001DECB78B051DE6B576524071C465718139D8B995A4B01198A1D963",
+    "modelsArcBytes": 236917119
+  },
+  "method": "Scanned each validated EIGamePlatform v5 group. Rows were checked at 0x72-byte spacing after bounded leading bytes and the 0x900DBEEF group terminator. Model IDs are exact stored CRCs for archive entries whose names contain 'collision'.",
+  "limits": [
+    "This census identifies placed collision-purpose render-model references only.",
+    "It does not prove the referenced render triangles are the active Havok collision shapes.",
+    "Only row key offsets 0x37 and 0x4D have measured transform layouts; other matches are reported without transforms."
+  ],
+  "summary": {
+    "archiveEntries": 90,
+    "collisionNamedModels": 19,
+    "validEIGamePlatformGroups": 49,
+    "rejectedGroupCandidates": 1,
+    "levelsWithReferences": 7,
+    "placedReferences": 18,
+    "uniqueModelsPlaced": 18,
+    "unexpectedKeyOffsets": {}
+  },
+  "levels": [
+    {
+      "levelName": "a03b",
+      "placedReferenceCount": 1,
+      "placements": [
+        {
+          "modelCrc": "C806E91A",
+          "modelName": "a03b_collision_plane_window",
+          "groupOffset": 273622,
+          "rowIndex": 1,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              4.37688,
+              -5.01631,
+              41.0405
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "levelName": "a202",
+      "placedReferenceCount": 7,
+      "placements": [
+        {
+          "modelCrc": "AAF6203F",
+          "modelName": "a202_collision_gameplatform_group1",
+          "groupOffset": 484739,
+          "rowIndex": 2,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              -62.43758,
+              32.94078,
+              -140.18105
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "modelCrc": "33FF7185",
+          "modelName": "a202_collision_gameplatform_group2",
+          "groupOffset": 484739,
+          "rowIndex": 3,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              -44.45326,
+              79.62418,
+              -117.64433
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "modelCrc": "44F84113",
+          "modelName": "a202_collision_gameplatform_group3",
+          "groupOffset": 484739,
+          "rowIndex": 4,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              -60.95979,
+              -61.44254,
+              -40.82664
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "modelCrc": "DA9CD4B0",
+          "modelName": "a202_collision_gameplatform_group4",
+          "groupOffset": 484739,
+          "rowIndex": 5,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              -1.31005,
+              15.73292,
+              -34.0056
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "modelCrc": "D5DB1CBF",
+          "modelName": "a202_collision_gameplatform_group2-2",
+          "groupOffset": 484739,
+          "rowIndex": 6,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              -10.00621,
+              35.10813,
+              -115.76294
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "modelCrc": "7303C0D3",
+          "modelName": "a202_collision_gameplatform_group1_shroom",
+          "groupOffset": 484739,
+          "rowIndex": 7,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              -35.14914,
+              1.40717,
+              -144.27908
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "modelCrc": "AD9BE426",
+          "modelName": "a202_collision_gameplatform_group5",
+          "groupOffset": 484739,
+          "rowIndex": 8,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              81.45676,
+              34.81592,
+              -87.65541
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "levelName": "b60",
+      "placedReferenceCount": 1,
+      "placements": [
+        {
+          "modelCrc": "AEECCB79",
+          "modelName": "b60_collision_exit_block",
+          "groupOffset": 197149,
+          "rowIndex": 7,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              -112.3625,
+              -224.68515,
+              -19.28252
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "levelName": "c53",
+      "placedReferenceCount": 1,
+      "placements": [
+        {
+          "modelCrc": "F1655EE3",
+          "modelName": "collision box 20 x 2 x 1",
+          "groupOffset": 127254,
+          "rowIndex": 0,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              -22.48036,
+              6.00833,
+              -99.45689
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.003309,
+              0.999995
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "levelName": "m05",
+      "placedReferenceCount": 3,
+      "placements": [
+        {
+          "modelCrc": "4B410C70",
+          "modelName": "m05_collision_broken_tree",
+          "groupOffset": 192734,
+          "rowIndex": 7,
+          "rowKeyOffset": 77,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              32.38306,
+              -51.32716,
+              4.5409
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "modelCrc": "C81DD933",
+          "modelName": "m05_gyro_collision",
+          "groupOffset": 192734,
+          "rowIndex": 8,
+          "rowKeyOffset": 77,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              11.5,
+              -86.911,
+              10.413
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              -0.25415,
+              -0.696843,
+              -0.237629,
+              0.627176
+            ]
+          }
+        },
+        {
+          "modelCrc": "5569C9E5",
+          "modelName": "m05_gyro_wing_collision",
+          "groupOffset": 192734,
+          "rowIndex": 9,
+          "rowKeyOffset": 77,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              17.16471,
+              -90.29339,
+              29.76044
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              -0.014562,
+              -0.090139,
+              -0.08194,
+              0.992446
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "levelName": "s01a",
+      "placedReferenceCount": 1,
+      "placements": [
+        {
+          "modelCrc": "A34DA094",
+          "modelName": "s01a_pressure_plate_collision_barrier",
+          "groupOffset": 277285,
+          "rowIndex": 5,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              0.0,
+              0.0,
+              10.59271
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "levelName": "s06",
+      "placedReferenceCount": 4,
+      "placements": [
+        {
+          "modelCrc": "84F34279",
+          "modelName": "s06__pressure_plate_01_collision",
+          "groupOffset": 123334,
+          "rowIndex": 20,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              -215.69247,
+              36.73335,
+              24.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "modelCrc": "1D112478",
+          "modelName": "s06__pressure_plate_02_collision",
+          "groupOffset": 123334,
+          "rowIndex": 21,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              71.33978,
+              -181.63503,
+              34.5
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "modelCrc": "DC9FFBB8",
+          "modelName": "s06__pressure_plate_03_collision",
+          "groupOffset": 123334,
+          "rowIndex": 22,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              256.42084,
+              114.20995,
+              83.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        },
+        {
+          "modelCrc": "EB886B8D",
+          "modelName": "s06_central_pressure_plate_collision",
+          "groupOffset": 123334,
+          "rowIndex": 23,
+          "rowKeyOffset": 55,
+          "transform": {
+            "validMeasuredLayout": true,
+            "position": [
+              -1.88133,
+              42.26756,
+              5.87635
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "rotationQuaternion": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

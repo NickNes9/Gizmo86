@@ -41,7 +41,11 @@ public enum GameplayEventKind
     UnmappedBeastDeathObserved,
     // Gizmo's Kill All action caused the terminal death. This remains separate from
     // player-attributed kills while the ordinary EnemyDefeated event still counts it.
-    KillAllEnemyDefeated
+    KillAllEnemyDefeated,
+    // A player-owned Magic Crystal projectile reached the shared throw routine.
+    MagicCrystalThrown,
+    // A completed Kill All command reported the number of enemies it confirmed dead.
+    KillAllCommandCompleted
 }
 
 /// <summary>
@@ -76,9 +80,69 @@ public sealed record GameplayEventCounterSummary(
 /// </summary>
 public sealed class GameplayEventLedger
 {
+    private static readonly GameplayEventKind[] CountedKinds = Enum.GetValues<GameplayEventKind>()
+        .Where(kind => kind is not GameplayEventKind.CrocodileDeath and not GameplayEventKind.PitfallDeath)
+        .ToArray();
+
+    private sealed class CounterAccumulator(GameplayEventKind kind)
+    {
+        private readonly Dictionary<string, long> _byLevelVisit = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, long> _bySubject = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, long> _quantityByLevelVisit = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, long> _quantityBySubject = new(StringComparer.OrdinalIgnoreCase);
+        private long _total;
+        private long? _quantityTotal;
+
+        public void Add(GameplayEventObservation observation)
+        {
+            _total++;
+            string levelVisit = LevelVisitKey(observation);
+            Increment(_byLevelVisit, levelVisit, 1);
+
+            if (observation.SubjectId is { } subject)
+                Increment(_bySubject, subject, 1);
+
+            if (observation.Quantity is not long quantity) return;
+            _quantityTotal = (_quantityTotal ?? 0) + quantity;
+            Increment(_quantityByLevelVisit, levelVisit, quantity);
+            if (observation.SubjectId is { } quantitySubject)
+                Increment(_quantityBySubject, quantitySubject, quantity);
+        }
+
+        public GameplayEventCounterSummary Snapshot() => new(kind, _total,
+            new Dictionary<string, long>(_byLevelVisit, StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, long>(_bySubject, StringComparer.OrdinalIgnoreCase),
+            _quantityTotal,
+            new Dictionary<string, long>(_quantityByLevelVisit, StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, long>(_quantityBySubject, StringComparer.OrdinalIgnoreCase));
+
+        public void Clear()
+        {
+            _total = 0;
+            _quantityTotal = null;
+            _byLevelVisit.Clear();
+            _bySubject.Clear();
+            _quantityByLevelVisit.Clear();
+            _quantityBySubject.Clear();
+        }
+
+        private static void Increment(Dictionary<string, long> counts, string key, long amount)
+        {
+            counts.TryGetValue(key, out long previous);
+            counts[key] = previous + amount;
+        }
+    }
+
     private readonly object _gate = new();
     private readonly HashSet<string> _observationIds = new(StringComparer.Ordinal);
     private readonly List<GameplayEventObservation> _observations = [];
+    private readonly Dictionary<GameplayEventKind, CounterAccumulator> _counters =
+        CountedKinds.ToDictionary(kind => kind, kind => new CounterAccumulator(kind));
+
+    private long _longestFallDistance;
+    private IReadOnlyList<GameplayEventCounterSummary>? _counterSnapshot;
+
+    public long LongestFallDistance { get { lock (_gate) return _longestFallDistance; } }
 
     public bool TryRecord(GameplayEventObservation observation)
     {
@@ -115,11 +179,16 @@ public sealed class GameplayEventLedger
         lock (_gate)
         {
             if (!_observationIds.Add(observation.ObservationId)) return false;
-            _observations.Add(observation with
+            observation = observation with
             {
                 LevelArchiveId = Normalize(observation.LevelArchiveId),
                 SubjectId = Normalize(observation.SubjectId)
-            });
+            };
+            if (observation.Kind == GameplayEventKind.FallDistance && observation.Quantity is long distance)
+                _longestFallDistance = Math.Max(_longestFallDistance, distance);
+            _observations.Add(observation);
+            _counters[observation.Kind].Add(observation);
+            _counterSnapshot = null;
             return true;
         }
     }
@@ -133,33 +202,10 @@ public sealed class GameplayEventLedger
     {
         lock (_gate)
         {
-            return Enum.GetValues<GameplayEventKind>()
-                .Where(kind => kind is not GameplayEventKind.CrocodileDeath and not GameplayEventKind.PitfallDeath)
-                .Select(kind =>
-                {
-                    GameplayEventObservation[] matches = _observations.Where(item => item.Kind == kind).ToArray();
-                    IReadOnlyDictionary<string, long> visits = matches
-                        .GroupBy(LevelVisitKey, StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(group => group.Key, group => (long)group.Count(), StringComparer.OrdinalIgnoreCase);
-                    IReadOnlyDictionary<string, long> subjects = matches
-                        .Where(item => item.SubjectId is not null)
-                        .GroupBy(item => item.SubjectId!, StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(group => group.Key, group => (long)group.Count(), StringComparer.OrdinalIgnoreCase);
-                    GameplayEventObservation[] quantities = matches.Where(item => item.Quantity.HasValue).ToArray();
-                    long? quantityTotal = quantities.Length > 0
-                        ? quantities.Sum(item => item.Quantity!.Value)
-                        : null;
-                    IReadOnlyDictionary<string, long> quantityByVisit = quantities
-                        .GroupBy(LevelVisitKey, StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity!.Value), StringComparer.OrdinalIgnoreCase);
-                    IReadOnlyDictionary<string, long> quantityBySubject = quantities
-                        .Where(item => item.SubjectId is not null)
-                        .GroupBy(item => item.SubjectId!, StringComparer.OrdinalIgnoreCase)
-                        .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity!.Value), StringComparer.OrdinalIgnoreCase);
-                    return new GameplayEventCounterSummary(kind, matches.LongLength, visits, subjects,
-                        quantityTotal, quantityByVisit, quantityBySubject);
-                })
-                .ToArray();
+            if (_counterSnapshot is not null) return _counterSnapshot;
+            return _counterSnapshot = Array.AsReadOnly(CountedKinds
+                .Select(kind => _counters[kind].Snapshot())
+                .ToArray());
         }
     }
 
@@ -169,6 +215,9 @@ public sealed class GameplayEventLedger
         {
             _observationIds.Clear();
             _observations.Clear();
+            _counterSnapshot = null;
+            _longestFallDistance = 0;
+            foreach (CounterAccumulator counter in _counters.Values) counter.Clear();
         }
     }
 

@@ -14,7 +14,7 @@ The preserved PC module capture contains stronger developer/debug leads, but non
 
 ## Evidence from the installed PC build
 
-**Installed build fingerprint:** `D:\Games\Pitfall - TLE\Game\PITFALL The Lost Expedition.exe`, 1,850,880 bytes, SHA-256 `1eef7c5ce53072068f6bb6a624f1b6a4711d6dd6f703da52d5449a38c54dcb0f` (read-only capture, 2026-10-22).
+**Installed build fingerprint:** `<local-path> - TLE\Game\PITFALL The Lost Expedition.exe`, 1,850,880 bytes, SHA-256 `1eef7c5ce53072068f6bb6a624f1b6a4711d6dd6f703da52d5449a38c54dcb0f` (read-only capture, 2026-10-22).
 **Additional static image examined:** `artifacts/research/runtime-r00b-20261005/module.bin`, SHA-256 `5f52450c7fc026df7e955661274928213f9e9fbb84f46937447a3ace40e97909`. It is a preserved module capture with no contemporaneous PID/build manifest; the captured code matches the surviving LAA-patched disposable executable's code section, but the capture is not a fresh measurement of the installed European executable. No game or launcher was started for this static pass.
 
 The engine-name investigation is documented in [RUNTIME-R00B § Shader and admin leads](RUNTIME-R00B.md), [RUNTIME-R00](RUNTIME-R00.md), [RUNTIME-U07](RUNTIME-U07-CHEATS-CHARACTER-SWAP.md), and [GAME-RUNTIME §§12–14](GAME-RUNTIME.md):
@@ -36,7 +36,7 @@ This cross-check corrects the earlier temptation to read `EUIDDMenu` as “debug
 
 ### PC keyboard hook helper — 2026-11-20
 
-Static inspection of the installed `D:\Games\Pitfall - TLE\Game\Kbhook.dll` (2,560-byte PE32 DLL, dated 2004-09-02) clarifies the OS-level key path. The captured PC startup routine loads `Kbhook.dll`, resolves `MyKeyboardProc` and `SetCurrentHook`, and registers the callback with `SetWindowsHookExA` using hook type 13 (`WH_KEYBOARD_LL`). The DLL exports those two functions and imports `GetAsyncKeyState` and `CallNextHookEx`.
+Static inspection of the installed `<local-path> - TLE\Game\Kbhook.dll` (2,560-byte PE32 DLL, dated 2004-09-02) clarifies the OS-level key path. The captured PC startup routine loads `Kbhook.dll`, resolves `MyKeyboardProc` and `SetCurrentHook`, and registers the callback with `SetWindowsHookExA` using hook type 13 (`WH_KEYBOARD_LL`). The DLL exports those two functions and imports `GetAsyncKeyState` and `CallNextHookEx`.
 
 `MyKeyboardProc` suppresses the Windows keys, Alt keys, Ctrl+Escape, and key-up events for Tab and Escape. Other keyboard events are passed to `CallNextHookEx`. The DLL has no debug-menu activation logic or game-action mapping. This is an operating-system hotkey guard, not evidence for how `DEBUG_MENU` is consumed. Separately, a static scan found no direct call to the known input-query helpers with immediate action code `0x17`; state-driven or indirect paths are still possible. This narrows the search but does not prove the registered debug action is unused.
 
@@ -106,7 +106,7 @@ For PC, CheatLab's Infinite Jump call-site analysis points to the EIPlayer_Tick 
 [world_infos.json](https://github.com/Avasam/ptle-tools/blob/main/Various%20technical%20notes/world_infos.json) is useful as a level-name/CRC crosswalk and candidate list. It does not provide the per-level XYZ placement records or enough entrance identity data to replace the PC asset/script analysis. Match entries against the PC build before using them as authoritative map names.
 ## Community mod reference: CheatLab
 
-**Credit:** DaveUltra, [David's Pitfall: The Lost Expedition repository](https://github.com/DaveUltra/ptle), which describes itself as PC reverse-engineering research, mods, and an SDK. The local project archive contains the source snapshot at `artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Mods/PTLE_Mods/`.
+**Credit:** DaveUltra, [David's Pitfall: The Lost Expedition repository](https://github.com/DaveUltra/ptle), which describes itself as PC reverse-engineering research, mods, and an SDK. The local project archive contains the source snapshot at `local research archive (not included)`.
 
 Read-only source inspection on 2026-10-22 shows:
 
@@ -127,7 +127,7 @@ For Take hits without losing health, a narrower lead is the health mutation insi
 
 **RC19 implementation.** The live Cheats selector starts Off for each Pitfall process. The fingerprinted helper verifies the Harry vtable entries at `0x87D3C8` and `0x87D4D4`, their exact function bytes, and the damage call within `EIHarry_OnHit`. It then replaces the two virtual entries for that process. The overrides act only on the current player object at `0x917034`. Off forwards both methods to stock code. Ignore hits bypasses the native hit and damage methods. Take hits without losing health forwards the hit method with the original arguments and still dispatches the native damage event, while bypassing the whole and fractional health writes in the damage method.
 
-The archived executable matches both slots and all three signature ranges. The disassembly also shows one hit sound gated on a changed health value and a special recovery branch that can write health directly. In-game verification is still needed for reactions, repeated hazards, and scripted lethal routes. The native global invulnerability byte remains under Pitfall's control. Implementation and acceptance are tracked in [G86-113](https://nicknes.atlassian.net/browse/G86-113).
+The archived executable matches both slots and all three signature ranges. The disassembly also shows one hit sound gated on a changed health value and a special recovery branch that can write health directly. In-game verification is still needed for reactions, repeated hazards, and scripted lethal routes. The native global invulnerability byte remains under Pitfall's control. Implementation and acceptance are tracked in G86-113.
 - Its commands include giving/removing items, healing, dying, spawning entities/idols, listing models/entities, teleporting to explorers or shamans, displaying Harry's position, and adding idols. Separate menus cover level selection, item unlocks/item switching, six moves, outfits, and temporary position save slots.
 - The source uses fixed addresses and patches, and includes code marked unstable. These are research leads tied to a particular mod build, not safe drop-in addresses for Gizmo or proof of compatibility with the currently fingerprinted executable.
 - There is a notable source-level termination risk: closing the palette ends its message loop, after which the plugin thread calls `ExitProcess(0)`. Runtime behavior has not been tested, but this path could close the whole game; do not treat the palette as safe to try casually.
@@ -168,7 +168,7 @@ A full disassembly-reference sweep of the preserved R00B mapped module found fou
   A nearby state is easy to confuse with UFO mode: `ECameraManager+0x62D9` is initialized by the manager constructor, turned on by `CameraStartWideScreen`, and turned off by `CameraEndWideScreen`. It is a script-driven widescreen/camera presentation state, not evidence of the UFO toggle. The adjacent `+0x62D8` byte is read by camera-update code but has no direct write in the inspected image. No Gizmo toggle is wired to either state. Keep the current Gizmo free camera independent until the actual selection and exit path is established.
 - **Depth complexity:** No depth-complexity implementation appears among CheatLab's palette toggles in the reviewed source. The menu screenshot is from an Xbox test executable and is not evidence of a PC renderer path. A usable PC implementation remains unlocated.
 
-The address and behavior notes above come from the archived local CheatLab source snapshot under `artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Mods/PTLE_Mods/src/CheatLab/`. The snapshot's exact build correspondence to the supported PC executable is unknown.
+The address and behavior notes above come from the archived local CheatLab source snapshot under `local research archive (not included)`. The snapshot's exact build correspondence to the supported PC executable is unknown.
 
 The archived source was inspected, not copied into Gizmo, compiled, installed, or run. The public repo overview confirms that this is a PC mod/SDK and reverse-engineering project; the exact palette details above come from the archived local source snapshot, whose commit/build correspondence to the installed EXE is not established.
 
@@ -184,7 +184,7 @@ The archived source was inspected, not copied into Gizmo, compiled, installed, o
 
 ### Supported-executable address mapping (2026-11-13)
 
-The supported PC file was read-only fingerprinted as `D:\Games\Pitfall - TLE\Game\PITFALL The Lost Expedition.exe` (1,850,880 bytes, SHA-256 `1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F`). Its PE image base is `0x400000` and `SizeOfImage` is `0x569000`. The `.text` section has RVA `0x1000`, virtual size `0x55A000`, and raw size `0x1B6400`; `.rsrc` starts at RVA `0x55B000`.
+The supported PC file was read-only fingerprinted as `<local-path> - TLE\Game\PITFALL The Lost Expedition.exe` (1,850,880 bytes, SHA-256 `1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F`). Its PE image base is `0x400000` and `SizeOfImage` is `0x569000`. The `.text` section has RVA `0x1000`, virtual size `0x55A000`, and raw size `0x1B6400`; `.rsrc` starts at RVA `0x55B000`.
 
 If the screenshot's `0x87659C` is interpreted as an absolute VA in this exact image, it maps to RVA `0x47659C`: inside `.text`'s virtual range but beyond the bytes stored for that section. The disk image therefore does not establish the slot's runtime value, owner, or dispatch scope. The PR's `EIExplorer_ShouldTick` address `0x4846A0` is in the raw `.text` range, but the bytes at that location do not disassemble as meaningful x86 in the file; the raw `.text` entropy is 7.9432 bits/byte. Runtime unpacking is a plausible explanation, not proven by this inspection. These results explain why the on-disk EXE cannot safely validate the community patch; they do not confirm or refute what the running game contains.
 

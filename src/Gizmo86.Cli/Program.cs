@@ -8,11 +8,15 @@ using Gizmo86.Core.Catalog;
 using Gizmo86.Core.Export;
 using Gizmo86.Core.Fonts;
 using Gizmo86.Core.Gameplay;
+using Gizmo86.Core.Images;
 using Gizmo86.Core.Indexing;
 using Gizmo86.Core.Models;
+using Gizmo86.Core.Media;
 using Gizmo86.Core.Packages;
 using Gizmo86.Core.Textures;
 using Gizmo86.Core.Textures.Encoding;
+
+if (args is ["arc", "checkout" or "replace" or "delta" or "compose" or "overlay" or "placements" or "move" or "portal" or "pack", ..]) return ArcEditCommand.Run(args);
 
 if (args.Length == 5 && args[0].Equals("dataset", StringComparison.OrdinalIgnoreCase) &&
     args[1].Equals("export-first", StringComparison.OrdinalIgnoreCase) && args[3].Equals("--out", StringComparison.OrdinalIgnoreCase))
@@ -209,6 +213,7 @@ Console.Error.WriteLine("  gizmo86 pe inspect <image.exe> [--va <hex-address> | 
 Console.Error.WriteLine("  gizmo86 scan <PC game folder>");
 Console.Error.WriteLine("  gizmo86 arc list <archive>");
 Console.Error.WriteLine("  gizmo86 arc verify <archive> --against <loose-dir>");
+Console.Error.WriteLine(ArcEditCommand.Usage);
 Console.Error.WriteLine("  gizmo86 arc rebuild <archive> [--block-size <n>]");
 Console.Error.WriteLine("  gizmo86 arc extract <archive> --out <dir>");
 Console.Error.WriteLine("  gizmo86 arc extract <archive> --entry <name> --out <dir>");
@@ -459,6 +464,14 @@ int List(string archivePath)
 {
     try
     {
+        string fileName = Path.GetFileName(archivePath);
+        if (AssetCategory.ForStandaloneImageFileName(fileName) is not null)
+        {
+            StandaloneDecodedImage image = StandaloneImageDecoder.ReadFile(archivePath);
+            Console.Error.WriteLine($"{fileName}: this is a standalone {image.Format} image ({image.Width} × {image.Height}), not an ARC archive. Browse it in Files > Assets or export with --category Images.");
+            return 2;
+        }
+
         using var file = File.OpenRead(archivePath);
         var reader = new ArcArchiveReader(file);
         var archive = reader.Read(Path.GetFileName(archivePath));
@@ -469,7 +482,7 @@ int List(string archivePath)
 
         return 0;
     }
-    catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or UnauthorizedAccessException)
+    catch (Exception error) when (error is ArcFormatException or ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException)
     {
         Console.Error.WriteLine($"{Path.GetFileName(archivePath)}: {error.Message}");
         return 1;
@@ -1932,7 +1945,7 @@ int ExportCommand(string[] args)
 {
     string source = args[1];
     string? outDirectory = null, category = null, entry = null, search = null;
-    var requested = new List<string> { "raw" };
+    var requested = new List<string>();
     bool formatsSeen = false;
     bool writeManifest = false, dryRun = false, fbxAnimations = false, fbxOrientBonesForBlender = true;
     double fbxScale = 10.0;
@@ -1997,6 +2010,11 @@ int ExportCommand(string[] args)
                         }
                         requested.Add(part);
                 }
+                if (formatsSeen && requested.Count == 0)
+                {
+                    Console.Error.WriteLine("--formats needs at least one supported format.");
+                    return 2;
+                }
                 break;
             case "--manifest": writeManifest = true; break;
             case "--no-manifest": writeManifest = false; break; // Retained as a compatibility alias.
@@ -2043,6 +2061,11 @@ int ExportCommand(string[] args)
         Console.Error.WriteLine("--out <dir> is required to export.");
         return 2;
     }
+    if (!dryRun && (!formatsSeen || requested.Count == 0))
+    {
+        Console.Error.WriteLine("An export format must be selected explicitly with --formats. Use --formats raw for original files.");
+        return 2;
+    }
 
     try
     {
@@ -2078,9 +2101,15 @@ int ExportCommand(string[] args)
                     Console.WriteLine($"SKIP {discovery.Archive}: {discovery.Note}");
                     continue;
                 }
+                if (discovery.IsStandaloneImage)
+                {
+                    StandaloneDecodedImage image = StandaloneImageDecoder.ReadFile(Path.Combine(dataDirectory, discovery.Archive));
+                    Console.WriteLine($"{AssetCategory.ImagesCategory,-12} {discovery.Archive,-14} {image.Format} {image.Width}x{image.Height}");
+                    continue;
+                }
                 Console.WriteLine($"{discovery.Category,-12} {discovery.Archive,-14} {discovery.Entries.Count,6:N0} entr{(discovery.Entries.Count == 1 ? "y" : "ies")}");
             }
-            Console.WriteLine($"{discoveries.Count(d => d.Note is null)} of {discoveries.Count} archive(s) readable in {dataDirectory}");
+            Console.WriteLine($"{discoveries.Count(d => d.Note is null)} of {discoveries.Count} data file(s) readable in {dataDirectory}");
             return 0;
         }
 
@@ -2120,7 +2149,7 @@ int ExportCommand(string[] args)
             noteCount++;
             if (noteCount <= ExportNotesShown)
                 Console.WriteLine($"  {note}");
-        });
+        }, decodeAudio: (bytes, token) => BinkAudioDecoder.DecodeAsync(bytes, token).GetAwaiter().GetResult());
 
         int notesOmitted = noteCount - ExportNotesShown;
         if (notesOmitted > 0)
@@ -2128,7 +2157,9 @@ int ExportCommand(string[] args)
 
         int rawCount = artifacts.Count(a => a.Format == ExportConversions.FormatRaw);
         Console.WriteLine($"exported {rawCount:N0} raw {(rawCount == 1 ? "file" : "files")} and {artifacts.Count - rawCount:N0} decoded artifact(s) -> {Path.GetFullPath(outDirectory!)}");
-        Console.WriteLine($"manifest recorded {artifacts.Count:N0} artifact(s)");
+        Console.WriteLine(writeManifest
+            ? $"manifest recorded {artifacts.Count:N0} artifact(s)"
+            : "manifest omitted (use --manifest to write one)");
         return 0;
     }
     catch (Exception error) when (error is ArgumentException or DirectoryNotFoundException or IOException or UnauthorizedAccessException or ArcFormatException)

@@ -11,7 +11,7 @@ Possible causes already present in the implementation are: the enemy had already
 DaveUltra's Ghidra database labels `EIBeast_SetDead(EIBeast *this)` at `0x00418820`. Its 31-byte body sets the beast's dead byte at `this + 0x610` to 1 and clears `this + 0x3A4`. The exact 31 bytes were compared with both preserved PC module images:
 
 - `artifacts/research/runtime-r00b-20261005/module.bin`
-- `artifacts/workspace-archive/PersonalProjects-20261016/gizmo-camera-r02a/engine-display-capture-01/module.bin`
+- `local research archive (not included)`
 
 Both match the Ghidra instruction sequence byte-for-byte at the same address. The second image is tied by its manifest to the supported disposable PC executable. The user's retail and disposable game copies are documented as differing only in the PE large-address-aware flag, not game code. This is a narrowly cross-checked candidate, unlike unverified names from the rest of the Ghidra project.
 

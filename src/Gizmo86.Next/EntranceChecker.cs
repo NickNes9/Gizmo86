@@ -8,8 +8,7 @@ sealed record NumberedEntrance(int Number, string Id, string Description, string
 
 sealed class EntranceChecker
 {
-    static readonly string NamesPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Gizmo86.Next", "entrance-names.json");
+    static readonly string NamesPath = GizmoUserDataPaths.NextFile("entrance-names.json");
     readonly Dictionary<string, string> names = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> results = new(StringComparer.Ordinal);
 
@@ -39,7 +38,12 @@ sealed class EntranceChecker
             Add(id, route.ToString(), $"selector 0x{route.Selector:X8} · {evidence}", route);
         }
 
-        foreach (var candidate in map.Entrances.Where(item => item.Destination == node.Crc)
+        // Script-pair guesses and a level's own start markers are useful research
+        // evidence, but they are not entrances a player can select. Keep them in
+        // MapData for diagnostics; don't expose them as numbered renameable entries.
+        foreach (var candidate in map.Entrances.Where(item => item.Destination == node.Crc &&
+                     !item.Id.StartsWith("special:", StringComparison.Ordinal) &&
+                     !item.Id.StartsWith("start:", StringComparison.Ordinal))
                      .OrderBy(item => item.Id, StringComparer.Ordinal))
             Add(candidate.Id, candidate.ToString(), candidate.Evidence);
 

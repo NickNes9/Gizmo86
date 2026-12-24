@@ -27,3 +27,8 @@ logs/
 # Local diagnostic build snapshots; source evidence is kept under docs/ and scripts/.
 /build/
 /.tmp-stclair-bind-check/
+
+# Optional locally supplied game artwork; never commit game assets.
+docs/ui/assets/*.png
+src/Gizmo86.Next/OverviewVista.png
+src/Gizmo86.Next/Assets/Images/*.gif

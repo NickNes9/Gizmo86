@@ -24,11 +24,11 @@ Everything below was obtained on 2026-10-02 by:
   (`/repos/...`, `/repos/.../git/trees/main?recursive=1`,
   `raw.githubusercontent.com`) — read-only, no clone, nothing executed;
 - a read-only filesystem inspection of
-  `C:\Users\Nick\Downloads\Sort\PITFALL\_PROGRAMS\Gizmod` (4 files) using
+  `<local-path>` (4 files) using
   `[System.IO.File]::ReadAllBytes`, SHA-256 via `Get-FileHash`, and a
   hand-written PE import/export-table parser (PE32, `optmagic` 0x010B,
   `machine` 0x014C = i386 for all four);
-- a read-only listing of `D:\Games\Pitfall - TLE`, byte scans of
+- a read-only listing of `<local-path> - TLE`, byte scans of
   `Game\data\levels.arc`, and string scans of the collection's
   `PC\quickdat` and `PC\datasets` trees.
 
@@ -39,7 +39,7 @@ PC edition), not *Pitfall* (1986/1998). `README.md:3-5` and
 `docs/formats/txfl.md:3-4` both already say so, and the asset names settle it
 independently: `quickclaw_body`, `harry_run_01`, `book_overlay_null`,
 `native_athlete_torso`, and 27 of the 37 level names checked below appear in this
-game's own data. The install path is `D:\Games\Pitfall - TLE`.
+game's own data. The install path is `<local-path> - TLE`.
 
 This matters because it means **all four sources below target the same game this
 repository is decoding**, not a sibling title in the same franchise. A format
@@ -262,7 +262,7 @@ framing, not a change to any gate.
 It does **not** establish that Gizmod still works with this install, that its ABI
 is stable or documented, or that we should adopt it. We have **no loader** (there
 is no `dinput8.dll`/`winmm.dll`/ASI-loader proxy anywhere in
-`D:\Games\Pitfall - TLE` — a full recursive scan for `*.asi`, `*.ini`, `*.cfg`,
+`<local-path> - TLE` — a full recursive scan for `*.asi`, `*.ini`, `*.cfg`,
 `*.txt` and the usual proxy-DLL names found only `ReadMe.txt`), no Gizmod source,
 and no licence. **The existence of a loader is an open question; the existence of
 the ABI's two symbols is measured.** Under `AGENTS.md`, "an asset type is
@@ -347,7 +347,7 @@ was answered the other way round: the `q/` importers were read first, because
 Stage 4 needed the vertex stride and this directory is where that stride is
 known from.
 
-`C:\Users\Nick\Downloads\Sort\PITFALL\q` - `working_v1.py` ... `working_v6.py`,
+`<local-path>` - `working_v1.py` ... `working_v6.py`,
 `Pitfall Import Model.py`, `ObjectScriptV1.3.1.txt`, `ObjectScriptV2_UV.py`,
 plus `quickclaw.txt` and its two PNG textures as a worked example.
 

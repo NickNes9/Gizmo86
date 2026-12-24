@@ -7,7 +7,7 @@ Prepared 2026-10-23 for the latest Windows x64 build. Live inventory HUD accepta
 The `health-onehp-20261023` candidate was exercised. The user reports that 1/1 is not available in the visible game. The helper log nevertheless sampled 1/1 and later sampled 1/2, so run a timed readback to distinguish a transient write from a stable game value. The existing private HUD refresh still skips safely because the LifeMeter provider is null. Do not treat the old candidate as a fix for maximum-health display.
 
 ```powershell
-$root = 'D:\AI\Projects\Gizmo86\artifacts\candidate-builds\health-onehp-20261023'
+$root = '<local-path>
 $cli = Join-Path $root 'Cli\Gizmo86.Cli.exe'
 & $cli control status
 & $cli control health read

@@ -3,29 +3,45 @@ using System.Diagnostics;
 using Gizmo86.Core.Audio;
 using Gizmo86.Core.Media;
 using Gizmo86.Desktop.Audio;
+using Gizmo86.Next;
 
 sealed class AudioWaveformControl : Control
 {
     float[] peaks = [];
     double position;
+    double dragPosition;
+    bool dragging;
+    bool videoTimeline;
 
     public AudioWaveformControl()
     {
         DoubleBuffered = true;
         Height = 66;
         MinimumSize = new Size(140, 54);
-        BackColor = Color.FromArgb(17, 20, 19);
-        ForeColor = Color.FromArgb(226, 185, 94);
+        BackColor = V3UiTheme.Input;
+        ForeColor = V3UiTheme.Accent;
         Cursor = Cursors.Hand;
-        AccessibleName = "Audio waveform; click to seek and play";
+        AccessibleName = "Audio waveform; click or drag to seek and play";
+        AccessibleDescription = "Click to seek and play, or drag to scrub and start playback at the release point. Use the left and right arrow keys to move through the audio; Home and End jump to either end.";
         AccessibleRole = AccessibleRole.Slider;
     }
 
     public event Action<double>? SeekRequested;
+    public event Action<double>? SeekPreviewRequested;
 
     public void SetPeaks(float[] values)
     {
         peaks = values;
+        Invalidate();
+    }
+
+    public void SetVideoTimeline(bool enabled)
+    {
+        videoTimeline = enabled;
+        AccessibleName = enabled ? "Video timeline; click or drag to seek" : "Audio waveform; click or drag to seek and play";
+        AccessibleDescription = enabled
+            ? "Click to seek the movie. Drag to scrub; left and right arrows move through the preview, and Home and End jump to either end."
+            : "Click to seek and play, or drag to scrub and start playback at the release point. Use the left and right arrow keys to move through the audio; Home and End jump to either end.";
         Invalidate();
     }
 
@@ -40,10 +56,69 @@ sealed class AudioWaveformControl : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button != MouseButtons.Left || ClientSize.Width <= 0) return;
+        if (e.Button != MouseButtons.Left || ClientSize.Width <= 0 || (peaks.Length == 0 && !videoTimeline)) return;
         Focus();
-        double fraction = Math.Clamp((double)e.X / Math.Max(1, ClientSize.Width - 1), 0, 1);
-        SeekRequested?.Invoke(fraction);
+        dragging = true;
+        Capture = true;
+        PreviewSeekToFraction((double)e.X / Math.Max(1, ClientSize.Width - 1));
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!dragging) return;
+        PreviewSeekToFraction((double)e.X / Math.Max(1, ClientSize.Width - 1));
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button != MouseButtons.Left || !dragging) return;
+        UpdateDragPosition(e.X);
+        dragging = false;
+        Capture = false;
+        SeekRequested?.Invoke(dragPosition);
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (Capture || !dragging) return;
+        // Losing capture before MouseUp (for example, when the user switches
+        // windows mid-drag) cancels the scrub rather than unexpectedly starting audio.
+        dragging = false;
+    }
+
+    internal void PreviewSeekToFraction(double fraction)
+    {
+        dragPosition = double.IsFinite(fraction) ? Math.Clamp(fraction, 0, 1) : 0;
+        SeekPreviewRequested?.Invoke(dragPosition);
+    }
+
+    void UpdateDragPosition(int x) =>
+        dragPosition = Math.Clamp((double)x / Math.Max(1, ClientSize.Width - 1), 0, 1);
+
+    protected override bool IsInputKey(Keys keyData) =>
+        (keyData & Keys.KeyCode) is Keys.Left or Keys.Right or Keys.Home or Keys.End || base.IsInputKey(keyData);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (peaks.Length == 0 && !videoTimeline) return;
+
+        double next = e.KeyCode switch
+        {
+            Keys.Left => Math.Max(0, position - 0.01),
+            Keys.Right => Math.Min(1, position + 0.01),
+            Keys.Home => 0,
+            Keys.End => 1,
+            _ => double.NaN
+        };
+        if (double.IsNaN(next)) return;
+
+        e.Handled = true;
+        e.SuppressKeyPress = true;
+        SeekRequested?.Invoke(next);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -53,14 +128,24 @@ sealed class AudioWaveformControl : Control
         int width = ClientSize.Width, height = ClientSize.Height;
         if (width < 2 || height < 2) return;
         int center = height / 2;
-        using var baseline = new Pen(Color.FromArgb(73, 85, 76));
-        using var idle = new Pen(Color.FromArgb(106, 161, 129));
+        using var baseline = new Pen(V3UiTheme.BorderStrong);
+        using var idle = new Pen(V3UiTheme.Muted);
         using var played = new Pen(ForeColor);
         graphics.DrawLine(baseline, 0, center, width, center);
         if (peaks.Length == 0)
         {
+            if (videoTimeline)
+            {
+                int timelinePlayhead = (int)Math.Round(position * (width - 1));
+                using var progress = new Pen(ForeColor, Math.Max(2f, DeviceDpi / 48f));
+                graphics.DrawLine(baseline, 0, center, width - 1, center);
+                graphics.DrawLine(progress, 0, center, Math.Max(0, timelinePlayhead), center);
+                using var videoHead = new Pen(V3UiTheme.Text, 1);
+                graphics.DrawLine(videoHead, timelinePlayhead, 2, timelinePlayhead, height - 3);
+                return;
+            }
             TextRenderer.DrawText(graphics, "Waveform unavailable for this audio format", Font,
-                new Rectangle(8, 3, Math.Max(0, width - 16), height - 6), Color.FromArgb(160, 174, 164),
+                new Rectangle(8, 3, Math.Max(0, width - 16), height - 6), V3UiTheme.Muted,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             return;
         }
@@ -73,7 +158,7 @@ sealed class AudioWaveformControl : Control
             int extent = Math.Max(1, (int)Math.Round(peaks[sample] * amplitude));
             graphics.DrawLine(x <= playhead ? played : idle, x, center - extent, x, center + extent);
         }
-        using var head = new Pen(Color.White, 1);
+        using var head = new Pen(V3UiTheme.Accent, 1);
         graphics.DrawLine(head, playhead, 2, playhead, height - 3);
     }
 }
@@ -81,25 +166,21 @@ sealed class AudioWaveformControl : Control
 sealed class AssetMediaTransport : IDisposable
 {
     readonly AudioPlayer player = new();
-    readonly System.Windows.Forms.Timer timer = new() { Interval = 35 };
-    readonly Stopwatch playTime = new();
+    readonly System.Windows.Forms.Timer timer = new() { Interval = 16 };
+    readonly AudioPreviewTimeline timeline = new();
     readonly PictureBox preview;
     readonly Action<string> notify;
-    readonly TrackBar seek;
     readonly Button play;
     BinkVideoFrames? video;
     GebAudio? audio;
     byte[]? pcm;
     CancellationTokenSource? frameWork;
-    double duration;
-    double start;
     int shownFrame = -1;
     bool frameBusy;
 
     readonly AudioWaveformControl waveform = new();
 
-    public AssetMediaTransport(Control view, PictureBox preview, Func<string, Action, Button> button, int seekWidth,
-        Action<string> notify)
+    public AssetMediaTransport(PictureBox preview, Func<string, Action, Button> button, Action<string> notify)
     {
         this.preview = preview;
         this.notify = notify;
@@ -111,33 +192,41 @@ sealed class AssetMediaTransport : IDisposable
         waveform.Dock = DockStyle.Fill;
         waveform.Margin = new Padding(2, 0, 2, 0);
         Controls.Controls.Add(waveform, 0, 0);
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true,
-            Margin = Padding.Empty, Padding = Padding.Empty };
-        play = button("Play", Toggle);
-        seek = new TrackBar { Minimum = 0, Maximum = 1000, Width = seekWidth,
-            TickStyle = TickStyle.None, AccessibleName = "Media playback position" };
-        buttons.Controls.AddRange([play, button("Stop", Stop), seek]);
-        Controls.Controls.Add(buttons, 0, 1);
+        var controlsCenter = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1,
+            Margin = Padding.Empty, Padding = Padding.Empty, AccessibleName = "Centered audio controls" };
+        controlsCenter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        controlsCenter.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        controlsCenter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        controlsCenter.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.None, AutoSize = true, WrapContents = false,
+            Anchor = AnchorStyles.None, Margin = Padding.Empty, Padding = Padding.Empty,
+            AccessibleName = "Audio playback controls" };
+        play = button("▶", Toggle);
+        play.Font = new Font("Segoe UI Symbol", 12f, FontStyle.Regular);
+        UpdatePlayButton(false);
+        var stop = button("■", Stop);
+        stop.Font = new Font("Segoe UI Symbol", 11f, FontStyle.Regular);
+        stop.AccessibleName = "Stop asset preview";
+        stop.AccessibleDescription = "Stops playback and returns the preview to the beginning.";
+        var positionText = new Label { AutoSize = true, ForeColor = V3UiTheme.Text,
+            Text = AudioPreviewTimeline.FormatLabel(0, 0), Visible = false, Margin = new Padding(10, 8, 4, 0),
+            AccessibleName = "Audio elapsed and total time" };
+        buttons.Controls.AddRange([play, stop, positionText]);
+        this.positionText = positionText;
+        controlsCenter.Controls.Add(buttons, 1, 0);
+        Controls.Controls.Add(controlsCenter, 0, 1);
         waveform.SeekRequested += SeekAndPlay;
-        seek.Scroll += (_, _) =>
-        {
-            bool resume = timer.Enabled;
-            Pause();
-            start = duration * seek.Value / seek.Maximum;
-            waveform.SetPosition(duration > 0 ? start / duration : 0);
-            _ = ShowFrameAsync(start);
-            if (resume) Toggle();
-        };
+        waveform.SeekPreviewRequested += PreviewSeek;
         timer.Tick += async (_, _) =>
         {
             if (frameBusy) return;
             frameBusy = true;
             try
             {
-                double position = start + playTime.Elapsed.TotalSeconds;
+                double position = timeline.PositionAt(Stopwatch.GetTimestamp());
                 if (position >= duration) { Stop(); return; }
-                seek.Value = Math.Clamp((int)(position / duration * seek.Maximum), 0, seek.Maximum);
                 waveform.SetPosition(position / duration);
+                UpdatePositionText(position);
                 await ShowFrameAsync(position);
             }
             finally { frameBusy = false; }
@@ -147,6 +236,59 @@ sealed class AssetMediaTransport : IDisposable
     public TableLayoutPanel Controls { get; }
     public string Info { get; private set; } = "";
     public bool HasVideo => video is not null;
+    readonly Label positionText;
+    double duration => timeline.DurationSeconds;
+
+    void UpdatePlayButton(bool playing)
+    {
+        play.Text = playing ? "Ⅱ" : "▶";
+        play.AccessibleName = playing ? "Pause asset preview" : "Play asset preview";
+        play.AccessibleDescription = playing
+            ? "Pauses the selected audio or sampled video preview."
+            : "Starts the selected audio or sampled video preview.";
+    }
+
+    /// <summary>Moves the sound waveform into a centered audio-preview surface.</summary>
+    public void CenterWaveformIn(Control? host)
+    {
+        if (ReferenceEquals(waveform.Parent, host))
+        {
+            SetTransportWaveformVisible(duration > 0);
+            return;
+        }
+        waveform.Parent?.Controls.Remove(waveform);
+        if (host is null)
+        {
+            Controls.RowStyles[0].SizeType = SizeType.Absolute;
+            Controls.RowStyles[0].Height = 70;
+            waveform.Margin = new Padding(2, 0, 2, 0);
+            waveform.Visible = true;
+            Controls.Controls.Add(waveform, 0, 0);
+        }
+        else
+        {
+            Controls.RowStyles[0].SizeType = SizeType.Absolute;
+            Controls.RowStyles[0].Height = 0;
+            waveform.Margin = Padding.Empty;
+            waveform.Visible = true;
+            host.Controls.Add(waveform);
+            waveform.BringToFront();
+        }
+        Controls.PerformLayout();
+        // Keep the seek surface below the movie preview when video is active.
+        SetTransportWaveformVisible(duration > 0);
+    }
+
+    void SetTransportWaveformVisible(bool visible)
+    {
+        waveform.Visible = visible;
+        if (ReferenceEquals(waveform.Parent, Controls))
+        {
+            Controls.RowStyles[0].SizeType = SizeType.Absolute;
+            Controls.RowStyles[0].Height = visible ? 70 : 0;
+            Controls.PerformLayout();
+        }
+    }
 
     public async Task LoadAsync(byte[] bytes, CancellationToken token, string? videoExtension = null)
     {
@@ -173,9 +315,16 @@ sealed class AssetMediaTransport : IDisposable
         token.ThrowIfCancellationRequested();
         waveform.SetPeaks(peaks);
         waveform.SetPosition(0);
-        duration = frames is not null ? frames.Frames.Count / frames.FramesPerSecond : audio?.Duration?.TotalSeconds ?? 0;
-        Info = frames is null ? $"Audio preview: {audio?.Format.LayoutName}, {duration:0.0} seconds" :
-            $"Video preview: {frames.Width} x {frames.Height}, {duration:0.0} seconds. {(frames.ReachedFrameLimit ? "Preview limit reached. " : "")}{audioWarning}".TrimEnd();
+        waveform.SetVideoTimeline(frames is not null);
+        double loadedDuration = frames is not null ? frames.Frames.Count / frames.FramesPerSecond : audio?.Duration?.TotalSeconds ?? 0;
+        timeline.Load(loadedDuration);
+        positionText.Visible = duration > 0;
+        SetTransportWaveformVisible(duration > 0);
+        UpdatePositionText(0);
+        Info = frames is null ? audio?.Format.LayoutName ?? "Audio" :
+            frames.ReachedFrameLimit
+                ? $"Video preview: {frames.Width} x {frames.Height}, first {duration:0.0} seconds of decoded preview samples; full source duration is not known. {audioWarning}".TrimEnd()
+                : $"Video preview: {frames.Width} x {frames.Height}, {duration:0.0} seconds. {audioWarning}".TrimEnd();
         Controls.Visible = duration > 0;
         await ShowFrameAsync(0, token);
     }
@@ -186,6 +335,7 @@ sealed class AssetMediaTransport : IDisposable
         Pause();
         frameWork?.Cancel();
         video = null;
+        SetTransportWaveformVisible(true);
         shownFrame = -1;
         byte[] decoded = bytes;
         GebAudio? sourceAudio = GebReader.Read(bytes);
@@ -202,11 +352,12 @@ sealed class AssetMediaTransport : IDisposable
         token.ThrowIfCancellationRequested();
         waveform.SetPeaks(peaks);
         waveform.SetPosition(0);
-        start = 0;
-        duration = audio.Duration?.TotalSeconds ?? 0;
+        waveform.SetVideoTimeline(false);
+        timeline.Load(audio.Duration?.TotalSeconds ?? 0);
+        positionText.Visible = true;
+        UpdatePositionText(0);
         if (duration <= 0) throw new InvalidDataException("The linked audio resource contains no playable samples.");
-        Info = $"Audio preview: {audio.Format.LayoutName}, {duration:0.0} seconds";
-        seek.Value = 0;
+        Info = audio.Format.LayoutName;
         Controls.Visible = true;
     }
 
@@ -214,34 +365,36 @@ sealed class AssetMediaTransport : IDisposable
     {
         if (timer.Enabled) { Pause(); return; }
         if (duration <= 0) return;
-        if (start >= duration) start = 0;
+        double position = timeline.Play(Stopwatch.GetTimestamp());
         if (audio is { Format.IsPcm: true } ready && pcm is not null)
         {
-            try { player.Play(ready, pcm, TimeSpan.FromSeconds(start)); }
+            try { player.Play(ready, pcm, TimeSpan.FromSeconds(position)); }
             catch (Exception error) when (error is InvalidOperationException or IOException or NotSupportedException or NAudio.MmException)
             { notify(error.Message); }
         }
-        playTime.Restart();
         timer.Start();
-        play.Text = "Pause";
+        UpdatePlayButton(true);
+        UpdatePositionText(position);
     }
 
     void Pause()
     {
-        if (timer.Enabled) start = Math.Min(duration, start + playTime.Elapsed.TotalSeconds);
+        double position = timeline.Pause(Stopwatch.GetTimestamp());
         timer.Stop();
-        playTime.Reset();
         player.Stop();
-        play.Text = "Play";
-        waveform.SetPosition(duration > 0 ? start / duration : 0);
+        UpdatePlayButton(false);
+        waveform.SetPosition(duration > 0 ? position / duration : 0);
+        UpdatePositionText(position);
     }
 
     void Stop()
     {
-        Pause();
-        start = 0;
-        seek.Value = 0;
+        timer.Stop();
+        timeline.Stop();
+        player.Stop();
+        UpdatePlayButton(false);
         waveform.SetPosition(0);
+        UpdatePositionText(0);
         _ = ShowFrameAsync(0);
     }
 
@@ -250,11 +403,22 @@ sealed class AssetMediaTransport : IDisposable
         if (duration <= 0) return;
         Pause();
         double playableFraction = Math.Clamp(fraction, 0, 0.999);
-        start = duration * playableFraction;
-        seek.Value = Math.Clamp((int)Math.Round(playableFraction * seek.Maximum), seek.Minimum, seek.Maximum);
+        double position = timeline.Seek(playableFraction, Stopwatch.GetTimestamp());
         waveform.SetPosition(playableFraction);
-        _ = ShowFrameAsync(start);
+        UpdatePositionText(position);
+        _ = ShowFrameAsync(position);
         Toggle();
+    }
+
+    void PreviewSeek(double fraction)
+    {
+        if (duration <= 0) return;
+        if (timer.Enabled) Pause();
+        double playableFraction = Math.Clamp(fraction, 0, 0.999);
+        double position = timeline.Seek(playableFraction, Stopwatch.GetTimestamp());
+        waveform.SetPosition(playableFraction);
+        UpdatePositionText(position);
+        _ = ShowFrameAsync(position);
     }
 
     static float[] BuildWaveform(GebAudio source, byte[] bytes, CancellationToken token)
@@ -295,6 +459,9 @@ sealed class AssetMediaTransport : IDisposable
         return result;
     }
 
+    void UpdatePositionText(double position) =>
+        positionText.Text = AudioPreviewTimeline.FormatLabel(position, duration);
+
     static float SampleMagnitude(ReadOnlySpan<byte> sample, ushort bitsPerSample)
     {
         return bitsPerSample switch
@@ -322,7 +489,8 @@ sealed class AssetMediaTransport : IDisposable
     async Task ShowFrameAsync(double at, CancellationToken token = default)
     {
         if (video is not { } frames) return;
-        int index = Math.Clamp((int)(at * frames.FramesPerSecond), 0, frames.Frames.Count - 1);
+        int index = AssetPreviewTimeline.FrameIndexAt(at, frames.FramesPerSecond, frames.Frames.Count);
+        if (index < 0) return;
         if (index == shownFrame && preview.Image is not null) return;
         frameWork?.Cancel();
         var request = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -358,15 +526,19 @@ sealed class AssetMediaTransport : IDisposable
     public void Reset()
     {
         Pause();
+        CenterWaveformIn(null);
+        SetTransportWaveformVisible(true);
         frameWork?.Cancel();
-        start = duration = 0;
-        seek.Value = 0;
+        timeline.Load(0);
         shownFrame = -1;
         video = null;
         audio = null;
         pcm = null;
         waveform.SetPeaks([]);
         waveform.SetPosition(0);
+        waveform.SetVideoTimeline(false);
+        positionText.Text = AudioPreviewTimeline.FormatLabel(0, 0);
+        positionText.Visible = false;
         Controls.Visible = false;
     }
 

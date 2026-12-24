@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string] $GameDirectory = 'D:\Games\Pitfall - TLE',
+    [Parameter(Mandatory = $true)] [string] $GameDirectory,
     [string] $ExistingExport,
     [string] $InventoryExport,
     [switch] $SkipTests

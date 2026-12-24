@@ -44,7 +44,7 @@ public sealed class PlayerRouteTracePlayback
     public PlayerRouteTracePlayback(PlayerRouteTraceDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if (document.SchemaVersion is < 1 or > 3)
+        if (document.SchemaVersion is < 1 or > 4)
             throw new InvalidDataException($"Route schema {document.SchemaVersion} is not supported.");
         if (document.StopwatchFrequency <= 0)
             throw new InvalidDataException("Route StopwatchFrequency must be positive.");
@@ -98,6 +98,21 @@ public sealed class PlayerRouteTracePlayback
     }
 
     public IReadOnlyList<PlayerRouteTraceVisit> Visits => _visits;
+
+    /// <summary>Finds the next exact recorded visit for a normal level arrival, in capture order.</summary>
+    public int FindNextVisitIndex(uint levelCrc, int afterIndex = -1)
+    {
+        if (afterIndex < -1) throw new ArgumentOutOfRangeException(nameof(afterIndex));
+        if (levelCrc == 0 || afterIndex >= _visits.Count - 1) return -1;
+        for (int index = afterIndex + 1; index < _visits.Count; index++)
+            if (_visits[index].LevelCrc == levelCrc) return index;
+        return -1;
+    }
+
+    public IReadOnlyList<PlayerRouteTraceSample> SamplesForVisit(uint levelCrc, int visitNumber) =>
+        _segments.TryGetValue((levelCrc, visitNumber), out Segment? segment)
+            ? Array.AsReadOnly(segment.Samples)
+            : Array.Empty<PlayerRouteTraceSample>();
 
     /// <summary>
     /// Gets the recorded position for elapsed ticks since the selected visit's first sample.

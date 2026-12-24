@@ -161,7 +161,7 @@ public class GreyscaleCodecTests
     [InlineData("yOrigin", 10, "y_origin", "20")]
     [InlineData("widthZero", 12, "width", "0")]
     [InlineData("heightZero", 14, "height", "0")]
-    [InlineData("levelsOverflowArray", 12, "level bytes", "4294836225")]
+    [InlineData("levelsOverflowArray", 12, "safe decode limit", "16,777,216")]
     [InlineData("pixelDepth", 16, "pixel_depth", "24")]
     [InlineData("descriptorTopDown", 17, "descriptor", "0x28")]
     [InlineData("headerTruncated", 0, "header", "17")]
@@ -184,9 +184,9 @@ public class GreyscaleCodecTests
             case "yOrigin": BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(10), 20); break;
             case "widthZero": BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(12), 0); break;
             case "heightZero": BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(14), 0); break;
-            // 65,535 x 65,535 is 4,294,836,225 levels, which no array can hold. The two dimensions
-            // are read from two-byte fields, so the product is the first thing to overflow and the
-            // failure is about the buffer rather than about a 4 GB file that is not here.
+            // The two-byte dimensions can describe more than four billion pixels. The reader's
+            // intentional 16-megapixel cap rejects this before allocating or inspecting payload
+            // length; the regression should pin that bounded-parser behavior.
             case "levelsOverflowArray":
                 BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(12), 65_535);
                 BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(14), 65_535);

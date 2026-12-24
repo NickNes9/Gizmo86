@@ -29,13 +29,13 @@ without new evidence.
 
 ## Provenance
 
-- Source: `D:\Games\Pitfall - TLE\Game\data`, read-only, never modified.
+- Source: `<local-path> - TLE\Game\data`, read-only, never modified.
 - Reference tool: `PitfallARCTool.dll` (in `_PROGRAMS\PitfallARCTool_v1.0\PitfallARCTool\`
   of the PITFALL collection; a second copy under that tool's `ref\` folder has a
   different hash), SHA-256
   `40BAC6D3CD055E4B08A5890B12277E29983BB998CFAEFE7FFB446EDBF48BF3CE`, consulted
   for hypotheses only and decompiled to test them.
-- Loose hash oracle: `C:\Users\Nick\Downloads\Sort\PITFALL\PC`, used to confirm
+- Loose hash oracle: `<local-path>`, used to confirm
   that extracted payload bytes equal archive payload bytes.
 - Measurements taken 2026-09-26 against 15 real containers.
 - No game asset is stored in this repository.
@@ -434,7 +434,7 @@ exporting them is safe. Two names differing *only* in a leading space would
 deliberate limit, not as evidence the fold is complete.
 
 Provenance: `GameDataCatalog.Discover` and `AssetExporter.Export` over
-`D:\Games\Pitfall - TLE\Game\data`, measured 2026-09-29; every count above is a
+`<local-path> - TLE\Game\data`, measured 2026-09-29; every count above is a
 fresh count over that install, not a copy of an earlier run.
 
 **Reserved device names are clear today.** All 16,322 names are free of the 22
@@ -453,7 +453,7 @@ Two files in `Game\data` are bitmaps wearing an `.arc` extension:
 `brush.arc` and `Splash.arc` rows of the [archive
 inventory](#archive-inventory) above, and they are the game's data, not this
 project's output. Read from the first 54 bytes of each on 2026-09-29 against the
-installed `D:\Games\Pitfall - TLE`, and the last three rows re-read 2026-09-30:
+installed `<local-path> - TLE`, and the last three rows re-read 2026-09-30:
 
 | | `brush.arc` | `Splash.arc` |
 | --- | --- | --- |
@@ -557,7 +557,7 @@ test: decode `brush.arc` or `Splash.arc` and re-encode it, and the result is
 compared to the installed file byte for byte. Both pass, which is a stronger
 statement than "the pixels survive" — it means the header, the row order, the
 byte order and the padding all agree with the bytes the game wrote. Verified
-2026-09-30 against the installed `D:\Games\Pitfall - TLE`, read only.
+2026-09-30 against the installed `<local-path> - TLE`, read only.
 
 Neither file is **replaceable** yet, and this codec does not change that. A
 24-bit `BI_RGB` bitmap has no alpha byte, so a translucent pixel written to one
@@ -676,7 +676,7 @@ map, no second channel, no padding between the levels and the footer, and no
 trailing data of any kind.
 
 The 18 declared header bytes are identical in both files, re-read 2026-09-30
-from the installed `D:\Games\Pitfall - TLE`:
+from the installed `<local-path> - TLE`:
 
 ```
 00 00 03 00 00 00 00 00 00 00 00 00 80 00 80 00 08 08
@@ -748,7 +748,7 @@ Data Type field) and the PS/DEV wiki, cross-checked against Pillow's
 `(1, 8) → "P"` (palette), `(2, 24) → "BGR"` and `(2, 32) → "BGRA"`, and rejects a
 header unless `colour_map_type` is 0 or 1 and `pixel_depth` is 1, 8, 16, 24 or
 32. The file's own bytes were re-read 2026-09-30 from the installed
-`D:\Games\Pitfall - TLE`; no byte of either file changed, and `image_type` 3 at
+`<local-path> - TLE`; no byte of either file changed, and `image_type` 3 at
 offset 2 was, and still is, 3.
 
 **What is affected, and what is not.** The conclusion every part of this
@@ -807,7 +807,7 @@ average three channels into one.
 `LiveGreyscaleRoundTripTests` is the acceptance criterion and it is a byte-equality
 test: decode `damp.arc` or `fade.arc`, re-encode, and compare to the installed file
 byte for byte. Both pass. Verified 2026-09-30 against the installed
-`D:\Games\Pitfall - TLE`, read only.
+`<local-path> - TLE`, read only.
 
 **This proves the codec is lossless. It does not prove which way up the game
 draws these rows, and the round trip cannot.** A decoder and a writer that agreed
@@ -830,6 +830,29 @@ captured from the running game — so their question stays open.
 
 ## The four non-archives are exported, and what that costs the manifest
 
+### Current reader, browser, and export behavior (2026-12-03)
+
+`brush.arc`, `Splash.arc`, `damp.arc`, and `fade.arc` are not ARC containers. Discovery recognizes
+only these four exact basenames and routes them to bounded image readers: the first two are 24-bit
+BI_RGB BMPs; the latter two are 8-bit grayscale images in Targa 2.0 containers. Their bytes are
+limited to 64 MiB before reading, and each codec refuses images over 16 Mi pixels before allocating
+pixel buffers. The ARC archive parser itself remains strict and is not taught to accept images as
+archives.
+
+The Files > Assets browser lists each file under `Images`, previews it, and exposes image metadata,
+hex, and text views. Export preserves the original file byte-for-byte and can also write PNG/JPEG.
+The CLI catalog labels them as standalone images, not as zero-entry archives. Direct `arc list` gives
+the same distinction and directs the user to the Images category. A known filename with a wrong or
+malformed header is reported as corrupt/unsupported and omitted from catalog/export; an arbitrary
+`.arc` is never guessed to be an image from its first bytes.
+
+Source tests include malformed BMP/Targa headers, oversized dimensions, a sparse file over the
+read-size limit, invalid filename/format combinations, and corrupt-image export diagnostics. A
+2026-12-03 read-only export of the four installed files wrote 4 raw, 4 PNG, and 4 JPEG artifacts to a
+new disposable directory. All four raw SHA-256 hashes matched the source; PNG/JPEG decoded at
+64x64, 512x512, 128x128, and 128x128 respectively. This validates the codecs and CLI/export path; a
+packaged Files > Assets export is recorded separately in the release checklist.
+
 `gizmo86 export` used to write 16,322 raw files and silently drop all four of
 `brush.arc`, `Splash.arc`, `damp.arc` and `fade.arc`. The exporter kept only
 discoveries with a non-null category, and `GameDataCatalog` can only produce a
@@ -838,8 +861,10 @@ files do not have. The filter worked as written; the filter was wrong about what
 the data directory holds, and the four files it lost are the ones a person opens
 the tool to see.
 
-They are now copied whole — never parsed as an archive, never decoded, never
-re-encoded — and filed under one category, **`Images`**. One category rather than
+They are now copied whole for raw export — never parsed as an archive and never
+re-encoded for the original-byte output — and filed under one category, **`Images`**.
+The image readers separately decode them for preview and optional PNG/JPEG output.
+One category rather than
 one per format, on the "where the game uses the file" reading of a category: all
 four are standalone display images the game loads by name, so one name for the
 same thing beats two nearly empty directories. What each of the four actually is
@@ -848,7 +873,7 @@ is specified in [The game's own BMPs](#the-games-own-bmps) and
 round-tripped by the codecs described there.
 
 A whole-game raw export is therefore **16,326** artifacts, not 16,322. Measured
-2026-09-30 against the installed `D:\Games\Pitfall - TLE`, read only: each of
+2026-09-30 against the installed `<local-path> - TLE`, read only: each of
 the four written files is SHA-256 identical to the install, and each `storedCrc`
 below is the CRC-32/ISO-HDLC of those same bytes.
 
@@ -877,13 +902,11 @@ is its own archive — `archive` and `entryName` are both the file's own name, a
 **A file that is neither a readable archive nor one of these four is still
 dropped.** The category is keyed by file name
 (`AssetCategory.ForStandaloneImageFileName`), not sniffed, so a corrupt `.arc`
-cannot come back as a raw copy under an invented category. Name-keyed because an
-`.arc` opens with a little-endian entry count and no leading bytes rule out a
-file that merely begins `BM`; a recogniser that can tell these four apart belongs
-with the codecs that read them, and as of 2026-09-30 `AssetFormatDetector` is
-that recogniser — its BMP and Targa cases read the same two headers the codecs
-do, and `NoArchiveEntryIsClaimedAsAnImage` is what keeps the addition from
-costing an entry elsewhere.
+cannot come back as a raw copy under an invented category. Each known file must
+also pass its matching bounded decoder; a corrupt `brush.arc`, for example, is
+not exported merely because its name is recognized. This name-keyed dispatch is
+deliberate: it allows these measured standalone files without making arbitrary
+archive payloads eligible for image export.
 
 ## `verify`: preservation as a checked fact
 
@@ -944,7 +967,7 @@ it is counted separately from the preservation counts — a codec that cannot
 reproduce a game file is a codec problem, not a broken export, and the report
 does not let one hide behind 16,326 matched files.
 
-**Measured 2026-09-30 against the installed `D:\Games\Pitfall - TLE`, read only,
+**Measured 2026-09-30 against the installed `<local-path> - TLE`, read only,
 every byte written under `%TEMP%`:**
 
 ```
@@ -1045,7 +1068,7 @@ Provenance: `src/Gizmo86.Core/Export/ExportManifestJson.cs` and
 `src/Gizmo86.Core.Tests/Export/ExportManifestJsonTests.cs` as shipped at
 `ed874d2`, plus the gate run over a real 1,703-artifact Textures manifest by
 `WholeTexturesCategoryExportsRawAndPng` on 2026-09-29 against
-`D:\Games\Pitfall - TLE` (read-only). The `Path.Combine` behaviour is
+`<local-path> - TLE` (read-only). The `Path.Combine` behaviour is
 .NET-documented, not measured here; what the pre-gate build did with an unchecked
 `relativePath` was measured on 2026-09-29 by the branch review's
 `System.Text.Json` probe, reproducing the shipped record shapes: `{"schemaVersion":99,…}`,

@@ -2,7 +2,7 @@
 
 2026-10-07. Measured while an FBX export of `Models/FlareGun` came out wearing the
 `pilot_legs` texture. Everything here is a reading of the installed game at
-`D:\Games\Pitfall - TLE\Game\data`, read-only.
+`<local-path> - TLE\Game\data`, read-only.
 
 ## What was measured
 

@@ -18,7 +18,7 @@ public sealed class OwnedDisplayPreparation
         VideoScalingMode videoMode, string recoveryRoot, PresentationMode presentation,
         float fovScale, bool skipIntro, bool modernHudCorners, bool showFpsCounter, int frameLimitFps,
         bool vSync, bool wireframeMode, bool effectorDebugDraw, bool freeCameraExperiment, bool instanceBoundsDebug,
-        bool skipAllCutscenes, int engineTickRate)
+        bool skipAllCutscenes, int engineTickRate, bool runtimeUpgrade = false)
     {
         EnsureOrdinaryPath(gameDirectory);
         EnsureOrdinaryPath(Path.Combine(gameDirectory, GameInstallLocation.ExecutableName));
@@ -39,13 +39,17 @@ public sealed class OwnedDisplayPreparation
         EnsureOrdinaryPath(ownershipPath);
         byte[]? previousOwnership = ReadExisting(ownershipPath);
 
+        // A launch-time upgrade may replace only a verified Gizmo-owned helper.
+        // Keep the user's existing configuration byte-for-byte.
+        if (runtimeUpgrade && (!IsVerifiedRuntimeCandidate(gameDirectory, previousShim, previousConfig,
+                previousOwnership, recoveryRoot) || !IsRuntimeReplacementAllowed(previousShim!, sourceBytes)))
+            throw new IOException("The older display helper could not be verified for a runtime upgrade.");
+
         if (previousOwnership is not null)
         {
             Ownership ownership = JsonSerializer.Deserialize<Ownership>(previousOwnership)
                 ?? throw new IOException("The display helper ownership record is invalid.");
-            bool isOwned = string.Equals(ownership.Directory, gameDirectory, StringComparison.OrdinalIgnoreCase) &&
-                previousShim is not null && previousConfig is not null &&
-                Hash(previousShim) == ownership.ShimHash && Hash(previousConfig) == ownership.ConfigHash;
+            bool isOwned = MatchesOwnership(ownership, gameDirectory, previousShim, previousConfig);
             if (!isOwned && !IsAcceptedHudRefreshMigration(gameDirectory, sourceBytes,
                     previousShim, previousConfig, previousOwnership))
                 throw new IOException("The display helper or its settings changed outside Gizmo. Restore the owned files before applying settings.");
@@ -58,12 +62,14 @@ public sealed class OwnedDisplayPreparation
                 !Encoding.UTF8.GetString(previousConfig).StartsWith("# Written by Gizmo 86.", StringComparison.Ordinal))
                 throw new IOException("An unrecognized display helper or settings file is present. Gizmo will not overwrite it.");
         }
-        byte[] configBytes = Encoding.UTF8.GetBytes(DisplayShim.RenderConfig(mode, videoMode, presentation,
+        byte[] configBytes = runtimeUpgrade ? previousConfig! : Encoding.UTF8.GetBytes(DisplayShim.RenderConfig(mode, videoMode, presentation,
             fovScale, skipIntro, modernHudCorners, showFpsCounter, frameLimitFps, vSync, wireframeMode,
             effectorDebugDraw, freeCameraExperiment, instanceBoundsDebug, skipAllCutscenes, engineTickRate));
         byte[] ownershipBytes = JsonSerializer.SerializeToUtf8Bytes(
             new Ownership(gameDirectory, Hash(sourceBytes), Hash(configBytes)));
         _files.Add(new(targetShim, previousShim, sourceBytes));
+        // Retain the unchanged config in the journal too. Recovery needs the complete
+        // verified shim/config/ownership snapshot when restoring a later external edit.
         _files.Add(new(targetConfig, previousConfig, configBytes));
         _files.Add(new(ownershipPath, previousOwnership, ownershipBytes));
 
@@ -87,6 +93,27 @@ public sealed class OwnedDisplayPreparation
 
     public string RecoveryDirectory => _journalDirectory;
 
+    /// <summary>Upgrade only a verified known prior release; leave display settings unchanged.</summary>
+    public static OwnedDisplayPreparation? PrepareKnownRuntimeUpgrade(string gameDirectory, string source, string recoveryRoot)
+    {
+        EnsureOrdinaryPath(gameDirectory);
+        EnsureOrdinaryPath(DisplayShim.ShimPath(gameDirectory));
+        EnsureOrdinaryPath(DisplayShim.ConfigPath(gameDirectory));
+        string fullDirectory = Path.GetFullPath(gameDirectory);
+        string targetId = Hash(Encoding.UTF8.GetBytes(fullDirectory.ToUpperInvariant()));
+        string ownershipPath = Path.Combine(recoveryRoot, "display-ownership", targetId + ".json");
+        EnsureOrdinaryPath(ownershipPath);
+        byte[]? shim = ReadExisting(DisplayShim.ShimPath(gameDirectory));
+        byte[]? config = ReadExisting(DisplayShim.ConfigPath(gameDirectory));
+        byte[]? ownership = ReadExisting(ownershipPath);
+        if (!IsVerifiedRuntimeCandidate(fullDirectory, shim, config, ownership, recoveryRoot)) return null;
+        if (!File.Exists(source)) throw new IOException("The display helper is missing from this application.");
+        if (!IsRuntimeReplacementAllowed(shim!, File.ReadAllBytes(source))) return null;
+        return new(gameDirectory, source, DisplayModes.All[0], VideoScalingMode.Fit, recoveryRoot,
+            PresentationMode.Windowed, 1, false, false, false, 0, true, false, false, false, false,
+            false, 0, runtimeUpgrade: true);
+    }
+
     /// <summary>Read-only ownership check; never creates a journal or changes a game file.</summary>
     public static DisplayShimOutcome ValidateExisting(string gameDirectory, string source, string recoveryRoot)
     {
@@ -104,10 +131,7 @@ public sealed class OwnedDisplayPreparation
             if (record is not null)
             {
                 Ownership? owner = JsonSerializer.Deserialize<Ownership>(record);
-                bool isOwned = owner is not null &&
-                    string.Equals(owner.Directory, Path.GetFullPath(gameDirectory), StringComparison.OrdinalIgnoreCase) &&
-                    shim is not null && config is not null &&
-                    Hash(shim) == owner.ShimHash && Hash(config) == owner.ConfigHash;
+                bool isOwned = MatchesOwnership(owner, Path.GetFullPath(gameDirectory), shim, config);
                 if (isOwned) return DisplayShimOutcome.Ok("Owned display helper and settings confirmed.");
                 byte[]? sourceBytes = File.Exists(source) ? File.ReadAllBytes(source) : null;
                 if (sourceBytes is not null && IsAcceptedHudRefreshMigration(gameDirectory, sourceBytes, shim, config, record))
@@ -233,7 +257,8 @@ public sealed class OwnedDisplayPreparation
     }
 
     private static bool TryReadOwnedSnapshot(string gameDirectory, string recoveryRoot,
-        out string fullDirectory, out string ownershipPath, out byte[] ownershipBytes, out OwnedSnapshot snapshot)
+        out string fullDirectory, out string ownershipPath, out byte[] ownershipBytes, out OwnedSnapshot snapshot,
+        bool requireExternalChange = true)
     {
         fullDirectory = Path.GetFullPath(gameDirectory);
         string shimPath = DisplayShim.ShimPath(fullDirectory);
@@ -257,7 +282,7 @@ public sealed class OwnedDisplayPreparation
         Ownership? owner = JsonSerializer.Deserialize<Ownership>(currentOwnership);
         if (owner is null || !string.Equals(owner.Directory, fullDirectory, StringComparison.OrdinalIgnoreCase))
             return false;
-        if (currentShim is not null && currentConfig is not null &&
+        if (requireExternalChange && currentShim is not null && currentConfig is not null &&
             Hash(currentShim) == owner.ShimHash && Hash(currentConfig) == owner.ConfigHash)
             return false;
 
@@ -314,6 +339,13 @@ public sealed class OwnedDisplayPreparation
             EnsureOrdinaryPath(file.Path);
             if (!Same(ReadExisting(file.Path), file.Previous))
                 throw new IOException("A display file changed while settings were being prepared. Apply was stopped.");
+        }
+        foreach (SavedFile file in _files)
+        {
+            EnsureOrdinaryPath(file.Path);
+            if (!Same(ReadExisting(file.Path), file.Previous))
+                throw new IOException("A display file changed while settings were being prepared. Apply was stopped.");
+            if (Same(file.Previous, file.Next)) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(file.Path)!);
             AtomicWrite(file.Path, file.Next);
             _written.Add(file);
@@ -377,13 +409,75 @@ public sealed class OwnedDisplayPreparation
     // supported PC game folder without its local ownership record. All three fingerprints
     // must match; arbitrary DLLs or edited settings remain rejected.
     private const string KnownPriorReleaseHelperHash = "DD33ECCB73DC0136A4C3372228C711CC59E8B0F42049D7A122B1F608994F1078";
+    // Exact RC181 packaged helper, paired with the same captured configuration and supported game.
+    private const string Rc181HelperHash = "8511CA0C2071C421B327B1F96650274E2141B5ECD6E50B208F08EC7BCCC6F31A";
+    private const string Rc181ConfigHash = "EC74B958BDD71EADB2F00489B1B6D91D51FA968BEAE6EBF24064568C5DC8DAC5";
+    // Exact RC186 helper; accept only with the same verified configuration and game.
+    private const string Rc186HelperHash = "DECDA7A98BD87786CA207FFDA4FE55F6F22B64E7C7888AB986EECCDA6F4F9980";
+    private const string Rc187HelperHash = "3D534277AC206275093AAA8DCE4E4323D5D157473F1B7C52ADA00B9A6DCD4969";
+    private const string Rc191HelperHash = "4275261C9CDC0A48347D5961564121D946A687DB1DBEA44DD756E55F37D99929";
+    private const string Rc192HelperHash = "8490943EC65789E087298C79AD0E4C800E8E472FCDFE684217E21EA6B96FD8F2";
+    private const string Rc195HelperHash = "4CB38E5B7BDA35D4BB2EED65A7A9E79B400A57037FA6531044DD8822B42B8B98";
+    private const string Rc194HelperHash = "90E7A6D88564885253C6381A5E78A860764A309AEBDFE9DB85A87C5BA0A19F47";
+    private const string Rc193HelperHash = "EE1092B0DFA51442722E389FB36A79D99A4FE797172A961272FD9A4719F76A87";
+    private const string Rc190HelperHash = "5354FB21A2397100539050A2EDD58A870C3B9AAE1D33B32D72D120D9F1BDBAA9";
+    private const string Rc188HelperHash = "EEB4FA4079F2C19193CC50545D5FBAEB5F200388149386E83B26A3E30140933A";
     private const string KnownPriorReleaseConfigHash = "EC48EA940F6EA4FA85F772C4B2C2FD25D57FE93349AB2F630D716D58800105BE";
     private const string SupportedPcExecutableHash = "1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F";
 
+    private static bool MatchesOwnership(Ownership? owner, string gameDirectory, byte[]? shim, byte[]? config) =>
+        owner is not null && string.Equals(owner.Directory, gameDirectory, StringComparison.OrdinalIgnoreCase) &&
+        shim is not null && config is not null && Hash(shim) == owner.ShimHash && Hash(config) == owner.ConfigHash;
+
+    private static int PriorHelperRelease(string helperHash) => helperHash switch
+    {
+        KnownPriorReleaseHelperHash => 49,
+        Rc181HelperHash => 181,
+        Rc186HelperHash => 186,
+        Rc187HelperHash => 187,
+        Rc188HelperHash => 188,
+        Rc190HelperHash => 190,
+        Rc191HelperHash => 191,
+        Rc192HelperHash => 192,
+        Rc193HelperHash => 193,
+        Rc194HelperHash => 194,
+        Rc195HelperHash => 195,
+        _ => 0
+    };
+
+    private static bool IsRuntimeReplacementAllowed(byte[] shim, byte[] source)
+    {
+        string shimHash = Hash(shim), sourceHash = Hash(source);
+        int installedRelease = PriorHelperRelease(shimHash), sourceRelease = PriorHelperRelease(sourceHash);
+        return shimHash != sourceHash && installedRelease != 0 &&
+            (sourceRelease == 0 || sourceRelease > installedRelease);
+    }
+
+    private static bool IsVerifiedRuntimeCandidate(string gameDirectory, byte[]? shim, byte[]? config,
+        byte[]? record, string recoveryRoot)
+    {
+        if (shim is null || config is null || PriorHelperRelease(Hash(shim)) == 0) return false;
+        if (record is null) return IsKnownPriorReleaseMigration(gameDirectory, shim, config);
+        try
+        {
+            if (!MatchesOwnership(JsonSerializer.Deserialize<Ownership>(record), gameDirectory, shim, config)) return false;
+            if (IsKnownPriorReleaseMigration(gameDirectory, shim, config)) return true;
+            return TryReadOwnedSnapshot(gameDirectory, recoveryRoot, out _, out _, out byte[] snapshotRecord,
+                    out OwnedSnapshot snapshot, requireExternalChange: false) &&
+                Same(record, snapshotRecord) && Same(shim, snapshot.ShimBytes) && Same(config, snapshot.ConfigBytes);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static bool IsKnownPriorReleaseMigration(string gameDirectory, byte[]? shim, byte[]? config)
     {
-        if (shim is null || config is null || Hash(shim) != KnownPriorReleaseHelperHash ||
-            Hash(config) != KnownPriorReleaseConfigHash)
+        if (shim is null || config is null) return false;
+        string shimHash = Hash(shim), configHash = Hash(config);
+        if (!((shimHash == KnownPriorReleaseHelperHash && configHash == KnownPriorReleaseConfigHash) ||
+              ((shimHash == Rc181HelperHash || shimHash == Rc186HelperHash) && configHash == Rc181ConfigHash)))
             return false;
         try
         {

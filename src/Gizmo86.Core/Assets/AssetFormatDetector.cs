@@ -199,7 +199,7 @@ public static class AssetFormatDetector
     }
 
     // brush.arc and Splash.arc are 24-bit BI_RGB bitmaps the game keeps behind .arc names, read
-    // from the installed D:\Games\Pitfall - TLE: both declare a 40-byte BITMAPINFOHEADER at
+    // from the installed the test installation: both declare a 40-byte BITMAPINFOHEADER at
     // offset 14, one plane, 24 bits, compression 0, and 64x64 and 512x512 dimensions whose
     // arithmetic closes on their own lengths - 14 + 40 + 64*192 = 12,342 and
     // 14 + 40 + 512*1536 = 786,486.
@@ -305,7 +305,7 @@ public static class AssetFormatDetector
     }
 
     // damp.arc and fade.arc are 8-bit greyscale in Targa 2.0 containers, and the 18 header bytes
-    // of both - read from the installed D:\Games\Pitfall - TLE - are id_length 0, colour_map_type
+    // of both - read from the installed the test installation - are id_length 0, colour_map_type
     // 0, image_type 3, every colour-map and origin field zero, 128x128, pixel_depth 8 and
     // descriptor 0x08. There is no magic here, so what identifies the container is a run of fields
     // that all have to agree, and the rule declines silently until they do: a file it has not

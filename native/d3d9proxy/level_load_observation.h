@@ -246,6 +246,7 @@ static void __fastcall BridgeManualNewGame(void *owner, void *unused, DWORD dest
         Log("PC New Game start selected: destination=%08lX selector=%08lX written=%d",
             (unsigned long)destination, (unsigned long)request.selector, selectorSet);
     }
+    BridgeTimingObserveLoad(owner, destination);
     bridge_level_load_request_original(owner, destination, transitionFlag);
 }
 
@@ -253,6 +254,7 @@ static void __fastcall BridgeManualWorldPoll(void *owner, void *unused) {
     (void)unused;
     if ((uintptr_t)owner == 0x917028) BridgeProcessManualLevelRequest(TRUE);
     ((void (__thiscall *)(void *))(uintptr_t)0x5ecb30)(owner);
+    BridgeTimingObserveWorld(owner);
 }
 
 typedef void (__thiscall *BridgeFrontEndMessageFn)(void *, DWORD, DWORD);
@@ -318,6 +320,7 @@ static void BridgeInstallManualLevelSites(void) {
 
 static void __fastcall BridgeObserveLevelLoadRequest(void *owner, void *unused, DWORD destination, BYTE transitionFlag) {
     (void)unused;
+    BridgeTimingObserveLoad(owner, destination);
     LONG sequence = InterlockedIncrement(&bridge_level_load_request_sequence);
     if (sequence <= 128) {
         LARGE_INTEGER stamp, frequency;

@@ -28,7 +28,7 @@ public sealed record ScriptFunctionCatalogEntry(
 /// not a source-code decompiler or an interpreter. Original payload bytes remain available in
 /// the inspection Hex view and through the normal raw-asset export.
 /// </summary>
-public static class GameScriptDisassembler
+public static partial class GameScriptDisassembler
 {
     private const int MaximumPayloadLength = 16 * 1024 * 1024;
     private const uint MaximumObjectCount = 100_000;
@@ -337,10 +337,12 @@ public static class GameScriptDisassembler
                 return;
             case "ESDInt":
                 ReadScriptDataBase(ref cursor, esdBaseVersion);
+                value.ScalarOffset = cursor.Position;
                 value.DisplayValue = cursor.ReadInt32("integer value").ToString(CultureInfo.InvariantCulture);
                 return;
             case "ESDFloat":
                 ReadScriptDataBase(ref cursor, esdBaseVersion);
+                value.ScalarOffset = cursor.Position;
                 value.DisplayValue = cursor.ReadSingle("float value").ToString("R", CultureInfo.InvariantCulture);
                 return;
             case "ESDString":
@@ -434,63 +436,9 @@ public static class GameScriptDisassembler
         ScriptDocument document,
         ScriptResourceKeyIndex? resourceKeyIndex)
     {
+        StackAnalysisState?[]? incoming = AnalyzeIncomingStacks(script, document);
+        if (incoming is null) return new Dictionary<int, IReadOnlyList<string>>();
         int instructionCount = script.Instructions.Count;
-        if (instructionCount == 0 || instructionCount > MaximumStaticAnalysisInstructions ||
-            script.InitialStack.Count > MaximumStaticAnalysisStackDepth)
-            return new Dictionary<int, IReadOnlyList<string>>();
-
-        var instructionByWord = script.Instructions.ToDictionary(
-            instruction => instruction.EncodedWordIndex,
-            instruction => instruction.Index);
-        var incoming = new StackAnalysisState?[instructionCount];
-        var queued = new bool[instructionCount];
-        var pending = new Queue<int>();
-        var initialStack = script.InitialStack
-            .Select(reference => ResolveInitialStackValue(reference, document))
-            .ToArray();
-        incoming[0] = new StackAnalysisState(true, initialStack);
-        pending.Enqueue(0);
-        queued[0] = true;
-
-        int maximumSteps = Math.Min(32_768, Math.Max(128, instructionCount * 8));
-        int steps = 0;
-        while (pending.Count > 0)
-        {
-            if (++steps > maximumSteps)
-                return new Dictionary<int, IReadOnlyList<string>>();
-
-            int index = pending.Dequeue();
-            queued[index] = false;
-            StackAnalysisState state = incoming[index]!;
-            Instruction instruction = script.Instructions[index];
-            if (instruction.Opcode == 7 &&
-                instruction.Arg2 != (uint)script.EncodedWordCount &&
-                !instructionByWord.ContainsKey((int)instruction.Arg2))
-            {
-                // A reachable branch that does not land on a decoded boundary leaves
-                // an unknown path. Do not infer call inputs while silently dropping it.
-                return new Dictionary<int, IReadOnlyList<string>>();
-            }
-
-            StackAnalysisState outgoing = ApplyStackInstruction(instruction, state);
-            foreach (int successor in GetSuccessors(instruction, instructionCount, instructionByWord))
-            {
-                StackAnalysisState? existing = incoming[successor];
-                StackAnalysisState merged = existing is null
-                    ? outgoing
-                    : MergeStackStates(existing, outgoing);
-                if (existing is not null && StackStatesEqual(existing, merged))
-                    continue;
-
-                incoming[successor] = merged;
-                if (!queued[successor])
-                {
-                    pending.Enqueue(successor);
-                    queued[successor] = true;
-                }
-            }
-        }
-
         IReadOnlyList<IReadOnlyList<ScriptFunction>> tables = FunctionTables.Value;
         var annotations = new Dictionary<int, IReadOnlyList<string>>();
         for (int index = 0; index < instructionCount; index++)
@@ -533,6 +481,68 @@ public static class GameScriptDisassembler
         }
 
         return annotations;
+    }
+
+    private static StackAnalysisState?[]? AnalyzeIncomingStacks(ScriptPayload script, ScriptDocument document)
+    {
+        int instructionCount = script.Instructions.Count;
+        if (instructionCount == 0 || instructionCount > MaximumStaticAnalysisInstructions ||
+            script.InitialStack.Count > MaximumStaticAnalysisStackDepth)
+            return null;
+
+        var instructionByWord = script.Instructions.ToDictionary(
+            instruction => instruction.EncodedWordIndex,
+            instruction => instruction.Index);
+        var incoming = new StackAnalysisState?[instructionCount];
+        var queued = new bool[instructionCount];
+        var pending = new Queue<int>();
+        var initialStack = script.InitialStack
+            .Select(reference => ResolveInitialStackValue(reference, document))
+            .ToArray();
+        incoming[0] = new StackAnalysisState(true, initialStack);
+        pending.Enqueue(0);
+        queued[0] = true;
+
+        int maximumSteps = Math.Min(32_768, Math.Max(128, instructionCount * 8));
+        int steps = 0;
+        while (pending.Count > 0)
+        {
+            if (++steps > maximumSteps)
+                return null;
+
+            int index = pending.Dequeue();
+            queued[index] = false;
+            StackAnalysisState state = incoming[index]!;
+            Instruction instruction = script.Instructions[index];
+            if (instruction.Opcode == 7 &&
+                instruction.Arg2 != (uint)script.EncodedWordCount &&
+                !instructionByWord.ContainsKey((int)instruction.Arg2))
+            {
+                // A reachable branch that does not land on a decoded boundary leaves
+                // an unknown path. Do not infer call inputs while silently dropping it.
+                return null;
+            }
+
+            StackAnalysisState outgoing = ApplyStackInstruction(instruction, state);
+            foreach (int successor in GetSuccessors(instruction, instructionCount, instructionByWord))
+            {
+                StackAnalysisState? existing = incoming[successor];
+                StackAnalysisState merged = existing is null
+                    ? outgoing
+                    : MergeStackStates(existing, outgoing);
+                if (existing is not null && StackStatesEqual(existing, merged))
+                    continue;
+
+                incoming[successor] = merged;
+                if (!queued[successor])
+                {
+                    pending.Enqueue(successor);
+                    queued[successor] = true;
+                }
+            }
+        }
+
+        return incoming;
     }
 
     private static StackAnalysisValue ResolveInitialStackValue(uint reference, ScriptDocument document)
@@ -999,6 +1009,7 @@ public static class GameScriptDisassembler
         public ushort Version { get; } = version;
         public int Offset { get; } = offset;
         public string DisplayValue { get; set; } = "";
+        public int? ScalarOffset { get; set; }
         public ScriptPayload? Script { get; set; }
     }
     private sealed record ScriptFunction(string Name, IReadOnlyList<uint> ArgumentTypes, uint ReturnType);

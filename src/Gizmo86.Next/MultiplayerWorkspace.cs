@@ -6,17 +6,20 @@ sealed partial class Workspace
     void OpenMultiplayer(string page)
     {
         pageHost.AutoScroll = false;
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2,
             BackColor = Surface, Padding = new(Dips(8)) };
+        root.ColumnStyles.Add(new(SizeType.Percent, 72));
+        root.ColumnStyles.Add(new(SizeType.Percent, 28));
         root.RowStyles.Add(new(SizeType.AutoSize));
         root.RowStyles.Add(new(SizeType.Percent, 100));
         var header = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1,
             RowCount = 2, Margin = new(0, 0, 0, Dips(14)) };
-        header.Controls.Add(new Label { Text = page == "Session" ? "Session" : $"Multiplayer · {page}",
-            AutoSize = true, ForeColor = Ink, Font = new("Segoe UI", 20, FontStyle.Bold), Margin = new(0, 0, 0, Dips(3)) }, 0, 0);
+        header.Controls.Add(new Label { Text = page == "Session" ? "Session · WIP" : $"Multiplayer · WIP · {page}",
+            AutoSize = true, ForeColor = Ink, Font = V3UiTheme.CreateFont(20, FontStyle.Bold), Margin = new(0, 0, 0, Dips(3)) }, 0, 0);
         header.Controls.Add(new Label { Text = "UI groundwork only · no multiplayer connection is active yet.",
             AutoSize = true, ForeColor = Muted, Margin = new(0) }, 0, 1);
         root.Controls.Add(header, 0, 0);
+        root.SetColumnSpan(header, 2);
 
         if (page == "Host")
             BuildHostPage(root);
@@ -35,6 +38,10 @@ sealed partial class Workspace
         content.ColumnStyles.Add(new(SizeType.Absolute, Dips(190)));
         content.ColumnStyles.Add(new(SizeType.Percent, 100));
         root.Controls.Add(content, 0, 1);
+        root.Controls.Add(CreateSessionDetails(
+            ("Players", "0 / 4"),
+            ("Map status", "Not connected"),
+            ("Invite", "Available after relay setup")), 1, 1);
 
         AddLabel("Room code / address", 0);
         var code = MultiplayerText("Available after relay setup", readOnly: true);
@@ -43,7 +50,9 @@ sealed partial class Workspace
         var passwordRow = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true, Margin = new(0) };
         var password = MultiplayerText("Optional password", password: true, width: Dips(220));
         password.AccessibleName = "Room password";
-        var show = new CheckBox { Text = "Show password", AutoSize = true, ForeColor = Ink, Margin = new(8, 8, 8, 0) };
+        var show = new V3CheckBox { Text = "Show password", AutoSize = true, ForeColor = Ink,
+            BackColor = PanelColor, FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
+            Margin = new(8, 8, 8, 0) };
         var copy = ButtonFor("Copy password", () =>
         {
             if (password.Text.Length != 0) CopyHostValue(password.Text);
@@ -54,12 +63,14 @@ sealed partial class Workspace
         passwordRow.Controls.AddRange([password, show, copy]);
         content.Controls.Add(passwordRow, 1, 1);
         AddLabel("Players", 2);
-        var players = new ListView { Dock = DockStyle.Top, Height = Dips(150), View = View.Details,
+        int playerTableWidth = Dips(120) + Dips(120) + Dips(60);
+        var players = new ListView { Anchor = AnchorStyles.Top | AnchorStyles.Left,
+            Width = playerTableWidth, Height = Dips(150), View = View.Details,
             FullRowSelect = true, BackColor = PanelColor, ForeColor = Ink, BorderStyle = BorderStyle.FixedSingle,
-            Enabled = false, AccessibleName = "Players in hosted session" };
-        players.Columns.Add("Player", Dips(180));
-        players.Columns.Add("Level", Dips(180));
-        players.Columns.Add("Ping", Dips(80));
+            AccessibleName = "Players in hosted session" };
+        players.Columns.Add("Player", Dips(120));
+        players.Columns.Add("Level", Dips(120));
+        players.Columns.Add("Ping", Dips(60));
         players.Items.Add(new ListViewItem("Waiting for networking support"));
         content.Controls.Add(players, 1, 2);
         AddLabel("Host controls", 3);
@@ -97,7 +108,7 @@ sealed partial class Workspace
             try { Clipboard.SetText(value); }
             catch (System.Runtime.InteropServices.ExternalException)
             {
-                MessageBox.Show(this, "The clipboard is busy. Try copying again.", "Copy password");
+                Set("Status", "The clipboard is busy. Try copying again.");
             }
         }
 
@@ -112,8 +123,12 @@ sealed partial class Workspace
         content.ColumnStyles.Add(new(SizeType.Absolute, Dips(190)));
         content.ColumnStyles.Add(new(SizeType.Percent, 100));
         root.Controls.Add(content, 0, 1);
+        root.Controls.Add(CreateSessionDetails(
+            ("Players", "0 / 4"),
+            ("Map status", "Not connected"),
+            ("Connection", "Direct invite")), 1, 1);
         content.Controls.Add(new Label { Text = "Direct connection", AutoSize = true, ForeColor = Accent,
-            Font = new("Segoe UI", 11, FontStyle.Bold), Margin = new(0, 0, 0, Dips(8)) }, 0, 0);
+            Font = V3UiTheme.CreateFont(11, FontStyle.Bold), Margin = new(0, 0, 0, Dips(8)) }, 0, 0);
         content.SetColumnSpan(content.GetControlFromPosition(0, 0)!, 2);
         AddField("Room code or address", "Enter host code or IP", 1);
         AddField("Password", "Room password", 2, password: true);
@@ -136,18 +151,52 @@ sealed partial class Workspace
 
     void BuildSessionPage(TableLayoutPanel root)
     {
-        var tabs = new TabControl { Dock = DockStyle.Fill, BackColor = Surface, ForeColor = Ink };
-        root.Controls.Add(tabs, 0, 1);
-        var chat = new TabPage("Chat") { BackColor = Surface };
-        var actions = new TabPage("Actions") { BackColor = Surface };
-        var statistics = new TabPage("Statistics") { BackColor = Surface };
-        tabs.TabPages.AddRange([chat, actions, statistics]);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
+            BackColor = Surface, Margin = new(0) };
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.Percent, 100));
+        root.Controls.Add(layout, 0, 1);
+        root.Controls.Add(CreateSessionDetails(
+            ("Players", "0 / 4"),
+            ("Map status", "Not connected"),
+            ("Invite", "Join or host to create one")), 1, 1);
+
+        var navigation = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false,
+            BackColor = Surface, FlowDirection = FlowDirection.LeftToRight, Margin = new(0, 0, 0, Dips(8)),
+            Padding = new(0) };
+        var chatButton = ButtonFor("Chat", null, Dips(96));
+        var actionsButton = ButtonFor("Actions", null, Dips(104));
+        var statisticsButton = ButtonFor("Statistics", null, Dips(120));
+        navigation.Controls.AddRange([chatButton, actionsButton, statisticsButton]);
+        layout.Controls.Add(navigation, 0, 0);
+
+        var content = new Panel { Dock = DockStyle.Fill, BackColor = Surface };
+        var chat = new Panel { Dock = DockStyle.Fill, BackColor = Surface };
+        var actions = new Panel { Dock = DockStyle.Fill, BackColor = Surface, Visible = false };
+        var statistics = new Panel { Dock = DockStyle.Fill, BackColor = Surface, Visible = false };
+        content.Controls.AddRange([chat, actions, statistics]);
+        layout.Controls.Add(content, 0, 1);
+
+        void SelectSection(string section)
+        {
+            chat.Visible = section == "Chat";
+            actions.Visible = section == "Actions";
+            statistics.Visible = section == "Statistics";
+            (section switch { "Actions" => actions, "Statistics" => statistics, _ => chat }).BringToFront();
+            V3UiTheme.ApplySubviewButtonState(chatButton, section == "Chat");
+            V3UiTheme.ApplySubviewButtonState(actionsButton, section == "Actions");
+            V3UiTheme.ApplySubviewButtonState(statisticsButton, section == "Statistics");
+        }
+        chatButton.Click += (_, _) => SelectSection("Chat");
+        actionsButton.Click += (_, _) => SelectSection("Actions");
+        statisticsButton.Click += (_, _) => SelectSection("Statistics");
+        SelectSection("Chat");
 
         var chatLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
             Padding = new(Dips(8)) };
         chatLayout.RowStyles.Add(new(SizeType.Percent, 100));
         chatLayout.RowStyles.Add(new(SizeType.AutoSize));
-        var log = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, BackColor = PanelColor, ForeColor = Muted,
+        var log = new V3RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, BackColor = PanelColor, ForeColor = Muted,
             BorderStyle = BorderStyle.None, Text = "Join or host a session to see chat." };
         var sendRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false };
         var message = MultiplayerText("Message", width: Dips(420));
@@ -159,7 +208,7 @@ sealed partial class Workspace
         chat.Controls.Add(chatLayout);
 
         actions.Controls.Add(new Label { Text = "Player actions and shared session events will appear here once connected.",
-            AutoSize = true, ForeColor = Muted, Padding = new(Dips(12)) });
+            Dock = DockStyle.Top, AutoSize = true, ForeColor = Muted, Padding = new(Dips(12)) });
         var stats = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2,
             RowCount = 5, Padding = new(Dips(12)) };
         stats.ColumnStyles.Add(new(SizeType.Absolute, Dips(210)));
@@ -177,6 +226,29 @@ sealed partial class Workspace
     TextBox MultiplayerText(string placeholder, bool readOnly = false, bool password = false, int width = 0)
         => new() { Text = readOnly ? placeholder : "", PlaceholderText = readOnly ? "" : placeholder,
             ReadOnly = readOnly, UseSystemPasswordChar = password,
-            Width = width > 0 ? width : Dips(420), Height = Dips(30), BackColor = PanelColor, ForeColor = readOnly ? Muted : Ink,
+            Width = width > 0 ? width : Dips(320), Height = Dips(30), BackColor = PanelColor, ForeColor = readOnly ? Muted : Ink,
             BorderStyle = BorderStyle.FixedSingle, Margin = new(0, Dips(1), 0, Dips(8)) };
+
+    Control CreateSessionDetails(params (string Name, string Value)[] details)
+    {
+        var card = new Panel { Dock = DockStyle.Top, AutoSize = true, BackColor = PanelColor,
+            Padding = new(Dips(14)), Margin = new(Dips(12), 0, 0, 0), AccessibleRole = AccessibleRole.Grouping,
+            AccessibleName = "Session details" };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1,
+            Margin = new(0) };
+        layout.Controls.Add(new Label { Text = "SESSION DETAILS", AutoSize = true, ForeColor = Accent,
+            Font = V3UiTheme.CreateFont(9, FontStyle.Bold), Margin = new(0, 0, 0, Dips(12)) }, 0, 0);
+        foreach ((string name, string value) in details)
+        {
+            var row = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1,
+                Margin = new(0, 0, 0, Dips(10)) };
+            row.Controls.Add(new Label { Text = name, AutoSize = true, ForeColor = Muted,
+                Margin = new(0, 0, 0, Dips(2)) }, 0, 0);
+            row.Controls.Add(new Label { Text = value, AutoSize = true, ForeColor = Ink,
+                MaximumSize = new(Dips(230), 0), Margin = new(0) }, 0, 1);
+            layout.Controls.Add(row, 0, layout.RowCount++);
+        }
+        card.Controls.Add(layout);
+        return card;
+    }
 }

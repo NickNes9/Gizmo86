@@ -84,7 +84,7 @@ Release publication and the smoke pass completed on Windows. All 16 pages could 
 
 Pending parity includes layered preview and advanced retarget controls, asset preview coverage outside the PC catalog, advanced Memory Watch features, and validated combat and death event signals. In-game max-health redraw and final-item wheel visibility remain engine-side issues. Statistics labels sampled observations separately from confirmed combat outcomes. Ghost playback remains within Gizmo.
 
-Track candidate acceptance and remaining parity in [G86-111](https://nicknes.atlassian.net/browse/G86-111).
+Track candidate acceptance and remaining parity in G86-111.
 
 #### Changed behavior to check in one session
 

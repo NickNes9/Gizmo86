@@ -2,9 +2,9 @@
 
 ## Scope and provenance
 
-Read-only review of the installed executable and saved research-copy startup captures. The installed executable at `D:\Games\Pitfall - TLE\Game\PITFALL The Lost Expedition.exe` has SHA-256 `0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`. The latest DirectInput state capture is `gizmo-camera-r02a/display-input-capture-01`; its main-module snapshot is 5,672,960 bytes, and `state.json` records the loaded DINPUT8 module and DirectInput call-slot metadata. No game process was started, stopped, or altered for this trace.
+Read-only review of the installed executable and saved research-copy startup captures. The installed executable at `<local-path> - TLE\Game\PITFALL The Lost Expedition.exe` has SHA-256 `0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`. The latest DirectInput state capture is `gizmo-camera-r02a/display-input-capture-01`; its main-module snapshot is 5,672,960 bytes, and `state.json` records the loaded DINPUT8 module and DirectInput call-slot metadata. No game process was started, stopped, or altered for this trace.
 
-Inputs reviewed: `live-api-capture-01`, `input-window-capture-01`, and `display-input-capture-01` under `C:\Users\Nick\Documents\ChatGPT\Personal Projects\gizmo-camera-r02a`, plus `AGENTS.md`, `docs/RUNTIME-DISPLAY-BRIDGE.md`, `docs/RUNTIME-R02A.md`, `docs/GAME-RUNTIME.md`, and `docs/RESEARCH.md` under `D:\AI\Projects\Gizmo86`.
+Inputs reviewed: `live-api-capture-01`, `input-window-capture-01`, and `display-input-capture-01` under `<local-path> Projects\gizmo-camera-r02a`, plus `AGENTS.md`, `docs/RUNTIME-DISPLAY-BRIDGE.md`, `docs/RUNTIME-R02A.md`, `docs/GAME-RUNTIME.md`, and `docs/RESEARCH.md` under `<local-path>`.
 
 ## Findings
 

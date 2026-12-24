@@ -32,7 +32,7 @@ internal static partial class PcLaunchCheatService
         }
     }
 
-    private static PcAutosplitterState ReadAutosplitterState(int processId, string expectedExecutablePath)
+    internal static PcAutosplitterState ReadAutosplitterState(int processId, string expectedExecutablePath, bool precision = false)
     {
         if (!OperatingSystem.IsWindows()) return new(null, null);
 
@@ -59,7 +59,7 @@ internal static partial class PcLaunchCheatService
                         module.BaseAddress.ToInt64() != 0x00400000 ||
                         module.ModuleMemorySize < Math.Max(
                             (long)AutosplitterLoadingFlagRva + sizeof(byte),
-                            (long)AutosplitterZoneRva + sizeof(uint)))
+                            (long)RequestedLifecycleStateRva + sizeof(uint)))
                         return RetryAutosplitterReader();
 
                     SafeProcessHandle opened = OpenProcess(ProcessQueryInformation | ProcessVmRead,
@@ -80,9 +80,31 @@ internal static partial class PcLaunchCheatService
                 SafeProcessHandle handle = autosplitterProcessHandle!;
                 IntPtr moduleBase = autosplitterModuleBase;
                 bool loadingRead = TryReadByte(handle, AddRva(moduleBase, AutosplitterLoadingFlagRva), out byte loadingValue);
-                bool zoneRead = TryReadUInt32(handle, AddRva(moduleBase, AutosplitterZoneRva), out uint zone);
+                uint zone = 0;
+                bool zoneRead;
                 bool? isLoading = loadingRead && loadingValue <= 1 ? loadingValue != 0 : null;
-                uint? zoneCrc = zoneRead && zone != 0 ? zone : null;
+                if (precision && isLoading != true)
+                {
+                    zoneRead = TryReadPrecisionWorld(handle, moduleBase, out zone);
+                    // The guarded active-world chain is authoritative when it is
+                    // readable. During world hand-off it may briefly be absent,
+                    // so retain the AutoSplitter zone field as a transition-safe
+                    // fallback instead of starving the precision timer.
+                    if (isLoading == false && (!zoneRead || zone == 0))
+                    {
+                        zoneRead = TryReadUInt32(handle, AddRva(moduleBase, AutosplitterZoneRva), out zone) &&
+                            zone != 0;
+                    }
+                    if (isLoading == false &&
+                        (!TryReadByte(handle, AddRva(moduleBase, AutosplitterLoadingFlagRva), out byte trailingLoading) ||
+                        trailingLoading != loadingValue))
+                        return new(null, null);
+                }
+                else
+                {
+                    zoneRead = precision ? loadingRead : TryReadUInt32(handle, AddRva(moduleBase, AutosplitterZoneRva), out zone);
+                }
+                uint? zoneCrc = zoneRead && (precision || zone != 0) ? zone : null;
                 if (!loadingRead && !zoneRead)
                     ResetAutosplitterReader();
                 return new(isLoading, zoneCrc);
@@ -94,6 +116,33 @@ internal static partial class PcLaunchCheatService
                 return RetryAutosplitterReader();
             }
         }
+    }
+
+    // Cross-check the same live world identity as runtime telemetry. Zero is
+    // a valid observation when initialized gameplay has no registered world.
+    private static bool TryReadPrecisionWorld(SafeProcessHandle handle, IntPtr moduleBase, out uint zone)
+    {
+        zone = 0;
+        if (!TryReadUInt32(handle, AddRva(moduleBase, CurrentLifecycleStateRva), out uint current) ||
+            !TryReadUInt32(handle, AddRva(moduleBase, RequestedLifecycleStateRva), out uint requested))
+            return false;
+        if (current != InitializedLifecycleState || requested != InitializedLifecycleState)
+            return true;
+
+        IntPtr owner = AddRva(moduleBase, 0x517028);
+        if (!TryReadUInt32(handle, AddAddress(owner, 0x60), out uint ownerLevel) ||
+            !TryReadUInt32(handle, AddAddress(owner, 4), out uint controller))
+            return false;
+        if (!IsPlausibleRuntimePointer(controller)) return true;
+        if (!TryReadUInt32(handle, new IntPtr(controller), out uint world)) return false;
+        if (!IsPlausibleRuntimePointer(world)) return true;
+        if (!TryReadUInt32(handle, new IntPtr(world), out uint worldType)) return false;
+        if (worldType != (uint)(moduleBase.ToInt64() + LevelVtableRva)) return true;
+        if (!TryReadUInt32(handle, AddAddress(new IntPtr(world), LevelResourceCrcOffset), out uint checkedLevel) ||
+            checkedLevel != ownerLevel)
+            return false;
+        zone = checkedLevel;
+        return true;
     }
 
     private static PcAutosplitterState RetryAutosplitterReader()

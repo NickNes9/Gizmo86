@@ -7,7 +7,9 @@ public enum PreviewRenderMode
 {
     Textured,
     Shaded,
-    Wireframe
+    Wireframe,
+    TexturedWireframe,
+    Solid
 }
 
 // Orthographic orbit camera: the bounding sphere remains in front of the camera at every angle.
@@ -48,6 +50,7 @@ public static class ModelSurfaceRasterizer
             only ? helpersOnly : showHelpers ? withHelpers : visible;
 
         public float Radius(bool showHelpers) => GetFrame(showHelpers, false).Radius;
+        public Vector3 Center(bool showHelpers) => GetFrame(showHelpers, false).Center;
     }
 
     public static PreparedModel Prepare(ModelSurface model, CancellationToken token = default) => new(model, token);
@@ -87,11 +90,22 @@ public static class ModelSurfaceRasterizer
         CancellationToken token = default, IReadOnlyList<Matrix4x4>? boneMatrices = null, bool showPartBounds = false,
         PreparedModel? prepared = null, IReadOnlyList<Matrix4x4>? previewBoneTransforms = null, int? highlightedBone = null,
         Action<Vector3[]>? skeletonProjected = null)
+        => Render(model, edge, edge, yaw, pitch, offsetX, offsetY, zoom, mode, showHelpers, helpersOnly,
+            showSkeleton, texturedLightingEnabled, token, boneMatrices, showPartBounds, prepared,
+            previewBoneTransforms, highlightedBone, skeletonProjected);
+
+    public static byte[] Render(ModelSurface model, int width, int height, float yaw, float pitch,
+        float offsetX, float offsetY, float zoom, PreviewRenderMode mode, bool showHelpers, bool helpersOnly,
+        bool showSkeleton, bool texturedLightingEnabled, CancellationToken token = default,
+        IReadOnlyList<Matrix4x4>? boneMatrices = null, bool showPartBounds = false,
+        PreparedModel? prepared = null, IReadOnlyList<Matrix4x4>? previewBoneTransforms = null,
+        int? highlightedBone = null, Action<Vector3[]>? skeletonProjected = null, float? orthographicScale = null, IReadOnlySet<int>? selectedParts = null, IReadOnlyDictionary<uint, Matrix4x4>? placementTransforms = null)
     {
-        if (edge is < 16 or > MaximumEdge) throw new ArgumentOutOfRangeException(nameof(edge));
-        var rgba = new byte[edge * edge * 4];
+        if (width is < 16 or > MaximumEdge) throw new ArgumentOutOfRangeException(nameof(width));
+        if (height is < 16 or > MaximumEdge) throw new ArgumentOutOfRangeException(nameof(height));
+        var rgba = new byte[checked(width * height * 4)];
         for (int i = 0; i < rgba.Length; i += 4) { rgba[i] = 35; rgba[i + 1] = 38; rgba[i + 2] = 44; rgba[i + 3] = 255; }
-        var depth = new float[edge * edge]; Array.Fill(depth, float.NegativeInfinity);
+        var depth = new float[checked(width * height)]; Array.Fill(depth, float.NegativeInfinity);
         if (!ReferenceEquals(prepared?.Source, model) || boneMatrices is not null) prepared = null;
         Vector3[][] posedPositions = prepared?.Positions ?? PreparePositions(model, boneMatrices, token);
         Vector3 center;
@@ -101,8 +115,8 @@ public static class ModelSurfaceRasterizer
             return rgba;
         if (radius <= 0)
             return rgba;
-        float baseScale = (edge - 8) / (2 * radius);
-        float scale = baseScale * Math.Clamp(zoom, 0.1f, 10.0f);
+        float baseScale = (Math.Min(width, height) - 8) / (2 * radius);
+        float scale = orthographicScale ?? baseScale * Math.Clamp(zoom, 0.1f, 150.0f);
         Matrix4x4 rotation = Matrix4x4.CreateRotationY(yaw) * Matrix4x4.CreateRotationX(pitch);
         // Normals below are calculated after camera rotation in camera space, so this upper-left
         // key light stays fixed in the preview while the model orbits beneath it.
@@ -115,6 +129,10 @@ public static class ModelSurfaceRasterizer
             SurfacePart part = model.Parts[partIndex];
             Vector3[] partPositions = posedPositions[partIndex];
             Vector3[]? smooth = prepared?.CornerNormals[partIndex];
+            Matrix4x4 normalTransform = Matrix4x4.Identity;
+            if (part.PlacementId is uint placementId && placementTransforms?.TryGetValue(placementId, out var objectTransform) == true &&
+                Matrix4x4.Invert(objectTransform, out var inverse))
+                normalTransform = Matrix4x4.Transpose(inverse);
             if (!ModelSurfacePreviewVisibility.IsPartVisible(model, part.MaterialId, showHelpers, helpersOnly))
                 continue;
             token.ThrowIfCancellationRequested();
@@ -127,10 +145,10 @@ public static class ModelSurfaceRasterizer
             var projected = new Vector3[partPositions.Length];
             for (int i = 0; i < projected.Length; i++)
             {
-                Vector3 p = partPositions[i] - center;
+                Vector3 p = TransformPosition(part, partPositions[i]) - center;
                 p = Vector3.Transform(new Vector3(p.X, p.Z, -p.Y), rotation);
                 cameraPositions[i] = p;
-                projected[i] = new(edge / 2f + p.X * scale + offsetX * scale, edge / 2f - p.Y * scale - offsetY * scale, p.Z);
+                projected[i] = new(width / 2f + p.X * scale + offsetX * scale, height / 2f - p.Y * scale - offsetY * scale, p.Z);
             }
             model.Textures.TryGetValue(part.MaterialId, out SurfaceTexture? texture);
             for (int t = 0; t < part.Triangles.Length; t += 3)
@@ -140,10 +158,10 @@ public static class ModelSurfaceRasterizer
                 Vector3 a = projected[ia], b = projected[ib], c = projected[ic];
                 float area = Cross(b.X - a.X, b.Y - a.Y, c.X - a.X, c.Y - a.Y);
                 if (Math.Abs(area) < 1e-5f) continue;
-                int x0 = Math.Clamp((int)MathF.Floor(Math.Min(a.X, Math.Min(b.X, c.X))), 0, edge - 1);
-                int x1 = Math.Clamp((int)MathF.Ceiling(Math.Max(a.X, Math.Max(b.X, c.X))), 0, edge - 1);
-                int y0 = Math.Clamp((int)MathF.Floor(Math.Min(a.Y, Math.Min(b.Y, c.Y))), 0, edge - 1);
-                int y1 = Math.Clamp((int)MathF.Ceiling(Math.Max(a.Y, Math.Max(b.Y, c.Y))), 0, edge - 1);
+                int x0 = Math.Clamp((int)MathF.Floor(Math.Min(a.X, Math.Min(b.X, c.X))), 0, width - 1);
+                int x1 = Math.Clamp((int)MathF.Ceiling(Math.Max(a.X, Math.Max(b.X, c.X))), 0, width - 1);
+                int y0 = Math.Clamp((int)MathF.Floor(Math.Min(a.Y, Math.Min(b.Y, c.Y))), 0, height - 1);
+                int y1 = Math.Clamp((int)MathF.Ceiling(Math.Max(a.Y, Math.Max(b.Y, c.Y))), 0, height - 1);
                 Vector3 normal = Vector3.Cross(
                     cameraPositions[ib] - cameraPositions[ia], cameraPositions[ic] - cameraPositions[ia]);
                 float normalLengthSquared = normal.LengthSquared();
@@ -158,22 +176,22 @@ public static class ModelSurfaceRasterizer
                 bool flipForBackFace = normal.Z < 0;
                 if (trustSourceNormals)
                 {
-                    Vector3 sourceA = CameraVertexNormal(part, ia, rotation, geometricNormal, false, false);
-                    Vector3 sourceB = CameraVertexNormal(part, ib, rotation, geometricNormal, false, false);
-                    Vector3 sourceC = CameraVertexNormal(part, ic, rotation, geometricNormal, false, false);
+                    Vector3 sourceA = CameraVertexNormal(part, ia, rotation, geometricNormal, false, false, normalTransform);
+                    Vector3 sourceB = CameraVertexNormal(part, ib, rotation, geometricNormal, false, false, normalTransform);
+                    Vector3 sourceC = CameraVertexNormal(part, ic, rotation, geometricNormal, false, false, normalTransform);
                     Vector3 averageSourceNormal = sourceA + sourceB + sourceC;
                     if (averageSourceNormal.LengthSquared() > 1e-12f && Math.Abs(averageSourceNormal.Z) > 1e-5f)
                         flipForBackFace = averageSourceNormal.Z < 0;
                 }
                 if (flipForBackFace) normal = -normal;
-                Vector3 normalA = CameraVertexNormal(part, ia, rotation, geometricNormal, flipForBackFace, !trustSourceNormals);
-                Vector3 normalB = CameraVertexNormal(part, ib, rotation, geometricNormal, flipForBackFace, !trustSourceNormals);
-                Vector3 normalC = CameraVertexNormal(part, ic, rotation, geometricNormal, flipForBackFace, !trustSourceNormals);
+                Vector3 normalA = CameraVertexNormal(part, ia, rotation, geometricNormal, flipForBackFace, !trustSourceNormals, normalTransform);
+                Vector3 normalB = CameraVertexNormal(part, ib, rotation, geometricNormal, flipForBackFace, !trustSourceNormals, normalTransform);
+                Vector3 normalC = CameraVertexNormal(part, ic, rotation, geometricNormal, flipForBackFace, !trustSourceNormals, normalTransform);
                 if (smooth is { Length: > 0 })
                 {
-                    normalA = RotateCorner(smooth[t], rotation, flipForBackFace);
-                    normalB = RotateCorner(smooth[t + 1], rotation, flipForBackFace);
-                    normalC = RotateCorner(smooth[t + 2], rotation, flipForBackFace);
+                    normalA = RotateCorner(smooth[t], rotation, flipForBackFace, normalTransform);
+                    normalB = RotateCorner(smooth[t + 1], rotation, flipForBackFace, normalTransform);
+                    normalC = RotateCorner(smooth[t + 2], rotation, flipForBackFace, normalTransform);
                 }
                 bool useLighting = mode == PreviewRenderMode.Shaded || texturedLightingEnabled;
                 Vector4[]? vertexColors = part.VertexColors;
@@ -234,26 +252,24 @@ public static class ModelSurfaceRasterizer
                     float wa = waRow, wb = wbRow, wc = wcRow;
                     float z = zRow, u = uRow, v = vRow;
                     float tintR = tintRRow, tintG = tintGRow, tintB = tintBRow;
-                    int pixel = y * edge + x0;
+                    int pixel = y * width + x0;
                     for (int x = x0; x <= x1; x++, pixel++)
                     {
                         if (wa >= 0 && wb >= 0 && wc >= 0 && z > depth[pixel])
                         {
                             int r = 170, g = 178, bl = 190;
                             bool visible = true;
-                            if (mode == PreviewRenderMode.Textured && textured)
+                            if ((mode is PreviewRenderMode.Textured or PreviewRenderMode.TexturedWireframe) && textured)
                             {
                                 if (!float.IsFinite(u) || !float.IsFinite(v)) visible = false;
                                 else
                                 {
-                                    int tx = Math.Clamp((int)((u - MathF.Floor(u)) * texture!.Width), 0, texture.Width - 1);
-                                    int ty = Math.Clamp((int)((v - MathF.Floor(v)) * texture.Height), 0, texture.Height - 1);
-                                    int source = (ty * texture.Width + tx) * 4;
-                                    byte textureAlpha = texture.Rgba[source + 3];
+                                    var sample = SampleLinear(texture!, u, v);
+                                    byte textureAlpha = (byte)Math.Clamp((int)MathF.Round(sample.W), 0, 255);
                                     if (blendUniformAlpha ? textureAlpha == 0 : textureAlpha < 128) visible = false;
                                     else
                                     {
-                                        r = texture.Rgba[source]; g = texture.Rgba[source + 1]; bl = texture.Rgba[source + 2];
+                                        r = (int)MathF.Round(sample.X); g = (int)MathF.Round(sample.Y); bl = (int)MathF.Round(sample.Z);
                                         if (hasVertexColors)
                                         {
                                             r = Math.Clamp((int)MathF.Round(r * Math.Clamp(tintR, 0, 1)), 0, 255);
@@ -263,7 +279,7 @@ public static class ModelSurfaceRasterizer
                                     }
                                 }
                             }
-                            else if (mode == PreviewRenderMode.Shaded) r = g = bl = 180;
+                            else if (mode is PreviewRenderMode.Shaded or PreviewRenderMode.Solid) r = g = bl = 180;
 
                             if (visible)
                             {
@@ -294,7 +310,7 @@ public static class ModelSurfaceRasterizer
                                 int sourceR = Math.Clamp((int)MathF.Round(r * shade), 0, 255);
                                 int sourceG = Math.Clamp((int)MathF.Round(g * shade), 0, 255);
                                 int sourceB = Math.Clamp((int)MathF.Round(bl * shade), 0, 255);
-                                if (blendUniformAlpha && mode == PreviewRenderMode.Textured)
+                                if (blendUniformAlpha && (mode is PreviewRenderMode.Textured or PreviewRenderMode.TexturedWireframe))
                                 {
                                     int alpha = uniformAlpha;
                                     int inverseAlpha = 255 - alpha;
@@ -320,7 +336,7 @@ public static class ModelSurfaceRasterizer
                 }
             }
         }
-        if (mode == PreviewRenderMode.Wireframe)
+        if (mode is PreviewRenderMode.Wireframe or PreviewRenderMode.TexturedWireframe || selectedParts is { Count: > 0 })
         {
             for (int partIndex = 0; partIndex < model.Parts.Length; partIndex++)
             {
@@ -332,26 +348,42 @@ public static class ModelSurfaceRasterizer
                 var projected2 = new Vector3[partPositions.Length];
                 for (int i = 0; i < projected2.Length; i++)
                 {
-                    Vector3 p = partPositions[i] - center;
+                    Vector3 p = TransformPosition(part, partPositions[i]) - center;
                     p = Vector3.Transform(new Vector3(p.X, p.Z, -p.Y), rotation);
-                    projected2[i] = new(edge / 2f + p.X * scale + offsetX * scale, edge / 2f - p.Y * scale - offsetY * scale, p.Z);
+                    projected2[i] = new(width / 2f + p.X * scale + offsetX * scale, height / 2f - p.Y * scale - offsetY * scale, p.Z);
                 }
-                DrawWireframe(rgba, edge, projected2, part.Triangles, token);
+                if (selectedParts?.Contains(partIndex) == true)
+                {
+                    for (int i = 0; i + 2 < part.Triangles.Length; i += 3)
+                    {
+                        if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
+                        Vector3 a = projected2[part.Triangles[i]], b = projected2[part.Triangles[i+1]], c = projected2[part.Triangles[i+2]];
+                        DrawLine(rgba,width,height,a,b,255,132,30);
+                        DrawLine(rgba,width,height,b,c,255,132,30);
+                        DrawLine(rgba,width,height,c,a,255,132,30);
+                    }
+                }
+                else if (mode is PreviewRenderMode.Wireframe or PreviewRenderMode.TexturedWireframe)
+                    DrawWireframe(rgba, width, height, projected2, part.Triangles, token);
             }
         }
         if (showPartBounds)
-            DrawPartBounds(rgba, edge, model, posedPositions, center, rotation, scale, offsetX, offsetY,
+            DrawPartBounds(rgba, width, height, model, posedPositions, center, rotation, scale, offsetX, offsetY,
                 showHelpers, helpersOnly, token);
         if (showSkeleton && model.Skeleton is { } skeleton)
         {
-            var joints = DrawSkeleton(rgba, edge, skeleton, center, rotation, scale, offsetX, offsetY, token,
+            var joints = DrawSkeleton(rgba, width, height, skeleton, center, rotation, scale, offsetX, offsetY, token,
                 previewBoneTransforms, highlightedBone);
             skeletonProjected?.Invoke(joints);
         }
         return rgba;
+
+        Vector3 TransformPosition(SurfacePart part, Vector3 position) =>
+            part.PlacementId is uint id && placementTransforms?.TryGetValue(id, out var transform) == true
+                ? Vector3.Transform(position, transform) : position;
     }
 
-    private static void DrawPartBounds(byte[] rgba, int edge, ModelSurface model, Vector3[][] posedPositions,
+    private static void DrawPartBounds(byte[] rgba, int width, int height, ModelSurface model, Vector3[][] posedPositions,
         Vector3 center, Matrix4x4 rotation, float scale, float offsetX, float offsetY,
         bool showHelpers, bool helpersOnly, CancellationToken token)
     {
@@ -384,16 +416,16 @@ public static class ModelSurfaceRasterizer
                     (index & 4) == 0 ? min.Z : max.Z);
                 Vector3 p = Vector3.Transform(new Vector3(corner.X - center.X, corner.Z - center.Z,
                     -(corner.Y - center.Y)), rotation);
-                projected[index] = new(edge / 2f + p.X * scale + offsetX * scale,
-                    edge / 2f - p.Y * scale - offsetY * scale, p.Z);
+                projected[index] = new(width / 2f + p.X * scale + offsetX * scale,
+                    height / 2f - p.Y * scale - offsetY * scale, p.Z);
             }
 
             foreach ((int a, int b) in edges)
-                DrawLine(rgba, edge, projected[a], projected[b], 255, 72, 56, thick: true);
+                DrawLine(rgba, width, height, projected[a], projected[b], 255, 72, 56);
         }
     }
 
-    private static Vector3[] DrawSkeleton(byte[] rgba, int edge, CharacterRig rig, Vector3 center, Matrix4x4 rotation,
+    private static Vector3[] DrawSkeleton(byte[] rgba, int width, int height, CharacterRig rig, Vector3 center, Matrix4x4 rotation,
         float scale, float offsetX, float offsetY, CancellationToken token, IReadOnlyList<Matrix4x4>? pose, int? highlightedBone)
     {
         var projected = new Vector3[rig.Bones.Count];
@@ -402,8 +434,8 @@ public static class ModelSurfaceRasterizer
             Vector3 position = pose?.Count == projected.Length ? pose[i].Translation : rig.Bones[i].RestPosition;
             Vector3 p = position - center;
             p = Vector3.Transform(new Vector3(p.X, p.Z, -p.Y), rotation);
-            projected[i] = new(edge / 2f + p.X * scale + offsetX * scale,
-                edge / 2f - p.Y * scale - offsetY * scale, p.Z);
+            projected[i] = new(width / 2f + p.X * scale + offsetX * scale,
+                height / 2f - p.Y * scale - offsetY * scale, p.Z);
         }
 
         // Keep the complete hierarchy visible over the opaque mesh; this view is for inspecting
@@ -414,35 +446,35 @@ public static class ModelSurfaceRasterizer
             if (bone.ParentIndex < 0 || bone.ParentIndex >= projected.Length) continue;
             Vector3 from = projected[bone.ParentIndex], to = projected[bone.Index];
             if (Vector3.DistanceSquared(from, to) < 1e-8f) continue;
-            DrawLine(rgba, edge, from, to, 255, 132, 0, thick: true);
+            DrawLine(rgba, width, height, from, to, 255, 132, 0, thick: true);
         }
 
         foreach (Vector3 point in projected)
-            DrawPoint(rgba, edge, point, 255, 178, 32);
+            DrawPoint(rgba, width, height, point, 255, 178, 32);
 
         if (highlightedBone is int selected && (uint)selected < (uint)projected.Length)
         {
             int parent = rig.Bones[selected].ParentIndex;
             if ((uint)parent < (uint)projected.Length)
-                DrawLine(rgba, edge, projected[parent], projected[selected], 255, 255, 255, thick: true);
-            DrawPoint(rgba, edge, projected[selected], 255, 255, 255);
+                DrawLine(rgba, width, height, projected[parent], projected[selected], 255, 255, 255, thick: true);
+            DrawPoint(rgba, width, height, projected[selected], 255, 255, 255);
         }
         return projected;
     }
 
-    private static void DrawWireframe(byte[] rgba, int edge, Vector3[] projected, int[] triangles, CancellationToken token)
+    private static void DrawWireframe(byte[] rgba, int width, int height, Vector3[] projected, int[] triangles, CancellationToken token)
     {
         for (int t = 0; t < triangles.Length; t += 3)
         {
             if ((t & 511) == 0) token.ThrowIfCancellationRequested();
             int ia = triangles[t], ib = triangles[t + 1], ic = triangles[t + 2];
-            DrawLine(rgba, edge, projected[ia], projected[ib]);
-            DrawLine(rgba, edge, projected[ib], projected[ic]);
-            DrawLine(rgba, edge, projected[ic], projected[ia]);
+            DrawLine(rgba, width, height, projected[ia], projected[ib]);
+            DrawLine(rgba, width, height, projected[ib], projected[ic]);
+            DrawLine(rgba, width, height, projected[ic], projected[ia]);
         }
     }
 
-    private static void DrawLine(byte[] rgba, int edge, Vector3 a, Vector3 b,
+    private static void DrawLine(byte[] rgba, int width, int height, Vector3 a, Vector3 b,
         byte red = 240, byte green = 240, byte blue = 240, bool thick = false)
     {
         // Clip before stepping: zoomed or panned vertices can be far outside the pane.
@@ -456,8 +488,8 @@ public static class ModelSurfaceRasterizer
             else { if (t < enter) return false; leave = Math.Min(leave, t); }
             return true;
         }
-        if (!Clip(-delta.X, a.X) || !Clip(delta.X, edge - 1 - a.X) ||
-            !Clip(-delta.Y, a.Y) || !Clip(delta.Y, edge - 1 - a.Y)) return;
+        if (!Clip(-delta.X, a.X) || !Clip(delta.X, width - 1 - a.X) ||
+            !Clip(-delta.Y, a.Y) || !Clip(delta.Y, height - 1 - a.Y)) return;
         b = a + delta * leave;
         a += delta * enter;
         int x0 = (int)MathF.Round(a.X);
@@ -472,14 +504,14 @@ public static class ModelSurfaceRasterizer
         int step = 0, steps = Math.Max(dx, dy);
         while (true)
         {
-            if (x0 >= 0 && x0 < edge && y0 >= 0 && y0 < edge)
+            if (x0 >= 0 && x0 < width && y0 >= 0 && y0 < height)
             {
                 int radius = thick ? 1 : 0;
                 for (int oy = -radius; oy <= radius; oy++)
                 for (int ox = -radius; ox <= radius; ox++)
                 {
-                    if (Math.Abs(ox) + Math.Abs(oy) > radius || x0 + ox < 0 || x0 + ox >= edge || y0 + oy < 0 || y0 + oy >= edge) continue;
-                    int dest = ((y0 + oy) * edge + x0 + ox) * 4;
+                    if (Math.Abs(ox) + Math.Abs(oy) > radius || x0 + ox < 0 || x0 + ox >= width || y0 + oy < 0 || y0 + oy >= height) continue;
+                    int dest = ((y0 + oy) * width + x0 + ox) * 4;
                     rgba[dest] = red; rgba[dest + 1] = green; rgba[dest + 2] = blue; rgba[dest + 3] = 255;
                 }
             }
@@ -491,14 +523,14 @@ public static class ModelSurfaceRasterizer
         }
     }
 
-    private static void DrawPoint(byte[] rgba, int edge, Vector3 point, byte red, byte green, byte blue)
+    private static void DrawPoint(byte[] rgba, int width, int height, Vector3 point, byte red, byte green, byte blue)
     {
         int x = (int)MathF.Round(point.X), y = (int)MathF.Round(point.Y);
         for (int oy = -2; oy <= 2; oy++)
         for (int ox = -2; ox <= 2; ox++)
         {
-            if (ox * ox + oy * oy > 4 || x + ox < 0 || x + ox >= edge || y + oy < 0 || y + oy >= edge) continue;
-            int dest = ((y + oy) * edge + x + ox) * 4;
+            if (ox * ox + oy * oy > 4 || x + ox < 0 || x + ox >= width || y + oy < 0 || y + oy >= height) continue;
+            int dest = ((y + oy) * width + x + ox) * 4;
             rgba[dest] = red; rgba[dest + 1] = green; rgba[dest + 2] = blue; rgba[dest + 3] = 255;
         }
     }
@@ -509,6 +541,24 @@ public static class ModelSurfaceRasterizer
     // Treat that uniform alpha as material transparency rather than discarding every fragment
     // below the cutout threshold. Per-pixel alpha masks retain the existing cutout behavior,
     // since the model format does not expose the engine shader's blend mode.
+    internal static Vector4 SampleLinear(SurfaceTexture texture, float u, float v)
+    {
+        // Match repeating GL_LINEAR sampling, including texel centers and wrap seams.
+        float x = (u - MathF.Floor(u)) * texture.Width - .5f;
+        float y = (v - MathF.Floor(v)) * texture.Height - .5f;
+        int x0 = (int)MathF.Floor(x), y0 = (int)MathF.Floor(y);
+        float fx = x - x0, fy = y - y0;
+        Vector4 Texel(int tx, int ty)
+        {
+            tx = (tx + texture.Width) % texture.Width;
+            ty = (ty + texture.Height) % texture.Height;
+            int index = (ty * texture.Width + tx) * 4;
+            return new(texture.Rgba[index], texture.Rgba[index + 1], texture.Rgba[index + 2], texture.Rgba[index + 3]);
+        }
+        return Vector4.Lerp(Vector4.Lerp(Texel(x0, y0), Texel(x0 + 1, y0), fx),
+            Vector4.Lerp(Texel(x0, y0 + 1), Texel(x0 + 1, y0 + 1), fx), fy);
+    }
+
     public static bool TryGetUniformIntermediateAlpha(SurfaceTexture texture, out byte alpha)
     {
         alpha = 255;
@@ -525,19 +575,21 @@ public static class ModelSurfaceRasterizer
         return true;
     }
 
-    private static Vector3 RotateCorner(Vector3 normal, Matrix4x4 rotation, bool flip)
+    private static Vector3 RotateCorner(Vector3 normal, Matrix4x4 rotation, bool flip, Matrix4x4 normalTransform)
     {
+        normal = Vector3.TransformNormal(normal,normalTransform);
         Vector3 camera = Vector3.TransformNormal(new Vector3(normal.X, normal.Z, -normal.Y), rotation);
+        if (camera.LengthSquared() > 1e-12f) camera = Vector3.Normalize(camera);
         return flip ? -camera : camera;
     }
 
     private static Vector3 CameraVertexNormal(SurfacePart part, int index, Matrix4x4 rotation,
-        Vector3 geometricNormal, bool flipForBackFace, bool alignWithGeometry = true)
+        Vector3 geometricNormal, bool flipForBackFace, bool alignWithGeometry, Matrix4x4 normalTransform)
     {
         Vector3 faceNormalTowardCamera = flipForBackFace ? -geometricNormal : geometricNormal;
         if (part.Normals is not { } normals || normals.Length != part.Positions.Length)
             return faceNormalTowardCamera;
-        Vector3 source = normals[index];
+        Vector3 source = Vector3.TransformNormal(normals[index],normalTransform);
         Vector3 camera = Vector3.TransformNormal(new Vector3(source.X, source.Z, -source.Y), rotation);
         float lengthSquared = camera.LengthSquared();
         if (!float.IsFinite(lengthSquared) || lengthSquared < 1e-12f)

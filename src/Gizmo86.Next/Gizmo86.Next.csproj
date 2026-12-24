@@ -2,8 +2,9 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <AssemblyName>Gizmo86</AssemblyName>
-    <Version>1.0.1</Version>
+    <AssemblyName>Gizmo86.Desktop</AssemblyName>
+    <Version>1.25.0</Version>
+    <InformationalVersion>1.25.0</InformationalVersion>
     <Product>Gizmo86</Product>
     <UseWindowsForms>true</UseWindowsForms>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -13,23 +14,58 @@
     <ApplicationIcon>../Gizmo86.Desktop/Assets/Gizmo86.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="../../docs/ui/assets/icon_magic_crystal.png" LogicalName="Gizmo86.Inventory.MagicCrystal" />
+    <EmbeddedResource Include="../Gizmo86.Desktop/Assets/Gizmo86.ico" LogicalName="Gizmo86.WindowIcon" />
+    <EmbeddedResource Include="OverviewVista.png" LogicalName="Gizmo86.Overview.vista.png" Condition="Exists('OverviewVista.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/inventory-wheel.png" LogicalName="Gizmo86.Overview.inventory-wheel.png" Condition="Exists('../../docs/ui/assets/inventory-wheel.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/pip-health.png" LogicalName="Gizmo86.Overview.pip-health.png" Condition="Exists('../../docs/ui/assets/pip-health.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/pip-canteen.png" LogicalName="Gizmo86.Overview.pip-canteen.png" Condition="Exists('../../docs/ui/assets/pip-canteen.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/pip-oxygen.png" LogicalName="Gizmo86.Overview.pip-oxygen.png" Condition="Exists('../../docs/ui/assets/pip-oxygen.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/box-hit.png" LogicalName="Gizmo86.Overview.box-hit.png" Condition="Exists('../../docs/ui/assets/box-hit.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_pogostilt.png" LogicalName="Gizmo86.Overview.icon_inv_pogostilt.png" Condition="Exists('../../docs/ui/assets/icon_inv_pogostilt.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/missing-icon.png" LogicalName="Gizmo86.Overview.missing-icon.png" Condition="Exists('../../docs/ui/assets/missing-icon.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/pitfall-cartridge.png" LogicalName="Gizmo86.Overview.pitfall-cartridge.png" Condition="Exists('../../docs/ui/assets/pitfall-cartridge.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/bar-left.png" LogicalName="Gizmo86.Overview.bar-left.png" Condition="Exists('../../docs/ui/assets/bar-left.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/bar-centre.png" LogicalName="Gizmo86.Overview.bar-centre.png" Condition="Exists('../../docs/ui/assets/bar-centre.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/bar-right.png" LogicalName="Gizmo86.Overview.bar-right.png" Condition="Exists('../../docs/ui/assets/bar-right.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/heroic-dive.png" LogicalName="Gizmo86.Overview.heroic-dive.png" Condition="Exists('../../docs/ui/assets/heroic-dive.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon-bomb.png" LogicalName="Gizmo86.Overview.icon-bomb.png" Condition="Exists('../../docs/ui/assets/icon-bomb.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_emptyslot.png" LogicalName="Gizmo86.Overview.icon_emptyslot.png" Condition="Exists('../../docs/ui/assets/icon_emptyslot.png')" />
+    <EmbeddedResource Include="../../Gizmo86.png" LogicalName="Gizmo86.BrandIcon" />
+    <EmbeddedResource Include="Assets/Images/HarryLoadRun.gif" LogicalName="Gizmo86.Loading.HarryRun" Condition="Exists('Assets/Images/HarryLoadRun.gif')" />
+    <Content Include="Assets/Fonts/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="../../docs/ui/assets/xbox360-controller-shell.svg" LogicalName="Gizmo.Controller.Xbox360Shell" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_magic_crystal.png" LogicalName="Gizmo86.Inventory.MagicCrystal" Condition="Exists('../../docs/ui/assets/icon_magic_crystal.png')" />
     <EmbeddedResource Include="../../docs/data/pc-randomizer-world-model.json" LogicalName="Gizmo86.Map.World" />
     <EmbeddedResource Include="../../docs/data/pc-level-requirements-research.json" LogicalName="Gizmo86.Map.LevelRequirements" />
     <EmbeddedResource Include="../../docs/data/pc-load-script-candidates.json" LogicalName="Gizmo86.Map.Entrances" />
     <EmbeddedResource Include="../../docs/data/pc-entrance-exit-atlas.json" LogicalName="Gizmo86.Map.EntranceAtlas" />
     <EmbeddedResource Include="../../docs/data/pc-survey-map.json" LogicalName="Gizmo86.Map.Survey" />
-    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_torch.png" LogicalName="Gizmo.Map.Inventory.Torch" />
-    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_sling.png" LogicalName="Gizmo.Map.Inventory.Sling" />
-    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_canteen.png" LogicalName="Gizmo.Map.Inventory.Canteen" />
-    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_shield.png" LogicalName="Gizmo.Map.Inventory.Shield" />
-    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_tnt.png" LogicalName="Gizmo.Map.Inventory.Tnt" />
-    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_gasmask.png" LogicalName="Gizmo.Map.Inventory.GasMask" />
-    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_pickaxe.png" LogicalName="Gizmo.Map.Inventory.Pickaxe" />
-    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_raft.png" LogicalName="Gizmo.Map.Inventory.Raft" />
-    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_downsmash.png" LogicalName="Gizmo.Map.Inventory.SmashStrike" />
-    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_risingstrike.png" LogicalName="Gizmo.Map.Inventory.RisingStrike" />
-    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_superrun.png" LogicalName="Gizmo.Map.Inventory.SuperRun" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_torch.png" LogicalName="Gizmo.Map.Inventory.Torch" Condition="Exists('../../docs/ui/assets/icon_inv_torch.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_sling.png" LogicalName="Gizmo.Map.Inventory.Sling" Condition="Exists('../../docs/ui/assets/icon_inv_sling.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_canteen.png" LogicalName="Gizmo.Map.Inventory.Canteen" Condition="Exists('../../docs/ui/assets/icon_inv_canteen.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_shield.png" LogicalName="Gizmo.Map.Inventory.Shield" Condition="Exists('../../docs/ui/assets/icon_inv_shield.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_tnt.png" LogicalName="Gizmo.Map.Inventory.Tnt" Condition="Exists('../../docs/ui/assets/icon_inv_tnt.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_gasmask.png" LogicalName="Gizmo.Map.Inventory.GasMask" Condition="Exists('../../docs/ui/assets/icon_inv_gasmask.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_pickaxe.png" LogicalName="Gizmo.Map.Inventory.Pickaxe" Condition="Exists('../../docs/ui/assets/icon_inv_pickaxe.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_raft.png" LogicalName="Gizmo.Map.Inventory.Raft" Condition="Exists('../../docs/ui/assets/icon_inv_raft.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_downsmash.png" LogicalName="Gizmo.Map.Inventory.SmashStrike" Condition="Exists('../../docs/ui/assets/icon_inv_downsmash.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_risingstrike.png" LogicalName="Gizmo.Map.Inventory.RisingStrike" Condition="Exists('../../docs/ui/assets/icon_inv_risingstrike.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/icon_inv_superrun.png" LogicalName="Gizmo.Map.Inventory.SuperRun" Condition="Exists('../../docs/ui/assets/icon_inv_superrun.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/map-idol-regular.png" LogicalName="Gizmo.Map.Objective.Idol" Condition="Exists('../../docs/ui/assets/map-idol-regular.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/map-idol-explorer.png" LogicalName="Gizmo.Map.Objective.Explorer" Condition="Exists('../../docs/ui/assets/map-idol-explorer.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/map-shaman.png" LogicalName="Gizmo.Map.Objective.Shaman" Condition="Exists('../../docs/ui/assets/map-shaman.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/map-hieroglyph.png" LogicalName="Gizmo.Map.Hieroglyph" Condition="Exists('../../docs/ui/assets/map-hieroglyph.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/map-find-harry.png" LogicalName="Gizmo.Map.FindHarry" Condition="Exists('../../docs/ui/assets/map-find-harry.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/map-teleport.png" LogicalName="Gizmo.Map.Teleport" Condition="Exists('../../docs/ui/assets/map-teleport.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/jn-easter-egg-64.png" LogicalName="Gizmo.Map.EasterEgg.JN" Condition="Exists('../../docs/ui/assets/jn-easter-egg-64.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/temple-artifact-chameleon.png" LogicalName="Gizmo.Map.Artifact.Chameleon" Condition="Exists('../../docs/ui/assets/temple-artifact-chameleon.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/temple-artifact-monkey.png" LogicalName="Gizmo.Map.Artifact.Monkey" Condition="Exists('../../docs/ui/assets/temple-artifact-monkey.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/temple-artifact-penguin.png" LogicalName="Gizmo.Map.Artifact.Penguin" Condition="Exists('../../docs/ui/assets/temple-artifact-penguin.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/temple-artifact-scorpion.png" LogicalName="Gizmo.Map.Artifact.Scorpion" Condition="Exists('../../docs/ui/assets/temple-artifact-scorpion.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/overview-area-heart.png" LogicalName="Gizmo86.Overview.area-heart.png" Condition="Exists('../../docs/ui/assets/overview-area-heart.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/overview-area-native.png" LogicalName="Gizmo86.Overview.area-native.png" Condition="Exists('../../docs/ui/assets/overview-area-native.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/overview-area-caverns.png" LogicalName="Gizmo86.Overview.area-caverns.png" Condition="Exists('../../docs/ui/assets/overview-area-caverns.png')" />
+    <EmbeddedResource Include="../../docs/ui/assets/overview-area-mountains.png" LogicalName="Gizmo86.Overview.area-mountains.png" Condition="Exists('../../docs/ui/assets/overview-area-mountains.png')" />
     <EmbeddedResource Include="../../native/d3d9proxy/pc_manual_level_routes.inc" LogicalName="Gizmo86.Map.ManualRoutes" />
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="OpenTK.Graphics" Version="4.9.3" />

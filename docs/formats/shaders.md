@@ -6,7 +6,7 @@ The original payload is still available in Hex and raw export.
 
 ## Provenance and validation
 
-- Source data: installed PC `D:\Games\Pitfall - TLE\Game\data\shaders.arc`, read-only.
+- Source data: installed PC `<local-path> - TLE\Game\data\shaders.arc`, read-only.
 - The initial field layout follows the community 010 Editor template
   [`pit-shader.bt`](https://github.com/Helco/Pitfall/blob/5f1b9412d760bb99e2ab48410e8f9b52932e1025/pit-shader.bt).
 - The layout was checked against all **2,404** installed PC entries. Every embedded

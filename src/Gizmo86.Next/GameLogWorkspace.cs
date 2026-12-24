@@ -10,9 +10,7 @@ sealed partial class Workspace
     Button saveGameLog = null!;
     int gameLogRequest;
     readonly Queue<string> pitfallEvents = new();
-    readonly string pitfallEventPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Gizmo86.Next", "pitfall-events.log");
+    readonly string pitfallEventPath = GizmoUserDataPaths.NextFile("pitfall-events.log");
     string? pitfallEventWriteError;
 
     void LogPitfallEvent(string message)
@@ -35,43 +33,49 @@ sealed partial class Workspace
         {
             pitfallEventWriteError = error.Message;
         }
-        if (route == "Game Log") _ = RefreshGameLogAsync();
+        if (route == "Session log") _ = RefreshGameLogAsync();
     }
 
-    void OpenGameLog()
+    void OpenGameLog(TableLayoutPanel table)
     {
         pageHost.AutoScroll = false;
-        var content = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
-        content.RowStyles.Add(new(SizeType.AutoSize));
-        content.RowStyles.Add(new(SizeType.AutoSize));
-        content.RowStyles.Add(new(SizeType.Percent, 100));
-        content.RowStyles.Add(new(SizeType.AutoSize));
-        content.Controls.Add(new Label { Text = "Game Log", AutoSize = true,
-            Font = new("Segoe UI", 20, FontStyle.Bold), ForeColor = Ink }, 0, 0);
+        table.SuspendLayout();
+        table.AutoSize = false;
+        table.Dock = DockStyle.Fill;
+        table.RowStyles.Clear();
         gameLogStatus = new Label { AutoSize = true, ForeColor = Muted,
             Margin = new(3, 8, 3, 8), UseMnemonic = false };
-        content.Controls.Add(gameLogStatus, 0, 1);
-        gameLogText = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
-            ScrollBars = ScrollBars.Both, WordWrap = false, BackColor = PanelColor, ForeColor = Ink,
+        int statusRow = table.RowCount++;
+        table.Controls.Add(gameLogStatus, 0, statusRow);
+        table.SetColumnSpan(gameLogStatus, 2);
+        gameLogText = new V3TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
+            MinimumSize = Size.Empty, ScrollBars = ScrollBars.Both, WordWrap = false, BackColor = PanelColor, ForeColor = Ink,
             Font = new("Consolas", 10), AccessibleName = "Pitfall game log" };
-        content.Controls.Add(gameLogText, 0, 2);
+        int logRow = table.RowCount++;
+        table.Controls.Add(gameLogText, 0, logRow);
+        table.SetColumnSpan(gameLogText, 2);
         copyGameLog = ButtonFor("Copy log", () =>
         {
             try { Clipboard.SetText(gameLogText.Text); }
             catch (System.Runtime.InteropServices.ExternalException)
-            { MessageBox.Show(this, "The clipboard is busy. Try again in a moment.", "Game Log"); }
+            { gameLogStatus.Text = "The clipboard is busy. Try again in a moment."; }
         });
         copyGameLog.Enabled = false;
         saveGameLog = ButtonFor("Save log…", SaveGameLog);
         saveGameLog.Enabled = false;
-        var logActions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
+        var logActions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true };
         logActions.Controls.Add(copyGameLog);
         logActions.Controls.Add(saveGameLog);
-        content.Controls.Add(logActions, 0, 3);
+        int actionRow = table.RowCount++;
+        table.Controls.Add(logActions, 0, actionRow);
+        table.SetColumnSpan(logActions, 2);
+        for (int row = 0; row < table.RowCount; row++)
+            table.RowStyles.Add(new RowStyle(row == logRow ? SizeType.Percent : SizeType.AutoSize,
+                row == logRow ? 100 : 0));
+        table.ResumeLayout(true);
         var refresh = new System.Windows.Forms.Timer { Interval = 2000 };
-        refresh.Tick += (_, _) => { if (route == "Game Log") _ = RefreshGameLogAsync(); };
-        content.Disposed += (_, _) => refresh.Dispose();
-        pageHost.Controls.Add(content);
+        refresh.Tick += (_, _) => { if (route == "Session log") _ = RefreshGameLogAsync(); };
+        table.Disposed += (_, _) => refresh.Dispose();
         refresh.Start();
     }
 
@@ -96,7 +100,7 @@ sealed partial class Workspace
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(this, $"Could not save the log. {error.Message}", "Game Log");
+            gameLogStatus.Text = $"Could not save the log. {error.Message}";
         }
     }
 
@@ -104,7 +108,7 @@ sealed partial class Workspace
     {
         int request = ++gameLogRequest;
         string events = await Task.Run(ReadPitfallEvents);
-        if (IsDisposed || route != "Game Log" || request != gameLogRequest) return;
+        if (IsDisposed || route != "Session log" || request != gameLogRequest) return;
         if (events.Length == 0 || pitfallEventWriteError is not null)
             events = string.Join("\r\n", pitfallEvents);
         if (pitfallEventWriteError is { } errorMessage)
@@ -119,17 +123,17 @@ sealed partial class Workspace
         try
         {
             var (contents, truncated) = await Task.Run(() => ReadGameLog(path));
-            if (IsDisposed || route != "Game Log" || request != gameLogRequest ||
+            if (IsDisposed || route != "Session log" || request != gameLogRequest ||
                 install is null || path != DisplayShim.LogPath(install.GameDirectory)) return;
             ShowLog($"Gizmo session events · {pitfallEventPath}\r\n{events}\r\n\r\nPitfall helper log\r\n{contents}",
                 truncated ? $"Showing the latest 512 KB of the helper log · {path}" : path);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            if (IsDisposed || route != "Game Log" || request != gameLogRequest ||
+            if (IsDisposed || route != "Session log" || request != gameLogRequest ||
                 install is null || path != DisplayShim.LogPath(install.GameDirectory)) return;
             ShowLog(events, error is FileNotFoundException or DirectoryNotFoundException
-                ? $"No log yet. Launch Pitfall from Gizmo, then click Refresh.\r\n{path}"
+                ? $"No log yet. Launch Pitfall from Gizmo; new session events will appear here automatically.\r\n{path}"
                 : $"Could not read the log. {error.Message}");
         }
     }

@@ -85,30 +85,29 @@ public static class GameInputBindings
     public const int GamepadButtonCodeLast = 30;
 
     /// <summary>
-    /// Gizmo's keyboard defaults based on the launcher's shipped layout, with Menu Back
-    /// deliberately unbound so Space can be used for gameplay without triggering menu Back.
+    /// Gizmo's user-requested keyboard layout. Pause and Menu Back intentionally share Escape.
     /// </summary>
     public static IReadOnlyList<int> KeyboardDefaults { get; } =
     [
-        0x11, // up            W
-        0x1F, // down          S
-        0x1E, // turn left     A
-        0x20, // turn right    D
-        0xC8, // item up       Up arrow
-        0xD0, // item down     Down arrow
-        0xCB, // item left     Left arrow
-        0xCD, // item right    Right arrow
-        0x50, // jump          Numpad 2
-        0x48, // crouch        Numpad 8
-        0x4B, // strike        Numpad 4
-        0x4D, // run           Numpad 6
-        0x4F, // look          Numpad 1
-        0x51, // sneak         Numpad 3
-        0x47, // look left     Numpad 7
-        0x49, // look right    Numpad 9
+        0xC8, // up            Up arrow
+        0xD0, // down          Down arrow
+        0xCB, // turn left     Left arrow
+        0xCD, // turn right    Right arrow
+        0x11, // item up       W
+        0x1F, // item down     S
+        0x1E, // item left     A
+        0x20, // item right    D
+        0x39, // jump          Space
+        0x2E, // crouch        C
+        0x1D, // strike        Left Ctrl
+        0x2C, // run           Z
+        0x2F, // look          V
+        0x2D, // sneak         X
+        0x12, // look left     E
+        0x10, // look right    Q
         0x01, // pause         Escape
-        Unbound, // menu back   deliberately unbound so Space remains available for gameplay
-        0x4C, // toggle item   Numpad 5
+        0x01, // menu back     Escape
+        0x48, // toggle item   Numpad 8
         0x00, // unused        none
     ];
 

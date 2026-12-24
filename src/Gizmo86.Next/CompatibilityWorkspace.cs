@@ -1,81 +1,146 @@
 using Gizmo86.Core.GameSettings;
+using Gizmo86.Next;
 
 sealed partial class Workspace
 {
     void OpenCompatibility(TableLayoutPanel table)
     {
-        Section("Memory compatibility");
-        Row(table, "4 GB address space");
-        if (install?.IsPlausible != true)
-        {
-            Set("4 GB address space", "Choose a game folder to inspect this option.");
-            return;
-        }
-        string directory = install.GameDirectory;
-        string identity = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(directory).ToUpperInvariant())));
-        string backup = Path.Combine(RecoveryRoot, "4gb", identity);
         var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Top };
-        Button enable = ButtonFor("Enable 4 GB", () => { }, Dips(126));
-        Button restore = ButtonFor("Restore original", () => { }, Dips(142));
-        enable.Click += (_, _) => Change(restoreOriginal: false);
-        restore.Click += (_, _) => Change(restoreOriginal: true);
-        actions.Controls.AddRange([enable, restore]);
-        int row = table.RowCount++;
-        table.Controls.Add(actions, 1, row);
-        Row(table, "4 GB status");
-        Set("4 GB status", "Checking…");
-        Row(table, "4 GB note");
-        Set("4 GB note", "Raises the 32-bit game's address-space limit. It does not make the game 64-bit or improve FPS. Gizmo keeps a restorable copy of the original EXE.");
-        ReadStatus();
+        var toggle = ButtonFor("Enable 4 GB", null, Dips(170));
+        toggle.AccessibleName = "Enable or restore the 4 GB address-space option";
+        actions.Controls.Add(toggle);
+        int actionRow = table.RowCount++;
+        table.Controls.Add(actions, 0, actionRow);
+        table.SetColumnSpan(actions, 2);
 
-        void ReadStatus()
+        var confirmation = new Panel { AutoSize = true, Dock = DockStyle.Top, Visible = false,
+            BackColor = PanelColor, Padding = new(Dips(8)), Margin = new(0, Dips(4), 0, Dips(4)) };
+        var confirmationText = new Label { AutoSize = true, ForeColor = Ink, MaximumSize = new(Dips(720), 0),
+            UseMnemonic = false, Margin = new(0, Dips(5), Dips(10), Dips(5)) };
+        var confirmationActions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Top };
+        bool pendingRestoreOriginal = false;
+        var confirm = ButtonFor("Confirm change", () =>
         {
-            var current = LargeAddressAwarePatch.Inspect(directory);
-            Set("4 GB status", current.Message);
-            enable.Enabled = current.Detail is { Is32Bit: true, HasFlag: false };
-            restore.Enabled = current.Detail is { Is32Bit: true, HasFlag: true } && File.Exists(
-                Path.Combine(backup, GameInstallLocation.ExecutableName + ".original"));
-        }
-        async void Change(bool restoreOriginal)
+            confirmation.Visible = false;
+            Change(pendingRestoreOriginal);
+        }, Dips(132));
+        var cancel = ButtonFor("Cancel", () => confirmation.Visible = false, Dips(92));
+        confirmationActions.Controls.AddRange([confirmationText, confirm, cancel]);
+        confirmation.Controls.Add(confirmationActions);
+        int confirmationRow = table.RowCount++;
+        table.Controls.Add(confirmation, 0, confirmationRow);
+        table.SetColumnSpan(confirmation, 2);
+
+        toggle.Click += (_, _) =>
         {
-            string exe = Path.Combine(directory, GameInstallLocation.ExecutableName);
-            if (preparingLaunch || FindGameProcess(exe) is not null)
+            if (install?.IsPlausible != true)
             {
-                Set("4 GB status", "Close Pitfall first.");
+                Set("Status", "Choose a game folder in Files > Install first.");
                 return;
             }
-            if (MessageBox.Show(this, restoreOriginal ? "Restore the saved Pitfall executable?" : "Enable the 4 GB address flag for this copy of Pitfall?",
-                "Pitfall compatibility", MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+            LargeAddressAwareStatus current = LargeAddressAwarePatch.Inspect(install.GameDirectory);
+            if (current.State == LargeAddressAwareState.NotApplied) AskForConfirmation(restoreOriginal: false);
+            else if (current.State == LargeAddressAwareState.Applied) AskForConfirmation(restoreOriginal: true);
+            else Set("Status", current.Message);
+        };
+
+        void AskForConfirmation(bool restoreOriginal)
+        {
+            pendingRestoreOriginal = restoreOriginal;
+            confirmationText.Text = restoreOriginal
+                ? "Restore the saved original Pitfall executable for this game folder?"
+                : "Enable the 4 GB address flag for this game copy? Gizmo keeps a restorable original copy.";
+            confirm.Text = restoreOriginal ? "Restore original" : "Enable 4 GB";
+            confirmation.Visible = true;
+            confirmation.BringToFront();
+        }
+
+        ReadState();
+
+        void ReadState()
+        {
+            if (install?.IsPlausible != true)
+            {
+                toggle.Text = "Enable 4 GB";
+                toggle.Enabled = false;
+                return;
+            }
+
+            string directory = install.GameDirectory;
+            string identity = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(directory).ToUpperInvariant())));
+            string backup = Path.Combine(RecoveryRoot, "4gb", identity);
+            LargeAddressAwareStatus current = LargeAddressAwarePatch.Inspect(directory);
+            switch (current.State)
+            {
+                case LargeAddressAwareState.NotApplied:
+                    toggle.Text = "Enable 4 GB";
+                    toggle.Enabled = true;
+                    break;
+                case LargeAddressAwareState.Applied:
+                    bool hasBackup = current.Detail?.Is32Bit == true && File.Exists(
+                        Path.Combine(backup, GameInstallLocation.ExecutableName + ".original"));
+                    toggle.Text = hasBackup ? "Restore original" : "Enabled · no backup";
+                    toggle.Enabled = hasBackup;
+                    if (!hasBackup) Set("Status", "The 4 GB flag is present, but Gizmo has no verified original backup to restore.");
+                    break;
+                default:
+                    toggle.Text = "4 GB unavailable";
+                    toggle.Enabled = false;
+                    Set("Status", current.Message);
+                    break;
+            }
+            toggle.AccessibleDescription = current.Message;
+        }
+
+        async void Change(bool restoreOriginal)
+        {
+            if (install?.IsPlausible != true)
+            {
+                Set("Status", "Choose a game folder in Files > Install first.");
+                return;
+            }
+
+            string directory = install.GameDirectory;
+            string exe = Path.Combine(directory, GameInstallLocation.ExecutableName);
+            PitfallProcessLookup initialLookup = InspectGameProcess(exe);
+            if (preparingLaunch || initialLookup.MayBeRunning)
+            {
+                Set("Status", preparingLaunch ? "Finish the current launch/settings operation first." : initialLookup.Message);
+                return;
+            }
+
             preparingLaunch = true;
-            enable.Enabled = false;
-            restore.Enabled = false;
+            toggle.Enabled = false;
             actions.Enabled = false;
             try
             {
-                var result = await Task.Run(() => FindGameProcess(exe) is not null
-                    ? new LargeAddressAwareResult(false, "Close Pitfall first.", Changed: false)
-                    : restoreOriginal ? LargeAddressAwarePatch.Restore(directory, backup) : LargeAddressAwarePatch.Apply(directory, backup));
+                string identity = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(directory).ToUpperInvariant())));
+                string backup = Path.Combine(RecoveryRoot, "4gb", identity);
+                var result = await Task.Run(() =>
+                {
+                    PitfallProcessLookup lookup = InspectGameProcess(exe);
+                    return lookup.MayBeRunning
+                        ? new LargeAddressAwareResult(false, lookup.Message, Changed: false)
+                        : restoreOriginal ? LargeAddressAwarePatch.Restore(directory, backup) :
+                            LargeAddressAwarePatch.Apply(directory, backup);
+                });
                 if (!table.IsDisposed)
                 {
-                    ReadStatus();
-                    Set("4 GB status", result.Message);
+                    ReadState();
+                    Set("Status", result.Message);
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
-            { if (!table.IsDisposed) Set("4 GB status", error.Message); }
+            {
+                if (!table.IsDisposed) Set("Status", error.Message);
+            }
             finally
             {
                 preparingLaunch = false;
                 if (!table.IsDisposed) actions.Enabled = true;
             }
-        }
-
-        void Section(string title)
-        {
-            var label = new Label { Text = title, AutoSize = true, ForeColor = Accent, Margin = new(0, 14, 0, 6) };
-            table.Controls.Add(label, 0, table.RowCount++);
-            table.SetColumnSpan(label, 2);
         }
     }
 }

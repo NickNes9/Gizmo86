@@ -38,4 +38,4 @@ The RC9 checklist and the local Pitfall log record the following transitions. Th
 
 All three use option 1 and owner `0x917028`. This confirms the same queue path across three natural transitions. The report marks menu reload as completed, but the log has no separate enqueue or consume record for it, so the menu caller remains unidentified. A manual Map action can use the natural transition path as its starting point. It still needs a verified dispatch point on the game thread and valid entrance data for each destination.
 
-Evidence: user-supplied RC9 route report and local `D:\Games\Pitfall - TLE\Game\gizmo86-d3d9.log`, lines 23–24, 323–325, 336–338 and 375–377.
+Evidence: user-supplied RC9 route report and local `<local-path> - TLE\Game\gizmo86-d3d9.log`, lines 23–24, 323–325, 336–338 and 375–377.

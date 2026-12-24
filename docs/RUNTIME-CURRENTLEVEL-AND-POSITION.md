@@ -39,7 +39,7 @@ The script table also lists table 6, function 64 as GetHarryPos(), with no argum
 - src/Gizmo86.Core/Scripts/ScriptTables.json: table 2 / function 34 GetCurLevel; table 6 / function 64 GetHarryPos.
 - src/Gizmo86.Desktop/PcLaunchCheatService.cs: player root, vtable and resource guards.
 - src/Gizmo86.Desktop/PcLiveResourceAmountService.cs: independent player and hotbar validation.
-- artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Mods/PTLE_Mods/src/shared/ptle/EIPlayer.h and check.cpp: preserved field declaration and explicit EICharacter/EIPlayer size assertions that place m_positionPlayer at +0x320.
+- local research archive (not included) and check.cpp: preserved field declaration and explicit EICharacter/EIPlayer size assertions that place m_positionPlayer at +0x320.
 - Archived EInstance.h, EResource.h, ERLevel.h, and types.cpp: inherited player-world pointer, level CRC, and ERLevel vtable layout for the read-only CurrentLevel path.
 - docs/RUNTIME-TIMER-FEASIBILITY.md: level-source and save-identity boundary.
 

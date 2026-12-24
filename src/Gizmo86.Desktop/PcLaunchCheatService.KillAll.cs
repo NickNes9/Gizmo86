@@ -15,11 +15,11 @@ internal static partial class PcLaunchCheatService
     private const long KillAllExpiresAtTickOffset = 24;
 
     internal static Task<string> RequestKillAllEnemiesAsync(int processId,
-        string expectedExecutablePath, uint expectedLevelCrc) => Task.Run(async () =>
-            await RequestKillAllEnemies(processId, expectedExecutablePath, expectedLevelCrc));
+        string expectedExecutablePath, uint expectedLevelCrc, Action<int>? confirmedAffected = null) => Task.Run(async () =>
+            await RequestKillAllEnemies(processId, expectedExecutablePath, expectedLevelCrc, confirmedAffected));
 
     private static async Task<string> RequestKillAllEnemies(int processId,
-        string expectedExecutablePath, uint expectedLevelCrc)
+        string expectedExecutablePath, uint expectedLevelCrc, Action<int>? confirmedAffected)
     {
         if (!OperatingSystem.IsWindows() || expectedLevelCrc == 0)
             return "Kill all is available only during a supported PC gameplay level.";
@@ -71,6 +71,11 @@ internal static partial class PcLaunchCheatService
                 if (completed == sequence)
                 {
                     int affected = view.ReadInt32(KillAllAffectedOffset);
+                    if (affected > 0 && (status is 2 or -5))
+                    {
+                        try { confirmedAffected?.Invoke(affected); }
+                        catch (InvalidOperationException) { /* UI closed before its queued result could be posted. */ }
+                    }
                     return status switch
                     {
                         2 when affected > 0 => $"Marked {affected:N0} recognized non-boss enemies dead and cleared their visibility in this level. This changes live game state only; it does not write the save file.",

@@ -4,7 +4,7 @@ Updated 2026-11-16. The user identified the supplied PTLE Ghidra PC database as 
 
 ## Provenance and staging
 
-The original download remains at C:\Users\Nick\Downloads\Sort\PITFALL\PTLE Ghidra PC.gzf. A hash-verified copy is staged under ignored artifacts at artifacts/research/ghidra/daveultra-ptle-pc/PTLE Ghidra PC.gzf. The large database and portable analysis tools are kept outside source history.
+The original download remains at <local-path> Ghidra PC.gzf. A hash-verified copy is staged under ignored artifacts at artifacts/research/ghidra/daveultra-ptle-pc/PTLE Ghidra PC.gzf. The large database and portable analysis tools are kept outside source history.
 
 | Property | Value |
 | --- | --- |
@@ -37,7 +37,7 @@ These findings are static observations from DaveUltra's database. They are hypot
 
 ## Executable identity and address limits
 
-The installed PC game at D:\Games\Pitfall - TLE\Game\PITFALL The Lost Expedition.exe has SHA-256 1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F and MD5 031dda6913c8e35a57b28a5c949bc6c5. Neither matches the database's embedded executable hashes. A direct PE section comparison found four sections (`.text`, `.rdata`, `.data`, `.rsrc`) in the database executable and two (`.text`, `.rsrc`) in the installed executable. Their raw `.text` sizes are `0x468000` and `0x1B6400`, respectively, and their raw `.text` SHA-256 values differ (`772C4299E6DC565CEE8C93B6FEA1B97B058126E05E057F3E572D47763B0CF111` vs `81D1319B6090E5818B2C7CD50D3601F9F00FE0450C5517B1A5FD28BE7E506F6F`). A prior targeted byte comparison also found no matching instruction bytes for the sampled health and inventory functions; sampled HUD addresses were outside the installed file's raw `.text` byte extent. These observations confirm that the files are not byte-identical and that direct address reuse is unsafe. They do not identify whether the difference is regional, a release/build change, or executable packing, and do not prove high-level behavior differs.
+The installed PC game at <local-path> - TLE\Game\PITFALL The Lost Expedition.exe has SHA-256 1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F and MD5 031dda6913c8e35a57b28a5c949bc6c5. Neither matches the database's embedded executable hashes. A direct PE section comparison found four sections (`.text`, `.rdata`, `.data`, `.rsrc`) in the database executable and two (`.text`, `.rsrc`) in the installed executable. Their raw `.text` sizes are `0x468000` and `0x1B6400`, respectively, and their raw `.text` SHA-256 values differ (`772C4299E6DC565CEE8C93B6FEA1B97B058126E05E057F3E572D47763B0CF111` vs `81D1319B6090E5818B2C7CD50D3601F9F00FE0450C5517B1A5FD28BE7E506F6F`). A prior targeted byte comparison also found no matching instruction bytes for the sampled health and inventory functions; sampled HUD addresses were outside the installed file's raw `.text` byte extent. These observations confirm that the files are not byte-identical and that direct address reuse is unsafe. They do not identify whether the difference is regional, a release/build change, or executable packing, and do not prove high-level behavior differs.
 
 Therefore:
 
@@ -75,7 +75,7 @@ This is not yet a collision-overlay implementation. The exported data does not e
 
 ### Executable identity check — 2026-11-17
 
-Gizmo's configured disposable game copy is `D:\Games\Pitfall - TLE - disposable\Game\PITFALL The Lost Expedition.exe` (SHA-256 `0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`). The original copy at `D:\Games\Pitfall - TLE\Game\PITFALL The Lost Expedition.exe` has SHA-256 `1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F`. A byte comparison found exactly one difference, at file offset `0x13E`: COFF characteristics `0x012F` vs `0x010F`, the `IMAGE_FILE_LARGE_ADDRESS_AWARE` flag. Therefore, these two user-installed copies have identical game code and differ only in that PE flag.
+Gizmo's configured disposable game copy is `<local-path> - TLE - disposable\Game\PITFALL The Lost Expedition.exe` (SHA-256 `0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`). The original copy at `<local-path> - TLE\Game\PITFALL The Lost Expedition.exe` has SHA-256 `1EEF7C5CE53072068F6BB6A624F1B6A4711D6DD6F703DA52D5449A38C54DCB0F`. A byte comparison found exactly one difference, at file offset `0x13E`: COFF characteristics `0x012F` vs `0x010F`, the `IMAGE_FILE_LARGE_ADDRESS_AWARE` flag. Therefore, these two user-installed copies have identical game code and differ only in that PE flag.
 
 The Ghidra database's embedded executable SHA-256 remains `9488B76DB09521080D5C0B7B0Dbe681BD070842B9BF671B4C8FD573243C6CBEA`; it still does not match either user copy. Earlier sampled function comparisons did not match, so database addresses were not treated as generally reusable. A later targeted instruction-by-instruction crosswalk is recorded below and establishes an exact match only for the selected spatial-tree routines.
 
@@ -83,7 +83,7 @@ The Ghidra database's embedded executable SHA-256 remains `9488B76DB09521080D5C0
 
 An independently preserved module-memory capture is tied by its adjacent manifest to the same executable file hash as Gizmo's configured disposable PC game copy:
 
-- Runtime image: `artifacts/workspace-archive/PersonalProjects-20261016/gizmo-camera-r02a/engine-display-capture-01/module.bin`
+- Runtime image: `local research archive (not included)`
 - Runtime image SHA-256: `4CDD8C6A6B4E51BEFC71ED0845FA36171455644A73C3900506071B81BDBC5BEE`
 - Recorded executable SHA-256: `0CD03152B19D72A9D68430E7BE40D501DC511A29B1423288A5C7729BCFA0EAF7`
 - Image base: `0x400000`

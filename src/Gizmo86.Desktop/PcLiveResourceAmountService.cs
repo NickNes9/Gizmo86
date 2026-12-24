@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
+using Gizmo86.Core.Control;
 using Gizmo86.Core.GameSettings;
 
 namespace Gizmo86.Desktop.ViewModels;
@@ -22,7 +23,8 @@ internal sealed record PcLiveResourceAmountResult(bool Success, string Message,
 
 internal sealed record PcLiveInventoryItem(string Id, string Name, uint ModuleOffset, bool IsCandidate = false);
 internal sealed record PcLiveInventoryResult(bool Success, string Message,
-    IReadOnlyDictionary<string, bool>? OwnedItems = null);
+    IReadOnlyDictionary<string, bool>? OwnedItems = null,
+    IReadOnlyDictionary<int, string>? EquippedSlots = null);
 internal sealed record PcLiveIdolCountResult(bool Success, string Message, byte? Count = null);
 internal sealed record PcLiveMoveUnlock(string Id, string Name, uint PlayerOffset, bool IsByteFlag = false);
 internal sealed record PcLiveMoveUnlockResult(bool Success, string Message,
@@ -60,9 +62,10 @@ internal static class PcLiveResourceAmountService
         new("heroic-dash", "Heroic Dash", 0x191C),
         new("heroic-dive", "Heroic Dive", 0x1924),
         new("smash-strike", "Smash Strike", 0x192C),
-        // EIHarry::m_powerGloves is an int in the preserved PC source. Read and write
-        // the complete DWORD; byte writes leave the remaining allocator-fill bytes behind.
-        new("super-harry", "Super Harry (Power Gloves)", 0x19B4),
+        // The retail R00B setter at 0x4C0230 writes one byte at +0x19B4;
+        // native consumers at 0x4B4349 and 0x4B8E2C read that same byte.
+        // Preserve the adjacent bytes, which may contain allocator fill.
+        new("super-harry", "Super Harry (Power Gloves)", 0x19B4, IsByteFlag: true),
     ];
 
     // Eight original rows are source-mapped to the PC autosplitter; Stink Bomb is a separate
@@ -121,13 +124,13 @@ internal static class PcLiveResourceAmountService
                 return new(false, game.HasExited
                     ? "Pitfall has exited."
                     : "Pitfall is not ready to read player ability flags.");
-            if (!TryResolveStablePlayerObject(memory, moduleBase, out IntPtr player, out _))
-                return new(false, "The player object or item-hotbar pointer was null, unstable, or did not match the supported PC layout.");
+            if (!TryResolveStableAbilityPlayer(memory, moduleBase, out IntPtr player))
+                return new(false, "The player object was null, unstable, or did not match the supported PC layout.");
             bool hasReadableFlags = TryReadMoveUnlocks(memory, player,
                 out IReadOnlyDictionary<string, bool?>? moves, out IReadOnlyList<string> unknownMoves);
             if (!hasReadableFlags)
                 return new(false,
-                    "Pitfall's player was found, but none of the ability fields contained a valid 0/1 flag. They remain unknown and disabled.",
+                    $"Pitfall's player was found, but none of the ability fields contained a valid flag: {string.Join(", ", unknownMoves)}.",
                     moves);
             string message = unknownMoves.Count == 0
                 ? "Player ability flags loaded from Pitfall. Changing them does not spend or refund idols."
@@ -158,8 +161,8 @@ internal static class PcLiveResourceAmountService
                 return new(false, game.HasExited
                     ? "Pitfall has exited; no move field was changed."
                     : "Pitfall is not ready; no move field was changed.");
-            if (!TryResolveStablePlayerObject(memory, moduleBase, out IntPtr player, out IntPtr hotbar))
-                return new(false, "The player object or item-hotbar pointer was null or unstable; no move field was changed.");
+            if (!TryResolveStableAbilityPlayer(memory, moduleBase, out IntPtr player))
+                return new(false, "The player object was null or unstable; no move field was changed.");
 
             IntPtr field = AddAddress(player, move.PlayerOffset);
             if (!TryReadMoveFlag(memory, field, move, out uint previousRaw) ||
@@ -170,22 +173,22 @@ internal static class PcLiveResourceAmountService
             if (previous == requested)
                 return new(true, $"{move.Name} is already {(unlocked ? "unlocked" : "locked")}.", Unlocked: unlocked);
 
-            if (!TryResolveStablePlayerObject(memory, moduleBase, out IntPtr beforeWritePlayer, out IntPtr beforeWriteHotbar) ||
-                beforeWritePlayer != player || beforeWriteHotbar != hotbar ||
+            if (!TryResolveStableAbilityPlayer(memory, moduleBase, out IntPtr beforeWritePlayer) ||
+                beforeWritePlayer != player ||
                 !TryReadMoveFlag(memory, field, move, out uint current) || current != previousRaw)
                 return new(false, "The player changed before the write. No move field was changed; read the move flags again.");
             cancellationToken.ThrowIfCancellationRequested();
             if (!TryWriteMoveFlag(memory, field, move, requested))
                 return new(false, $"Gizmo could not write {move.Name}. Read the move flags again before retrying.");
 
-            if (TryResolveStablePlayerObject(memory, moduleBase, out IntPtr afterWritePlayer, out IntPtr afterWriteHotbar) &&
-                afterWritePlayer == player && afterWriteHotbar == hotbar &&
+            if (TryResolveStableAbilityPlayer(memory, moduleBase, out IntPtr afterWritePlayer) &&
+                afterWritePlayer == player &&
                 TryReadMoveFlag(memory, field, move, out uint verified) && verified == requested)
                 return new(true, $"{move.Name} flag set to {(unlocked ? "unlocked" : "locked")} and read back from Pitfall. Test the move in gameplay.",
                     Unlocked: unlocked);
 
-            if (TryResolveStablePlayerObject(memory, moduleBase, out IntPtr rollbackPlayer, out IntPtr rollbackHotbar) &&
-                rollbackPlayer == player && rollbackHotbar == hotbar &&
+            if (TryResolveStableAbilityPlayer(memory, moduleBase, out IntPtr rollbackPlayer) &&
+                rollbackPlayer == player &&
                 TryReadMoveFlag(memory, field, move, out uint afterFailure) && afterFailure == requested &&
                 TryWriteMoveFlag(memory, field, move, previousRaw) &&
                 TryReadMoveFlag(memory, field, move, out uint restored) && restored == previousRaw)
@@ -203,11 +206,11 @@ internal static class PcLiveResourceAmountService
         int readableCount = 0;
         foreach (PcLiveMoveUnlock move in MoveUnlocks)
         {
-            if (!TryReadMoveFlag(handle, AddAddress(player, move.PlayerOffset), move, out uint value) ||
-                !TryInterpretMoveFlag(move, value, out bool unlocked))
+            bool readable = TryReadMoveFlag(handle, AddAddress(player, move.PlayerOffset), move, out uint value);
+            if (!readable || !TryInterpretMoveFlag(move, value, out bool unlocked))
             {
                 values.Add(move.Id, null);
-                unknown.Add(move.Name);
+                unknown.Add(readable ? $"{move.Name} (0x{value:X8})" : $"{move.Name} (unreadable)");
                 continue;
             }
             values.Add(move.Id, unlocked);
@@ -223,16 +226,6 @@ internal static class PcLiveResourceAmountService
         if (rawValue <= 1)
         {
             unlocked = rawValue == 1;
-            return true;
-        }
-
-        // The live player object showed 0xCDCDCD00 at m_powerGloves: the low byte is
-        // the game's zero flag, while 0xCD is the allocator's untouched fill pattern.
-        // Accept only that observed form, then a user toggle normalizes the full DWORD.
-        if (move.Id == "super-harry" &&
-            (rawValue & 0xFFFFFF00u) == 0xCDCDCD00u && (rawValue & 0xFFu) <= 1)
-        {
-            unlocked = (rawValue & 0xFFu) == 1;
             return true;
         }
 
@@ -260,16 +253,30 @@ internal static class PcLiveResourceAmountService
         return TryWriteUInt32(handle, address, value);
     }
 
-    private static bool TryResolveStablePlayerObject(SafeProcessHandle handle, IntPtr moduleBase,
-        out IntPtr player, out IntPtr hotbar)
+    // Learned moves belong to EIHarry. Validate the current player and its
+    // health fields independently of the item chooser's hotbar initialization.
+    private static bool TryResolveStableAbilityPlayer(SafeProcessHandle handle, IntPtr moduleBase,
+        out IntPtr player)
     {
-        player = hotbar = IntPtr.Zero;
-        if (!TryResolvePlayerObject(handle, moduleBase, out IntPtr firstPlayer, out IntPtr firstHotbar)) return false;
+        player = IntPtr.Zero;
+        if (!TryResolveAbilityPlayer(handle, moduleBase, out IntPtr firstPlayer)) return false;
         Thread.Sleep(100);
-        if (!TryResolvePlayerObject(handle, moduleBase, out IntPtr secondPlayer, out IntPtr secondHotbar) ||
-            firstPlayer != secondPlayer || firstHotbar != secondHotbar) return false;
+        if (!TryResolveAbilityPlayer(handle, moduleBase, out IntPtr secondPlayer) ||
+            firstPlayer != secondPlayer) return false;
         player = secondPlayer;
-        hotbar = secondHotbar;
+        return true;
+    }
+
+    private static bool TryResolveAbilityPlayer(SafeProcessHandle handle, IntPtr moduleBase, out IntPtr player)
+    {
+        player = IntPtr.Zero;
+        if (!TryReadUInt32(handle, AddRva(moduleBase, HealthObjectPointerRva), out uint pointer) ||
+            !IsPlausibleGamePointer(pointer) ||
+            !TryAddGamePointer(pointer, MoveUnlocks.Max(move => move.PlayerOffset), out _) ||
+            ReadHealthSnapshot(handle, moduleBase) is null ||
+            !TryReadUInt32(handle, AddRva(moduleBase, HealthObjectPointerRva), out uint after) ||
+            after != pointer) return false;
+        player = new IntPtr((long)pointer);
         return true;
     }
 
@@ -374,31 +381,78 @@ internal static class PcLiveResourceAmountService
             if (!TryReadInventoryItems(memory, moduleBase, out IReadOnlyDictionary<string, bool>? items,
                     out error))
                 return new(false, error);
-            return new(true, "Current PC inventory ownership read. Source-candidate rows may be unknown. Use Add/Remove to call Pitfall's own inventory routines; verify item-wheel use in game.", items);
+            _ = TryReadEquippedSlots(memory, moduleBase, out IReadOnlyDictionary<int, string>? equippedSlots);
+            return new(true, string.IsNullOrEmpty(error) ? "Current PC inventory ownership read." : error, items, equippedSlots);
         }
+    }
+
+    private static bool TryReadEquippedSlots(SafeProcessHandle handle, IntPtr moduleBase,
+        out IReadOnlyDictionary<int, string>? slots)
+    {
+        slots = null;
+        if (!TryResolvePlayerObject(handle, moduleBase, out IntPtr playerBefore, out IntPtr hotbarBefore))
+            return false;
+
+        var hotbar = new uint[4];
+        for (int index = 0; index < hotbar.Length; index++)
+            if (!TryReadUInt32(handle, AddAddress(hotbarBefore, (uint)(index * sizeof(uint))), out hotbar[index]))
+                return false;
+
+        var idByPointer = new Dictionary<uint, string>();
+        var ambiguousPointers = new HashSet<uint>();
+        foreach (PcLiveInventoryItem item in InventoryItems)
+        {
+            if (item.ModuleOffset < 0x10 ||
+                !TryReadUInt32(handle, AddRva(moduleBase, item.ModuleOffset - 0x10), out uint pointer) ||
+                !IsPlausibleGamePointer(pointer) ||
+                !TryReadUInt32(handle, AddRva(moduleBase, item.ModuleOffset - 8), out uint hash) ||
+                hash != GizmoInventoryProtocol.FindItem(item.Id)?.Hash ||
+                !TryReadByte(handle, AddRva(moduleBase, item.ModuleOffset), out byte owned) || owned != 1)
+                continue;
+
+            if (!idByPointer.TryAdd(pointer, item.Id))
+            {
+                idByPointer.Remove(pointer);
+                ambiguousPointers.Add(pointer);
+            }
+        }
+
+        if (!TryResolvePlayerObject(handle, moduleBase, out IntPtr playerAfter, out IntPtr hotbarAfter) ||
+            playerBefore != playerAfter || hotbarBefore != hotbarAfter)
+            return false;
+
+        var result = new Dictionary<int, string>();
+        for (int index = 0; index < hotbar.Length; index++)
+        {
+            if (!TryReadUInt32(handle, AddAddress(hotbarAfter, (uint)(index * sizeof(uint))), out uint after) ||
+                hotbar[index] != after)
+                return false;
+            if (hotbar[index] == 0 || ambiguousPointers.Contains(hotbar[index])) continue;
+            if (idByPointer.TryGetValue(hotbar[index], out string? itemId)) result[index] = itemId;
+        }
+
+        slots = result;
+        return true;
     }
 
     private static bool TryReadInventoryItems(SafeProcessHandle handle, IntPtr moduleBase,
         out IReadOnlyDictionary<string, bool>? items, out string error)
     {
         var values = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var unreadable = new List<string>();
         foreach (PcLiveInventoryItem item in InventoryItems)
         {
             if (!TryReadByte(handle, AddRva(moduleBase, item.ModuleOffset), out byte value) || value > 1)
             {
-                // The Stink Bomb row is still a layout candidate. If it does not
-                // look like a boolean, leave only that row unknown; do not discard
-                // the eight source-mapped ownership values used by other features.
-                if (item.IsCandidate) continue;
-                items = null;
-                error = $"Gizmo could not read {item.Name}'s PC ownership field as a verified boolean.";
-                return false;
+                unreadable.Add(item.Name);
+                continue;
             }
             values[item.Id] = value != 0;
         }
         items = values;
-        error = "";
-        return true;
+        error = unreadable.Count == 0 ? "" :
+            $"Ownership could not be read for: {string.Join(", ", unreadable)}.";
+        return values.Count > 0;
     }
 
     private static PcLiveResourceAmountResult Read(int processId, string expectedExecutablePath)

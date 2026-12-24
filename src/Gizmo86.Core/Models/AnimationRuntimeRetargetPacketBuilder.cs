@@ -144,6 +144,7 @@ public static class AnimationRuntimeRetargetPacketBuilder
         bool collapseStClaireTorso = targetResourceKey == 0x035980CA &&
             string.Equals(sourceRig.Name, "Harry", StringComparison.OrdinalIgnoreCase) &&
             string.Equals(targetRig.Name, "StClair", StringComparison.OrdinalIgnoreCase);
+        bool useRosterAliases = HasVerifiedRosterAliasRig(targetResourceKey, targetRigResourceKey, sourceRig, targetRig);
         var selected = new List<AnimationBoneRetargetMapping>();
         var directChannelTargets = new HashSet<int>();
         var collapsedSegmentRootBoneIndices = new HashSet<int>();
@@ -159,6 +160,7 @@ public static class AnimationRuntimeRetargetPacketBuilder
             string sourceName = name;
             bool collapsedSegment = false;
             bool facialAlias = false;
+            bool rosterAlias = false;
             string collapsedSegmentRootName = string.Empty;
             if (collapseStClaireTorso)
             {
@@ -182,6 +184,16 @@ public static class AnimationRuntimeRetargetPacketBuilder
             {
                 sourceName = facialSourceName;
                 facialAlias = true;
+            }
+
+            // The copied PC roster has named toe/finger/head terminals and differently
+            // named facial joints that correspond to Harry's channels. Keep direct
+            // name links authoritative, including the existing R_HandHold route.
+            if (useRosterAliases && !sourceByName.ContainsKey(name) &&
+                FindRosterAlias(sourceRig, targetRig, target, sourceByName) is { } alias)
+            {
+                sourceName = NormalizeBoneName(alias.Name);
+                rosterAlias = true;
             }
 
             if (!sourceByName.TryGetValue(sourceName, out CharacterBone? source) || source is null)
@@ -232,6 +244,8 @@ public static class AnimationRuntimeRetargetPacketBuilder
                 ? "collapsed omitted Harry torso joints onto StClair chain"
                 : facialAlias
                     ? "StClair facial alias; hierarchy-aware target-pivot channel"
+                : rosterAlias
+                    ? "verified roster anatomical alias; hierarchy-aware target-pivot channel"
                 : string.Equals(source.Name, target.Name, StringComparison.OrdinalIgnoreCase)
                     ? "same bone name; target-pivot channel"
                     : "name alias; hierarchy-aware target-pivot channel";
@@ -549,6 +563,114 @@ public static class AnimationRuntimeRetargetPacketBuilder
         "BONE_Lip_Upper_01" => "UpperLipBone",
         _ => null
     };
+
+    private static bool HasVerifiedRosterAliasRig(uint modelKey, uint rigKey, CharacterRig source, CharacterRig target)
+    {
+        if (!string.Equals(source.Name, "Harry", StringComparison.OrdinalIgnoreCase) || source.Bones.Count != 76)
+            return false;
+        (string Name, int Count) expected = (modelKey, rigKey) switch
+        {
+            (0xEA2B4CFC, 0xEA2B4CFC) => ("chief", 73),
+            (0x8874E1AE, 0xA011CEFC) => ("bernard", 61),
+            (0xE27FA508, 0xE27FA508) => ("LeechModel", 63),
+            (0x8A0B3E7A, 0x8A0B3E7A) => ("bushninja", 70),
+            (0x4D0ADF40, 0x70B7FB6A) => ("Shaman", 53),
+            (0xBF755D88, 0xBF755D88) => ("SpinjaModel", 52),
+            _ => (string.Empty, 0)
+        };
+        return target.Bones.Count == expected.Count &&
+            string.Equals(target.Name, expected.Name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static CharacterBone? FindRosterAlias(CharacterRig sourceRig, CharacterRig targetRig,
+        CharacterBone target, IReadOnlyDictionary<string, CharacterBone?> sourceByName)
+    {
+        string targetName = NormalizeBoneName(target.Name);
+        (string? Name, string Parent) terminal = targetName switch
+        {
+            "Bip01 L Toe0Nub" => ("Dummy04", "Bip01 L Toe0"),
+            "Bip01 R Toe0Nub" => ("Dummy03", "Bip01 R Toe0"),
+            "Bip01 L Finger0Nub" => ("Dummy02", "Bip01 L Finger01"),
+            "Bip01 L Finger1Nub" => ("Dummy07", "Bip01 L Finger11"),
+            "Bip01 L Finger2Nub" => ("Dummy09", "Bip01 L Finger21"),
+            "Bip01 R Finger0Nub" => ("Dummy01", "Bip01 R Finger01"),
+            "Bip01 R Finger1Nub" => ("Dummy06", "Bip01 R Finger11"),
+            "Bip01 R Finger2Nub" => ("Dummy08", "Bip01 R Finger21"),
+            "Bip01 HeadNub" => ("Dummy05", "Bip01 Head"),
+            "Bone06" when targetRig.Name == "Shaman" => ("Dummy07", "Bip01 L Finger11"),
+            _ => (null, string.Empty)
+        };
+        string? sourceName = terminal.Name ?? RosterFacialSourceName(targetRig.Name, targetName);
+        if (sourceName is null ||
+            !sourceByName.TryGetValue(sourceName, out CharacterBone? source) || source is null ||
+            targetRig.Bones.Count(bone => string.Equals(NormalizeBoneName(bone.Name), targetName,
+                StringComparison.OrdinalIgnoreCase)) != 1 ||
+            targetRig.Bones.Any(bone => string.Equals(NormalizeBoneName(bone.Name), sourceName,
+                StringComparison.OrdinalIgnoreCase)))
+            return null;
+
+        if (source.ParentIndex < 0 || source.ParentIndex >= sourceRig.Bones.Count ||
+            target.ParentIndex < 0 || target.ParentIndex >= targetRig.Bones.Count)
+            return null;
+        string sourceParent = NormalizeBoneName(sourceRig.Bones[source.ParentIndex].Name);
+        string targetParent = NormalizeBoneName(targetRig.Bones[target.ParentIndex].Name);
+        if (terminal.Name is not null)
+        {
+            // Dummies are anatomical endpoints only when they follow the same joint.
+            // Bernard's head endpoint additionally parents the facial control group.
+            if (sourceParent != terminal.Parent || targetParent != terminal.Parent ||
+                sourceRig.Bones.Any(bone => bone.ParentIndex == source.Index) ||
+                ((targetName != "Bip01 HeadNub" || targetRig.Name != "bernard") &&
+                 targetRig.Bones.Any(bone => bone.ParentIndex == target.Index)))
+                return null;
+        }
+        else if (sourceName == "BottomLipBone")
+        {
+            CharacterBone sourceJaw = sourceRig.Bones[source.ParentIndex];
+            if (sourceParent != "JawBone" || targetParent != "Bone_Jaw" ||
+                sourceJaw.ParentIndex < 0 || sourceJaw.ParentIndex >= sourceRig.Bones.Count ||
+                NormalizeBoneName(sourceRig.Bones[sourceJaw.ParentIndex].Name) != "Bip01 Head" ||
+                !HasRosterFacialParent(targetRig, targetRig.Bones[target.ParentIndex]))
+                return null;
+        }
+        else if (sourceParent != "Bip01 Head" ||
+                 !HasRosterFacialParent(targetRig, target))
+        {
+            return null;
+        }
+        return source;
+    }
+
+    private static string? RosterFacialSourceName(string rigName, string targetName) => (rigName, targetName) switch
+    {
+        ("chief", "Bone_EyeAim_L") or ("bernard", "Bone_eye_L") => "L_EyeBall",
+        ("chief", "Bone_EyeAim_R") or ("bernard", "Bone_eye_R") => "R_EyeBall",
+        ("chief", "Bone_Eyebrow_L") or ("bernard", "Bone_Brow_Lt") => "L_EyeBrowBone",
+        ("chief", "Bone_Eyebrow_R") or ("bernard", "Bone_Brow_Rt") => "R_EyeBrowBone",
+        ("bernard", "Bone_Eyelids") => "EyeLidBone",
+        ("chief" or "bernard", "Bone_Jaw") => "JawBone",
+        ("chief" or "bernard", "Bone_LowerLip") => "BottomLipBone",
+        ("chief", "Bone_Mouth_L") => "L_LipBone",
+        ("chief", "Bone_Mouth_R") => "R_LipBone",
+        ("chief", "Bone_UpperLip") or ("bernard", "Bone_UpperLip_Center") => "UpperLipBone",
+        _ => null
+    };
+
+    private static bool HasRosterFacialParent(CharacterRig rig, CharacterBone target)
+    {
+        if (target.ParentIndex < 0 || target.ParentIndex >= rig.Bones.Count)
+            return false;
+        CharacterBone parent = rig.Bones[target.ParentIndex];
+        if (rig.Name == "chief")
+            return NormalizeBoneName(parent.Name) == "Bip01 Head";
+        if (rig.Name != "bernard" || parent.Name != "Point01" ||
+            parent.ParentIndex < 0 || parent.ParentIndex >= rig.Bones.Count)
+            return false;
+        CharacterBone nub = rig.Bones[parent.ParentIndex];
+        return NormalizeBoneName(nub.Name) == "Bip01 HeadNub" &&
+            nub.ParentIndex >= 0 && nub.ParentIndex < rig.Bones.Count &&
+            NormalizeBoneName(rig.Bones[nub.ParentIndex].Name) == "Bip01 Head";
+    }
 
     private static void WriteRigMetadata(Span<byte> packet, ref int offset, CharacterRig rig,
         bool isSourceRig, HashSet<int>? directChannelTargets,

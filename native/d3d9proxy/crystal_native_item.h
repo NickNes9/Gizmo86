@@ -1,5 +1,6 @@
-/* Native inventory object for the Crystal. Factory registration is owned by the
- * expanded descriptor registry. No stock item type is reused. */
+/* Session-owned inventory object for the Crystal. Its item vtable is customized,
+ * but its current thrown projectile adapter still reuses the Coconut class until
+ * Pitfall's native Crystal projectile identity and launch effects are decoded. */
 #ifndef GIZMO86_CRYSTAL_NATIVE_ITEM_H
 #define GIZMO86_CRYSTAL_NATIVE_ITEM_H
 
@@ -7,7 +8,6 @@
 #define BRIDGE_CRYSTAL_OWNERSHIP_KEY 0xDF877388u
 #define BRIDGE_CRYSTAL_ITEM_BYTES 0xC0u
 #define BRIDGE_CRYSTAL_ITEM_VTABLE_BYTES 0x98u
-#define BRIDGE_CRYSTAL_HELD_RENDER_SCALE 0.01f
 
 static DWORD bridge_crystal_native_vtable[BRIDGE_CRYSTAL_ITEM_VTABLE_BYTES / sizeof(DWORD)];
 static DWORD bridge_crystal_original_draw;
@@ -38,6 +38,10 @@ static DWORD BridgeCrystalPendingSequence(void) {
 
 static void *BridgeCrystalPendingProjectile(void) {
     return InterlockedCompareExchangePointer(&bridge_crystal_pending_projectile, NULL, NULL);
+}
+
+static void *BridgeCrystalPendingOwner(void) {
+    return InterlockedCompareExchangePointer(&bridge_crystal_pending_owner, NULL, NULL);
 }
 
 static DWORD BridgeCrystalPendingTick(void) {
@@ -123,9 +127,27 @@ static DWORD __fastcall BridgeCrystalProjectileType(void *item, void *unused) {
     (void)item;
     (void)unused;
     /* The stock +0x94 getter returns Pitfall's shared "playertnt" key. The
-     * state-5 throw routine passes this exact return value to InstantiateProjectile.
-     * Give the Crystal its own verified native no-bounce projectile type. */
+     * Crystal currently requests Coconut class 0x984B0C66 instead; this is a
+     * temporary native class reuse, not a decoded Crystal projectile class. */
     return BRIDGE_CRYSTAL_PROJECTILE_TYPE;
+}
+
+/* The launch observer uses the verified factory argument to classify the
+ * projectile later, when EIProjectile_Throw confirms that Harry actually used it. */
+static void BridgeEnemyRememberProjectileFactory(void *projectile, DWORD factoryTypeId,
+    BOOL isMagicCrystal);
+
+static void *BridgeCrystalCreateObservedProjectile(BridgeCrystalCreateProjectileFn create,
+    DWORD type, BOOL isMagicCrystal) {
+    void *projectile = create(type);
+    BridgeEnemyRememberProjectileFactory(projectile, type, isMagicCrystal);
+    if (isMagicCrystal && projectile &&
+        BridgeRange(projectile, sizeof(DWORD), TRUE) &&
+        *(const DWORD *)projectile == BRIDGE_CRYSTAL_PROJECTILE_VTABLE &&
+        !BridgeCrystalProjectileAttachModel(projectile)) {
+        Log("Magic Crystal factory: per-instance model attach deferred to release/render hooks projectile=%p", projectile);
+    }
+    return projectile;
 }
 
 static void *__cdecl BridgeCrystalThrowFactory(DWORD type) {
@@ -140,31 +162,33 @@ static void *__cdecl BridgeCrystalThrowFactory(DWORD type) {
                 (long)sample, (unsigned long)GetCurrentThreadId(), (unsigned long)type,
                 (unsigned long)sequence, pending);
     }
-    if (!sequence) return create(type);
+    if (!sequence) return BridgeCrystalCreateObservedProjectile(create, type, FALSE);
 
     /* Only substitute while the exact Crystal validated at state entry is still
      * the active aimed item. Pitfall can create helper projectiles during this
      * interval, but outside this narrow native aim state all types pass through. */
-    if (!BridgeCrystalPendingAimIsActive()) return create(type);
+    if (!BridgeCrystalPendingAimIsActive())
+        return BridgeCrystalCreateObservedProjectile(create, type, FALSE);
 
     /* The Crystal's +0x94 vtable getter now requests the Coconut class directly.
      * Keep a narrow fallback for the stock playertnt key if another engine path
      * bypasses that getter. Other projectiles created during this brief window
      * retain their requested class and are never substituted. */
     if (type != BRIDGE_CRYSTAL_PROJECTILE_TYPE && type != BRIDGE_CRYSTAL_NATIVE_THROW_KEY)
-        return create(type);
+        return BridgeCrystalCreateObservedProjectile(create, type, FALSE);
     DWORD projectileType = type == BRIDGE_CRYSTAL_NATIVE_THROW_KEY
         ? BRIDGE_CRYSTAL_PROJECTILE_TYPE : type;
-    void *projectile = create(projectileType);
+    void *projectile = BridgeCrystalCreateObservedProjectile(create, projectileType, TRUE);
     if (!projectile || !BridgeRange(projectile, sizeof(DWORD), TRUE) ||
         *(const DWORD *)projectile != BRIDGE_CRYSTAL_PROJECTILE_VTABLE) {
         Log("Magic Crystal factory: requested projectile did not resolve to the supported native class type=%08lX object=%p",
             (unsigned long)projectileType, projectile);
-        if (projectileType != type) return create(type);
+        if (projectileType != type)
+            return BridgeCrystalCreateObservedProjectile(create, type, TRUE);
         return projectile;
     }
     InterlockedExchangePointer(&bridge_crystal_pending_projectile, projectile);
-    Log("Magic Crystal factory: native Crystal projectile created seq=%lu requestedType=%08lX projectile=%p",
+    Log("Magic Crystal factory: Coconut-backed Crystal throw candidate created seq=%lu requestedType=%08lX projectile=%p",
         (unsigned long)sequence, (unsigned long)type, projectile);
     return projectile;
 }
@@ -307,11 +331,18 @@ static BOOL BridgeCrystalCaptureNativeThrow(void *projectile, void *source) {
         return FALSE;
     }
 
+    /* Factory classification can precede the final object used by the native
+     * release path. Attach to the exact object Harry actually threw too. */
+    if (!BridgeCrystalProjectileAttachModel(projectile))
+        Log("Magic Crystal observer: model attach deferred to guarded render fallback projectile=%p", projectile);
+
     BridgeCrystalProjectileRemember(projectile, sequence);
     if (!BridgeCrystalProjectileBindIdentity(projectile, harry)) {
         BridgeCrystalProjectileForget(BridgeCrystalProjectileFindTag(projectile));
-        BridgeCrystalFailPendingThrow(sequence, BRIDGE_CRYSTAL_RESULT_BACKEND_UNAVAILABLE);
-        Log("Magic Crystal: observed projectile failed world/owner identity validation seq=%lu",
+        /* Keep the exact factory candidate armed. If the object finished
+         * populating its world fields after this callback, the impact hook can
+         * retry the guarded bind before deciding whether to run Coconut hit. */
+        Log("Magic Crystal: projectile identity not ready at release; retaining exact candidate for impact retry seq=%lu",
             (unsigned long)sequence);
         return FALSE;
     }
@@ -321,25 +352,6 @@ static BOOL BridgeCrystalCaptureNativeThrow(void *projectile, void *source) {
         (unsigned long)sequence);
     BridgeCrystalClearPendingThrowContext(sequence);
     return TRUE;
-}
-
-/* Some release paths do not reach the shared EIProjectile_Throw entry even
- * though the verified factory produced the exact object we are substituting.
- * At first render, bind only that pending factory candidate, and only when its
- * initialized owner is the live Harry. This is a fallback for the same throw,
- * not a global re-skin of Coconut projectiles. The normal observer remains the
- * primary path and clears the pending candidate first when it succeeds. */
-static BOOL BridgeCrystalBindFactoryProjectileForRender(void *projectile) {
-    if (!projectile || projectile != BridgeCrystalPendingProjectile()) return FALSE;
-    BYTE *harry = BridgeCrystalCurrentHarry();
-    if (!harry || !BridgeRange(projectile,
-            BRIDGE_CRYSTAL_PROJECTILE_TRANSFORM + 16 * sizeof(float), FALSE) ||
-        *(const DWORD *)projectile != BRIDGE_CRYSTAL_PROJECTILE_VTABLE) return FALSE;
-
-    BOOL captured = BridgeCrystalCaptureNativeThrow(projectile, harry);
-    if (captured)
-        Log("Magic Crystal: bound the exact factory candidate during first render after the throw observer missed it");
-    return captured;
 }
 
 static void __fastcall BridgeCrystalSetThrowState(void *item, void *unused, DWORD next) {
@@ -426,7 +438,7 @@ static void __fastcall BridgeCrystalNativeDraw(void *item, void *unused,
      * render-only copy by another factor of ten without changing collision,
      * inventory, or the item's world transform. */
     for (unsigned index = 0; index < 9; ++index)
-        matrix[basisIndices[index]] *= BRIDGE_CRYSTAL_HELD_RENDER_SCALE;
+        matrix[basisIndices[index]] *= BRIDGE_CRYSTAL_RENDER_SCALE;
     draw(shadow, context, flags);
 }
 

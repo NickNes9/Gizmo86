@@ -3,7 +3,7 @@
 ## Source and local-copy check
 
 - Repository: [DaveUltra/ptle](https://github.com/DaveUltra/ptle), public, `master` branch.
-- The organized PITFALL collection was checked per `D:\AI\Projects\Gizmo86\docs\COLLECTION-LAYOUT.md`. It has no DaveUltra checkout, Ghidra project, or `PTLE_Mods/src` copy; prior PC research notes cite the repo as a reverse-engineering/mod-SDK reference only.
+- The organized PITFALL collection was checked per `<local-path>`. It has no DaveUltra checkout, Ghidra project, or `PTLE_Mods/src` copy; prior PC research notes cite the repo as a reverse-engineering/mod-SDK reference only.
 - The public Git tree lists a Ghidra project blob at `Memory Research/PC/Ghidra/PITFALL The Lost Expedition.exe.gzf`, 36,060,485 bytes. It was not downloaded.
 
 ## Confirmed camera and HUD structures

@@ -161,7 +161,8 @@ public sealed class ThumbnailBandLayoutTests
 
         XElement[] declared = [.. root.Element(avalonia + "Window.Resources")!.Elements(xaml + "Double")];
         Assert.Equal(
-            [ThumbnailBandLayout.WidthKey, ThumbnailBandLayout.HeightKey],
+            [ThumbnailBandLayout.WidthKey, ThumbnailBandLayout.HeightKey,
+                nameof(CatalogViewModel.ThumbnailContentWidth), nameof(CatalogViewModel.ThumbnailImageHeight)],
             declared.Select(d => d.Attribute(xaml + "Key")!.Value).ToArray());
         // A usable number, read back rather than restated, so this test cannot pin a value the
         // markup is free to change.

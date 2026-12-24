@@ -34,8 +34,8 @@ the authority and this document is the bug.
 
 ## Provenance
 
-- Source: `D:\Games\Pitfall - TLE`, read-only, never modified. The loose tree
-  `C:\Users\Nick\Downloads\Sort\PITFALL\PC\textures` matches `textures.arc` by
+- Source: `<local-path> - TLE`, read-only, never modified. The loose tree
+  `<local-path>` matches `textures.arc` by
   name, size, and SHA-256, and is what the measurements below were taken on.
 - Reference tool: Helco's open-source `TexConvert` (`TextureHeader.cs`,
   `Formats/DXT1.cs`, `Formats/DXT3.cs`, `Formats/BytePalette.cs`,
@@ -47,7 +47,7 @@ the authority and this document is the bug.
   and [`SonyRGBA32.cs`](https://github.com/Helco/Pitfall/blob/master/TexConvert/Formats/SonyRGBA32.cs).
   It produced the reference `quickclaw_body.dds` and
   `quickclaw_body.png` in the research tree
-  `C:\Users\Nick\Downloads\Sort\PITFALL\Pitfall PC Research`, and `Morton` is a
+  `<local-path> PC Research`, and `Morton` is a
   port of its `ZOrder2DIndex` including the tall-texture transpose.
 - Measurements taken 2026-09-28 against all 1,703 loose `TXFL` files: every header
   field read, every payload measured against its format's size rule.
@@ -327,7 +327,7 @@ BytePalette files are counted once, inside the 746. That leaves **811 exported
 `harry_run_01`..`harry_run_10`, `wall_stone_brace`, and `___null`.
 
 *Provenance for the 811/892 split, re-measured 2026-09-29.* `AssetExporter.Export`
-over `D:\Games\Pitfall - TLE` with `category: "Textures"` and `WritePng` +
+over `<local-path> - TLE` with `category: "Textures"` and `WritePng` +
 `WriteDds` both set, with the exporter's `note` callback tallied rather than
 printed: **1,703 raw artifacts, 1,703 PNG artifacts, 811 DDS artifacts, 4,217 in
 the manifest**, and **892 notes, none of them a decode note** — 136 carrying

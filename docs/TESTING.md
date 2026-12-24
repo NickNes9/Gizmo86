@@ -17,10 +17,10 @@ Desktop checks are reserved for layout, visual appearance, playback and real UI 
 
 ```powershell
 ./scripts/verify.ps1 -InventoryExport "C:/path/to/full-install-export"
-./artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe inventory "D:/Games/Pitfall - TLE" --search "Bink"
-./artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe inventory "D:/Games/Pitfall - TLE" --inspect "ReadMe.txt"
-./artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe inventory "D:/Games/Pitfall - TLE" --out "C:/new-export-folder"
-./artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe inventory "D:/Games/Pitfall - TLE" --verify "C:/new-export-folder"
+./artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe inventory "<local-path> - TLE" --search "Bink"
+./artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe inventory "<local-path> - TLE" --inspect "ReadMe.txt"
+./artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe inventory "<local-path> - TLE" --out "C:/new-export-folder"
+./artifacts/publish/Cli/win-x64/Gizmo86.Cli.exe inventory "<local-path> - TLE" --verify "C:/new-export-folder"
 ```
 
 Each invocation freshly reads the selected source tree. Full export includes files/ with original physical paths/extensions, payloads/ with contained byte ranges, and inventory.json mapping identities. New inventory.json reports can be saved using --json to a nonexisting file outside the source. Cancellation returns 130; invalid requests and differences return nonzero. Neither verifier regenerates output. The optional InventoryExport argument verifies an existing full export; it does not create one.

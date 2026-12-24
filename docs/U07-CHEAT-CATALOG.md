@@ -5,7 +5,7 @@ Updated 2026-10-14. Research and test preparation only. No cheat was entered aut
 ## Exact target and confidence
 
 The target is the disposable PC executable at
-D:\Games\Pitfall - TLE - disposable\Game\PITFALL The Lost Expedition.exe
+<local-path> - TLE - disposable\Game\PITFALL The Lost Expedition.exe
 (SHA-256 0cd03152b19d72a9d68430e7be40d501dc511a29b1423288a5c7729bcfa0eaf7).
 The installed game remains read-only.
 

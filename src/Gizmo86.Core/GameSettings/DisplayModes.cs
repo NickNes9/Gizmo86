@@ -21,9 +21,8 @@ public sealed record DisplayModeChoice(
 /// The game's own settings offer five resolutions and no windowed mode; both are
 /// unreachable from there and are supplied by the shim instead. See docs/GAME-RUNTIME.md.
 ///
-/// <see cref="DisplayModeChoice.VerifiedOnThisGame"/> is deliberately part of the value
-/// rather than a comment, because a mode that has not been run is a promise rather than a
-/// measurement and a user deserves to be able to tell them apart.
+/// <see cref="IsVerified(DisplayModeChoice)"/> distinguishes modes that were actually
+/// confirmed in the game from modes that are merely offered by the UI.
 /// </remarks>
 public static class DisplayModes
 {
@@ -70,6 +69,13 @@ public static class DisplayModes
         // A 16:10 laptop panel, kept as an explicit entry as well as being what
         // "Native" resolves to on this machine.
         new("3200 x 2000", 3200, 2000, "16:10", false),
+    ];
+
+    /// <summary>Native mode first, then fixed sizes in ascending width and height order.</summary>
+    public static IReadOnlyList<DisplayModeChoice> SelectionOrder { get; } =
+    [
+        All[0],
+        .. All.Skip(1).OrderBy(mode => mode.Width).ThenBy(mode => mode.Height),
     ];
 
     /// <summary>

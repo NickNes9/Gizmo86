@@ -15,7 +15,7 @@ Every field below is marked `confirmed` (reproduced from the real bytes) or
 
 ## Provenance
 
-- PC: `D:\Games\Pitfall - TLE\Game\data`, read-only, never modified.
+- PC: `<local-path> - TLE\Game\data`, read-only, never modified.
 - PS2: `_PITFALL\_ISO\Pitfall - The Lost Expedition (USA)(PS2)\Pitfall - The Lost Expedition (USA)\DATA`
 - GameCube: `_PITFALL\_ISO\gc\files`
 - Wii: `_PITFALL\_ISO\wii\DATA\files`
@@ -252,7 +252,7 @@ Scope for the current cross-edition task is ARC containers only. No ISO,
 executable, index, or non-ARC data was inspected for this check.
 
 The supplied extracted PS2 US DATA folder at
-C:\Users\Nick\Downloads\Sort\PITFALL\02-other-editions\playstation-2\Pitfall - The Lost Expedition (USA)\DATA
+<local-path> - The Lost Expedition (USA)\DATA
 contains 16 ARC files. The existing published Gizmo Core reader parsed all 16
 read-only, listing 16,326 entries in total. Every table was detected as
 little-endian; MOVIES.ARC was correctly detected as the PS2 front-table

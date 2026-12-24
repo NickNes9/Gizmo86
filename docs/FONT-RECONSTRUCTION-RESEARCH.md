@@ -4,10 +4,10 @@ Research date: 2026-10-23. The game was not launched and the source font assets 
 
 ## Findings
 
-- The PC game has two entries in `fonts.arc`: `systemfont` (10,000 bytes) and `pitfall_harry` (8,563 bytes). Gizmo86 has extracted both under `artifacts/workspace-archive/PersonalProjects-20261016/Gizmo86-stage1-raw-export/Fonts/`.
-- The game-font texture reference is `C:\Users\Nick\Downloads\Sort\PITFALL\07-reference-renders\misc\font_pitfall_harry_s24_p0.png`, a 512×512 RGBA atlas. The current project format note explicitly says the font payload's glyph layout is unresolved: `docs/formats/text-views.md`.
+- The PC game has two entries in `fonts.arc`: `systemfont` (10,000 bytes) and `pitfall_harry` (8,563 bytes). Gizmo86 has extracted both under `local research archive (not included)`.
+- The game-font texture reference is `<local-path>`, a 512×512 RGBA atlas. The current project format note explicitly says the font payload's glyph layout is unresolved: `docs/formats/text-views.md`.
 - Runtime research in `docs/RUNTIME-UI-TRACE.md` shows the game submits a per-glyph ID, font-resource pointer and tint; a later handler builds each glyph quad from font-run metrics/positions. That confirms the renderer consumes glyph mapping and metrics, but those records have not yet been decoded into a codepoint-to-atlas-rectangle table.
-- The collection also contains `C:\Users\Nick\Downloads\Sort\PITFALL\07-reference-renders\misc\Pitfall-Regular.vfc` (381,461 bytes). It contains `.notdef` and named glyph records such as letters. The `.vfc` extension is FontLab Compact, a binary editable font-project format—not a Valve Font Cache. FontLab documents opening/saving VFC and exporting production TTF/OTF files ([FontLab: Understanding Font Formats](https://help.fontlab.com/fontlab/9/articles/understanding-font-formats/index.html); [FontLab VI: Font Formats](https://help.fontlab.com/fontlab-vi/Font-Formats/)).
+- The collection also contains `<local-path>` (381,461 bytes). It contains `.notdef` and named glyph records such as letters. The `.vfc` extension is FontLab Compact, a binary editable font-project format—not a Valve Font Cache. FontLab documents opening/saving VFC and exporting production TTF/OTF files ([FontLab: Understanding Font Formats](https://help.fontlab.com/fontlab/9/articles/understanding-font-formats/index.html); [FontLab VI: Font Formats](https://help.fontlab.com/fontlab-vi/Font-Formats/)).
 - The VFC is an independent candidate, not yet proven to be the source for the in-game atlas. Its glyph names alone do not establish Unicode mappings, exact glyph art, advances, bearings, baseline, line height, or kerning pairs. The archive payload and the VFC have not been linked by hash, metadata, or visual/metric comparison.
 
 ## Answer to the export question
@@ -135,3 +135,26 @@ does not create an installable TTF/OTF.
 
 Credit: installed European PC game resources and the preserved runtime-memory
 image above; no third-party parser or code was copied.
+
+## Extended glyph atlas comparison — 2026-11-29
+
+Compared the measured atlas cells for keys 127–255 in both `pitfall_harry`
+and `systemfont` against their original fingerprinted resources. The cells at
+160–255 visually follow the Latin-1 repertoire: accented A–Y forms, ligatures,
+currency marks, ordinal signs, and thorn/eth characters appear at the
+corresponding numeric positions. Key 160 is a blank space cell, matching the
+Latin-1 no-break-space position. Keys 128–159 include blanks and small
+game-font marks; their meanings are not established and they remain unlabeled.
+
+`PcGameFontMetadataReader` now exposes `latin1ScalarCandidate` and
+`latin1LabelCandidate` for keys 160–255 in addition to the existing ASCII
+candidates. System-font pair records also expose candidate labels for either
+half when its value falls in this range. These are atlas-based labels, not a
+claim that the game's source strings use ISO-8859-1 or Windows-1252. The input
+encoding path for non-ASCII text remains unverified, so the metadata preserves
+the raw key and marks these Unicode assignments as candidates.
+
+This closes the atlas naming gap for the visible Latin-1 range while keeping
+the 0x80–0x9F marks explicit and unresolved. It does not recover full font
+metrics, raster orientation, a compatible FontLab source, or an installable
+TTF/OTF. No game data was changed and no build or test was run.

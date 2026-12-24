@@ -10,7 +10,7 @@
   ],
   "sourceFiles": [
     {
-      "path": "artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Mods/PTLE_Mods/src/Randomizer/config/Randomizer/transition_infos.json",
+      "path": "transition_infos.json",
       "sha256": "3837be4d558aea923c19b79750f668bff9a147ed34c54cd2a24f2c559a1a9acf",
       "use": "Community area exits, default-entrance identifiers, and unmodified source requirement data."
     },

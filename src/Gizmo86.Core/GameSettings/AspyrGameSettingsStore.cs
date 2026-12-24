@@ -13,8 +13,9 @@ namespace Gizmo86.Core.GameSettings;
 /// <c>Settings\options</c> were decoded by driving the game's own Configuration Utility
 /// (<c>Start.exe</c>) and diffing this key; see docs/GAME-RUNTIME.md.
 ///
-/// Every read is read-only. Nothing here opens the key for writing, and the roadmap's
-/// write path is deliberately not implemented yet.
+/// This store handles reads only. Reversible writes are centralized in
+/// <see cref="AspyrGameSettingsWriter"/> and <see cref="GameSettingsApplication"/>,
+/// which capture existing values, verify the written state, and restore on failure.
 /// </remarks>
 [SupportedOSPlatform("windows")]
 public sealed class AspyrGameSettingsStore : IGameSettingsStore

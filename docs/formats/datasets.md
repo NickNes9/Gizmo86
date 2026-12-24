@@ -6,7 +6,7 @@ from the still-unresolved general section parser.
 ## Confirmed header
 
 The archived raw export at
-`artifacts/workspace-archive/PersonalProjects-20261016/Gizmo86-stage1-raw-export/Datasets`
+`local research archive (not included)`
 contains 266 dataset entries. A byte scan across all 266 found this common
 shape:
 

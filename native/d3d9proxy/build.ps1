@@ -48,6 +48,9 @@ param(
     #   -RetargetHandoffTrace per-frame discontinuity capture; diagnostic-only and
     #                         bypasses the experimental dynamic sole correction.
     [switch]$RetargetHandoffTrace,
+    #   -GhostCaptureTrace   bounded read-only final player draw/QPC/matrix probe;
+    #                        does not enable capture or ghost rendering.
+    [switch]$GhostCaptureTrace,
     # Output name for a traced build, so a diagnostic DLL can never be mistaken for
     # the shipping one sitting next to it.
     [string]$OutputName = 'd3d9.dll'
@@ -100,6 +103,7 @@ if ($RetargetHandoffTrace) {
     if (-not $RetargetTrace) { throw '-RetargetHandoffTrace requires -RetargetTrace.' }
     $defines += '-DGIZMO_RETARGET_HANDOFF_TRACE'
 }
+if ($GhostCaptureTrace) { $defines += '-DGIZMO_GHOST_CAPTURE_TRACE' }
 if ($PlayerStateTrace) { $defines += '-DGIZMO_PLAYER_STATE_TRACE' }
 if ($UiTrace)     { $defines += '-DGIZMO_UI_TRACE' }
 if ($RenderTrace) { $defines += '-DGIZMO_RENDER_TRACE' }
@@ -150,7 +154,7 @@ $pe = [BitConverter]::ToInt32($bytes, 0x3C)
 $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
 
 Write-Host ""
-Write-Host ("d3d9.dll  {0} bytes, machine=0x{1:X}" -f $bytes.Length, $machine)
+Write-Host ("{0}  {1} bytes, machine=0x{2:X}" -f $OutputName, $bytes.Length, $machine)
 if ($machine -ne 0x14C) { throw "expected i386 (0x14C) for a 32-bit game; got 0x$('{0:X}' -f $machine)" }
 Write-Host "          machine is i386 as required"
 

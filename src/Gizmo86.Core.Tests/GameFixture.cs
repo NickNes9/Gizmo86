@@ -8,9 +8,9 @@ public sealed class GameFixture
     public const string LooseTreeVariable = "GIZMO86_LOOSE_TREE";
     public const string ResearchTreeVariable = "GIZMO86_RESEARCH_TREE";
 
-    private const string DefaultFixtureRoot = @"D:\Games\Pitfall - TLE";
-    private const string DefaultLooseTree = @"C:\Users\Nick\Downloads\Sort\PITFALL\PC";
-    private const string DefaultResearchTree = @"C:\Users\Nick\Downloads\Sort\PITFALL\Pitfall PC Research";
+    private const string DefaultFixtureRoot = "";
+    private const string DefaultLooseTree = "";
+    private const string DefaultResearchTree = "";
 
     private GameFixture(
         string? root,

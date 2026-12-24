@@ -12,25 +12,19 @@ sealed partial class Workspace
     sealed record EditorTransform(float MoveX, float MoveY, float MoveZ,
         float RotateX, float RotateY, float RotateZ, float ScaleX, float ScaleY, float ScaleZ);
 
-    void OpenLevelEditor()
+    void OpenLegacyLevelModelPreview()
     {
         pageHost.AutoScroll = false;
+        pageHost.Padding = Padding.Empty;
         string? dataDirectory = install?.IsPlausible == true
             ? Path.Combine(install.GameDirectory, "data") : null;
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, BackColor = Surface };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
+            BackColor = Surface, Margin = Padding.Empty, Padding = Padding.Empty };
         root.RowStyles.Add(new(SizeType.AutoSize));
         root.RowStyles.Add(new(SizeType.Percent, 100));
-        var heading = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new(0, 0, 0, Dips(10)) };
-        var title = new Label { Text = "Level Editor", AutoSize = true, ForeColor = Ink,
-            Font = new("Segoe UI", 20, FontStyle.Bold), Margin = new(0, 0, 0, Dips(3)) };
-        var intro = new Label { Text = "Arrange a preview scene from game assets. Source archives stay read-only; save your work as a separate project file.",
-            AutoSize = true, ForeColor = Muted, Margin = new(0) };
-        heading.Controls.Add(title, 0, 0);
-        heading.Controls.Add(intro, 0, 1);
-        root.Controls.Add(heading, 0, 0);
-
-        var split = new SplitContainer { Dock = DockStyle.Fill, SplitterWidth = Dips(6), BackColor = PanelColor,
+        var split = new SplitContainer { Dock = DockStyle.Fill, SplitterWidth = Dips(6), BackColor = Surface,
+            BorderStyle = BorderStyle.None, Margin = Padding.Empty,
             FixedPanel = FixedPanel.Panel1 };
         void SetInitialSplit(object? sender, EventArgs e)
         {
@@ -45,22 +39,23 @@ sealed partial class Workspace
         browser.RowStyles.Add(new(SizeType.AutoSize));
         browser.RowStyles.Add(new(SizeType.Percent, 100));
         var browserTitle = new Label { Text = "Asset library", AutoSize = true, ForeColor = Accent,
-            Font = new("Segoe UI", 11, FontStyle.Bold), Margin = new(0, 0, 0, Dips(6)) };
+            Font = V3UiTheme.CreateFont(11, FontStyle.Bold), Margin = new(0, 0, 0, Dips(6)) };
         var tree = new TreeView { Dock = DockStyle.Fill, BackColor = PanelColor, ForeColor = Ink,
             BorderStyle = BorderStyle.None, HideSelection = false, AccessibleName = "Grouped game asset library" };
         browser.Controls.Add(browserTitle, 0, 0);
         browser.Controls.Add(tree, 0, 1);
         split.Panel1.Controls.Add(browser);
 
-        var editor = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new(Dips(8)) };
+        var editor = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3,
+            Padding = Padding.Empty, Margin = Padding.Empty, BackColor = Surface };
         editor.RowStyles.Add(new(SizeType.AutoSize));
         editor.RowStyles.Add(new(SizeType.Percent, 100));
         editor.RowStyles.Add(new(SizeType.AutoSize));
         split.Panel2.Controls.Add(editor);
         var actions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Margin = new(0, 0, 0, Dips(6)) };
-        var gridToggle = new CheckBox { Text = "Show grid", Checked = true, AutoSize = true,
+        var gridToggle = new V3CheckBox { Text = "Show grid", Checked = true, AutoSize = true,
             ForeColor = Ink, Margin = new(Dips(4), Dips(7), Dips(12), Dips(4)) };
-        var gridPlane = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(142),
+        var gridPlane = new V3ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(142),
             AccessibleName = "3D grid plane" };
         gridPlane.Items.AddRange(["XY · floor", "XZ · wall", "YZ · wall"]);
         gridPlane.SelectedIndex = 0;
@@ -83,6 +78,9 @@ sealed partial class Workspace
         var save = ButtonFor("Save project…", null, Dips(132));
         var fit = ButtonFor("Fit model", null, Dips(100));
         actions.Controls.AddRange([gridToggle, gridPlane, gridTilt, cameraHelp, fit, save]);
+        actions.Dock = DockStyle.None;
+        actions.Anchor = AnchorStyles.None;
+        editor.SizeChanged += (_, _) => actions.MaximumSize = new Size(Math.Max(1, editor.ClientSize.Width), 0);
         editor.Controls.Add(actions, 0, 0);
 
         var viewport = new ModelViewport { Dock = DockStyle.Fill, Visible = true,

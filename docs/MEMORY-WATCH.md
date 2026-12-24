@@ -84,7 +84,7 @@ real-time scans.
 For CLI use, run:
 
 ```powershell
-Gizmo86.Cli.exe memory watch --table "C:\Users\Nick\Downloads\PitFall - The Lost Expedition.CT" --wait
+Gizmo86.Cli.exe memory watch --table "<local-path> - The Lost Expedition.CT" --wait
 ```
 
 The command waits for a process whose name contains `Pitfall`; `--exe` can select a particular
@@ -93,7 +93,7 @@ executable path/name. `--interval-ms` changes the poll delay, `--out` chooses th
 
 ## Known-address matching and labels
 
-The user supplied `C:\Users\Nick\Downloads\PitFall - The Lost Expedition.CT` (2,017,061 bytes,
+The user supplied `<local-path> - The Lost Expedition.CT` (2,017,061 bytes,
 SHA-256 `D57B368D4C73FA90BE558B288135B481B47498C150A8F0BBEF093765F98DEA3A`). The file was parsed
 as XML data only; Cheat Engine was not opened and table scripts or hotkeys were not executed. The
 table has direct module-relative fields and pointer chains. Gizmo imports direct `.exe+RVA` entries

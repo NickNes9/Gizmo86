@@ -145,7 +145,8 @@ static int BridgeMovieProfile(void *handle) {
  * the long Pitfall cinematic. Leave 004 alone: it immediately precedes the
  * Press-Esc/title transition and is the candidate stop screen. A null open
  * deliberately exercises the engine's existing Bink-open failure path. */
-static volatile LONG bridge_intro_title_scope_ended;
+#include "startup_movie_skip.h"
+static volatile LONG bridge_intro_movie_state;
 static BOOL BridgeSkipStartupMovie(const char *filename) {
     if (!filename || !BridgeRange(filename, MAX_PATH, FALSE)) return FALSE;
     size_t length = strnlen(filename, MAX_PATH);
@@ -153,26 +154,17 @@ static BOOL BridgeSkipStartupMovie(const char *filename) {
     const char *base = filename;
     for (const char *at = filename; *at; ++at)
         if (*at == '/' || *at == '\\') base = at + 1;
-    if (_stricmp(base, "004.smo") == 0) {
-        InterlockedExchange(&bridge_intro_title_scope_ended, 1);
-        Log("cutscene skip: leaving 004.smo active as the title-prompt candidate");
-        return FALSE;
+    for (;;) {
+        LONG state = InterlockedCompareExchange(&bridge_intro_movie_state, 0, 0);
+        int next;
+        int skip = BridgeStartupMovieDecision((int)state, base, g_cfg.skip_intro, &next);
+        if (next == state) return FALSE;
+        if (InterlockedCompareExchange(&bridge_intro_movie_state, next, state) != state) continue;
+        if (skip) Log("intro skip: bypassing startup movie %s through the engine's null-open path", base);
+        else if (_stricmp(base, "004.smo") == 0)
+            Log("intro skip: leaving 004.smo active as the title-prompt candidate");
+        return skip;
     }
-    static const char *startupMovies[] = {
-        "001b.smo", "001.smo", "001c.smo", "002.smo", "003.smo"
-    };
-    if (!InterlockedCompareExchange(&bridge_intro_title_scope_ended, 0, 0)) {
-        if (g_cfg.skip_intro) {
-            for (unsigned i = 0; i < sizeof(startupMovies) / sizeof(startupMovies[0]); ++i) {
-                if (_stricmp(base, startupMovies[i]) == 0) {
-                    Log("intro skip: bypassing startup movie %s through the engine's null-open path", base);
-                    return TRUE;
-                }
-            }
-        }
-        return FALSE;
-    }
-    return FALSE;
 }
 
 static void *WINAPI BridgeVideoOpen(const char *filename, DWORD flags) {

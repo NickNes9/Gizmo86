@@ -19,7 +19,7 @@ Every field below is marked `confirmed` (reproduced from the real bytes) or
 
 ## Provenance
 
-- Source: `D:\Games\Pitfall - TLE\Game\data\index.ind`, read-only, never modified.
+- Source: `<local-path> - TLE\Game\data\index.ind`, read-only, never modified.
 - 196,280 bytes, 16 categories, 16,326 entries.
 - Measurements taken 2026-09-28 by reading the file directly and comparing every
   entry against the corresponding `ArcArchiveReader` output.
@@ -231,7 +231,7 @@ derived.
 
 A spike harness rebuilt the tiny `fonts.arc` in several ways and launched the
 game against each, screenshotting boot/menu behaviour. The harness and screenshots
-live in `C:\Users\Nick\AppData\Local\Temp\opencode\probe\` (uncommitted; the game
+live in `<local-path>` (uncommitted; the game
 copy used stays pristine). Probes:
 
 - **baseline** — untouched install: boots to the menu.

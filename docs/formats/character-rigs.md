@@ -7,7 +7,7 @@ payload.
 
 ## Measured record structure
 
-Source: installed PC `D:\Games\Pitfall - TLE\Game\data\characte.arc`, read-only.
+Source: installed PC `<local-path> - TLE\Game\data\characte.arc`, read-only.
 The bounded reader decoded all **268** entries without a partial decode. Each
 record contains a NUL-terminated character name, a signed bone count, then one
 record per bone:

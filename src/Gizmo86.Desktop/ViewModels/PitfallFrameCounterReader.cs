@@ -20,7 +20,7 @@ internal sealed class PitfallFrameCounterReader : IDisposable
             try
             {
                 _mapping = MemoryMappedFile.OpenExisting(name, MemoryMappedFileRights.Read);
-                _view = _mapping.CreateViewAccessor(0, sizeof(long), MemoryMappedFileAccess.Read);
+                _view = _mapping.CreateViewAccessor(0, 0, MemoryMappedFileAccess.Read);
                 _processId = processId;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
@@ -41,6 +41,9 @@ internal sealed class PitfallFrameCounterReader : IDisposable
             return false;
         }
     }
+
+    // The optional second slot packs the QPC edge and the visible book bit.
+    public long ReadBookEdge() => _view is { Capacity: >= 16 } view ? view.ReadInt64(8) : 0;
 
     private void Close()
     {

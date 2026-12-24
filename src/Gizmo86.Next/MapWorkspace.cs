@@ -1,145 +1,457 @@
 using System.Globalization;
+using System.Diagnostics;
 using System.Numerics;
 using System.Text.Json;
+using System.Reflection;
 using Gizmo86.Core.Assets;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Models;
 using Gizmo86.Core.Previews;
 using Gizmo86.Core.GameSettings;
+using Gizmo86.Core.Gameplay;
 using Gizmo86.Core.Textures;
 using Gizmo86.Desktop.ViewModels;
 
 sealed partial class Workspace
 {
     Action? displayMap;
+    LocalMapRouteTrack[]? animatedLocalMapTracks;
+    string? animatedLocalMapFileName;
+    static readonly object placementCacheGate = new();
+    static readonly Dictionary<string, IReadOnlyList<PcLevelPlacement>> placementCache = new(StringComparer.OrdinalIgnoreCase);
+    static string? placementCacheArchivePath;
+    static string? placementCacheArchiveStamp;
+
+    void SizeMapIconButton(Button button)
+    {
+        button.MinimumSize = Size.Empty;
+        button.MaximumSize = Size.Empty;
+        button.Size = WorldMapPresentation.SquareButtonSize(Dips(42));
+        button.MinimumSize = button.MaximumSize = button.Size;
+    }
+
+    static Image? LoadMapFindHarryIcon()
+    {
+        using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gizmo.Map.FindHarry");
+        if (stream is null) return null;
+        using var source = Image.FromStream(stream);
+        return new Bitmap(source);
+    }
+
+    static Image? LoadMapTeleportIcon(int size = 32)
+    {
+        using Stream? stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Gizmo.Map.Teleport");
+        if (stream is null) return null;
+        using var source = Image.FromStream(stream);
+        using var rotated = new Bitmap(source);
+        rotated.RotateFlip(RotateFlipType.Rotate90FlipNone);
+        return new Bitmap(rotated, size, size);
+    }
+
+    Bitmap CreateFitMapIcon(int size)
+    {
+        var bitmap = new Bitmap(size, size);
+        using Graphics graphics = Graphics.FromImage(bitmap);
+        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        float scale = size / 32f;
+        using var pen = new Pen(Ink, Math.Max(1.5f, 2f * scale)) { StartCap = System.Drawing.Drawing2D.LineCap.Round };
+        using var arrow = new System.Drawing.Drawing2D.AdjustableArrowCap(3f * scale, 3.5f * scale, true);
+        pen.CustomEndCap = arrow;
+        PointF center = new(size / 2f, size / 2f);
+        float edge = size * .12f;
+        graphics.DrawLine(pen, center.X - 2 * scale, center.Y - 2 * scale, edge, edge);
+        graphics.DrawLine(pen, center.X + 2 * scale, center.Y - 2 * scale, size - edge, edge);
+        graphics.DrawLine(pen, center.X - 2 * scale, center.Y + 2 * scale, edge, size - edge);
+        graphics.DrawLine(pen, center.X + 2 * scale, center.Y + 2 * scale, size - edge, size - edge);
+        return bitmap;
+    }
 
     void OpenMap()
     {
         pageHost.AutoScroll = false;
         var host = pageHost;
         var map = MapData.Read();
+        var objectiveCountsByLevel = new Dictionary<string, LevelObjectiveTotals>(StringComparer.OrdinalIgnoreCase);
         var checker = new EntranceChecker();
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-        var level = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(235), AccessibleName = "Level" };
-        var entrance = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(250),
+        void SizeWorldToolbar() => toolbar.MaximumSize = new Size(Math.Max(Dips(320), host.ClientSize.Width), 0);
+        host.SizeChanged += (_, _) => SizeWorldToolbar();
+        SizeWorldToolbar();
+        var level = new V3ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(235),
+            DropDownHeight = Dips(300), AccessibleName = "Level" };
+        var entrance = new V3ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(250),
             DropDownWidth = Dips(425), AccessibleName = "Level entrance" };
-        var switchLevel = ButtonFor("Switch Level", null, Dips(115));
+        var switchLevel = ButtonFor("", null, Dips(42));
+        switchLevel.AutoSize = false;
+        SizeMapIconButton(switchLevel);
+        switchLevel.Image = LoadMapTeleportIcon(Dips(32));
+        switchLevel.ImageAlign = ContentAlignment.MiddleCenter;
+        switchLevel.Padding = new Padding(Dips(1));
+        switchLevel.AccessibleName = "Load the selected level via its chosen entrance";
+        switchLevel.AccessibleDescription = "Uses the selected supported entrance route through Pitfall's normal level-load path. This is not a coordinate teleport.";
+        switchLevel.Disposed += (_, _) => switchLevel.Image?.Dispose();
         switchLevel.Enabled = false;
-        var graph = new LevelMapCanvas(map) { Dock = DockStyle.Fill, Font = Font };
-        var mapProgressSummary = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = Dips(46),
-            ForeColor = Accent, BackColor = PanelColor, Padding = new(8, 4, 4, 2), TextAlign = ContentAlignment.MiddleLeft,
-            AccessibleName = "Visited-level coverage and manually marked completion by world map area" };
+        var graph = new LevelMapCanvas(map) { Dock = DockStyle.Fill, Font = Font, ShowCommunity = true };
+        var teleportRoutes = new V3CheckBox { Text = "TELEPORT", AutoSize = true, Checked = true,
+            AccessibleName = "Show explicitly tagged teleport links",
+            AccessibleDescription = "Shows only routes explicitly identified as teleport links. The current route atlas has no teleport-tagged edges." };
+        var normalRoutes = new V3CheckBox { Text = "NORMAL", AutoSize = true, Checked = true,
+            AccessibleName = "Show normal map routes",
+            AccessibleDescription = "Shows installed map pairs and surveyed transitions. Installed map pairs indicate map adjacency, not proof of traversal." };
+        var shortcutRoutes = new V3CheckBox { Text = "SHORTCUT", AutoSize = true, Checked = true,
+            AccessibleName = "Show candidate shortcuts",
+            AccessibleDescription = "Shows user-supplied and archived community transition candidates. These are not verified as traversable shortcuts." };
+        void UpdateWorldRouteFilters()
+        {
+            graph.ShowTeleportRoutes = teleportRoutes.Checked;
+            graph.ShowNormalRoutes = normalRoutes.Checked;
+            graph.ShowShortcutRoutes = shortcutRoutes.Checked;
+            graph.Invalidate();
+        }
+        teleportRoutes.CheckedChanged += (_, _) => UpdateWorldRouteFilters();
+        normalRoutes.CheckedChanged += (_, _) => UpdateWorldRouteFilters();
+        shortcutRoutes.CheckedChanged += (_, _) => UpdateWorldRouteFilters();
+        bool initialWorldMapFit = false;
+        graph.SizeChanged += (_, _) =>
+        {
+            if (initialWorldMapFit || graph.ClientSize.Width <= 0 || graph.ClientSize.Height <= 0) return;
+            initialWorldMapFit = true;
+            graph.Fit();
+        };
+        var mapProgressSummary = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = false, Height = Dips(132),
+            BackColor = BackColor, Padding = new(Dips(2), Dips(8), Dips(2), Dips(4)),
+            ColumnCount = 4, RowCount = 3,
+            AccessibleName = "Visited-level coverage and completion by world map area" };
+        for (int column = 0; column < 4; column++)
+            mapProgressSummary.ColumnStyles.Add(new(SizeType.Percent, 25));
+        var areaProgressLabels = new Dictionary<string, LinkLabel>(StringComparer.OrdinalIgnoreCase);
+        var areaStatLabels = new Dictionary<string, Label>(StringComparer.OrdinalIgnoreCase);
+        var areaCompletionMeters = new Dictionary<string, Panel>(StringComparer.OrdinalIgnoreCase);
+        string[] areaKeys = ["A", "B", "C", "S"];
+        string selectedArea = "A";
+        var selectedAreaStats = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Muted };
+        var selectedLevelStats = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = Ink, AutoEllipsis = true, AccessibleName = "Selected level collectible totals" };
+        mapProgressSummary.RowStyles.Add(new(SizeType.Percent, 58));
+        mapProgressSummary.RowStyles.Add(new(SizeType.Percent, 21));
+        mapProgressSummary.RowStyles.Add(new(SizeType.Percent, 21));
+        mapProgressSummary.Controls.Add(selectedAreaStats, 0, 1);
+        mapProgressSummary.SetColumnSpan(selectedAreaStats, 4);
+        mapProgressSummary.Controls.Add(selectedLevelStats, 0, 2);
+        mapProgressSummary.SetColumnSpan(selectedLevelStats, 4);
+        for (int areaIndex = 0; areaIndex < areaKeys.Length; areaIndex++)
+        {
+            string areaKey = areaKeys[areaIndex];
+            var areaLabel = new LinkLabel { Dock = DockStyle.Fill, AutoSize = false, ForeColor = Muted,
+                BackColor = BackColor, TextAlign = ContentAlignment.MiddleCenter,
+                AccessibleName = $"{AreaDisplayName(areaKey)} visit and completion progress",
+                Margin = new(0), AutoEllipsis = true };
+            areaProgressLabels.Add(areaKey, areaLabel);
+            areaLabel.LinkBehavior = LinkBehavior.HoverUnderline;
+            areaLabel.LinkClicked += (_, _) => { selectedArea = areaKey; ShowSelectedArea(); };
+            areaLabel.Font = V3UiTheme.CreateFont(10f, FontStyle.Bold);
+            var areaStats = new Label { Dock = DockStyle.Fill, AutoSize = false, ForeColor = Ink,
+                BackColor = BackColor, TextAlign = ContentAlignment.MiddleCenter, AutoEllipsis = false,
+                Font = V3UiTheme.CreateFont(9f, clean: true), Margin = new(0) };
+            areaStatLabels.Add(areaKey, areaStats);
+            var completionMeter = new Panel { Dock = DockStyle.Fill, BackColor = BackColor,
+                Margin = new Padding(Dips(10), Dips(2), Dips(10), Dips(3)),
+                AccessibleName = $"{AreaDisplayName(areaKey)} completion" };
+            completionMeter.Paint += (_, e) =>
+            {
+                int inset = Math.Max(1, Dips(1));
+                var bounds = new Rectangle(inset, inset, Math.Max(0, completionMeter.ClientSize.Width - inset * 2),
+                    Math.Max(0, completionMeter.ClientSize.Height - inset * 2));
+                if (bounds.Width <= 0 || bounds.Height <= 0) return;
+                using var background = new SolidBrush(V3UiTheme.Border);
+                e.Graphics.FillRectangle(background, bounds);
+                int percent = completionMeter.Tag is int value ? Math.Clamp(value, 0, 100) : 0;
+                if (percent > 0)
+                {
+                    using var fill = new SolidBrush(V3UiTheme.Accent);
+                    e.Graphics.FillRectangle(fill,
+                        new Rectangle(bounds.X, bounds.Y, bounds.Width * percent / 100, bounds.Height));
+                }
+            };
+            areaCompletionMeters.Add(areaKey, completionMeter);
+            var areaCell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3,
+                BackColor = BackColor, Margin = new(Dips(2), 0, Dips(2), 0), Padding = Padding.Empty };
+            areaCell.ColumnStyles.Add(new(SizeType.Percent, 100));
+            areaCell.RowStyles.Add(new(SizeType.Percent, 38));
+            areaCell.RowStyles.Add(new(SizeType.Percent, 46));
+            areaCell.RowStyles.Add(new(SizeType.Percent, 16));
+            areaCell.Controls.Add(areaLabel, 0, 0);
+            areaCell.Controls.Add(areaStats, 0, 1);
+            areaCell.Controls.Add(completionMeter, 0, 2);
+            mapProgressSummary.Controls.Add(areaCell, areaIndex, 0);
+        }
         var localMap = new LiveLocalMapCanvas { Dock = DockStyle.Fill, Font = Font };
-        var mapTabs = new TabControl { Dock = DockStyle.Fill, AccessibleName = "World and local maps" };
-        var worldTab = new TabPage("World") { BackColor = BackColor };
-        var localTab = new TabPage("Local") { BackColor = BackColor };
+        var mapTabs = new Panel { Dock = DockStyle.Fill, BackColor = BackColor,
+            AccessibleName = "World and local maps" };
+        var mapViewLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1,
+            BackColor = BackColor, Margin = new Padding(0) };
+        mapViewLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var mapViewNavigation = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false,
+            BackColor = BackColor, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 0, 0, Dips(4)),
+            Padding = new Padding(0), AccessibleName = "Map view" };
+        var worldViewButton = ButtonFor("World map", null, Dips(112));
+        worldViewButton.AccessibleName = "Show world map";
+        var localViewButton = ButtonFor("Local map", null, Dips(112));
+        localViewButton.AccessibleName = "Show local map";
+        mapViewNavigation.Controls.AddRange([worldViewButton, localViewButton]);
+        var mapViewHost = new Panel { Dock = DockStyle.Fill, BackColor = BackColor };
+        var worldTab = new Panel { Dock = DockStyle.Fill, BackColor = BackColor };
+        var localTab = new Panel { Dock = DockStyle.Fill, BackColor = BackColor, Visible = false };
+        mapViewHost.Controls.AddRange([worldTab, localTab]);
+        mapViewLayout.Controls.Add(mapViewHost, 0, 0);
+        mapTabs.Controls.Add(mapViewLayout);
+        void SelectMapView(string view)
+        {
+            worldTab.Visible = view == "World";
+            localTab.Visible = view == "Local";
+            (view == "Local" ? localTab : worldTab).BringToFront();
+            V3UiTheme.ApplySubviewButtonState(worldViewButton, view == "World");
+            V3UiTheme.ApplySubviewButtonState(localViewButton, view == "Local");
+        }
+        worldViewButton.Click += (_, _) => SelectMapView("World");
+        localViewButton.Click += (_, _) => SelectMapView("Local");
+        SelectMapView("World");
         var localHost = new Panel { Dock = DockStyle.Fill, BackColor = BackColor };
-        var localToolbar = new FlowLayoutPanel
+        var localToolbar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 3,
+            BackColor = BackColor, Padding = new Padding(4, 2, 4, 2),
+            AccessibleName = "Local map controls"
+        };
+        localToolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        for (int toolbarRow = 0; toolbarRow < 3; toolbarRow++)
+            localToolbar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        FlowLayoutPanel MakeMapToolbarRow(string name) => new()
         {
             Dock = DockStyle.Top, AutoSize = true, WrapContents = true,
-            FlowDirection = FlowDirection.LeftToRight, BackColor = BackColor, Padding = new Padding(4, 2, 4, 2)
+            FlowDirection = FlowDirection.LeftToRight, BackColor = BackColor, Margin = new Padding(0),
+            AccessibleName = name
         };
-        var localFit = ButtonFor("Fit playable area", localMap.FitMap, Dips(128));
-        var localCrop = new CheckBox
+        var viewOptionsRow = MakeMapToolbarRow("Map view options");
+        var routeOptionsRow = MakeMapToolbarRow("Map route options");
+        var selectedLocationRow = MakeMapToolbarRow("Selected map location actions");
+        localToolbar.Controls.Add(viewOptionsRow, 0, 0);
+        localToolbar.Controls.Add(routeOptionsRow, 0, 1);
+        localToolbar.Controls.Add(selectedLocationRow, 0, 2);
+        var localFit = new V3CheckBox { Text = "Collision bounds", AutoSize = true, Checked = true,
+            Enabled = false, AccessibleDescription = "Clear to fit the full map." };
+        bool followingHarry = false;
+        Button followHarry = null!;
+        followHarry = ButtonFor("", () => SetFollowHarry(!followingHarry), Dips(42));
+        SizeMapIconButton(followHarry);
+        followHarry.Padding = new Padding(Dips(5));
+        followHarry.Image = LoadMapFindHarryIcon();
+        followHarry.ImageAlign = ContentAlignment.MiddleCenter;
+        followHarry.AccessibleName = "Follow Harry";
+        followHarry.AccessibleDescription = "Keep the local map centered on Harry.";
+        followHarry.Disposed += (_, _) => followHarry.Image?.Dispose();
+        launchToolTip.SetToolTip(followHarry, "Follow Harry");
+        var terrainColors = new V3CheckBox { Text = "Terrain colors", AutoSize = true, Checked = false,
+            AccessibleName = "Show local map surface material classes",
+            AccessibleDescription = "Colorizes the top-down mesh by decoded texture-name clues. Unrecognized material names remain gray; water uses decoded material and authored water patches." };
+        terrainColors.CheckedChanged += (_, _) => localMap.SetTerrainColors(terrainColors.Checked);
+        var fitLocalMap = ButtonFor("", localMap.FitMap, Dips(42));
+        SizeMapIconButton(fitLocalMap);
+        fitLocalMap.Padding = new Padding(Dips(5));
+        fitLocalMap.AccessibleName = "Fit local map to view";
+        fitLocalMap.AccessibleDescription = "Reset zoom and pan, and fit the selected full-map or collision bounds into view.";
+        fitLocalMap.Image = CreateFitMapIcon(Dips(24));
+        fitLocalMap.ImageAlign = ContentAlignment.MiddleCenter;
+        fitLocalMap.Disposed += (_, _) => fitLocalMap.Image?.Dispose();
+        localFit.CheckedChanged += (_, _) =>
         {
-            Text = "Crop to collision bounds", AutoSize = true, Checked = true, ForeColor = Ink,
-            FlatStyle = FlatStyle.Flat, BackColor = PanelColor, UseVisualStyleBackColor = false,
-            Margin = new Padding(6, 9, 4, 4), AccessibleName = "Crop local map to playable bounds"
+            localMap.SetFitCollisionBounds(localFit.Checked && localFit.Enabled);
         };
         var heightCaption = new Label { Text = "Z cut", AutoSize = true, ForeColor = Muted, Margin = new Padding(8, 9, 0, 0) };
-        var heightCut = new TrackBar
+        var heightCut = new V3Slider
         {
-            Minimum = 0, Maximum = 1000, Value = 1000, TickStyle = TickStyle.None,
+            Minimum = 0, Maximum = 1000, Value = 1000,
             AutoSize = false, Height = Dips(30), Width = Dips(220), Enabled = false,
             AccessibleName = "Geometry height cut; player and location markers remain visible"
         };
         var heightValue = new Label { Text = "—", AutoSize = true, ForeColor = Ink, Margin = new Padding(3, 9, 4, 0) };
-        var showRequirements = new CheckBox { Text = "Requirement badges", AutoSize = true, Checked = true,
-            ForeColor = Ink, Margin = new Padding(8, 9, 4, 4), AccessibleName = "Show known item and skill requirement badges" };
+        var showRequirements = new V3CheckBox { Text = "Item/skill badges", AutoSize = true, Checked = true,
+            ForeColor = Ink, BackColor = PanelColor, FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
+            Margin = new Padding(8, 9, 4, 4), AccessibleName = "Show known item and skill requirement badges",
+            AccessibleDescription = "Shows mapped item and skill requirements near the locations that use them." };
+        var showHarryPath = new V3CheckBox { Text = "Recent player path", AutoSize = true, Checked = false,
+            ForeColor = Ink, FlatStyle = FlatStyle.Flat, BackColor = PanelColor, UseVisualStyleBackColor = false,
+            Margin = new Padding(8, 9, 4, 4), AccessibleName = "Show the player's recent path on the local map",
+            AccessibleDescription = "Shows the current session's recent XY path for this level; height is not shown." };
+        var showRecordedRoute = new V3CheckBox { Text = "Show map replay", AutoSize = true, Checked = false,
+            ForeColor = Ink, FlatStyle = FlatStyle.Flat, BackColor = PanelColor, UseVisualStyleBackColor = false,
+            Margin = new Padding(8, 9, 4, 4), AccessibleName = "Show a saved map replay on the local map",
+            AccessibleDescription = "Shows the selected saved visit or recording as a top-down path and route marker. It does not display or animate a character model." };
+        var loadAnimatedRoute = ButtonFor("Load replay…", null, Dips(132));
+        loadAnimatedRoute.AccessibleDescription = "Load a Gizmo86 recording and show its top-down route on this map. Character animation is not played here.";
+        var useProfileTrace = ButtonFor("Use profile path", null, Dips(128));
+        useProfileTrace.Visible = false;
+        useProfileTrace.AccessibleDescription = "Switch the map route source back to the active profile's saved position trace.";
+        var routeVisitPicker = new V3ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(130),
+            AccessibleName = "Browse map replay visits without changing the live level", Visible = false };
+        var routeStatus = new Label { AutoSize = true, ForeColor = Muted, Margin = new(6, 9, 3, 0),
+            UseMnemonic = false, Visible = false, AccessibleName = "Recorded route source and status" };
         var selectedPinInfo = new Label { AutoSize = true, ForeColor = Accent, Margin = new(6, 9, 4, 0),
             UseMnemonic = false, AccessibleName = "Selected map location" };
         LocalMapPin? selectedPin = null;
         int pinCheckGeneration = 0;
-        var checkLiveTarget = ButtonFor("Check live target", null, Dips(132));
-        checkLiveTarget.Visible = false;
-        checkLiveTarget.Enabled = false;
-        var teleportPin = ButtonFor("Teleport to pin", null, Dips(118));
+        var teleportPin = ButtonFor("", null, Dips(42));
+        teleportPin.AutoSize = false;
+        SizeMapIconButton(teleportPin);
+        teleportPin.Image = LoadMapTeleportIcon(Dips(32));
+        teleportPin.ImageAlign = ContentAlignment.MiddleCenter;
+        teleportPin.Padding = new Padding(Dips(1));
+        teleportPin.AccessibleName = "Teleport to selected map pin";
+        teleportPin.AccessibleDescription = "Move Harry to this selected, supported location in the current level.";
+        teleportPin.Disposed += (_, _) => teleportPin.Image?.Dispose();
         teleportPin.Visible = false;
         teleportPin.Enabled = false;
         var liveTargetInfo = new Label { AutoSize = true, ForeColor = Muted, Margin = new(6, 9, 4, 0),
             UseMnemonic = false, AccessibleName = "Live map target status" };
+        void ResizeLocalMapStatusLabels()
+        {
+            int width = Math.Max(Dips(120), localHost.ClientSize.Width - localToolbar.Padding.Horizontal);
+            localToolbar.MaximumSize = new Size(Math.Max(Dips(180), localHost.ClientSize.Width), 0);
+            foreach (FlowLayoutPanel row in new[] { viewOptionsRow, routeOptionsRow, selectedLocationRow })
+                row.MaximumSize = new Size(Math.Max(Dips(180), localHost.ClientSize.Width - localToolbar.Padding.Horizontal), 0);
+            int labelWidth = Math.Max(Dips(120), width * 2 / 3);
+            selectedPinInfo.MaximumSize = new Size(labelWidth, 0);
+            liveTargetInfo.MaximumSize = new Size(labelWidth, 0);
+            routeStatus.MaximumSize = new Size(labelWidth, 0);
+        }
+        localHost.SizeChanged += (_, _) => ResizeLocalMapStatusLabels();
+        ResizeLocalMapStatusLabels();
         localMap.PinSelectionChanged += pin =>
         {
             selectedPin = pin;
             ++pinCheckGeneration;
             liveTargetInfo.Text = "";
-            selectedPinInfo.Text = pin is null ? "" : FormattableString.Invariant(
-                $"{pin.Label}   X {pin.Position.X:0.00}   Y {pin.Position.Y:0.00}   Z {pin.Position.Z:0.00}") +
-                (pin?.Requirement is { HasRequirement: true } requirement ? $"   ·   Needs {requirement.BadgeText}" : "");
-            checkLiveTarget.Visible = pin is { EntityId: not 0, Kind: PcPlacementKind.Explorer or
-                PcPlacementKind.Shaman or PcPlacementKind.Idol or PcPlacementKind.GoldIdol };
+            selectedPinInfo.Text = pin is null ? "" : pin.Label +
+                (pin?.Requirement is { HasRequirement: true } requirement
+                    ? requirement.JoinStatus == "pc-authored-marker"
+                        ? $"   ·   PC marker: {requirement.BadgeText}"
+                        : $"   ·   Needs {requirement.BadgeText}"
+                    : "");
             teleportPin.Visible = pin is { EntityId: not 0, Kind: PcPlacementKind.Explorer or PcPlacementKind.Shaman or
                 PcPlacementKind.Idol or PcPlacementKind.GoldIdol };
             displayMap?.Invoke();
         };
-        localToolbar.Controls.AddRange([localFit, localCrop, heightCaption, heightCut, heightValue, showRequirements, selectedPinInfo,
-            checkLiveTarget, teleportPin, liveTargetInfo]);
+        viewOptionsRow.Controls.AddRange([fitLocalMap, followHarry, localFit, terrainColors, heightCaption, heightCut, heightValue, teleportPin]);
+        routeOptionsRow.Controls.AddRange([showRequirements, showHarryPath, showRecordedRoute,
+            loadAnimatedRoute, useProfileTrace, routeVisitPicker, routeStatus]);
+        selectedLocationRow.Controls.AddRange([selectedPinInfo, liveTargetInfo]);
+        showHarryPath.CheckedChanged += (_, _) => displayMap?.Invoke();
         localHost.Controls.Add(localMap);
         localHost.Controls.Add(localToolbar);
         localToolbar.BringToFront();
         worldTab.Controls.Add(graph);
         worldTab.Controls.Add(mapProgressSummary);
+        var worldRouteFilters = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight, BackColor = BackColor,
+            Padding = new Padding(Dips(12), Dips(4), Dips(4), Dips(3)), Margin = Padding.Empty,
+            AccessibleName = "World map route filters" };
+        worldRouteFilters.Controls.AddRange([teleportRoutes, normalRoutes, shortcutRoutes]);
+        worldTab.Controls.Add(worldRouteFilters);
+        worldRouteFilters.BringToFront();
         localTab.Controls.Add(localHost);
-        mapTabs.TabPages.AddRange([worldTab, localTab]);
-        var fit = ButtonFor("Fit map", graph.Fit, Dips(85));
-        var markComplete = ButtonFor("Mark complete", null, Dips(138));
-        markComplete.Enabled = false;
-        markComplete.AccessibleName = "Mark the selected level complete for the active Gizmo profile and save";
+        var fit = ButtonFor("", graph.Fit, Dips(42));
+        SizeMapIconButton(fit);
+        fit.Padding = new Padding(Dips(5));
+        fit.AccessibleName = "Fit map to view";
+        fit.Image = CreateFitMapIcon(Dips(24));
+        fit.ImageAlign = ContentAlignment.MiddleCenter;
+        fit.Disposed += (_, _) => fit.Image?.Dispose();
         bool followCurrent = true;
-        var locate = ButtonFor("Find Harry", () =>
+        void SetFollowHarry(bool enabled)
+        {
+            if (followingHarry == enabled) return;
+            followingHarry = enabled;
+            followHarry.BackColor = enabled ? V3UiTheme.Hover : PanelColor;
+            followHarry.AccessibleDescription = enabled ? "Following Harry. Click to stop." : "Keep the local map centered on Harry.";
+            localMap.SetFollowPlayer(enabled);
+            if (enabled)
+            {
+                followCurrent = true;
+                if (graph.Current is { } node) level.SelectedItem = node;
+            }
+            displayMap?.Invoke();
+        }
+        var locate = ButtonFor("", () =>
         {
             if (graph.Current is not { } node) return;
             followCurrent = true;
             level.SelectedItem = node;
             graph.FocusNode(node);
-        }, Dips(110));
-        var community = new CheckBox { Text = "Route leads", AutoSize = true, ForeColor = Ink, Margin = new(8, 9, 4, 4) };
-        toolbar.Controls.AddRange([level, entrance, switchLevel, locate, fit, markComplete, community]);
-        var details = new TextBox
+        }, Dips(42));
+        SizeMapIconButton(locate);
+        locate.Padding = new Padding(Dips(5));
+        locate.AccessibleName = "Find Harry on the map";
+        locate.Image = LoadMapFindHarryIcon();
+        locate.ImageAlign = ContentAlignment.MiddleCenter;
+        locate.Disposed += (_, _) => locate.Image?.Dispose();
+        toolbar.Controls.AddRange([level, entrance, switchLevel, locate, fit]);
+        void UpdateMapViewControls()
         {
-            Dock = DockStyle.Bottom, Height = Dips(125), Multiline = true, ReadOnly = true,
-            ScrollBars = ScrollBars.Vertical, BackColor = PanelColor, ForeColor = Ink, BorderStyle = BorderStyle.None,
-            AccessibleName = "Level details"
-        };
-        var checkerBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = true };
-        var entranceName = new TextBox { Width = Dips(220), MaxLength = 100, PlaceholderText = "Name this entrance",
-            AccessibleName = "Entrance name", Margin = new(3, 8, 3, 3), Enabled = false };
-        var saveName = ButtonFor("Save name", null, Dips(90));
-        var copyReport = ButtonFor("Copy entrance report", null, Dips(155));
-        saveName.Enabled = copyReport.Enabled = false;
-        checkerBar.Controls.AddRange([entranceName, saveName, copyReport]);
+            bool worldView = worldTab.Visible;
+            locate.Visible = worldView;
+            fit.Visible = worldView;
+            switchLevel.Visible = worldView;
+        }
+        worldViewButton.Click += (_, _) => UpdateMapViewControls();
+        localViewButton.Click += (_, _) => UpdateMapViewControls();
         var current = new Label { Dock = DockStyle.Top, AutoSize = true, ForeColor = Accent, Padding = new(0, 4, 0, 6) };
         var status = new Label
         {
-            Dock = DockStyle.Top, AutoSize = true, ForeColor = Muted, Padding = new(0, 4, 0, 6),
-            Text = "Choose a destination and an entrance. Green arrows: observed exits · Red: crash observed"
+            Dock = DockStyle.Top, AutoSize = true, ForeColor = Muted, Padding = new(0, 4, 0, 6), Visible = false,
+            Text = "", AccessibleName = "Map action status",
+            AccessibleDescription = "On the world map, green arrows are observed exits and red arrows mark recorded crashes. Action results and errors appear here."
         };
+        status.TextChanged += (_, _) => status.Visible = status.Text.Length > 0;
         host.Controls.Add(mapTabs);
-        host.Controls.Add(details);
-        host.Controls.Add(checkerBar);
         host.Controls.Add(status);
         host.Controls.Add(toolbar);
         host.Controls.Add(current);
-        var levels = map.Nodes.Where(n => n.IsLevel).OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+        host.Controls.Add(mapViewNavigation);
+        var levels = map.Nodes.Where(n => n.IsLevel)
+            .OrderBy(n => map.AreaSetsByLevel.GetValueOrDefault(n.Id)?.Select(WorldMapPresentation.AreaOrder)
+                .DefaultIfEmpty(WorldMapPresentation.AreaOrder(n.Id)).Min() ?? WorldMapPresentation.AreaOrder(n.Id))
+            .ThenBy(n => n.Id, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ToArray();
         level.Items.AddRange(levels);
         entrance.Items.Add("Choose a level first");
         entrance.SelectedIndex = 0;
         entrance.Enabled = false;
         bool switching = false;
-        string levelDetails = "";
-        var objectiveCountsByLevel = new Dictionary<string, LevelObjectiveTotals>(StringComparer.OrdinalIgnoreCase);
+        string DescribeLevelCollectibles(LevelMapNode node)
+        {
+            MapProgressSnapshot progress = ReadMapProgress();
+            if (objectiveCountsByLevel.TryGetValue(node.Id, out LevelObjectiveTotals? counts) && counts.Readable)
+            {
+                int idols = counts.RegularIdols + counts.GoldIdolLocations;
+                int collected = progress.CollectedIdols(node.Crc).Count(counts.UniqueIdolPlacementIds.Contains);
+                string idolCount = idols == 0 ? "Idols —" : $"Idols {collected}/{idols}";
+                return $"{idolCount} · Explorers {counts.Explorers} · Shamans {counts.Shamans} · Temple artifacts {counts.Artifacts}";
+            }
+            return "Collectible counts unavailable for this level";
+        }
         string requestedLocalMapId = "";
         LevelMapNode? selectedLocalNode = null;
+        LevelMapNode[] levelsForDisplay = [];
+        var liveRouteClock = new Stopwatch();
+        var browseRouteClock = new Stopwatch();
+        var recordedRouteTimer = new System.Windows.Forms.Timer { Interval = 33 };
+        var recordedRouteSession = new LocalMapRouteSession();
+        LocalMapRouteTrack? lastLiveTrack = null;
+        LocalMapRouteTrack[] displayedTracks = [];
+        LocalMapRouteTrack[] browseTracks = [];
+        object? lastRouteSource = null;
+        uint browseLevel = 0;
+        bool updatingRoutePicker = false;
         bool checkingPin = false;
         teleportPin.Click += async (_, _) =>
         {
@@ -169,50 +481,79 @@ sealed partial class Workspace
                 if (!localMap.IsDisposed) displayMap?.Invoke();
             }
         };
-        checkLiveTarget.Click += async (_, _) =>
-        {
-            if (checkingPin || !checkLiveTarget.Enabled || selectedPin is not { } pin ||
-                selectedLocalNode is not { } node || processId is not int pid || install is not { } location)
-                return;
-            uint crc = node.Crc;
-            int capturedVisit = visit;
-            int generation = pinCheckGeneration;
-            checkingPin = true;
-            checkLiveTarget.Enabled = false;
-            liveTargetInfo.Text = "Checking loaded level…";
-            try
-            {
-                string executable = PitfallExecutablePath;
-                var result = await PcLaunchCheatService.FindLevelEntityAsync(pid, executable, crc, pin.EntityId, pin.Kind);
-                if (!localMap.IsDisposed && generation == pinCheckGeneration && processId == pid &&
-                    visit == capturedVisit && mapWorldCrc == crc && !mapFrontEnd && ReferenceEquals(install, location))
-                {
-                    liveTargetInfo.Text = result.Message;
-                    if (result.Details is PcLevelEntityObservation entity)
-                    {
-                        string position = entity.LiveCharacterPosition is { } xyz
-                            ? FormattableString.Invariant($" · live X {xyz.X:0.00} Y {xyz.Y:0.00} Z {xyz.Z:0.00}")
-                            : "";
-                        liveTargetInfo.Text += position;
-                        LogPitfallEvent($"Map target · {node.Name} · {pin.Label} · {result.Message} · vtable {entity.VtableAddress}{position}");
-                    }
-                }
-            }
-            finally
-            {
-                checkingPin = false;
-                if (!localMap.IsDisposed) displayMap?.Invoke();
-            }
-        };
         CancellationTokenSource? localMapLoad = null;
         host.Disposed += (_, _) =>
         {
             localMapLoad?.Cancel();
             localMapLoad?.Dispose();
+            recordedRouteTimer.Stop();
+            recordedRouteTimer.Dispose();
         };
         float minMapHeight = 0, maxMapHeight = 0;
-        localCrop.CheckedChanged += (_, _) => localMap.SetCropToPlayableArea(localCrop.Checked);
         showRequirements.CheckedChanged += (_, _) => localMap.SetShowRequirementBadges(showRequirements.Checked);
+        showRecordedRoute.CheckedChanged += (_, _) =>
+        {
+            if (showRecordedRoute.Checked) recordedRouteTimer.Start();
+            else
+            {
+                recordedRouteTimer.Stop();
+                routeVisitPicker.Visible = false;
+                routeStatus.Visible = false;
+                localMap.SetRecordedRoute(0, 0, [], null);
+            }
+            displayMap?.Invoke();
+        };
+        routeVisitPicker.SelectedIndexChanged += (_, _) =>
+        {
+            if (updatingRoutePicker) return;
+            if (animatedLocalMapTracks is null) routePlaybackManuallyControlled = false;
+            browseRouteClock.Restart();
+            UpdateRecordedRoute();
+        };
+        useProfileTrace.Click += (_, _) =>
+        {
+            animatedLocalMapTracks = null;
+            animatedLocalMapFileName = null;
+            UpdateRecordedRoute();
+        };
+        loadAnimatedRoute.Click += async (_, _) =>
+        {
+            using var picker = new OpenFileDialog { Filter = "Gizmo86 animated ghost (*.gzg)|*.gzg", CheckFileExists = true,
+                Title = "Load a route for map replay" };
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            loadAnimatedRoute.Enabled = false;
+            useProfileTrace.Enabled = false;
+            try
+            {
+                string path = picker.FileName;
+                LocalMapRouteTrack[] loaded = await Task.Run(() =>
+                    LocalMapRouteTrack.FromAnimated(AnimatedGhostFileWorkflow.Open(path).Run));
+                if (localMap.IsDisposed) return;
+                animatedLocalMapTracks = loaded;
+                animatedLocalMapFileName = Path.GetFileName(path);
+                showRecordedRoute.Checked = true;
+                UpdateRecordedRoute();
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+                or ArgumentException or OverflowException)
+            {
+                if (!localMap.IsDisposed)
+                {
+                    routeStatus.Text = $"Could not load route: {error.Message}";
+                    routeStatus.Visible = true;
+                    LogPitfallEvent($"Animated map route could not be opened: {error.Message}");
+                }
+            }
+            finally
+            {
+                if (!localMap.IsDisposed)
+                {
+                    loadAnimatedRoute.Enabled = true;
+                    useProfileTrace.Enabled = animatedLocalMapTracks is not null;
+                }
+            }
+        };
+        recordedRouteTimer.Tick += (_, _) => UpdateRecordedRoute();
         heightCut.ValueChanged += (_, _) =>
         {
             if (!heightCut.Enabled || heightValue.IsDisposed) return;
@@ -227,14 +568,13 @@ sealed partial class Workspace
             minMapHeight = minimum;
             maxMapHeight = maximum;
             heightCut.Enabled = float.IsFinite(minimum) && float.IsFinite(maximum) && maximum > minimum;
-            localCrop.Checked = hasCollisionBounds;
-            localCrop.Enabled = hasCollisionBounds;
+            localFit.Enabled = hasCollisionBounds;
+            localMap.SetFitCollisionBounds(hasCollisionBounds && localFit.Checked);
             int midpointPosition = heightCut.Minimum + (heightCut.Maximum - heightCut.Minimum) / 2;
             float midpointZ = minimum + (maximum - minimum) / 2f;
             heightCut.Value = midpointPosition;
             heightValue.Text = midpointZ.ToString("0.00", CultureInfo.InvariantCulture);
             localMap.SetHeightCut(midpointZ);
-            localFit.Text = hasCollisionBounds ? "Fit playable area" : "Fit full map";
         };
         void RequestLocalPreview(LevelMapNode node)
         {
@@ -252,85 +592,48 @@ sealed partial class Workspace
             _ = LoadLocalLevelMapAsync(localMap, node, location.GameDirectory, localMapLoad.Token);
         }
         switchLevel.Click += (_, _) => _ = SwitchLevelAsync();
-        community.CheckedChanged += (_, _) => { graph.ShowCommunity = community.Checked; graph.Invalidate(); };
-        markComplete.Click += (_, _) =>
-        {
-            if (graph.Selected is not { IsLevel: true } node) return;
-            bool complete = !ReadMapProgress().IsComplete(node.Crc);
-            if (!SetMapLevelComplete(node.Crc, complete))
-            {
-                status.Text = "Could not save this level's completion marker. Check the profile data folder.";
-                RefreshExplorationDisplay();
-                return;
-            }
-            status.Text = complete ? $"Marked {node.Name} complete for this profile/save." :
-                $"Removed the completion marker for {node.Name}.";
-            RefreshExplorationDisplay();
-        };
-
-        void DisplayEntranceList()
-        {
-            if (graph.Selected is not { IsLevel: true } node) return;
-            string report = checker.Report(node, entrance.Items.OfType<NumberedEntrance>(), Text);
-            details.Text = $"{report}{Environment.NewLine}{Environment.NewLine}{levelDetails}";
-        }
-
-        string BuildLevelProgressDetails(LevelMapNode node)
-        {
-            MapProgressSnapshot progress = ReadMapProgress();
-            bool entered = progress.HasVisited(node.Crc);
-            bool completed = progress.IsComplete(node.Crc);
-            string levelProgress = $"Visited: {(entered ? "yes" : "no")} · Level completion: {(completed ? "100% · manually marked complete" : "0% · not marked complete")}";
-            string binding = activeProfile is null ? "profile" : activeProfile.SelectedSaveId is null
-                ? $"profile {activeProfile.Name}"
-                : $"{activeProfile.Name} · selected save";
-            string idolText;
-            string npcText;
-            if (objectiveCountsByLevel.TryGetValue(node.Id, out LevelObjectiveTotals? counts) && counts.Readable)
-            {
-                long gained = progress.ObservedIdolValue(node.Crc);
-                idolText = $"Observed idol-balance gain: {gained}/{counts.IdolValueUnits} target value units · sampled balance, not pickup flags · {counts.RegularIdols} regular + {counts.GoldIdolLocations} gold locations (gold = five)";
-                npcText = $"Explorer locations: {counts.Explorers} · Shaman locations: {counts.Shamans}";
-            }
-            else
-            {
-                string reason = objectiveCountsByLevel.TryGetValue(node.Id, out counts) ? counts.Note : "scanning installed level data";
-                idolText = $"Idols: placement count unavailable · {reason}";
-                npcText = "Explorer/Shaman placement counts unavailable until this level data is readable.";
-            }
-            string areaText = map.AreaSetsByLevel.TryGetValue(node.Id, out string[]? sets)
-                ? "Map-area coverage: " + string.Join(", ", sets.Select(set => $"{set} ({AreaProgress(set)})"))
-                : "Map area: no installed PC map-set record";
-            string warning = progress.Warning.Length > 0 ? $"\r\nProgress save warning: {progress.Warning}" : "";
-            return $"{levelProgress} · tracked for {binding}\r\n{idolText}\r\n{npcText}\r\n{areaText}\r\nCompletion is a Gizmo profile/save marker; Pitfall's own per-level completion flags are not decoded yet. Idol balance gains are sampled, not pickup flags." + warning;
-        }
-
-        string AreaProgress(string mapSet)
+        (int Visited, int Complete, int Total, long CollectedIdolValue, long TotalIdolValue,
+            bool ObjectiveCountsComplete, int? Percent) AreaProgress(string mapSet)
         {
             LevelMapNode[] members = map.Nodes.Where(node => node.IsLevel &&
                 map.AreaSetsByLevel.TryGetValue(node.Id, out string[]? sets) && sets.Contains(mapSet, StringComparer.OrdinalIgnoreCase))
                 .DistinctBy(node => node.Id, StringComparer.OrdinalIgnoreCase).ToArray();
-            if (members.Length == 0) return "0/0 · 0%";
+            if (members.Length == 0) return (0, 0, 0, 0, 0, false, null);
             MapProgressSnapshot progress = ReadMapProgress();
             int visited = members.Count(node => progress.HasVisited(node.Crc));
             int completed = members.Count(node => progress.IsComplete(node.Crc));
-            return $"visited {visited}/{members.Length} ({visited * 100 / members.Length}%) · complete {completed}/{members.Length} ({completed * 100 / members.Length}%)";
+            bool countsComplete = members.All(node => objectiveCountsByLevel.TryGetValue(node.Id, out LevelObjectiveTotals? counts) && counts.Readable);
+            long idolTotal = countsComplete ? members.Sum(node => (long)objectiveCountsByLevel[node.Id].IdolValueUnits) : 0;
+            long collected = countsComplete ? members.Sum(node => Math.Clamp(progress.ObservedIdolValue(node.Crc), 0,
+                (long)objectiveCountsByLevel[node.Id].IdolValueUnits)) : 0;
+            int? percent = WorldMapPresentation.ProgressPercent(visited, members.Length, collected, idolTotal, countsComplete);
+            return (visited, completed, members.Length, collected, idolTotal, countsComplete, percent);
         }
 
-        void UpdateCompletionButton()
+        static string AreaDisplayName(string mapSet) => mapSet switch
         {
-            if (graph.Selected is not { IsLevel: true } selected)
+            "A" => "Heart of the Jungle",
+            "B" => "Native Territory",
+            "C" => "Lost Caverns",
+            "S" => "Mountains",
+            _ => mapSet
+        };
+
+        void ShowSelectedArea()
+        {
+            var (visited, complete, total, collected, idolTotal, countsKnown, progressPercent) = AreaProgress(selectedArea);
+            selectedAreaStats.Text = total == 0
+                ? $"{AreaDisplayName(selectedArea)} · No level data"
+                : $"{AreaDisplayName(selectedArea)} · {visited}/{total} visited · " +
+                    (countsKnown ? $"{collected}/{idolTotal} idol value · {progressPercent}% progress" : "idol totals unavailable · —% progress") +
+                    $" · {complete}/{total} marked complete";
+            foreach (string areaKey in areaKeys)
             {
-                markComplete.Enabled = false;
-                markComplete.Text = "Mark complete";
-                return;
+                bool selected = string.Equals(areaKey, selectedArea, StringComparison.OrdinalIgnoreCase);
+                areaProgressLabels[areaKey].LinkColor = selected ? Accent : Muted;
+                areaProgressLabels[areaKey].VisitedLinkColor = selected ? Accent : Muted;
+                areaProgressLabels[areaKey].ActiveLinkColor = Ink;
             }
-            bool completed = ReadMapProgress().IsComplete(selected.Crc);
-            markComplete.Enabled = true;
-            markComplete.Text = completed ? "Mark incomplete" : "Mark complete";
-            markComplete.AccessibleName = completed
-                ? $"Remove the completion marker from {selected.Name} for the active Gizmo profile and save"
-                : $"Mark {selected.Name} complete for the active Gizmo profile and save";
         }
 
         void RefreshExplorationDisplay()
@@ -341,68 +644,45 @@ sealed partial class Workspace
             graph.CompletedLevelIds = new HashSet<string>(levels.Where(node => progress.IsComplete(node.Crc))
                 .Select(node => node.Id), StringComparer.OrdinalIgnoreCase);
             graph.Invalidate();
-            mapProgressSummary.Text = "Visited and complete · " + string.Join("     ", new[] { "A", "B", "C", "S" }
-                .Select(set => $"{set}: {AreaProgress(set)}"));
-            UpdateCompletionButton();
+            foreach (string set in areaKeys)
+            {
+                var area = AreaProgress(set);
+                int progressPercent = area.Percent ?? 0;
+                areaProgressLabels[set].Text = AreaDisplayName(set);
+                areaStatLabels[set].Text = area.Total == 0
+                    ? "No level data"
+                    : area.ObjectiveCountsComplete
+                        ? $"{area.Visited}/{area.Total} visited · {area.CollectedIdolValue}/{area.TotalIdolValue} idol value\r\n{progressPercent}% progress"
+                        : $"{area.Visited}/{area.Total} visited · idol totals —\r\n—% progress";
+                areaCompletionMeters[set].Tag = area.Percent is null ? 0 : progressPercent;
+                areaCompletionMeters[set].AccessibleDescription =
+                    area.Percent is int percent
+                        ? $"{percent}% tracked progress: visited levels plus observed idol value, out of {area.Total} levels and {area.TotalIdolValue} idol value. {area.Complete} levels are manually marked complete."
+                        : $"Progress percentage unavailable until idol placement counts are readable for all {area.Total} levels.";
+                areaCompletionMeters[set].Invalidate();
+                areaStatLabels[set].AccessibleName = area.Percent is int value
+                    ? $"{AreaDisplayName(set)}: {area.Visited} of {area.Total} visited, {area.CollectedIdolValue} of {area.TotalIdolValue} idol value collected, {value}% progress. {area.Complete} manually marked complete."
+                    : $"{AreaDisplayName(set)}: {area.Visited} of {area.Total} visited; percentage unavailable because placement totals are not fully readable.";
+            }
+            ShowSelectedArea();
             if (graph.Selected is { IsLevel: true } selected)
             {
+                selectedLevelStats.Text = $"{selected.Name} · {DescribeLevelCollectibles(selected)}";
                 localMap.SetCollectedIdols(progress.CollectedIdols(selected.Crc));
-                levelDetails = BuildBaseLevelDetails(selected) + "\r\n" + BuildLevelProgressDetails(selected);
-                DisplayEntranceList();
             }
+            else selectedLevelStats.Text = "Select a level to see collectible totals.";
         }
+
+        graph.NodeDetails = node => node.IsLevel ? DescribeLevelCollectibles(node) : "";
 
         refreshMapProgressDisplay = RefreshExplorationDisplay;
 
-        string BuildBaseLevelDetails(LevelMapNode node)
-        {
-            var connected = map.Edges.Where(edge => edge.From == node || edge.To == node).ToArray();
-            string[] routeLinks = connected.Select(edge => $"{edge.From.Name} → {edge.To.Name}")
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            var requirements = connected.Where(edge => edge.Community && edge.Requirements is not null)
-                .Select(edge => $"{edge.From.Name} → {edge.To.Name}: {edge.Requirements}")
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            return (connected.Length == 0 ? "No mapped connections.\r\n" :
-                    "Connections: " + string.Join(" · ", routeLinks) + "\r\n")
-                + (requirements.Length == 0 ? "Items and skills: no verified requirements recorded.\r\n" :
-                    "Items and skills by route (community logic, unverified for PC; Avasam and creepy koala):\r\n" + string.Join("\r\n", requirements) + "\r\n");
-        }
-
-        saveName.Click += (_, _) =>
-        {
-            if (entrance.SelectedItem is not NumberedEntrance selected) return;
-            try
-            {
-                int index = entrance.SelectedIndex;
-                entrance.Items[index] = checker.Rename(selected, entranceName.Text.Trim());
-                entrance.SelectedIndex = index;
-                DisplayEntranceList();
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            { status.Text = $"Could not save the entrance name. {error.Message}"; }
-        };
-        entranceName.KeyDown += (_, args) =>
-        {
-            if (args.KeyCode != Keys.Enter) return;
-            args.SuppressKeyPress = true;
-            saveName.PerformClick();
-        };
-        copyReport.Click += (_, _) =>
-        {
-            if (graph.Selected is not { IsLevel: true } node) return;
-            try
-            {
-                Clipboard.SetText(checker.Report(node, entrance.Items.OfType<NumberedEntrance>(), Text));
-                status.Text = "Entrance report copied.";
-            }
-            catch (System.Runtime.InteropServices.ExternalException)
-            { status.Text = "The clipboard is busy. Try copying again."; }
-        };
-
         void UpdateSwitch()
         {
-            switchLevel.Text = mapFrontEnd ? "Set New Game Start" : "Switch Level";
-            switchLevel.Width = Dips(mapFrontEnd ? 158 : 115);
+            switchLevel.AccessibleName = mapFrontEnd ? "Start at entrance" : "Load via entrance";
+            switchLevel.AccessibleDescription = mapFrontEnd
+                ? "Sets the selected supported entrance as the normal new-game start point. This is not a coordinate teleport."
+                : "Loads the selected level through Pitfall's normal level transition using the chosen supported entrance. This is not a coordinate teleport.";
             switchLevel.Enabled = !switching && processId is not null &&
                 graph.Selected is { CrashObserved: false } &&
                 entrance.SelectedItem is NumberedEntrance { Route: { } arrival } &&
@@ -429,7 +709,6 @@ sealed partial class Workspace
                     string origin = newGame ? "main menu" : levels.FirstOrDefault(n => n.Crc == source)?.Name ?? PcLevelNames.Resolve(source);
                     checker.Record(selected, origin, result);
                     status.Text = $"{target.Name} #{selected.Number} · {result}";
-                    DisplayEntranceList();
                 }
             }
             finally
@@ -442,11 +721,15 @@ sealed partial class Workspace
         void SelectLevel(LevelMapNode node, bool moveCamera)
         {
             graph.Selected = node;
-            UpdateCompletionButton();
             if (moveCamera) graph.FocusNode(node);
             graph.Invalidate();
             selectedLocalNode = node.IsLevel ? node : null;
             if (selectedLocalNode is { } selectedLevel) RequestLocalPreview(selectedLevel);
+            else
+            {
+                localMap.SetPlayerPath(0, []);
+                localMap.SetRecordedRoute(0, 0, [], null);
+            }
             localMap.SetSurveyedArrival(node.Survey is { Status: "arrived" } survey ? survey.Position : null);
             var entries = node.IsLevel ? checker.Read(node, map) : [];
             entrance.Items.Clear();
@@ -455,61 +738,48 @@ sealed partial class Workspace
             var available = entries.FirstOrDefault(e => e.Route is { Experimental: false } route &&
                 route.Source == mapWorldCrc);
             entrance.SelectedIndex = available is null ? 0 : Array.IndexOf(entries, available);
-            entrance.Enabled = copyReport.Enabled = entries.Length > 0;
+            entrance.Enabled = entries.Length > 0;
             UpdateSwitch();
 
-            var connected = map.Edges.Where(e => e.From == node || e.To == node).ToArray();
-            string[] routeLinks = connected.Select(e => $"{e.From.Name} → {e.To.Name}")
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            var requirements = connected.Where(e => e.Community && e.Requirements is not null)
-                .Select(e => $"{e.From.Name} → {e.To.Name}: {e.Requirements}")
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            levelDetails = BuildBaseLevelDetails(node) + BuildLevelProgressDetails(node);
-            string[] visibleRoutes = routeLinks.Take(3).ToArray();
-            string routeOverflow = routeLinks.Length > visibleRoutes.Length ? $" · +{routeLinks.Length - visibleRoutes.Length} more" : "";
+            selectedLevelStats.Text = node.IsLevel
+                ? $"{node.Name} · {DescribeLevelCollectibles(node)}"
+                : "Select a level to see collectible totals.";
             LocalMapAccessNote[] accessNotes = map.Edges
                 .Where(edge => edge.From == node && edge.Community && edge.Requirements is not null)
                 .Select(edge => new LocalMapAccessNote(edge.To.Name, edge.Requirements!))
                 .DistinctBy(note => $"{note.Destination}|{note.Requirements}", StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             localMap.SetAccessNotes(accessNotes);
-            if (node.IsLevel) DisplayEntranceList();
-            else details.Text = $"{node.Name}\r\n{levelDetails}";
         }
 
         level.SelectedIndexChanged += (_, _) =>
         {
             if (level.SelectedItem is LevelMapNode node) SelectLevel(node, moveCamera: true);
         };
-        level.SelectionChangeCommitted += (_, _) => followCurrent = false;
+        level.SelectionChangeCommitted += (_, _) => { followCurrent = false; SetFollowHarry(false); };
         entrance.SelectedIndexChanged += (_, _) =>
         {
             UpdateSwitch();
             var selected = entrance.SelectedItem as NumberedEntrance;
-            entranceName.Text = selected?.Name ?? "";
-            entranceName.Enabled = saveName.Enabled = selected is not null;
             if (switching) return;
             status.Text = selected?.Route switch
             {
                 _ when graph.Selected?.CrashObserved == true =>
                     "Pitfall exited during this survey load. Switching to this level is disabled pending investigation.",
-                ManualLevelRoute { IsDefault: true } when mapFrontEnd =>
-                    "Set the destination here, then choose New Game in Pitfall.",
-                ManualLevelRoute { IsDefault: true, Selector: 0 } =>
-                    "No entrance selector recorded. Pitfall will attempt the level's own startup. Test maps may stall.",
-                ManualLevelRoute { IsDefault: true } =>
-                    "Uses the recorded default arrival selector. This arrival may still need a gameplay check.",
+                ManualLevelRoute { IsDefault: true } when mapFrontEnd => "",
+                ManualLevelRoute { IsDefault: true } => "",
                 ManualLevelRoute { Experimental: true } when switchLevel.Enabled =>
-                    "Experimental entrance. The scripts identify the route, and the arrival still needs a gameplay run.",
+                    "Experimental entrance · not verified in gameplay.",
                 ManualLevelRoute arrival when switchLevel.Enabled => $"Ready to load via {arrival.From}.",
                 ManualLevelRoute arrival => $"This entrance is available while playing in {arrival.From}.",
-                _ when selected is not null => $"#{selected.Number} · Research entry. Use Save name to label it.",
+                _ when selected is not null => "Entrance details unavailable.",
                 _ => "Choose a destination and an entrance."
             };
         };
         graph.NodeClicked += node =>
         {
             followCurrent = false;
+            SetFollowHarry(false);
             if (node.IsLevel)
             {
                 if (!Equals(level.SelectedItem, node)) level.SelectedItem = node;
@@ -525,9 +795,13 @@ sealed partial class Workspace
         bool previousFrontEnd = false;
         int? previousMapProcess = null;
         int previousMapVisit = -1;
-        LevelMapNode[] levelsForDisplay = levels;
+        levelsForDisplay = levels;
         displayMap = () =>
         {
+            // Map selections are refreshed by the session pulse. Updating control
+            // state while a native popup is open can dismiss every dropdown in the
+            // toolbar; keep the displayed projection stable until it closes.
+            if (V3ComboBox.IsAnyDropDownOpen) return;
             UpdateSwitch();
             uint crc = processId is not null && !mapFrontEnd ? mapWorldCrc : 0;
             LevelMapNode? liveLevel = crc == 0 ? null : levelsForDisplay.FirstOrDefault(n => n.Crc == crc);
@@ -539,17 +813,20 @@ sealed partial class Workspace
                 previousMapProcess = processId;
                 previousMapVisit = visit;
             }
-            checkLiveTarget.Enabled = !checkingPin && selectedPin is not null && sameLevel;
             teleportPin.Enabled = !checkingPin &&
                 selectedPin is { Kind: PcPlacementKind.Explorer or PcPlacementKind.Shaman or
                     PcPlacementKind.Idol or PcPlacementKind.GoldIdol } && sameLevel;
-            localMap.SetPlayer(processId is not null && !mapFrontEnd && sameLevel ? telemetrySnapshot : null,
+            localMap.SetPlayer(processId is not null && !mapFrontEnd && !wasGameLoading && sameLevel ? telemetrySnapshot : null,
                 selectedLocalNode?.Name);
+            uint pathLevelCrc = showHarryPath.Checked && sameLevel && !mapFrontEnd && !wasGameLoading ? crc : 0;
+            localMap.SetPlayerPath(pathLevelCrc,
+                pathLevelCrc != 0 ? LocalMapPathTrail(pathLevelCrc) : []);
+            UpdateRecordedRoute();
             if (crc == previous && mapFrontEnd == previousFrontEnd) return;
             previous = crc;
             previousFrontEnd = mapFrontEnd;
             graph.Current = liveLevel;
-            current.Text = mapFrontEnd ? "Pitfall main menu · choose a New Game start" : crc == 0 ? "Current level: waiting for Pitfall" :
+            current.Text = mapFrontEnd ? "Pitfall main menu · choose a New Game start" : crc == 0 ? "Current level: —" :
                 $"Current level: {graph.Current?.Name ?? PcLevelNames.Resolve(crc)}";
             locate.Enabled = graph.Current is not null;
             if (followCurrent && graph.Current is { } node)
@@ -560,14 +837,17 @@ sealed partial class Workspace
             }
             graph.Invalidate();
         };
-        details.Text = "Choose a level or click a node to preview local geometry and see recorded route information.";
         RefreshExplorationDisplay();
 
         // A local preview is useful before Pitfall is running. Pick a surveyed, non-crash
         // destination rather than leaving the page blank or defaulting to a known bad model.
         if (processId is null && levels.Length > 0)
         {
-            LevelMapNode? initial = levels.FirstOrDefault(n => n.Survey?.Position is not null && !n.CrashObserved)
+            var routeLevelIds = map.Edges.SelectMany(edge => new[] { edge.From.Id, edge.To.Id })
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            LevelMapNode? initial = levels.FirstOrDefault(n => routeLevelIds.Contains(n.Id) &&
+                    n.Survey?.Position is not null && !n.CrashObserved)
+                ?? levels.FirstOrDefault(n => routeLevelIds.Contains(n.Id) && !n.CrashObserved)
                 ?? levels.FirstOrDefault(n => !n.CrashObserved);
             if (initial is not null) { level.SelectedItem = initial; graph.Fit(); }
         }
@@ -575,6 +855,7 @@ sealed partial class Workspace
         if (install is { IsPlausible: true } location)
         {
             _ = LoadHarryMapIconAsync(graph, localMap, location.GameDirectory);
+            _ = LoadWorldMapNodeIconsAsync(graph, location.GameDirectory);
             _ = LoadMapObjectiveCountsAsync();
         }
 
@@ -587,19 +868,119 @@ sealed partial class Workspace
                 if (host.IsDisposed) return;
                 objectiveCountsByLevel.Clear();
                 foreach ((string id, LevelObjectiveTotals totals) in counts) objectiveCountsByLevel[id] = totals;
+                graph.Invalidate();
+                RefreshExplorationDisplay();
                 if (graph.Selected is { IsLevel: true } selected)
                 {
-                    levelDetails = BuildBaseLevelDetails(selected) + BuildLevelProgressDetails(selected);
-                    DisplayEntranceList();
+                    selectedLevelStats.Text = $"{selected.Name} · {DescribeLevelCollectibles(selected)}";
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
                 ArcFormatException or ArgumentException or OverflowException)
             {
                 if (host.IsDisposed) return;
-                mapProgressSummary.Text = $"Map counts unavailable · {error.Message}";
+                foreach (string set in areaKeys)
+                {
+                    areaProgressLabels[set].Text = AreaDisplayName(set).ToUpperInvariant();
+                    areaStatLabels[set].Text = "Progress unavailable";
+                }
+                mapProgressSummary.AccessibleDescription = $"Map counts unavailable: {error.Message}";
+                status.Text = $"Map counts unavailable · {error.Message}";
             }
         }
+
+        void UpdateRecordedRoute()
+        {
+            if (localMap.IsDisposed) return;
+            // This 30 Hz preview timer may rebuild the visit selector as route
+            // sources change. Defer that list update until an open popup closes.
+            if (V3ComboBox.IsAnyDropDownOpen) return;
+            uint liveCrc = processId is not null && !mapFrontEnd && !wasGameLoading ? mapWorldCrc : 0;
+            if (followCurrent && liveCrc != 0 && selectedLocalNode?.Crc != liveCrc &&
+                levelsForDisplay.FirstOrDefault(node => node.Crc == liveCrc) is { } liveMap)
+                SelectLevel(liveMap, moveCamera: false);
+            object? source = (object?)animatedLocalMapTracks ?? savedRoute;
+            bool sourceChanged = !ReferenceEquals(lastRouteSource, source);
+            if (sourceChanged)
+            {
+                lastRouteSource = source;
+                displayedTracks = animatedLocalMapTracks ??
+                    (savedRoute is null ? [] : LocalMapRouteTrack.FromTrace(savedRoute));
+                recordedRouteSession.Reset();
+                lastLiveTrack = null;
+                liveRouteClock.Reset();
+            }
+            LocalMapRouteTrack? liveTrack = recordedRouteSession.Observe(processId, liveCrc, visit, displayedTracks);
+            if (!ReferenceEquals(lastLiveTrack, liveTrack))
+            {
+                lastLiveTrack = liveTrack;
+                if (liveTrack is null) liveRouteClock.Reset();
+                else liveRouteClock.Restart();
+            }
+            useProfileTrace.Visible = animatedLocalMapTracks is not null;
+            useProfileTrace.Enabled = loadAnimatedRoute.Enabled && animatedLocalMapTracks is not null;
+            uint selectedCrc = selectedLocalNode?.Crc ?? 0;
+            localMap.SetPortalMarkers(PortalMarkers(selectedCrc));
+            bool browsing = processId is null || (!followCurrent && selectedCrc != liveCrc);
+            if (sourceChanged || browseLevel != selectedCrc)
+            {
+                browseLevel = selectedCrc;
+                browseTracks = LocalMapRouteSession.Browse(selectedCrc, displayedTracks);
+                updatingRoutePicker = true;
+                try
+                {
+                    routeVisitPicker.Items.Clear();
+                    routeVisitPicker.Items.AddRange(browseTracks.Select(track => (object)$"Visit {track.VisitNumber}").ToArray());
+                    if (browseTracks.Length > 0) routeVisitPicker.SelectedIndex = 0;
+                }
+                finally { updatingRoutePicker = false; }
+                browseRouteClock.Restart();
+            }
+            if (!showRecordedRoute.Checked || selectedCrc == 0)
+            {
+                routeVisitPicker.Visible = false;
+                routeStatus.Visible = false;
+                localMap.SetRecordedRoute(0, 0, [], null);
+                return;
+            }
+            routeStatus.Visible = true;
+            routeVisitPicker.Visible = browsing && browseTracks.Length > 1;
+            int? manualVisit = animatedLocalMapTracks is null && routePlaybackManuallyControlled &&
+                selectedRouteVisit is { } selectedVisit && selectedVisit.LevelCrc == selectedCrc
+                ? selectedVisit.VisitNumber : null;
+            LocalMapRouteTrack? track = LocalMapRouteSession.SelectForDisplay(browsing, liveTrack,
+                browseTracks, Math.Max(0, routeVisitPicker.SelectedIndex), selectedCrc, manualVisit);
+            string sourceName = animatedLocalMapFileName ?? "Profile position trace";
+            if (track is null)
+            {
+                routeStatus.Text = source is null ? "No map replay loaded" : $"{sourceName}: no matching visit";
+                localMap.SetRecordedRoute(0, 0, [], null);
+                return;
+            }
+            routeStatus.Text = $"{sourceName}: visit {track.VisitNumber}";
+            Vector2? marker;
+            if (manualVisit == track.VisitNumber && savedRoute is { } trace)
+            {
+                int index = browsing ? Array.IndexOf(browseTracks, track) : -1;
+                if (index >= 0 && routeVisitPicker.SelectedIndex != index)
+                {
+                    updatingRoutePicker = true;
+                    try { routeVisitPicker.SelectedIndex = index; }
+                    finally { updatingRoutePicker = false; }
+                }
+                marker = track.Sample(LocalMapRouteProjection.ToMapTicks(selectedRouteElapsedTicks, trace.StopwatchFrequency));
+            }
+            else
+            {
+                Stopwatch routeClock = browsing ? browseRouteClock : liveRouteClock;
+                if (!routeClock.IsRunning) routeClock.Restart();
+                long offset = animatedLocalMapTracks is null
+                    ? (long)selectedRouteOffsetMilliseconds * TimeSpan.TicksPerMillisecond : 0;
+                marker = track.Sample(routeClock.Elapsed.Ticks + offset);
+            }
+            localMap.SetRecordedRoute(selectedCrc, track.VisitNumber, track.Path, marker);
+        }
+
     }
 
     static async Task LoadHarryMapIconAsync(LevelMapCanvas graph, LiveLocalMapCanvas localMap, string gameDirectory)
@@ -638,6 +1019,53 @@ sealed partial class Workspace
         }
     }
 
+    static async Task LoadWorldMapNodeIconsAsync(LevelMapCanvas graph, string gameDirectory)
+    {
+        var icons = await Task.Run(() =>
+        {
+            var loaded = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using var file = File.OpenRead(Path.Combine(gameDirectory, "data", "textures.arc"));
+                var archive = new ArcArchiveReader(file).Read("textures.arc");
+                var assets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["not-visited"] = "book_map_icon_node_not_visited",
+                    ["visited"] = "book_map_icon_node_visited",
+                    ["current"] = "book_map_icon_node_current"
+                };
+                foreach ((string state, string assetName) in assets)
+                {
+                    ArcEntry? entry = archive.Entries.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, assetName, StringComparison.OrdinalIgnoreCase));
+                    if (entry is null || entry.Size is <= 0 or > 64_000) continue;
+                    using var stream = new ArcArchiveReader(file).OpenEntry(entry);
+                    byte[] bytes = new byte[checked((int)entry.Size)];
+                    stream.ReadExactly(bytes);
+                    var texture = TxflCodec.Decode(bytes);
+                    if (texture.Header.Width != 32 || texture.Header.Height != 32) continue;
+                    loaded[state] = BitmapFromRgba(texture.Rgba32, texture.Header.Width, texture.Header.Height);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+                ArcFormatException or TxflException or ArgumentException or OverflowException)
+            {
+                foreach (Bitmap image in loaded.Values) image.Dispose();
+                loaded.Clear();
+            }
+
+            return loaded;
+        });
+
+        if (graph.IsDisposed)
+        {
+            foreach (Bitmap image in icons.Values) image.Dispose();
+            return;
+        }
+        graph.SetNodeIcons(icons);
+        foreach (Bitmap image in icons.Values) image.Dispose();
+    }
+
     internal static void DrawHarryMapHeading(Graphics graphics, PointF center, float radius, float? heading)
     {
         if (heading is not float angle || !float.IsFinite(angle)) return;
@@ -656,9 +1084,10 @@ sealed partial class Workspace
         ModelSurface? surface = null;
         LocalMapSurfaceInfo? info = null;
         IReadOnlyList<LocalMapPin> pins = [];
+        IReadOnlyList<PcWaterSurface> waterSurfaces = [];
         try
         {
-            (surface, info, pins, status) = await Task.Run(() =>
+            (surface, info, pins, waterSurfaces, status) = await Task.Run(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string dataDirectory = Path.Combine(gameDirectory, "data");
@@ -691,7 +1120,17 @@ sealed partial class Workspace
                 {
                     pinSummary = $"Placed objects unavailable · {error.Message}";
                 }
-                return (loaded, mapInfo, loadedPins, pinSummary);
+                IReadOnlyList<PcWaterSurface> water = [];
+                try
+                {
+                    water = PcLevelPlacementReader.ReadWaterSurfaces(ReadLevelPlacementPayload(dataDirectory, level.Id, cancellationToken));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
+                    ArcFormatException or ArgumentException or OverflowException)
+                {
+                    pinSummary += $" · Water objects unavailable: {error.Message}";
+                }
+                return (loaded, mapInfo, loadedPins, water, pinSummary);
             }, cancellationToken);
             status = (info is { HasCollisionBounds: true }
                 ? "Level mesh · collision bounds used for playable-area crop"
@@ -709,13 +1148,49 @@ sealed partial class Workspace
 
         if (canvas.IsDisposed || cancellationToken.IsCancellationRequested) return;
         if (surface is not null && info is { } bounds)
-            canvas.SetSurface(level.Id, level.Name, surface, bounds, status, pins);
+            canvas.SetSurface(level.Id, level.Name, surface, bounds, status, pins, waterSurfaces);
         else
             canvas.SetLoading(level.Id, level.Name, status);
     }
 
     static IReadOnlyList<PcLevelPlacement> ReadLevelPlacements(string dataDirectory, string levelId,
         CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string archivePath = Path.Combine(dataDirectory, "levels.arc");
+        var archiveInfo = new FileInfo(archivePath);
+        string fullArchivePath = archiveInfo.FullName;
+        string archiveStamp = $"{archiveInfo.Length}:{archiveInfo.LastWriteTimeUtc.Ticks}";
+        lock (placementCacheGate)
+        {
+            if (!string.Equals(placementCacheArchivePath, fullArchivePath, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(placementCacheArchiveStamp, archiveStamp, StringComparison.Ordinal))
+            {
+                placementCache.Clear();
+                placementCacheArchivePath = fullArchivePath;
+                placementCacheArchiveStamp = archiveStamp;
+            }
+            if (placementCache.TryGetValue(levelId, out IReadOnlyList<PcLevelPlacement>? cached) && cached is not null)
+                return cached;
+        }
+
+        byte[] bytes = ReadLevelPlacementPayload(dataDirectory, levelId, cancellationToken);
+        IReadOnlyList<PcLevelPlacement> placements = PcLevelPlacementReader.Read(bytes);
+        archiveInfo.Refresh();
+        string confirmedStamp = $"{archiveInfo.Length}:{archiveInfo.LastWriteTimeUtc.Ticks}";
+        if (string.Equals(confirmedStamp, archiveStamp, StringComparison.Ordinal))
+        {
+            lock (placementCacheGate)
+            {
+                if (string.Equals(placementCacheArchivePath, fullArchivePath, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(placementCacheArchiveStamp, archiveStamp, StringComparison.Ordinal))
+                    placementCache[levelId] = placements;
+            }
+        }
+        return placements;
+    }
+
+    static byte[] ReadLevelPlacementPayload(string dataDirectory, string levelId, CancellationToken cancellationToken)
     {
         string archivePath = Path.Combine(dataDirectory, "levels.arc");
         using var file = File.OpenRead(archivePath);
@@ -731,7 +1206,7 @@ sealed partial class Workspace
         byte[] bytes = new byte[checked((int)entry.Size)];
         payload.ReadExactly(bytes);
         cancellationToken.ThrowIfCancellationRequested();
-        return PcLevelPlacementReader.Read(bytes);
+        return bytes;
     }
 
     static IReadOnlyList<LocalMapPin> ReadLocalMapPins(string dataDirectory, string levelId,
@@ -758,6 +1233,15 @@ sealed partial class Workspace
                         CandidateOnly: false));
                     continue;
                 }
+                if (TryGetPcAuthoredItemSkillMarker(placement.Name, out string hintRequirement))
+                {
+                    var requirementHint = new LocalMapObjectiveRequirement("pc-authored-marker", "parsed",
+                        [[hintRequirement]], []);
+                    pins.Add(new(PcPlacementKind.RequirementHint, placement.Id, placement.Position,
+                        $"PC item/skill marker · {placement.Name}", Destination: null, ScriptCrc: placement.ScriptCrc,
+                        CandidateOnly: false, Requirement: requirementHint));
+                    continue;
+                }
                 if (!destinations.TryGetValue(placement.ScriptCrc, out string[]? names)) continue;
                 string? destination = names.Length == 1 ? names[0] : string.Join(" / ", names);
                 pins.Add(new(PcPlacementKind.Effector, placement.Id, placement.Position, placement.Name,
@@ -776,6 +1260,47 @@ sealed partial class Workspace
         return pins;
     }
 
+    static bool TryGetPcAuthoredItemSkillMarker(string name, out string requirement)
+    {
+        requirement = "";
+        bool isAuthoredMarker = name.Contains("hint", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("map", StringComparison.OrdinalIgnoreCase);
+        if (!isAuthoredMarker) return false;
+
+        string normalized = name.Replace('_', ' ').Replace('-', ' ');
+        if (normalized.Contains("rising strike", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("rise strike", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("risestrike", StringComparison.OrdinalIgnoreCase)) requirement = "rising strike";
+        else if (normalized.Contains("down smash", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("down strike", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("downstrike", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("smash strike", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("hint smash", StringComparison.OrdinalIgnoreCase)) requirement = "smash strike";
+        else if (normalized.Contains("pickaxe", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("picks", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("ice pick", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("icepick", StringComparison.OrdinalIgnoreCase)) requirement = "pickaxe";
+        else if (normalized.Contains("raft", StringComparison.OrdinalIgnoreCase)) requirement = "raft";
+        else if (normalized.Contains("gas mask", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("gasmask", StringComparison.OrdinalIgnoreCase)) requirement = "gas mask";
+        else if (normalized.Contains("shield", StringComparison.OrdinalIgnoreCase)) requirement = "shield";
+        else if (normalized.Contains("sling", StringComparison.OrdinalIgnoreCase)) requirement = "sling";
+        else if (normalized.Contains("tnt", StringComparison.OrdinalIgnoreCase)) requirement = "tnt";
+        else if (normalized.Contains("torch", StringComparison.OrdinalIgnoreCase)) requirement = "torch";
+        else if (normalized.Contains("spiderweb", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("spider web", StringComparison.OrdinalIgnoreCase)) requirement = "torch";
+        else if (normalized.Contains("dash", StringComparison.OrdinalIgnoreCase)) requirement = "dash";
+        else if (normalized.Contains("super run", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("superrun", StringComparison.OrdinalIgnoreCase)) requirement = "super run";
+        else if (normalized.Contains("double jump", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("dbljump", StringComparison.OrdinalIgnoreCase)) requirement = "double jump";
+        else if (normalized.Contains("roll", StringComparison.OrdinalIgnoreCase)) requirement = "roll";
+        else if (normalized.Contains("dive", StringComparison.OrdinalIgnoreCase)) requirement = "dive";
+        else if (normalized.Contains("swim", StringComparison.OrdinalIgnoreCase)) requirement = "swim";
+        else if (normalized.Contains("sneak", StringComparison.OrdinalIgnoreCase)) requirement = "sneak";
+        return requirement.Length > 0;
+    }
+
     static Dictionary<string, LevelObjectiveTotals> ReadMapObjectiveCounts(string gameDirectory,
         IReadOnlyList<LevelMapNode> nodes)
     {
@@ -790,13 +1315,13 @@ sealed partial class Workspace
         {
             if (!entries.TryGetValue(node.Id, out ArcEntry[]? matches) || matches.Length != 1)
             {
-                result[node.Id] = new(0, 0, 0, 0, 0, false, "no unique levels.arc resource");
+                result[node.Id] = new(0, 0, 0, 0, 0, 0, false, "no unique levels.arc resource", new HashSet<uint>());
                 continue;
             }
             ArcEntry entry = matches[0];
             if (entry.Size is <= 0 or > 16L * 1024 * 1024)
             {
-                result[node.Id] = new(0, 0, 0, 0, 0, false, "placement resource is outside the bounded read size");
+                result[node.Id] = new(0, 0, 0, 0, 0, 0, false, "placement resource is outside the bounded read size", new HashSet<uint>());
                 continue;
             }
             try
@@ -809,13 +1334,20 @@ sealed partial class Workspace
                 int gold = placements.Count(placement => placement.Kind == PcPlacementKind.GoldIdol);
                 int explorers = placements.Count(placement => placement.Kind == PcPlacementKind.Explorer);
                 int shamans = placements.Count(placement => placement.Kind == PcPlacementKind.Shaman);
-                result[node.Id] = new(regular + gold * 5, regular, gold, explorers, shamans, true,
-                    "Counts read from this installed PC level's placements; not a save-file completion flag.");
+                int artifacts = placements.Count(placement => placement.Kind == PcPlacementKind.Artifact);
+                HashSet<uint> uniqueIdolPlacementIds = placements
+                    .Where(placement => placement.Id != 0 && placement.Kind is PcPlacementKind.Idol or PcPlacementKind.GoldIdol)
+                    .GroupBy(placement => placement.Id)
+                    .Where(group => group.Count() == 1)
+                    .Select(group => group.Key)
+                    .ToHashSet();
+                result[node.Id] = new(regular + gold * 5, regular, gold, explorers, shamans, artifacts, true,
+                    "Counts read from this installed PC level's placements; not a save-file completion flag.", uniqueIdolPlacementIds);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or ArcFormatException or
                 ArgumentException or OverflowException)
             {
-                result[node.Id] = new(0, 0, 0, 0, 0, false, error.Message);
+                result[node.Id] = new(0, 0, 0, 0, 0, 0, false, error.Message, new HashSet<uint>());
             }
         }
         return result;
@@ -928,6 +1460,7 @@ sealed partial class Workspace
     {
         if (pins.Count == 0 && levelId.StartsWith("0-", StringComparison.OrdinalIgnoreCase))
             return "Placed-object reader does not yet support this 0-* test-scene format.";
+        int artifacts = pins.Count(pin => pin.Kind == PcPlacementKind.Artifact);
         int idols = pins.Count(pin => pin.Kind == PcPlacementKind.Idol);
         int goldReferences = pins.Count(pin => pin.Kind == PcPlacementKind.GoldIdolReward);
         int explorers = pins.Count(pin => pin.Kind == PcPlacementKind.Explorer);
@@ -935,11 +1468,12 @@ sealed partial class Workspace
         int exits = pins.Count(pin => pin.Kind == PcPlacementKind.Effector);
         int torchWebs = pins.Count(pin => pin.Kind == PcPlacementKind.WebTorchRequirement);
         int slingTargets = pins.Count(pin => pin.Kind == PcPlacementKind.SlingRequirement);
+        int authoredMarkers = pins.Count(pin => pin.Kind == PcPlacementKind.RequirementHint);
         int requirementBadges = pins.Count(pin => pin.Requirement is { HasRequirement: true });
         int unknownRequirements = pins.Count(pin =>
             (pin.Requirement is null || !pin.Requirement.HasReliableJoin) &&
             pin.Kind is (PcPlacementKind.Idol or PcPlacementKind.GoldIdol or PcPlacementKind.Explorer or PcPlacementKind.Shaman));
-        return $"Map pins: {idols} idols · {goldReferences} gold-idol reward references · {explorers} explorers · {shamans} shamans · {torchWebs} torch webs · {slingTargets} Sling targets · {exits} exit candidates · {requirementBadges} known requirement badges · {unknownRequirements} unknown";
+        return $"Map pins: {idols} idols · {artifacts} temple artifacts · {goldReferences} gold-idol reward references · {explorers} explorers · {shamans} shamans · {torchWebs} torch webs · {slingTargets} Sling targets · {authoredMarkers} PC item/skill markers · {exits} exit candidates · {requirementBadges} known requirement badges · {unknownRequirements} unknown";
     }
 
 }
@@ -976,7 +1510,7 @@ sealed record MapSurveyArrival(string Status, string? OriginName, string? Origin
 
 sealed record LocalMapAccessNote(string Destination, string Requirements);
 sealed record LevelObjectiveTotals(int IdolValueUnits, int RegularIdols, int GoldIdolLocations,
-    int Explorers, int Shamans, bool Readable, string Note);
+    int Explorers, int Shamans, int Artifacts, bool Readable, string Note, IReadOnlySet<uint> UniqueIdolPlacementIds);
 
 sealed record LevelMapEdge(LevelMapNode From, LevelMapNode To, string Source, bool Directed, string? Requirements)
 {
@@ -1091,7 +1625,13 @@ sealed record MapData(LevelMapNode[] Nodes, LevelMapEdge[] Edges, LevelEntrance[
                     "Referenced by the level's own script · matching marker ID found in the level payload"));
             }
         }
-        return new(nodes.Values.ToArray(), edges.ToArray(), entrances.ToArray(), areaSets.ToDictionary(
+        int NodeAreaOrder(LevelMapNode node) => areaSets.TryGetValue(node.Id, out HashSet<string>? sets)
+            ? sets.Select(WorldMapPresentation.AreaOrder).DefaultIfEmpty(WorldMapPresentation.AreaOrder(node.Id)).Min()
+            : WorldMapPresentation.AreaOrder(node.Id);
+        LevelMapNode[] orderedNodes = nodes.Values.OrderBy(NodeAreaOrder)
+            .ThenBy(node => node.Id, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(node => node.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+        return new(orderedNodes, edges.ToArray(), entrances.ToArray(), areaSets.ToDictionary(
             pair => pair.Key, pair => pair.Value.Order(StringComparer.OrdinalIgnoreCase).ToArray(), StringComparer.OrdinalIgnoreCase));
     }
 

@@ -40,7 +40,7 @@ public class LiveModPackageTests : IDisposable
         var fingerprint = new ModGameFingerprint(Hash, Hash, []);
 
         ModPackageWriter.Build(
-            _package, "Live check", "Nick", "1.0.0", fingerprint,
+            _package, "Live check", "TestAuthor", "1.0.0", fingerprint,
             [new ModPackageAsset("textures", "quickclaw_body", source, replacement)]);
 
         ModPackageContents contents = ModPackageReader.Read(_package);

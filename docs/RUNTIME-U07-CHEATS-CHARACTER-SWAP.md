@@ -6,7 +6,7 @@ written by this research. No Cheat Engine table or unknown plugin was downloaded
 ## Exact PC build and local data evidence
 
 The disposable PC executable inspected was
-`D:\Games\Pitfall - TLE - disposable\Game\PITFALL The Lost Expedition.exe`,
+`<local-path> - TLE - disposable\Game\PITFALL The Lost Expedition.exe`,
 1,850,880 bytes, SHA-256
 `0cd03152b19d72a9d68430e7be40d501dc511a29b1423288a5c7729bcfa0eaf7`.
 This matches the installed-build fingerprint recorded in [R00](RUNTIME-R00.md).
@@ -160,7 +160,7 @@ These records are not a process-wide memory diff: the per-code rows omit PID and
 
 ### PC Cheat Engine table
 
-The user supplied `C:\Users\Nick\Downloads\PitFall - The Lost Expedition.CT` (2,017,061 bytes; SHA-256 `D57B368D4C73FA90BE558B288135B481B47498C150A8F0BBEF093765F98DEA3A`). It was parsed as XML only; it was not opened in Cheat Engine or executed. It contains a `Health Value` pointer chain at module + `0x517034`, offset `0x638`, and `Health Max` at offset `0x634`, both 4-byte entries. This identifies the prior candidate's likely field, while the saved zero root means our earlier captures never resolved either health value.
+The user supplied `<local-path> - The Lost Expedition.CT` (2,017,061 bytes; SHA-256 `D57B368D4C73FA90BE558B288135B481B47498C150A8F0BBEF093765F98DEA3A`). It was parsed as XML only; it was not opened in Cheat Engine or executed. It contains a `Health Value` pointer chain at module + `0x517034`, offset `0x638`, and `Health Max` at offset `0x634`, both 4-byte entries. This identifies the prior candidate's likely field, while the saved zero root means our earlier captures never resolved either health value.
 
 The table also labels these module-relative 4-byte fields as inventory entries: Canteen `+0x4EEC68`, Slingshot `+0x4EEBA4`, Torch `+0x4EEBC0`, Shield `+0x4EEC14`, Gas Mask `+0x4EEC4C`, Raft `+0x4EEC30`, Pickaxes `+0x4EEBDC`, and TNT `+0x4EEBF8`. It names Canteen amount/max under `+0x4EEC58` offsets `0x78`/`0x7C`, and item-ring slots under the `+0x517034` pointer root at offsets `[0x0,0x93C]`, `[0x4,0x93C]`, `[0x8,0x93C]`, and `[0xC,0x93C]`. `Item Swap Menu Selection` is rooted at `+0x510580` with offsets `0x13C,0x13C`. These are community-table labels and address candidates, not verified ownership semantics or a grant method; the table does not include the target executable hash.
 

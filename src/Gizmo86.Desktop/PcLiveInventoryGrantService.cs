@@ -66,13 +66,10 @@ internal static class PcLiveInventoryGrantService
                 if (File.Exists(resultPath) && GizmoInventoryProtocol.TryDecodeResult(File.ReadAllText(resultPath), id,
                         item.Hash, out GizmoInventoryResult? state) && state is not null)
                 {
-                    bool desired = state.Owned == grant;
-                    if (state.Status == "APPLIED" && desired)
+                    if (GizmoInventoryProtocol.ConfirmsOwnership(state, grant))
                         return new(true, $"Pitfall's inventory routine {(grant ? "granted" : "removed")} {item.Name}; readback owned={(state.Owned ? "yes" : "no")}, quick-slot mask=0x{state.QuickSlotMask:X2}. Gameplay use still needs acceptance.", state);
-                    if (!grant && item.Id.Equals("stink-bomb", StringComparison.OrdinalIgnoreCase) && !state.Owned)
-                        return new(true, state.QuickSlotMask == 0
-                            ? "Pitfall confirms Stink Bomb is no longer owned."
-                            : "Pitfall confirms Stink Bomb ownership is cleared; the helper is still reconciling stale wheel references.", state);
+                    // A rejected or unverified response may contain the default false
+                    // ownership bit. Only APPLIED above confirms a removal.
                     if (state.Status == "OWNED_NO_SLOT" && grant && state.Owned)
                         return new(true, $"Pitfall owns {item.Name}, but no quick slot is assigned. The four slots may be full, and item assignment may stay locked until Pitfall's item-switching progression is unlocked. Gameplay use still needs acceptance.", state);
                     if (state.Status == "STINK_CHEAT_REQUIRED")
@@ -141,8 +138,10 @@ internal static class PcLiveInventoryGrantService
                     if (state.Status == "APPLIED" && actual is bool)
                     {
                         string message = unlockImmediately
-                            ? "Item selector unlocked for this Pitfall session; the verified gate was read back. Restarting Pitfall restores automatic progression."
-                            : $"Automatic five-item progression restored; selector is {(actual.Value ? "unlocked" : "locked")} for the current inventory.";
+                            ? $"Manual item selector mode applied; the selector is {(actual.Value ? "unlocked" : "locked with empty inventory")}. Restarting Pitfall restores automatic progression."
+                            : "Automatic five-item progression restored; selector is locked for the current inventory.";
+                        if (!unlockImmediately && actual.Value)
+                            message = "Automatic five-item progression restored; the selector remains unlocked for the current inventory.";
                         return new(true, message, state);
                     }
                     return new(false, $"Pitfall did not verify the requested selector state ({state.Status}); no success was assumed.", state);

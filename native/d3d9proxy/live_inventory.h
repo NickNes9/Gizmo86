@@ -243,17 +243,25 @@ static BOOL BridgeInventoryHasAnyOwnedItem(BYTE *base) {
      * Pitfall may retain a stale hotbar pointer; do not let it keep an empty HUD wheel visible. */
     return state != 0;
 }
+/* Sample recurring HUD diagnostics without changing HUD state. A quick slot can
+ * alternate between classified and unclassified every frame during transitions. */
+static BOOL BridgeInventoryLogHudEvent(volatile LONG *count) {
+    LONG n = InterlockedIncrement(count);
+    return n > 0 && (n <= 4 || (n & (n - 1)) == 0);
+}
 /* The wheel shows equipped slots. The selector uses full inventory ownership.
  * Resolve known pointers against ownership so stale removed items do not count. */
 static BOOL BridgeInventoryHasEquippedQuickItem(BYTE *base) {
     static volatile LONG lastUnclassifiedItems[4];
     static volatile LONG lastStaleItems[4];
+    static volatile LONG unclassifiedSeen[4], unclassifiedCleared[4];
     DWORD ownedMask;
     int state = BridgeInventoryReadOwnedState(base, &ownedMask, NULL);
     if (state <= 0) {
         if (state == 0) {
             for (unsigned slot = 0; slot < 4; ++slot) {
-                if (InterlockedExchange(&lastUnclassifiedItems[slot], 0) != 0)
+                if (InterlockedExchange(&lastUnclassifiedItems[slot], 0) != 0 &&
+                    BridgeInventoryLogHudEvent(&unclassifiedCleared[slot]))
                     Log("inventory HUD unclassified quick-slot reference cleared: slot=%u", slot);
                 if (InterlockedExchange(&lastStaleItems[slot], 0) != 0)
                     Log("inventory HUD stale quick-slot reference cleared: slot=%u", slot);
@@ -283,7 +291,8 @@ static BOOL BridgeInventoryHasEquippedQuickItem(BYTE *base) {
             }
             staleSlots |= 1u << slot;
             LONG previousPointer = InterlockedExchange(&lastStaleItems[slot], (LONG)(uintptr_t)equipped);
-            if (previousPointer != (LONG)(uintptr_t)equipped)
+            if (previousPointer != (LONG)(uintptr_t)equipped &&
+                BridgeInventoryLogHudEvent(&unclassifiedSeen[slot]))
                 Log("inventory HUD ignored stale quick-slot reference: slot=%u row=%u item=%p ownership=0",
                     slot, row, equipped);
             break;
@@ -298,7 +307,8 @@ static BOOL BridgeInventoryHasEquippedQuickItem(BYTE *base) {
     }
     for (unsigned slot = 0; slot < 4; ++slot) {
         if (!(unclassifiedSlots & (1u << slot)) &&
-            InterlockedExchange(&lastUnclassifiedItems[slot], 0) != 0)
+            InterlockedExchange(&lastUnclassifiedItems[slot], 0) != 0 &&
+            BridgeInventoryLogHudEvent(&unclassifiedCleared[slot]))
             Log("inventory HUD unclassified quick-slot reference cleared: slot=%u", slot);
         if (!(staleSlots & (1u << slot)) && InterlockedExchange(&lastStaleItems[slot], 0) != 0)
             Log("inventory HUD stale quick-slot reference cleared: slot=%u", slot);

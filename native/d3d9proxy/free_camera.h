@@ -89,15 +89,22 @@ static BOOL BridgeMouseLookReadDelta(float *deltaX, float *deltaY) {
     POINT center = { origin.x + (client.right - client.left) / 2,
                      origin.y + (client.bottom - client.top) / 2 };
     POINT cursor;
-    if (!GetCursorPos(&cursor)) return FALSE;
-    if (!bridge_mouse_look_cursor_captured) {
-        bridge_mouse_look_cursor_captured = TRUE;
+    if (!GetCursorPos(&cursor)) {
+        BridgeFirstPersonRestoreMouse();
+        return FALSE;
+    }
+    BOOL firstCapture = !bridge_mouse_look_cursor_captured;
+    if (firstCapture) {
         *deltaX = *deltaY = 0.0f;
     } else {
         *deltaX = BridgeFreeCameraClamp((float)(cursor.x - center.x), -240.0f, 240.0f);
         *deltaY = BridgeFreeCameraClamp((float)(cursor.y - center.y), -240.0f, 240.0f);
     }
-    SetCursorPos(center.x, center.y);
+    if (!SetCursorPos(center.x, center.y)) {
+        BridgeFirstPersonRestoreMouse();
+        return FALSE;
+    }
+    bridge_mouse_look_cursor_captured = TRUE;
     if (bridge_mouse_look_hide_adjustments == 0) {
         for (unsigned attempt = 0; attempt < 16; ++attempt) {
             int visibility = ShowCursor(FALSE);

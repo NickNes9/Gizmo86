@@ -34,9 +34,10 @@ bounded framing for twelve measured section types, corpus-checked across all 266
 PC bundles; selected bundle export writes raw nested records and supported PNG,
 WAV and FBX conversions. The payload schemas outside those conversions remain
 partly unresolved. See [dataset bundle research](datasets.md). `fonts.arc`
-contains measured atlas and font-record metadata for the two known PC resources,
-but glyph-to-Unicode mapping and a usable TTF/OTF export remain unresolved. These
-families remain available through Hex and raw export.
+contains measured atlas and font-record metadata for the two known PC resources.
+The text view labels printable ASCII and visually supported Latin-1 candidates
+for keys 160–255; the non-ASCII input encoding and a usable TTF/OTF export remain
+unresolved. These families remain available through Hex and raw export.
 
 The generic binary Text view now uses neutral wording when no format-specific
 decoder exists. Readable strings are explicitly labelled as candidates, not

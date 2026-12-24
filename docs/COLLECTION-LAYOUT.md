@@ -9,7 +9,7 @@ document is newer.
 
 ## Provenance and method
 
-- Source: `C:\Users\Nick\Downloads\Sort\PITFALL`, read-only.
+- Source: `<local-path>`, read-only.
 - Measured with `Get-ChildItem -Recurse -Force` and `[System.IO.File]::ReadAllBytes`
   (never PowerShell `>` redirection). Hashes via `Get-FileHash -Algorithm SHA256`.
 - Diffed against `artifacts/research/collection-inventory.json` (2026-09-30) by
@@ -95,9 +95,9 @@ Two things follow.
 
 **A. The dead references are dead for a settled reason.** Every `.blend` contains
 `//../../../../Desktop/`, and the absolute forms read
-`D:\Nick Documents\Desktop\PITFALL\TEXTURES\PC_TEX\...`. These files were authored
-on a machine where the collection sat at `D:\Nick Documents\Desktop\PITFALL\`; it now
-sits at `C:\Users\Nick\Downloads\Sort\PITFALL\`. The *relative* entries were
+`D:\the tester Documents\Desktop\PITFALL\TEXTURES\PC_TEX\...`. These files were authored
+on a machine where the collection sat at `D:\the tester Documents\Desktop\PITFALL\`; it now
+sits at `<local-path>`. The *relative* entries were
 repaired at some point; the *absolute* ones never were. Every rip folder
 (`RIPPC`, `PITFALLIMPORT`, `NewRIPS/_NinjaRipper`, `RIP/_NinjaRipper`) is **absent
 from the collection entirely** — so `AllPitfallAssets.blend`'s 69 largest texture

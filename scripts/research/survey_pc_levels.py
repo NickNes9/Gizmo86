@@ -172,7 +172,7 @@ def write_summary(path, report):
             outcome = f"Continued to {row['continuedTo']}"
         lines.append("| " + " | ".join(map(cell, (
             f"{row['name']} ({row['id']})", row["default"]["selector"], outcome,
-            ", ".join(row["incomingLeads"]) or "—", ", ".join(row["outgoingLeads"]) or "—",
+            ", ".join(row["incomingLeads"]) or "â€”", ", ".join(row["outgoingLeads"]) or "â€”",
         ))) + " |")
     traces = report.get("gameTransitions", [])
     if traces:
@@ -347,7 +347,7 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--game", type=Path, default=Path(r"D:\Games\Pitfall - TLE\Game"))
+    parser.add_argument("--game", type=Path, required=True)
     parser.add_argument("--report", type=Path, default=ROOT / "artifacts/research/pc-default-arrival-survey.json")
     parser.add_argument("--wait", type=float, default=120)
     parser.add_argument("--timeout", type=float, default=15)

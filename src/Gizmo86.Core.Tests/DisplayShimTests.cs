@@ -8,10 +8,14 @@ namespace Gizmo86.Core.Tests;
 public sealed class DisplayShimTests : IDisposable
 {
     private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "gizmo86-shim-tests", Guid.NewGuid().ToString("N"));
+        AppContext.BaseDirectory, ".gizmo86-shim-tests", Guid.NewGuid().ToString("N"));
 
     private string GameDirectory => Path.Combine(_root, "Game");
     private string ShimSource => Path.Combine(_root, "payload", "gizmo86-d3d9-shim.dll");
+    private string RecoveryRoot => Path.Combine(_root, "recovery");
+
+    private DisplayShimOutcome Install(DisplayModeChoice mode, string? shimSource = null) =>
+        DisplayShim.Install(GameDirectory, shimSource ?? ShimSource, mode, recoveryRoot: RecoveryRoot);
 
     public DisplayShimTests()
     {
@@ -45,8 +49,7 @@ public sealed class DisplayShimTests : IDisposable
     {
         string[] before = Directory.GetFiles(GameDirectory).Select(Path.GetFileName).OrderBy(n => n).ToArray()!;
 
-        DisplayShimOutcome outcome = DisplayShim.Install(
-            GameDirectory, ShimSource, DisplayModes.All.First(m => m.Label == "1920 x 1080"));
+        DisplayShimOutcome outcome = Install(DisplayModes.All.First(m => m.Label == "1920 x 1080"));
 
         Assert.True(outcome.Success, outcome.Message);
         string[] after = Directory.GetFiles(GameDirectory).Select(Path.GetFileName).OrderBy(n => n).ToArray()!;
@@ -61,7 +64,7 @@ public sealed class DisplayShimTests : IDisposable
         string executable = Path.Combine(GameDirectory, GameInstallLocation.ExecutableName);
         File.WriteAllText(executable, "the real executable would live here");
 
-        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+        Install(DisplayModes.All[0]);
 
         Assert.Equal("the real executable would live here", File.ReadAllText(executable));
     }
@@ -74,7 +77,7 @@ public sealed class DisplayShimTests : IDisposable
         File.WriteAllText(dataFile, "game data");
         File.WriteAllText(Path.Combine(GameDirectory, DisplayShim.LogFileName), "log");
 
-        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+        Install(DisplayModes.All[0]);
         DisplayShimOutcome outcome = DisplayShim.Remove(GameDirectory, ShimSource);
 
         Assert.True(outcome.Success, outcome.Message);
@@ -254,7 +257,7 @@ public sealed class DisplayShimTests : IDisposable
     }
 
     [Fact]
-    public void InstanceBoundsDebugRoundTripsAndDefaultsOff()
+    public void InstanceBoundsDebugRemainsDisabledUntilCollisionGeometryExists()
     {
         string directory = Path.Combine(Path.GetTempPath(), "gizmo86-instance-bounds-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -269,7 +272,10 @@ public sealed class DisplayShimTests : IDisposable
             File.WriteAllText(DisplayShim.ConfigPath(directory), DisplayShim.RenderConfig(
                 DisplayModes.All[0], VideoScalingMode.Fit, PresentationMode.Windowed,
                 instanceBoundsDebug: true));
-            Assert.True(DisplayShim.ReadInstanceBoundsDebug(directory));
+            // The current overlay is an AABB diagnostic, not real collision geometry. The
+            // release UI intentionally keeps it disabled until an actual geometry reader exists.
+            Assert.Contains("instance_bounds_debug=0", File.ReadAllText(DisplayShim.ConfigPath(directory)), StringComparison.Ordinal);
+            Assert.False(DisplayShim.ReadInstanceBoundsDebug(directory));
 
             File.WriteAllText(DisplayShim.ConfigPath(directory), "instance_bounds_debug=0\n");
             Assert.False(DisplayShim.ReadInstanceBoundsDebug(directory));
@@ -319,7 +325,7 @@ public sealed class DisplayShimTests : IDisposable
 
         Assert.Contains("fov_scale=1.2", config, StringComparison.Ordinal);
 
-        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+            Install(DisplayModes.All[0]);
         // The default carries no explicit multiplier's worth of meaning: 1.0 keeps the game's
         // own field of view, so a fresh install reads back as 1.
         Assert.Equal(1.0f, DisplayShim.ReadFovScale(GameDirectory), 3);
@@ -348,7 +354,7 @@ public sealed class DisplayShimTests : IDisposable
     {
         // Not the display's size: a hard-coded size here would be wrong on every other
         // machine, and GetSystemMetrics would report the DPI-virtualised one anyway.
-        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+        Install(DisplayModes.All[0]);
 
         DisplayModeChoice? read = DisplayShim.ReadMode(GameDirectory);
 
@@ -360,7 +366,7 @@ public sealed class DisplayShimTests : IDisposable
     [Fact]
     public void TheModeIsReadBackFromTheFileNotFromTheUi()
     {
-        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All.First(m => m.Label == "1920 x 1080"));
+        Install(DisplayModes.All.First(m => m.Label == "1920 x 1080"));
 
         DisplayModeChoice? read = DisplayShim.ReadMode(GameDirectory);
 
@@ -374,7 +380,7 @@ public sealed class DisplayShimTests : IDisposable
     [Fact]
     public void SettingsWithoutTheDllIsReportedAsQuarantined()
     {
-        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+        Install(DisplayModes.All[0]);
         File.Delete(DisplayShim.ShimPath(GameDirectory));
 
         DisplayShimStatus status = DisplayShim.Inspect(GameDirectory);
@@ -387,7 +393,7 @@ public sealed class DisplayShimTests : IDisposable
     [Fact]
     public void DllWithoutSettingsIsReportedAsIncomplete()
     {
-        DisplayShim.Install(GameDirectory, ShimSource, DisplayModes.All[0]);
+        Install(DisplayModes.All[0]);
         File.Delete(DisplayShim.ConfigPath(GameDirectory));
 
         Assert.Equal(DisplayShimState.Incomplete, DisplayShim.Inspect(GameDirectory).State);
@@ -406,12 +412,341 @@ public sealed class DisplayShimTests : IDisposable
     [Fact]
     public void AMissingShimBinaryIsReportedNotThrown()
     {
-        DisplayShimOutcome outcome = DisplayShim.Install(
-            GameDirectory, Path.Combine(_root, "does-not-exist.dll"), DisplayModes.All[0]);
+        DisplayShimOutcome outcome = Install(DisplayModes.All[0], Path.Combine(_root, "does-not-exist.dll"));
 
         Assert.False(outcome.Success);
         Assert.Contains("missing", outcome.Message, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void DefaultLaunchLeavesAFreshGameFolderUntouched()
+    {
+        Assert.False(ProfileDisplayLaunchPreparation.RequiresOwnershipPreflight(isLaunch: true,
+            displayOverridesEnabled: false));
+        var result = ProfileDisplayLaunchPreparation.PrepareForLaunch(false, Draft(), GameDirectory,
+            ShimSource, RecoveryRoot);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Null(result.Files);
+        Assert.False(File.Exists(DisplayShim.ShimPath(GameDirectory)));
+        Assert.False(File.Exists(DisplayShim.ConfigPath(GameDirectory)));
+        Assert.False(Directory.Exists(Path.Combine(RecoveryRoot, "display-ownership")));
+    }
+
+    [Fact]
+    public void ExplicitDisplayOverrideStagesHelperForFreshGameAndRollbackRemovesOnlyStagedFiles()
+    {
+        Assert.True(ProfileDisplayLaunchPreparation.RequiresOwnershipPreflight(isLaunch: true,
+            displayOverridesEnabled: true));
+        Assert.True(ProfileDisplayLaunchPreparation.RequiresOwnershipPreflight(isLaunch: false,
+            displayOverridesEnabled: false));
+
+        var result = ProfileDisplayLaunchPreparation.PrepareForLaunch(true, Draft(), GameDirectory,
+            ShimSource, RecoveryRoot);
+
+        Assert.True(result.Success, result.Message);
+        Assert.NotNull(result.Files);
+        Assert.True(DisplayShim.Inspect(GameDirectory).IsInstalled);
+        Assert.True(DisplayShim.HasWindowedConfiguration(GameDirectory));
+
+        DisplayShimOutcome rollback = result.Files!.Rollback();
+
+        Assert.True(rollback.Success, rollback.Message);
+        Assert.False(File.Exists(DisplayShim.ShimPath(GameDirectory)));
+        Assert.False(File.Exists(DisplayShim.ConfigPath(GameDirectory)));
+        string ownershipDirectory = Path.Combine(RecoveryRoot, "display-ownership");
+        Assert.True(!Directory.Exists(ownershipDirectory) || !Directory.EnumerateFiles(ownershipDirectory).Any());
+        Assert.Equal("stub", File.ReadAllText(Path.Combine(GameDirectory, GameInstallLocation.ExecutableName)));
+    }
+
+    [Fact]
+    public void ExplicitDisplayOverrideUpdatesAnOwnedHelperAndRollbackRestoresExactPriorBytes()
+    {
+        Assert.True(Install(DisplayModes.All[0]).Success);
+        byte[] priorShim = File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory));
+        byte[] priorConfig = File.ReadAllBytes(DisplayShim.ConfigPath(GameDirectory));
+        var updatedDraft = Draft() with { Resolution = DisplayModes.All.First(mode => mode.Width == 1920 && mode.Height == 1080) };
+
+        var result = ProfileDisplayLaunchPreparation.PrepareForLaunch(true, updatedDraft, GameDirectory,
+            ShimSource, RecoveryRoot);
+
+        Assert.True(result.Success, result.Message);
+        Assert.NotNull(result.Files);
+        Assert.NotEqual(priorConfig, File.ReadAllBytes(DisplayShim.ConfigPath(GameDirectory)));
+        Assert.True(result.Files!.Rollback().Success);
+        Assert.Equal(priorShim, File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory)));
+        Assert.Equal(priorConfig, File.ReadAllBytes(DisplayShim.ConfigPath(GameDirectory)));
+    }
+
+    [Fact]
+    public void SharedInstallUsesEachOptedInDraftAndPreservesItsLastConfigForAnUnchangedProfile()
+    {
+        string config = DisplayShim.ConfigPath(GameDirectory);
+        var firstDraft = Draft() with {
+            Resolution = DisplayModes.All.First(mode => mode.Width == 1280 && mode.Height == 720)
+        };
+        var secondDraft = firstDraft with {
+            Resolution = DisplayModes.All.First(mode => mode.Width == 1920 && mode.Height == 1080)
+        };
+
+        Apply(firstDraft);
+        byte[] first = File.ReadAllBytes(config);
+        Assert.Equal(1280, DisplayShim.ReadMode(GameDirectory)?.Width);
+        Apply(secondDraft);
+        byte[] second = File.ReadAllBytes(config);
+        Assert.NotEqual(first, second);
+        Assert.Equal(1920, DisplayShim.ReadMode(GameDirectory)?.Width);
+
+        var unchanged = ProfileDisplayLaunchPreparation.PrepareForLaunch(false, firstDraft, GameDirectory,
+            ShimSource, RecoveryRoot);
+        Assert.True(unchanged.Success, unchanged.Message);
+        Assert.Null(unchanged.Files);
+        Assert.Equal(second, File.ReadAllBytes(config));
+
+        Apply(firstDraft);
+        Assert.Equal(first, File.ReadAllBytes(config));
+
+        void Apply(GameSettingsDraft draft)
+        {
+            var prepared = ProfileDisplayLaunchPreparation.PrepareForLaunch(true, draft, GameDirectory,
+                ShimSource, RecoveryRoot);
+            Assert.True(prepared.Success, prepared.Message);
+            Assert.NotNull(prepared.Files);
+            prepared.Files!.Complete();
+        }
+    }
+
+    [Fact]
+    public void ExplicitDisplayOverrideRefusesAndPreservesAForeignHelper()
+    {
+        byte[] foreign = [0x4D, 0x5A, 0x01, 0x02, 0x03];
+        File.WriteAllBytes(DisplayShim.ShimPath(GameDirectory), foreign);
+
+        var result = ProfileDisplayLaunchPreparation.PrepareForLaunch(true, Draft(), GameDirectory,
+            ShimSource, RecoveryRoot);
+
+        Assert.False(result.Success);
+        Assert.Null(result.Files);
+        Assert.Equal(foreign, File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory)));
+        Assert.False(File.Exists(DisplayShim.ConfigPath(GameDirectory)));
+        Assert.False(Directory.Exists(Path.Combine(RecoveryRoot, "display-ownership")));
+    }
+
+    [Fact]
+    public void DefaultLaunchLeavesAForeignHelperAloneAndDoesNotRequireItToBeOwned()
+    {
+        byte[] foreign = [0x4D, 0x5A, 0xA1, 0xB2, 0xC3];
+        File.WriteAllBytes(DisplayShim.ShimPath(GameDirectory), foreign);
+
+        Assert.False(ProfileDisplayLaunchPreparation.RequiresOwnershipPreflight(isLaunch: true,
+            displayOverridesEnabled: false));
+        var result = ProfileDisplayLaunchPreparation.PrepareForLaunch(false, Draft(), GameDirectory,
+            ShimSource, RecoveryRoot);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Null(result.Files);
+        Assert.Equal(foreign, File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory)));
+        Assert.False(File.Exists(DisplayShim.ConfigPath(GameDirectory)));
+    }
+
+    [Fact]
+    public void RuntimeUpgradeLeavesStockAndForeignFilesUntouched()
+    {
+        Assert.Null(OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot));
+        byte[] foreign = [0x4D, 0x5A, 0xA1, 0xB2, 0xC3];
+        File.WriteAllBytes(DisplayShim.ShimPath(GameDirectory), foreign);
+        File.WriteAllText(DisplayShim.ConfigPath(GameDirectory), "# Written by Gizmo 86.\n");
+        Assert.Null(OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot));
+        Assert.Equal(foreign, File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory)));
+        Assert.Equal("# Written by Gizmo 86.\n", File.ReadAllText(DisplayShim.ConfigPath(GameDirectory)));
+        Assert.False(Directory.Exists(RecoveryRoot));
+    }
+
+    [Fact]
+    public void RuntimeUpgradePreservesArbitraryOwnedConfigurationAndCanBeRolledBack()
+    {
+        StageKnownPriorHelper();
+        Assert.True(Install(DisplayModes.All.First(m => m.Width == 2560 && m.Height == 1600)).Success);
+        string shim = DisplayShim.ShimPath(GameDirectory);
+        string config = DisplayShim.ConfigPath(GameDirectory);
+        string owner = Directory.GetFiles(Path.Combine(RecoveryRoot, "display-ownership")).Single();
+        byte[] priorHelper = File.ReadAllBytes(shim);
+        byte[] priorConfig = File.ReadAllBytes(config);
+        byte[] priorOwner = File.ReadAllBytes(owner);
+        var configTime = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(config, configTime);
+        Assert.Null(OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot));
+
+        File.WriteAllText(ShimSource, "updated-helper");
+        OwnedDisplayPreparation? upgrade = OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot);
+        Assert.NotNull(upgrade);
+        upgrade.Commit();
+        Assert.Equal(File.ReadAllBytes(ShimSource), File.ReadAllBytes(shim));
+        Assert.Equal(priorConfig, File.ReadAllBytes(config));
+        Assert.Equal(configTime, File.GetLastWriteTimeUtc(config));
+        Assert.True(OwnedDisplayPreparation.ValidateExisting(GameDirectory, ShimSource, RecoveryRoot).Success);
+        Assert.Null(OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot));
+
+        Assert.True(upgrade.Rollback().Success);
+        Assert.Equal(priorHelper, File.ReadAllBytes(shim));
+        Assert.Equal(priorConfig, File.ReadAllBytes(config));
+        Assert.Equal(configTime, File.GetLastWriteTimeUtc(config));
+        Assert.Equal(priorOwner, File.ReadAllBytes(owner));
+    }
+
+    [Fact]
+    public void CompletedRuntimeUpgradeRetainsSnapshotForExplicitOwnershipRecovery()
+    {
+        StageKnownPriorHelper();
+        Assert.True(Install(DisplayModes.All[0]).Success);
+        string shim = DisplayShim.ShimPath(GameDirectory);
+        string config = DisplayShim.ConfigPath(GameDirectory);
+        byte[] originalConfig = File.ReadAllBytes(config);
+        File.WriteAllText(ShimSource, "updated-helper");
+        var upgrade = OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot);
+        Assert.NotNull(upgrade);
+        upgrade.Commit();
+        upgrade.Complete();
+        File.WriteAllText(config, "external edit");
+
+        Assert.True(OwnedDisplayPreparation.CanRestoreLastOwnedFiles(GameDirectory, RecoveryRoot));
+        Assert.True(OwnedDisplayPreparation.RestoreLastOwnedFiles(GameDirectory, RecoveryRoot).Success);
+        Assert.Equal(originalConfig, File.ReadAllBytes(config));
+        Assert.Equal(File.ReadAllBytes(ShimSource), File.ReadAllBytes(shim));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RuntimeUpgradeRefusesFilesChangedAfterOwnershipWasRecorded(bool editConfig)
+    {
+        StageKnownPriorHelper();
+        Assert.True(Install(DisplayModes.All[0]).Success);
+        string shim = DisplayShim.ShimPath(GameDirectory);
+        string config = DisplayShim.ConfigPath(GameDirectory);
+        File.AppendAllText(editConfig ? config : shim, "external edit");
+        byte[] existingShim = File.ReadAllBytes(shim);
+        byte[] existingConfig = File.ReadAllBytes(config);
+        File.WriteAllText(ShimSource, "updated-helper");
+
+        Assert.Null(OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot));
+        Assert.Equal(existingShim, File.ReadAllBytes(shim));
+        Assert.Equal(existingConfig, File.ReadAllBytes(config));
+    }
+
+    [Fact]
+    public void RuntimeUpgradeStopsWhenConfigChangesAfterPreparation()
+    {
+        StageKnownPriorHelper();
+        Assert.True(Install(DisplayModes.All[0]).Success);
+        string shim = DisplayShim.ShimPath(GameDirectory);
+        string config = DisplayShim.ConfigPath(GameDirectory);
+        byte[] originalShim = File.ReadAllBytes(shim);
+        File.WriteAllText(ShimSource, "updated-helper");
+        var upgrade = OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot);
+        Assert.NotNull(upgrade);
+        File.WriteAllText(config, "external edit");
+
+        Assert.Throws<IOException>(() => upgrade.Commit());
+        Assert.True(upgrade.Rollback().Success);
+        Assert.Equal(originalShim, File.ReadAllBytes(shim));
+        Assert.Equal("external edit", File.ReadAllText(config));
+    }
+
+    [Fact]
+    public void RuntimeUpgradeLeavesUnrecognizedOwnedVersionForExplicitSettingsApply()
+    {
+        Assert.True(Install(DisplayModes.All[0]).Success);
+        byte[] priorShim = File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory));
+        byte[] priorConfig = File.ReadAllBytes(DisplayShim.ConfigPath(GameDirectory));
+        File.WriteAllText(ShimSource, "different-helper");
+
+        Assert.Null(OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot));
+        Assert.Equal(priorShim, File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory)));
+        Assert.Equal(priorConfig, File.ReadAllBytes(DisplayShim.ConfigPath(GameDirectory)));
+        var explicitApply = ProfileDisplayLaunchPreparation.PrepareForLaunch(true, Draft(), GameDirectory,
+            ShimSource, RecoveryRoot);
+        Assert.True(explicitApply.Success, explicitApply.Message);
+        Assert.Equal(File.ReadAllBytes(ShimSource), File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory)));
+    }
+
+    [Fact]
+    public void RuntimeUpgradeRequiresCompletedOwnershipJournalForArbitraryConfiguration()
+    {
+        StageKnownPriorHelper();
+        Assert.True(Install(DisplayModes.All[0]).Success);
+        string journalResult = Directory.GetFiles(Path.Combine(RecoveryRoot, "settings-apply"),
+            "result.txt", SearchOption.AllDirectories).Single();
+        File.WriteAllText(journalResult, "Incomplete");
+        byte[] priorShim = File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory));
+        File.WriteAllText(ShimSource, "updated-helper");
+
+        Assert.Null(OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot));
+        Assert.Equal(priorShim, File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory)));
+    }
+
+    [Fact]
+    public void RuntimeUpgradeDoesNotReplaceKnownReleaseWithAnOlderKnownRelease()
+    {
+        StageKnownPriorHelper();
+        Assert.True(Install(DisplayModes.All[0]).Success);
+        string? older = Environment.GetEnvironmentVariable("GIZMO86_OLDER_HELPER_FIXTURE");
+        if (string.IsNullOrEmpty(older))
+            Assert.Skip("Set GIZMO86_OLDER_HELPER_FIXTURE to the RC181 shipped display helper.");
+        byte[] priorShim = File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory));
+        File.Copy(older, ShimSource, overwrite: true);
+
+        Assert.Null(OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot));
+        Assert.Equal(priorShim, File.ReadAllBytes(DisplayShim.ShimPath(GameDirectory)));
+    }
+
+    [Fact]
+    public void RuntimeUpgradeRecognizesLatestLocalCandidateBeforeNextRelease()
+    {
+        // Read the payload as fixture bytes only. Never load a DLL from a release folder.
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !File.Exists(Path.Combine(root.FullName, "scripts", "publish-v1.ps1")))
+            root = root.Parent;
+        if (root == null) Assert.Skip("Run from a checkout containing the release scripts.");
+        string releases = Path.Combine(root.FullName, "artifacts", "releases");
+        if (!Directory.Exists(releases)) Assert.Skip("No local release candidates.");
+        var latest = Directory.EnumerateDirectories(releases, "Gizmo86-v*-rc.*-win-x64")
+            .Select(path => (path, match: System.Text.RegularExpressions.Regex.Match(
+                Path.GetFileName(path), @"-rc\.(\d+)-win-x64$")))
+            .Where(x => x.match.Success)
+            .OrderByDescending(x => int.Parse(x.match.Groups[1].Value))
+            .FirstOrDefault();
+        if (latest.path == null) Assert.Skip("No local release candidates.");
+        string archive = Path.Combine(latest.path, Path.GetFileName(latest.path) + ".zip");
+        const string helper = "Data/gizmo86-d3d9-shim.dll";
+        if (File.Exists(archive))
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(archive);
+            var entry = Assert.Single(zip.Entries, e => e.FullName == helper);
+            Assert.InRange(entry.Length, 1L, 16L * 1024 * 1024);
+            using var source = entry.Open();
+            using var output = File.Create(ShimSource);
+            source.CopyTo(output);
+        }
+        else File.Copy(Path.Combine(latest.path, "Desktop", helper), ShimSource, true);
+
+        Assert.True(Install(DisplayModes.All[0]).Success);
+        File.WriteAllText(ShimSource, "next-build-fixture");
+        var upgrade = OwnedDisplayPreparation.PrepareKnownRuntimeUpgrade(GameDirectory, ShimSource, RecoveryRoot);
+        Assert.True(upgrade != null, $"Review the shipped helper in {Path.GetFileName(latest.path)} before the next release. Verify its hash and register it in PriorHelperRelease.");
+    }
+
+    private void StageKnownPriorHelper()
+    {
+        string? prior = Environment.GetEnvironmentVariable("GIZMO86_PRIOR_HELPER_FIXTURE");
+        if (string.IsNullOrEmpty(prior))
+            Assert.Skip("Set GIZMO86_PRIOR_HELPER_FIXTURE to a recognized RC186, RC187 or RC188 shipped display helper.");
+        File.Copy(prior, ShimSource, overwrite: true);
+    }
+
+    private static GameSettingsDraft Draft() => new(
+        new GameGraphicsOptions(false, false, false), 60,
+        new DisplayModeChoice("Native", 0, 0, "auto", true), VideoScalingMode.Fit);
 
     [Fact]
     public void TheGameFolderIsFoundFromEitherTheRootOrItsGameSubfolder()

@@ -4,7 +4,7 @@ User scope: arbitrary output resolutions/aspects, windowed input/focus, widescre
 
 ## Findings and corrected hypotheses
 
-Fresh disposable-copy startup capture in `C:/Users/Nick/Documents/ChatGPT/Personal Projects/gizmo-camera-r02a/live-api-capture-01` records exact PID/build, module/user32 paths/export addresses and a5672960-byte exact module image. Main snapshot SHA256 b2a088da5217de2a62a83f67f5268224576d1c95d2b6a73d0f6c21008876c3af. New read-only inventory script discovers focus API addresses in the remote32-bit user32 export directory and identifies instruction references; no stale heap addresses are used.
+Fresh disposable-copy startup capture in `<local-path> Projects/gizmo-camera-r02a/live-api-capture-01` records exact PID/build, module/user32 paths/export addresses and a5672960-byte exact module image. Main snapshot SHA256 b2a088da5217de2a62a83f67f5268224576d1c95d2b6a73d0f6c21008876c3af. New read-only inventory script discovers focus API addresses in the remote32-bit user32 export directory and identifies instruction references; no stale heap addresses are used.
 
 At preferred base400000, game API slots869230/86926c hold SetForegroundWindow/SetFocus; FF15 callers are verified in the live snapshot. The loop at68f231 checks keyboard-hook module/global state, then calls SetFocus at68f24b and SetForegroundWindow at68f258 on game HWND93ed60. The delay call immediately before it passes50. This explains a plausible repeated focus acquisition path and matches the reported typing behavior; user input acceptance is still required.
 

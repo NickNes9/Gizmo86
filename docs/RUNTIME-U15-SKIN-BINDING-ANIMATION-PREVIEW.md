@@ -34,6 +34,8 @@ The C# decoder was run across all 1,518 extracted PC animation entries: 41,555 t
 
 The animation preview had treated the unverified header duration candidate as authoritative, then generated a synthetic 30-fps frame count from it. This could display hundreds of preview frames and play them over a candidate duration that did not match the decoded key timeline. The preview now estimates duration from the maximum decoded key span at 30 ticks per second; the stored header field remains available for inspection and is not used for preview playback. For example, a 60-tick span now previews as about 2 seconds rather than inheriting an unrelated 25-second header value. This is the preview's estimated timeline, not a claim that every game's animation controller uses a universal 30-Hz clock.
 
+The in-viewer list labels the count **Frames**, and the scrubber exposes the same one-based preview frame numbers. This count is the maximum decoded key tick plus one: preview frame 1 maps to tick 0, and preview frame N maps to tick N−1. It is exact for Gizmo's decoded preview timeline, but the archive does not establish that these are native render frames. Playback still estimates 30 ticks per second; matching each clip to the game's real-time controller remains open.
+
 ### Runtime transform semantics verified (2026-10-16)
 
 A read-only trace of the archived loaded-image dump at base 0x00400000 corrected the earlier bind-local interpretation. In the normal skeleton path, the game builds a model-space deformation for each animated joint:
@@ -73,7 +75,7 @@ Verification (2026-10-17): the profile fixtures passed 3/3; the combined animati
 - Implementation: Gizmo86.Core/Models/ModelSurface.cs, ModelSkinning.cs, AnimationClipReader.cs, AnimationClipChannelDecoder.cs, AnimationPoseSampler.cs, Gizmo86.Core/Previews/ModelSurfaceRasterizer.cs, and the desktop preview view model/control.
 - Tests: Gizmo86.Core.Tests/Previews/ModelSkinningTests.cs, AnimationClipReaderTests.cs, AnimationPoseSamplerTests.cs, RetargetedSkinRigResolverTests.cs, and ViewModels/PreviewPaneSkeletonTests.cs. The focused clip-reader, pose-sampler, and PreviewPane subset passed 27/27 after layer support; existing unrelated nullable/analyzer warnings appeared during the build.
 - Delivery: `scripts/publish.ps1 -Target Desktop -RuntimeIdentifier win-x64` completed on 2026-10-16 and updated `artifacts/publish/Gizmo86/win-x64`. User visual acceptance of this correction is pending; the game was not launched.
-- Runtime provenance: loaded-image dump at `artifacts/workspace-archive/PersonalProjects-20261016/.task-temp/animation-runtime-dump/pitfall-image-memory-00400000.bin`, captured from the disposable install at base `0x00400000`; primary game archives and executable were not modified.
+- Runtime provenance: loaded-image dump at `local research archive (not included)`, captured from the disposable install at base `0x00400000`; primary game archives and executable were not modified.
 - Format references: [Helco ERModel.cs](https://github.com/Helco/Pitfall/blob/5f1b9412d760bb99e2ab48410e8f9b52932e1025/Pitfall/Storables/ERModel.cs), [Helco ERAnimation.cs](https://github.com/Helco/Pitfall/blob/5f1b9412d760bb99e2ab48410e8f9b52932e1025/Pitfall/Storables/ERAnimation.cs), and [Helco AnimationConvert.cs](https://github.com/Helco/Pitfall/blob/5f1b9412d760bb99e2ab48410e8f9b52932e1025/AnimationConvert/AnimationConvert.cs). These are format leads; unresolved game fields above remain explicitly marked.
 
 ## Offline rig association update — 2026-10-25

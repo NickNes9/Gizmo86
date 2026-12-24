@@ -3,12 +3,32 @@ using System.Text;
 
 namespace Gizmo86.Desktop.ViewModels;
 
-public sealed record SpeedrunReferenceSplit(string LevelName, uint? LevelCrc, long ElapsedTicks, long? TotalFrames);
+public sealed record SpeedrunReferenceSplit(string LevelName, uint? LevelCrc, long ElapsedTicks, long? TotalFrames,
+    int SourceOrder = 0);
 
 /// <summary>Reads Gizmo split exports and common segment-based speedrun CSV files.</summary>
 public static class SpeedrunComparisonCsvImporter
 {
-    public static IReadOnlyList<SpeedrunReferenceSplit> Parse(string csv)
+    public static IReadOnlyList<SpeedrunReferenceSplit> Parse(string csv) => Parse(csv, false);
+
+    public static IReadOnlyList<SpeedrunReferenceSplit> ParseRoute(string csv) => Parse(csv, true);
+
+    public static int MatchingPrefix(IReadOnlyList<SpeedrunReferenceSplit> route,
+        IEnumerable<(uint Crc, string Name)> visits)
+    {
+        int index = 0;
+        foreach (var visit in visits)
+        {
+            if (index == route.Count) break;
+            var target = route[index];
+            if (target.LevelCrc is uint crc ? crc != visit.Crc :
+                NormalizeName(target.LevelName) != NormalizeName(visit.Name)) break;
+            index++;
+        }
+        return index;
+    }
+
+    private static IReadOnlyList<SpeedrunReferenceSplit> Parse(string csv, bool routeOnly)
     {
         ArgumentNullException.ThrowIfNull(csv);
         List<string[]> rows = ReadRows(csv, DetectDelimiter(csv));
@@ -37,6 +57,32 @@ public static class SpeedrunComparisonCsvImporter
             (Column("split_time", "split") == TimeColumn);
 
         var parsed = new List<SpeedrunReferenceSplit>();
+        int visitColumn = Column("visit");
+        if (routeOnly || (TypeColumn >= 0 && visitColumn >= 0))
+        {
+            if (TypeColumn < 0 || visitColumn < 0) return [];
+            int state = Column("state"), ms = Column("elapsed_ms"), elapsed = Column("elapsed");
+            bool active = false;
+            foreach (string[] row in rows.Skip(1))
+            {
+                if (!Cell(row, TypeColumn).Equals("visit", StringComparison.OrdinalIgnoreCase)) continue;
+                string name = Cell(row, NameColumn), rawCrc = Cell(row, CrcColumn);
+                uint? crc = ParseCrc(rawCrc);
+                if (active || ParseLong(Cell(row, visitColumn)) != parsed.Count + 1 ||
+                    name.Length == 0 || (rawCrc.Length != 0 && crc is null))
+                    throw new InvalidDataException($"Invalid route at visit {parsed.Count + 1}.");
+                active = Cell(row, state).Equals("Current visit", StringComparison.OrdinalIgnoreCase);
+                if (active) continue;
+                long? ticks = ParseMilliseconds(Cell(row, ms)) ?? ParseDuration(Cell(row, elapsed));
+                if (ticks is null or < 0 or long.MaxValue)
+                    throw new InvalidDataException($"Invalid time for visit {parsed.Count + 1}.");
+                parsed.Add(new(name, crc, ticks.Value, ParseLong(Cell(row, FramesColumn)), parsed.Count));
+            }
+            if (routeOnly) return parsed;
+            if (rows.Skip(1).Any(row => Cell(row, TypeColumn).Equals("summary", StringComparison.OrdinalIgnoreCase)))
+                parsed.Clear();
+            else if (parsed.Count == 0) throw new InvalidDataException("No saved visits in this recording.");
+        }
         long previousCumulativeTicks = 0;
         if (TypeColumn >= 0 && NameColumn >= 0)
         {
@@ -46,19 +92,17 @@ public static class SpeedrunComparisonCsvImporter
                 {
                     string name = Cell(row, NameColumn);
                     if (name.Length == 0) continue;
-                    long? ticks = ParseMilliseconds(Cell(row, BestMsColumn)) ?? ParseMilliseconds(Cell(row, LatestMsColumn));
-                    if (ticks is null)
-                    {
-                        int bestText = Column("personal_best");
-                        int latestText = Column("latest");
-                        ticks = ParseDuration(Cell(row, bestText)) ?? ParseDuration(Cell(row, latestText));
-                    }
+                    // The exporter puts a running clock in latest for the current level.
+                    long? ticks = ParseMilliseconds(Cell(row, BestMsColumn)) ??
+                        ParseDuration(Cell(row, Column("personal_best")));
+                    if (!Cell(row, Column("state")).Equals("Current", StringComparison.OrdinalIgnoreCase))
+                        ticks ??= ParseMilliseconds(Cell(row, LatestMsColumn)) ?? ParseDuration(Cell(row, Column("latest")));
                     if (ticks is long value)
                         parsed.Add(new(name, ParseCrc(Cell(row, CrcColumn)), value,
-                            ParseLong(Cell(row, FramesColumn))));
+                            ParseLong(Cell(row, FramesColumn)), parsed.Count));
                 }
             }
-            if (parsed.Count == 0)
+            if (parsed.Count == 0 && visitColumn < 0)
             {
                 foreach (string[] row in rows.Skip(1))
                 {
@@ -68,7 +112,7 @@ public static class SpeedrunComparisonCsvImporter
                 }
             }
         }
-        else if (NameColumn >= 0 && TimeColumn >= 0)
+        else if (NameColumn >= 0 && (TimeColumn >= 0 || ReferenceMsColumn >= 0))
         {
             foreach (string[] row in rows.Skip(1))
                 AddGenericRow(row, parsed, Cell, NameColumn, CrcColumn, TimeColumn, ReferenceMsColumn,
@@ -79,8 +123,14 @@ public static class SpeedrunComparisonCsvImporter
             .Where(item => !string.IsNullOrWhiteSpace(item.LevelName) && item.ElapsedTicks >= 0)
             .GroupBy(item => item.LevelCrc is uint crc ? $"crc:{crc:X8}" : $"name:{NormalizeName(item.LevelName)}",
                 StringComparer.Ordinal)
-            .Select(group => group.OrderBy(item => item.ElapsedTicks).First())
-            .OrderBy(item => item.LevelName, StringComparer.OrdinalIgnoreCase)
+            .Select(group =>
+            {
+                int sourceOrder = group.Min(item => item.SourceOrder);
+                SpeedrunReferenceSplit best = group.OrderBy(item => item.ElapsedTicks)
+                    .ThenBy(item => item.SourceOrder).First();
+                return best with { SourceOrder = sourceOrder };
+            })
+            .OrderBy(item => item.SourceOrder)
             .ToArray();
         if (result.Count == 0)
             throw new InvalidDataException("No recognizable level times were found. Use Gizmo's speedrun CSV or a segment CSV with level names and times.");
@@ -99,14 +149,16 @@ public static class SpeedrunComparisonCsvImporter
             ticks = ParseDuration(cell(row, timeColumn));
             if (ticks is long cumulative && cumulativeTime)
             {
-                long segment = Math.Max(0, cumulative - previousCumulative);
+                if (cumulative < previousCumulative)
+                    throw new InvalidDataException($"Cumulative split time decreases at {name}. Use segment_time for individual durations.");
+                long segment = cumulative - previousCumulative;
                 previousCumulative = cumulative;
                 ticks = segment;
             }
         }
         if (ticks is long elapsed)
             output.Add(new(name, ParseCrc(cell(row, crcColumn)), elapsed,
-                ParseLong(cell(row, framesColumn))));
+                ParseLong(cell(row, framesColumn)), output.Count));
     }
 
     private static long? ParseMilliseconds(string value) =>
@@ -122,6 +174,17 @@ public static class SpeedrunComparisonCsvImporter
         // comma as the fractional-second mark. Normalize only inside a parsed
         // field; quoted comma-delimited CSV values reach this path as well.
         string normalized = value.Trim().Replace(',', '.');
+        // Segment exports use m:ss. TimeSpan.TryParse treats that as hours:minutes.
+        int colon = normalized.IndexOf(':');
+        if (colon >= 0 && colon == normalized.LastIndexOf(':'))
+        {
+            if (!long.TryParse(normalized[..colon], NumberStyles.None, CultureInfo.InvariantCulture, out long minutes) ||
+                minutes > long.MaxValue / TimeSpan.TicksPerMinute ||
+                !decimal.TryParse(normalized[(colon + 1)..], NumberStyles.AllowDecimalPoint,
+                    CultureInfo.InvariantCulture, out decimal remainder) || remainder >= 60) return null;
+            decimal ticks = minutes * (decimal)TimeSpan.TicksPerMinute + remainder * TimeSpan.TicksPerSecond;
+            return ticks <= long.MaxValue ? (long)ticks : null;
+        }
         if (!normalized.Contains(':') &&
             double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out double plainSeconds) &&
             double.IsFinite(plainSeconds) && plainSeconds >= 0 && plainSeconds <= TimeSpan.MaxValue.TotalSeconds)

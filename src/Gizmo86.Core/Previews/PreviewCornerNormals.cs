@@ -22,7 +22,7 @@ public static class PreviewCornerNormals
         {
             token.ThrowIfCancellationRequested();
             SurfacePart part = model.Parts[p];
-            if (part.Normals?.Length == positions[p].Length)
+            if (model.TrustSourceNormalsForPreview && part.Normals?.Length == positions[p].Length)
             {
                 result[p] = [];
                 assignments[p] = [];

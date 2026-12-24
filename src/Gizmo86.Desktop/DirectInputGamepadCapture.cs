@@ -243,6 +243,9 @@ internal static class DirectInputGamepadCapture
         double halfRange = input.AxisRange is { } range
             ? (range.Maximum - (double)range.Minimum) / 2.0
             : (DefaultAxisMaximum - (double)DefaultAxisMinimum) / 2.0;
+        double normalized = input.AxisRange is { } limits
+            ? Math.Clamp(((double)value - limits.Minimum) / (limits.Maximum - (double)limits.Minimum) * 2.0 - 1.0, -1, 1)
+            : Math.Clamp(delta / halfRange, -1, 1);
         bool active = Math.Abs((long)delta) > halfRange * Math.Clamp(deadzone, 0, 0.8);
         int? code = GameInputBindings.GamepadAxisCode(input.AxisLabel);
         string reading = FormatAxis(value, input.AxisRange, center, input.AxisLabel, active);
@@ -250,7 +253,7 @@ internal static class DirectInputGamepadCapture
         string? direction = active
             ? $"{(value < center ? "−" : "+")} {GameInputBindings.GamepadAxisDirectionName(input.AxisLabel, value < center)}"
             : null;
-        return new(input.Key, reading, active, code, direction);
+        return new(input.Key, reading, active, code, direction, normalized);
     }
 
     private static DirectInputGamepadInputReading CreatePovReading(EnumeratedInput input, int value)
@@ -369,6 +372,7 @@ internal static class DirectInputGamepadCapture
     private static void ReadControllerState(IDirectInputDevice8W device, IntPtr stateBuffer,
         byte[] state, CancellationToken token)
     {
+        long retryStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -382,6 +386,10 @@ internal static class DirectInputGamepadCapture
                 return;
             }
             if (result is not (InputLost or NotAcquired)) Marshal.ThrowExceptionForHR(result);
+            // A removed device can keep returning INPUTLOST indefinitely. Return
+            // control to the page so it can clear stale input and offer refresh.
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(retryStarted) >= TimeSpan.FromSeconds(2))
+                throw new TimeoutException("The controller stopped responding. Reconnect it and refresh.");
             int acquireResult = device.Acquire();
             if (acquireResult < 0 && acquireResult is not (InputLost or NotAcquired))
                 Marshal.ThrowExceptionForHR(acquireResult);
@@ -526,5 +534,6 @@ internal static class DirectInputGamepadCapture
 
 internal sealed record DirectInputGamepadInput(string Key, string Kind, string Name, int? GamepadInputCode = null);
 internal sealed record DirectInputGamepadInputReading(
-    string Key, string Value, bool IsActive, int? GamepadInputCode, string? DirectionLabel = null);
+    string Key, string Value, bool IsActive, int? GamepadInputCode, string? DirectionLabel = null,
+    double? NormalizedValue = null);
 internal sealed record CapturedGamepadInput(int GamepadInputCode, string? DirectionLabel);

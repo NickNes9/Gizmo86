@@ -2,7 +2,7 @@
 
 **Current continuation:** This is the 2026-11-23 baseline. The active 2026-11-24 work, including guarded Infinite Jump, inventory-selector safety, diagnostic event capture, and the unclassified player-projectile statistic, is tracked in [GIZMOD-GOAL-2026-11-24.md](GIZMOD-GOAL-2026-11-24.md). Neither document claims gameplay acceptance for the new source changes.
 
-Updated: 2026-11-23. Source research is grounded in the local archived DaveUltra PC project under `artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Mods/PTLE_Mods`. This is reference material, not a wholesale code merge.
+Updated: 2026-11-23. Source research is grounded in the local archived DaveUltra PC project under `local research archive (not included)`. This is reference material, not a wholesale code merge.
 
 ## Implemented in Gizmo source
 

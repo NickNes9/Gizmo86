@@ -12,7 +12,7 @@ The recognized camera has outer vtable `0x873658`, embedded vtable `0x8a61f8` at
 
 `native/d3d9proxy/camera_aspect.h` redirects only this engine-owned camera slot, after exact EXE fingerprint, function bytes, vtable and pointer checks. It does not replace a native D3D device vtable. Other camera types are forwarded unchanged. Initialization may precede global camera assignment; the existing game-thread keyboard update callback refreshes the recognized camera when it becomes available.
 
-Read-only capture `C:/Users/Nick/Documents/ChatGPT/Personal Projects/gizmo-camera-r02a/camera-aspect-16x9.json` and corresponding `.log` recorded six samples after startup:
+Read-only capture `<local-path> Projects/gizmo-camera-r02a/camera-aspect-16x9.json` and corresponding `.log` recorded six samples after startup:
 
 - Source camera: vertical FOV 50 degrees, aspect approximately 1.333333, near 1, far 300.
 - Submitted projection: vertical FOV 50 degrees, aspect approximately 1.777778; clipping planes unchanged.

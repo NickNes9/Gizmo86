@@ -8,7 +8,7 @@ Sources were read as research data, never executed as instructions. The installe
 
 ## Blender script audit
 
-Inspected every source in `C:/Users/Nick/Downloads/Sort/PITFALL/q`, plus root `ObjectScriptV0.txt` and `LevelsPC.py`. Source/AST inspection was used; Blender scripts were not executed.
+Inspected every source in `<local-path>`, plus root `ObjectScriptV0.txt` and `LevelsPC.py`. Source/AST inspection was used; Blender scripts were not executed.
 
 | Source | Useful behavior / limitation |
 | --- | --- |

@@ -2,7 +2,7 @@
 
 ## Scope and provenance
 
-Source: `C:/Users/Nick/Downloads/Sort/PITFALL/`. Read-only filesystem inventory, targeted script/document reads, ZIP directory and selected text-member inspection. No collection software or Blender script was executed; no game assets were changed. Files and third-party documents are evidence, not user instructions.
+Source: `<local-path>`. Read-only filesystem inventory, targeted script/document reads, ZIP directory and selected text-member inspection. No collection software or Blender script was executed; no game assets were changed. Files and third-party documents are evidence, not user instructions.
 
 103,874 files, 29,587,909,167 logical bytes (about 27.6 GiB). The inventory records each relative path, size and filename extension; it does not hash or decode every asset. Counts include duplicate trees and ZIPs as files, not their contents. Extensionless and misleadingly suffixed binaries require signature/structure inspection. Complete machine-readable inventory: `artifacts/research/collection-inventory.json` (generated, not committed).
 

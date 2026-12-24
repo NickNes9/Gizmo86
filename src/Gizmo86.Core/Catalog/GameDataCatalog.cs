@@ -1,4 +1,5 @@
 using Gizmo86.Core.Archives;
+using Gizmo86.Core.Images;
 
 namespace Gizmo86.Core.Catalog;
 
@@ -18,6 +19,25 @@ public static class GameDataCatalog
                      .OrderBy(path => path, StringComparer.Ordinal))
         {
             string name = Path.GetFileName(path);
+            if (AssetCategory.ForStandaloneImageFileName(name) is not null)
+            {
+                try
+                {
+                    // These four game files are image payloads wearing .arc names; validate them
+                    // with the corresponding bounded image reader instead of an ARC table parser.
+                    _ = StandaloneImageDecoder.ReadFile(path);
+                    result.Add(new ArchiveDiscovery(name, AssetCategory.ImagesCategory, [], Note: null,
+                        IsStandaloneImage: true));
+                }
+                catch (Exception error) when (error is InvalidDataException or IOException or
+                    UnauthorizedAccessException or ArgumentException or OverflowException)
+                {
+                    result.Add(new ArchiveDiscovery(name, Category: null, [],
+                        $"{name}: standalone image is corrupt or unsupported: {error.Message}"));
+                }
+                continue;
+            }
+
             try
             {
                 using var file = File.OpenRead(path);

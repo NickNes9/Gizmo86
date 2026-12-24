@@ -19,8 +19,17 @@
 #define GZ_ENEMY_ENTITY_INDEX_OFFSET 0x59c
 #define GZ_ENEMY_KILL_ALL_LIMIT 512
 #define GZ_ENEMY_ID_HASH_SLOTS 8192
-#define GZ_ENEMY_PROJECTILE_LAUNCH_MAGIC 0x47504C32L
+#define GZ_ENEMY_PROJECTILE_LAUNCH_MAGIC 0x47504C35L
 #define GZ_ENEMY_PROJECTILE_LAUNCH_CAPACITY 128
+#define GZ_ENEMY_PROJECTILE_FACTORY_CAPACITY 128
+#define GZ_ENEMY_PROJECTILE_FACTORY_WINDOW_MS 60000UL
+#define GZ_PUSCA_RAPID_SHOT_PROJECTILE 0x3496F0BEUL
+#define GZ_PUSCA_FIREBALL_PROJECTILE 0x53E3A6F3UL
+#define GZ_PUSCA_HEAT_SEEKER_PROJECTILE 0x43172012UL
+#define GZ_PLAYER_TNT_PROJECTILE 0xBBCAC492UL
+#define GZ_PLAYER_SLING_PROJECTILE 0x90D2CD5DUL
+#define GZ_PLAYER_SUPER_SLING_PROJECTILE 0x3255C06FUL
+#define GZ_PLAYER_COCONUT_PROJECTILE 0x1B6BFEE7UL
 
 typedef struct {
     volatile LONG sequence;
@@ -107,7 +116,25 @@ typedef struct {
     volatile LONG projectileVtableRva;
     volatile LONG levelCrc;
     volatile LONG tickMs;
-    volatile LONG typeInfoResourceCrcCandidate;
+    volatile LONG projectileTypeIdCandidate;
+    volatile LONG factoryTypeId;
+    volatile LONG isMagicCrystal;
+    volatile LONG ownerAddress;
+    volatile LONG sourceAddress;
+    volatile LONG launchDamageBits;
+    volatile LONG launchHitFlags;
+    volatile LONG launchProfileRead;
+    volatile LONG firstHitState; /* 0 none, 1 being written, 2 published */
+    volatile LONG firstHitTargetAddress;
+    volatile LONG firstHitTargetId;
+    volatile LONG firstHitLevelCrc;
+    volatile LONG firstHitTickMs;
+    volatile LONG firstHitFlags;
+    volatile LONG firstHitHealthBeforeBits;
+    volatile LONG firstHitHealthAfterBits;
+    volatile LONG firstHitHealthBeforeValid;
+    volatile LONG firstHitHealthAfterValid;
+    volatile LONG firstHitResult;
 } BridgeEnemyProjectileLaunchRecord;
 
 typedef struct {
@@ -116,12 +143,22 @@ typedef struct {
     BridgeEnemyProjectileLaunchRecord records[GZ_ENEMY_PROJECTILE_LAUNCH_CAPACITY];
 } BridgeEnemyProjectileLaunchState;
 
+typedef struct {
+    volatile LONG sequence;
+    volatile LONG projectileAddress;
+    volatile LONG factoryTypeId;
+    volatile LONG isMagicCrystal;
+    volatile LONG tickMs;
+} BridgeEnemyProjectileFactoryRecord;
+
 static BridgeEnemyHitRecord bridge_enemy_hit_records[GZ_ENEMY_HIT_CAPACITY];
 static volatile LONG bridge_enemy_hit_total;
 static BridgeEnemyDeathIdentity bridge_enemy_death_identities[GZ_ENEMY_DEATH_IDENTITY_CAPACITY];
 static volatile LONG bridge_enemy_death_identity_cursor;
 static BridgeEnemyProjectileOwnerRecord bridge_enemy_projectile_owners[GZ_ENEMY_PROJECTILE_OWNER_CAPACITY];
 static volatile LONG bridge_enemy_projectile_owner_total;
+static BridgeEnemyProjectileFactoryRecord bridge_enemy_projectile_factory_records[GZ_ENEMY_PROJECTILE_FACTORY_CAPACITY];
+static volatile LONG bridge_enemy_projectile_factory_total;
 static BridgeEnemyProjectileLaunchState *bridge_enemy_projectile_launch_state;
 static HANDLE bridge_enemy_projectile_launch_map;
 static volatile LONG bridge_enemy_projectile_throw_installed;
@@ -129,7 +166,78 @@ static volatile LONG bridge_enemy_projectile_throw_install_attempted;
 static volatile LONG bridge_enemy_onhit_installed;
 static volatile LONG bridge_enemy_type_check_ready;
 static volatile LONG bridge_enemy_hit_diag_logs;
+static volatile LONG bridge_enemy_pusca_launch_diag_logs;
+static volatile LONG bridge_enemy_pusca_hit_diag_logs;
+static volatile LONG bridge_enemy_player_projectile_diag_logs;
 static DWORD bridge_enemy_hit_context_tls = TLS_OUT_OF_INDEXES;
+
+static BOOL BridgeEnemyIsPuscaProjectileType(DWORD typeId) {
+    return typeId == GZ_PUSCA_RAPID_SHOT_PROJECTILE ||
+        typeId == GZ_PUSCA_FIREBALL_PROJECTILE ||
+        typeId == GZ_PUSCA_HEAT_SEEKER_PROJECTILE;
+}
+
+static const char *BridgeEnemyPuscaProjectileName(DWORD typeId) {
+    switch (typeId) {
+    case GZ_PUSCA_RAPID_SHOT_PROJECTILE: return "rapid-shot";
+    case GZ_PUSCA_FIREBALL_PROJECTILE: return "fireball";
+    case GZ_PUSCA_HEAT_SEEKER_PROJECTILE: return "heat-seeker";
+    default: return "unknown";
+    }
+}
+
+static const char *BridgeEnemyComparisonProjectileName(DWORD typeId) {
+    switch (typeId) {
+    case GZ_PLAYER_TNT_PROJECTILE: return "Harry TNT baseline";
+    case GZ_PLAYER_SLING_PROJECTILE: return "Sling baseline";
+    case GZ_PLAYER_SUPER_SLING_PROJECTILE: return "Super Sling baseline";
+    case GZ_PLAYER_COCONUT_PROJECTILE: return "Coconut baseline";
+    default: return NULL;
+    }
+}
+
+static void BridgeEnemyRememberProjectileFactory(void *projectile, DWORD factoryTypeId,
+    BOOL isMagicCrystal) {
+    if (!projectile) return;
+    LONG sequence = InterlockedIncrement(&bridge_enemy_projectile_factory_total);
+    if (sequence <= 0) return;
+    BridgeEnemyProjectileFactoryRecord *record =
+        &bridge_enemy_projectile_factory_records[(sequence - 1) % GZ_ENEMY_PROJECTILE_FACTORY_CAPACITY];
+    InterlockedExchange(&record->sequence, 0);
+    record->projectileAddress = (LONG)(uintptr_t)projectile;
+    record->factoryTypeId = (LONG)factoryTypeId;
+    record->isMagicCrystal = isMagicCrystal ? 1 : 0;
+    record->tickMs = (LONG)GetTickCount();
+    InterlockedExchange(&record->sequence, sequence);
+}
+
+static BOOL BridgeEnemyFindProjectileFactoryInfo(DWORD projectileAddress,
+    DWORD *factoryTypeId, BOOL *isMagicCrystal) {
+    if (factoryTypeId) *factoryTypeId = 0;
+    if (isMagicCrystal) *isMagicCrystal = FALSE;
+    LONG total = InterlockedCompareExchange(&bridge_enemy_projectile_factory_total, 0, 0);
+    if (total <= 0 || !projectileAddress) return FALSE;
+    LONG first = total > GZ_ENEMY_PROJECTILE_FACTORY_CAPACITY
+        ? total - GZ_ENEMY_PROJECTILE_FACTORY_CAPACITY + 1 : 1;
+    DWORD now = GetTickCount();
+    for (LONG sequence = total; sequence >= first; --sequence) {
+        BridgeEnemyProjectileFactoryRecord *record =
+            &bridge_enemy_projectile_factory_records[(sequence - 1) % GZ_ENEMY_PROJECTILE_FACTORY_CAPACITY];
+        LONG before = InterlockedCompareExchange(&record->sequence, 0, 0);
+        if (before != sequence) continue;
+        LONG address = record->projectileAddress;
+        LONG type = record->factoryTypeId;
+        LONG crystal = record->isMagicCrystal;
+        DWORD tick = (DWORD)record->tickMs;
+        LONG after = InterlockedCompareExchange(&record->sequence, 0, 0);
+        if (before != after || address != (LONG)projectileAddress ||
+            now - tick > GZ_ENEMY_PROJECTILE_FACTORY_WINDOW_MS) continue;
+        if (factoryTypeId) *factoryTypeId = (DWORD)type;
+        if (isMagicCrystal) *isMagicCrystal = crystal != 0;
+        return TRUE;
+    }
+    return FALSE;
+}
 
 typedef DWORD (__thiscall *BridgeBeastOnHitFn)(void *, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
 typedef void (__thiscall *BridgeProjectileThrowFn)(void *, void *, void *, void *, float);
@@ -220,7 +328,7 @@ static LONG BridgeEnemyProjectileFiredByPlayer(DWORD projectile) {
 static BOOL BridgeEnemyProjectileLaunchCreateChannel(void) {
     WCHAR name[96];
     _snwprintf(name, sizeof(name) / sizeof(name[0]),
-        L"Local\\Gizmo86-ProjectileLaunches-v2-%lu", (unsigned long)GetCurrentProcessId());
+        L"Local\\Gizmo86-ProjectileLaunches-v5-%lu", (unsigned long)GetCurrentProcessId());
     HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE,
         0, sizeof(BridgeEnemyProjectileLaunchState), name);
     if (!map) return FALSE;
@@ -240,31 +348,51 @@ static BOOL BridgeEnemyProjectileLaunchCreateChannel(void) {
     return TRUE;
 }
 
-static DWORD BridgeEnemyProjectileTypeInfoResourceCrcCandidate(DWORD projectileAddress) {
-    /* Layout candidate from the preserved PC EIProjectile header: m_projectileTypeInfo is
-     * layout-derived at +0x1F8 (not explicitly offset-asserted there). The field is typed void*
-     * and its live target has not yet been independently confirmed, so only expose a diagnostic
-     * candidate. Require a readable resource-shaped object, an in-image vtable, and an in-image
-     * virtual target before reading the EResource::m_crc candidate at +0x0C. Never use this
-     * value to change gameplay or to assign a TNT/Sling statistic here. */
+static DWORD BridgeEnemyProjectileTypeIdCandidate(DWORD projectileAddress) {
+    /* DaveUltra's PC EIProjectile source declares m_projectileTypeInfo as a
+     * ProjectileTypeInfo pointer; ProjectileTypeInfo begins with m_typeID. The
+     * offset is still derived from the x86 field layout rather than a dedicated
+     * static_assert, so publish the readable first dword only as diagnostic
+     * evidence. The verified factory argument remains authoritative for event
+     * classification and this candidate never changes gameplay. */
     const DWORD typeInfoOffset = 0x1F8;
     if (projectileAddress > 0xFFFFFFFFUL - typeInfoOffset - sizeof(DWORD)) return 0;
     if (!projectileAddress || !BridgeRange((const void *)(uintptr_t)projectileAddress,
         typeInfoOffset + sizeof(DWORD), FALSE)) return 0;
     DWORD typeInfo = *(const DWORD *)(uintptr_t)(projectileAddress + typeInfoOffset);
-    if (!typeInfo || typeInfo > 0xFFFFFFFFUL - 0x10 ||
-        !BridgeRange((const void *)(uintptr_t)typeInfo, 0x10, FALSE)) return 0;
-    DWORD vtable = *(const DWORD *)(uintptr_t)typeInfo;
-    if (vtable < 0x00400000UL || vtable >= 0x00A00000UL ||
-        !BridgeRange((const void *)(uintptr_t)vtable, sizeof(DWORD), FALSE)) return 0;
-    DWORD firstVirtual = *(const DWORD *)(uintptr_t)vtable;
-    if (firstVirtual < 0x00400000UL || firstVirtual >= 0x00A00000UL ||
-        !BridgeRange((const void *)(uintptr_t)firstVirtual, 1, FALSE)) return 0;
-    return *(const DWORD *)(uintptr_t)(typeInfo + 0x0C);
+    if (!typeInfo || !BridgeRange((const void *)(uintptr_t)typeInfo, sizeof(DWORD), FALSE)) return 0;
+    DWORD projectileTypeId = *(const DWORD *)(uintptr_t)typeInfo;
+    return projectileTypeId;
+}
+
+/* EIProjectile inherits the verified 0x1E0-byte EIDynamicModel base. The
+ * DaveUltra PC EIProjectile field order places m_hitDamage at +0x1E4 and
+ * m_hitFlags at +0x204. Read these only for a projectile address that our
+ * guarded factory observer already recorded; this is evidence collection,
+ * never a gameplay write. */
+static BOOL BridgeEnemyReadProjectileHitProfile(DWORD projectileAddress,
+    float *damageOut, DWORD *hitFlagsOut, DWORD *typeIdOut) {
+    if (damageOut) *damageOut = 0.0f;
+    if (hitFlagsOut) *hitFlagsOut = 0;
+    if (typeIdOut) *typeIdOut = 0;
+    const DWORD damageOffset = 0x1E4;
+    const DWORD hitFlagsOffset = 0x204;
+    if (!projectileAddress || projectileAddress > 0xFFFFFFFFUL - hitFlagsOffset - sizeof(DWORD) ||
+        !BridgeRange((const void *)(uintptr_t)projectileAddress,
+            hitFlagsOffset + sizeof(DWORD), FALSE)) return FALSE;
+    float damage = *(const float *)(uintptr_t)(projectileAddress + damageOffset);
+    if (!isfinite(damage) || damage < 0.0f || damage > 100000.0f) return FALSE;
+    if (damageOut) *damageOut = damage;
+    if (hitFlagsOut)
+        *hitFlagsOut = *(const DWORD *)(uintptr_t)(projectileAddress + hitFlagsOffset);
+    if (typeIdOut) *typeIdOut = BridgeEnemyProjectileTypeIdCandidate(projectileAddress);
+    return TRUE;
 }
 
 static void BridgeEnemyPublishProjectileLaunch(DWORD address, DWORD vtableRva, DWORD levelCrc,
-    DWORD typeInfoResourceCrcCandidate) {
+    DWORD projectileTypeIdCandidate, DWORD factoryTypeId, BOOL isMagicCrystal,
+    DWORD ownerAddress, DWORD sourceAddress, BOOL profileRead, float launchDamage,
+    DWORD launchHitFlags) {
     BridgeEnemyProjectileLaunchState *state = bridge_enemy_projectile_launch_state;
     if (!state || InterlockedCompareExchange(&state->magic, 0, 0) != GZ_ENEMY_PROJECTILE_LAUNCH_MAGIC)
         return;
@@ -277,8 +405,129 @@ static void BridgeEnemyPublishProjectileLaunch(DWORD address, DWORD vtableRva, D
     record->projectileVtableRva = (LONG)vtableRva;
     record->levelCrc = (LONG)levelCrc;
     record->tickMs = (LONG)GetTickCount();
-    record->typeInfoResourceCrcCandidate = (LONG)typeInfoResourceCrcCandidate;
+    record->projectileTypeIdCandidate = (LONG)projectileTypeIdCandidate;
+    record->factoryTypeId = (LONG)factoryTypeId;
+    record->isMagicCrystal = isMagicCrystal ? 1 : 0;
+    union { float value; DWORD bits; } damageBits;
+    damageBits.value = launchDamage;
+    record->ownerAddress = (LONG)ownerAddress;
+    record->sourceAddress = (LONG)sourceAddress;
+    record->launchDamageBits = (LONG)damageBits.bits;
+    record->launchHitFlags = (LONG)launchHitFlags;
+    record->launchProfileRead = profileRead ? 1 : 0;
+    record->firstHitState = 0;
+    record->firstHitTargetAddress = 0;
+    record->firstHitTargetId = 0;
+    record->firstHitLevelCrc = 0;
+    record->firstHitTickMs = 0;
+    record->firstHitFlags = 0;
+    record->firstHitHealthBeforeBits = 0;
+    record->firstHitHealthAfterBits = 0;
+    record->firstHitHealthBeforeValid = 0;
+    record->firstHitHealthAfterValid = 0;
+    record->firstHitResult = 0;
     InterlockedExchange(&record->sequence, sequence);
+}
+
+/* The factory observer is not guaranteed to see every profile-specific path.
+ * The launch ring is populated only after Throw confirms the live player as the
+ * source and owner, so it is a safer fallback than probing an arbitrary OnHit
+ * source pointer. Prefer a known Pusca factory ID, then use the live type candidate. */
+static BOOL BridgeEnemyFindRecentPlayerLaunch(DWORD projectileAddress,
+    DWORD *typeIdOut, float *damageOut, DWORD *hitFlagsOut, BOOL *profileReadOut) {
+    if (typeIdOut) *typeIdOut = 0;
+    if (damageOut) *damageOut = 0.0f;
+    if (hitFlagsOut) *hitFlagsOut = 0;
+    if (profileReadOut) *profileReadOut = FALSE;
+    BridgeEnemyProjectileLaunchState *state = bridge_enemy_projectile_launch_state;
+    if (!state || !projectileAddress ||
+        InterlockedCompareExchange(&state->magic, 0, 0) != GZ_ENEMY_PROJECTILE_LAUNCH_MAGIC)
+        return FALSE;
+    LONG total = InterlockedCompareExchange(&state->total, 0, 0);
+    if (total <= 0) return FALSE;
+    LONG first = total > GZ_ENEMY_PROJECTILE_LAUNCH_CAPACITY
+        ? total - GZ_ENEMY_PROJECTILE_LAUNCH_CAPACITY + 1 : 1;
+    DWORD now = GetTickCount();
+    for (LONG sequence = total; sequence >= first; --sequence) {
+        BridgeEnemyProjectileLaunchRecord *record =
+            &state->records[(sequence - 1) % GZ_ENEMY_PROJECTILE_LAUNCH_CAPACITY];
+        LONG before = InterlockedCompareExchange(&record->sequence, 0, 0);
+        if (before != sequence) continue;
+        LONG address = record->projectileAddress;
+        DWORD factoryType = (DWORD)record->factoryTypeId;
+        DWORD candidateType = (DWORD)record->projectileTypeIdCandidate;
+        DWORD tick = (DWORD)record->tickMs;
+        LONG profileRead = record->launchProfileRead;
+        LONG damageBits = record->launchDamageBits;
+        DWORD hitFlags = (DWORD)record->launchHitFlags;
+        LONG after = InterlockedCompareExchange(&record->sequence, 0, 0);
+        if (before != after || address != (LONG)projectileAddress ||
+            now - tick > GZ_ENEMY_PROJECTILE_OWNER_WINDOW_MS) continue;
+        DWORD typeId = BridgeEnemyIsPuscaProjectileType(factoryType)
+            ? factoryType : candidateType;
+        if (!typeId) return FALSE;
+        if (typeIdOut) *typeIdOut = typeId;
+        if (damageOut) {
+            union { LONG bits; float value; } damage;
+            damage.bits = damageBits;
+            *damageOut = damage.value;
+        }
+        if (hitFlagsOut) *hitFlagsOut = hitFlags;
+        if (profileReadOut) *profileReadOut = profileRead != 0;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void BridgeEnemyRememberPuscaFirstHit(DWORD projectileAddress, void *target,
+    DWORD levelCrc, DWORD hitFlags, BOOL healthBeforeValid, float healthBefore,
+    BOOL healthAfterValid, float healthAfter, DWORD result) {
+    BridgeEnemyProjectileLaunchState *state = bridge_enemy_projectile_launch_state;
+    if (!state || InterlockedCompareExchange(&state->magic, 0, 0) != GZ_ENEMY_PROJECTILE_LAUNCH_MAGIC ||
+        !projectileAddress || !target) return;
+    LONG total = InterlockedCompareExchange(&state->total, 0, 0);
+    if (total <= 0) return;
+    LONG first = total > GZ_ENEMY_PROJECTILE_LAUNCH_CAPACITY
+        ? total - GZ_ENEMY_PROJECTILE_LAUNCH_CAPACITY + 1 : 1;
+    DWORD now = GetTickCount();
+    for (LONG sequence = total; sequence >= first; --sequence) {
+        BridgeEnemyProjectileLaunchRecord *record =
+            &state->records[(sequence - 1) % GZ_ENEMY_PROJECTILE_LAUNCH_CAPACITY];
+        LONG before = InterlockedCompareExchange(&record->sequence, 0, 0);
+        if (before != sequence) continue;
+        LONG address = record->projectileAddress;
+        DWORD factoryType = (DWORD)record->factoryTypeId;
+        DWORD candidateType = (DWORD)record->projectileTypeIdCandidate;
+        DWORD typeId = BridgeEnemyIsPuscaProjectileType(factoryType)
+            ? factoryType : candidateType;
+        DWORD launchTick = (DWORD)record->tickMs;
+        LONG after = InterlockedCompareExchange(&record->sequence, 0, 0);
+        if (before != after || address != (LONG)projectileAddress ||
+            !BridgeEnemyIsPuscaProjectileType(typeId) ||
+            now - launchTick > GZ_ENEMY_PROJECTILE_OWNER_WINDOW_MS) continue;
+        if (InterlockedCompareExchange(&record->firstHitState, 1, 0) != 0) return;
+
+        union { float value; DWORD bits; } beforeBits, afterBits;
+        beforeBits.value = healthBefore;
+        afterBits.value = healthAfter;
+        record->firstHitTargetAddress = (LONG)(uintptr_t)target;
+        record->firstHitTargetId = BridgeRange((BYTE *)target + 4, sizeof(DWORD), FALSE)
+            ? (LONG)*(const DWORD *)((BYTE *)target + 4) : 0;
+        record->firstHitLevelCrc = (LONG)levelCrc;
+        record->firstHitTickMs = (LONG)now;
+        record->firstHitFlags = (LONG)hitFlags;
+        record->firstHitHealthBeforeBits = (LONG)beforeBits.bits;
+        record->firstHitHealthAfterBits = (LONG)afterBits.bits;
+        record->firstHitHealthBeforeValid = healthBeforeValid ? 1 : 0;
+        record->firstHitHealthAfterValid = healthAfterValid ? 1 : 0;
+        record->firstHitResult = (LONG)result;
+
+        if (InterlockedCompareExchange(&record->sequence, 0, 0) == sequence)
+            InterlockedExchange(&record->firstHitState, 2);
+        else
+            InterlockedExchange(&record->firstHitState, 0);
+        return;
+    }
 }
 static void BridgeEnemyRecordProjectileThrow(void *projectile, void *source) {
     if (!projectile || !BridgeRange(projectile, sizeof(DWORD), FALSE)) return;
@@ -308,10 +557,53 @@ static void BridgeEnemyRecordProjectileThrow(void *projectile, void *source) {
     record->firedByPlayer = firedByPlayer;
     record->tickMs = (LONG)GetTickCount();
     InterlockedExchange(&record->sequence, sequence);
-    if (firedByPlayer == 1)
+    DWORD factoryTypeId = 0;
+    BOOL isMagicCrystal = FALSE;
+    BOOL factoryKnown = BridgeEnemyFindProjectileFactoryInfo(
+        projectileAddress, &factoryTypeId, &isMagicCrystal);
+    DWORD typeIdCandidate = BridgeEnemyProjectileTypeIdCandidate(projectileAddress);
+    DWORD profileTypeId = factoryKnown ? factoryTypeId : typeIdCandidate;
+    if (firedByPlayer == 1) {
+        float launchDamage = 0.0f;
+        DWORD launchHitFlags = 0;
+        BOOL launchProfileRead = BridgeEnemyReadProjectileHitProfile(projectileAddress,
+            &launchDamage, &launchHitFlags, NULL);
         BridgeEnemyPublishProjectileLaunch(projectileAddress, projectileVtableRva,
             BridgeEnemyDeathReadLevelCrc(projectile),
-            BridgeEnemyProjectileTypeInfoResourceCrcCandidate(projectileAddress));
+            typeIdCandidate, factoryTypeId, isMagicCrystal,
+            owner, (DWORD)(uintptr_t)source, launchProfileRead, launchDamage, launchHitFlags);
+        const char *comparisonName = BridgeEnemyComparisonProjectileName(profileTypeId);
+        if (comparisonName) {
+            LONG diagnostic = InterlockedIncrement(&bridge_enemy_player_projectile_diag_logs);
+            if (diagnostic <= 48) {
+                Log("Player projectile baseline trace #%ld kind=%s projectile=%p source=%p owner=%08lX vtableRva=%08lX factoryKnown=%d factoryType=%08lX typeCandidate=%08lX profileRead=%d damage=%.3f hitFlags=%08lX level=%08lX",
+                    (long)diagnostic, comparisonName, projectile, source,
+                    (unsigned long)owner, (unsigned long)projectileVtableRva,
+                    factoryKnown ? 1 : 0, (unsigned long)factoryTypeId,
+                    (unsigned long)typeIdCandidate, launchProfileRead ? 1 : 0,
+                    launchDamage, (unsigned long)launchHitFlags,
+                    (unsigned long)BridgeEnemyDeathReadLevelCrc(projectile));
+            }
+        }
+    }
+    if (BridgeEnemyIsPuscaProjectileType(profileTypeId)) {
+        float damage = 0.0f;
+        DWORD hitFlags = 0, liveTypeId = 0;
+        BOOL profileRead = BridgeEnemyReadProjectileHitProfile(projectileAddress,
+            &damage, &hitFlags, &liveTypeId);
+        LONG diagnostic = InterlockedIncrement(&bridge_enemy_pusca_launch_diag_logs);
+        if (diagnostic <= 48) {
+            Log("Pusca launch trace #%ld kind=%s projectile=%p source=%p player=%08lX firedByPlayer=%ld ownerValid=%d owner=%08lX vtableRva=%08lX factoryKnown=%d factoryType=%08lX typeCandidate=%08lX liveType=%08lX profileRead=%d damage=%.3f hitFlags=%08lX level=%08lX",
+                (long)diagnostic, BridgeEnemyPuscaProjectileName(profileTypeId),
+                projectile, source, (unsigned long)player, (long)firedByPlayer,
+                ownerAvailable ? 1 : 0, (unsigned long)owner,
+                (unsigned long)projectileVtableRva,
+                factoryKnown ? 1 : 0, (unsigned long)factoryTypeId,
+                (unsigned long)typeIdCandidate, (unsigned long)liveTypeId,
+                profileRead ? 1 : 0, damage, (unsigned long)hitFlags,
+                (unsigned long)BridgeEnemyDeathReadLevelCrc(projectile));
+        }
+    }
 }
 
 static void __attribute__((noinline)) __fastcall BridgeObserveProjectileThrow(void *projectile,
@@ -546,13 +838,14 @@ static void BridgeEnemyForgetDeathIdentity(void *entity) {
     }
 }
 
-/* Some combat classes reduce health to zero without entering the shared
- * EIBeast_SetDead body. Publish the observed lethal transition as a death event
- * so Statistics still sees ordinary player kills. SetDead is deduplicated by
- * exact entity address/ID/level if it arrives later. */
+/* Some combat classes reach terminal death without the shared SetDead body.
+ * Health can also reach zero during a nonterminal reaction. Require the
+ * terminal flag before publishing; the health edge is attribution evidence. */
 static void BridgeEnemyPublishLethalHit(void *entity, LONG hitSequence) {
     BridgeEnemyDeathState *state = bridge_enemy_death_state;
     if (!state || hitSequence <= 0 || !entity || !BridgeRange((BYTE *)entity, 8, FALSE)) return;
+    const BYTE *terminal = (const BYTE *)entity + GZ_ENEMY_DEAD_FLAG_OFFSET;
+    if (!BridgeRange(terminal, 1, FALSE) || *terminal != 1) return;
     DWORD entityId = *(const DWORD *)((const BYTE *)entity + 4);
     DWORD levelCrc = BridgeEnemyDeathReadLevelCrc(entity);
     DWORD vtable = *(const DWORD *)entity;
@@ -646,14 +939,32 @@ static DWORD __attribute__((noinline)) __fastcall BridgeObserveBeastOnHit(void *
             *((volatile BYTE *)entity + GZ_ENEMY_DEAD_FLAG_OFFSET) == 0)
             BridgeEnemyForgetDeathIdentity(entity);
         DWORD sourceVtableRva = 0, entityIdAtHit = 0, levelCrcAtHit = 0;
+        LONG sourceIsPlayerType = -1, sourceProjectileFiredByPlayer = -1;
+        DWORD sourceFactoryTypeId = 0;
+        BOOL sourceFactoryKnown = BridgeEnemyFindProjectileFactoryInfo(
+            arg1, &sourceFactoryTypeId, NULL);
+        float sourceProjectileDamage = 0.0f;
+        DWORD sourceProjectileHitFlags = 0, sourceProjectileTypeId = 0;
+        BOOL sourceProjectileProfileRead = sourceFactoryKnown &&
+            BridgeEnemyReadProjectileHitProfile(arg1, &sourceProjectileDamage,
+                &sourceProjectileHitFlags, &sourceProjectileTypeId);
+        DWORD sourceLaunchTypeId = 0;
+        BOOL sourceLaunchMatch = BridgeEnemyFindRecentPlayerLaunch((DWORD)(uintptr_t)arg1,
+            &sourceLaunchTypeId, &sourceProjectileDamage, &sourceProjectileHitFlags,
+            &sourceProjectileProfileRead);
+        if (sourceLaunchMatch) sourceProjectileTypeId = sourceLaunchTypeId;
         if (InterlockedCompareExchange(&bridge_enemy_onhit_installed, 0, 0)) {
             hitSequence = BridgeEnemyRecordHit(entity, arg1, arg2);
             if (hitSequence > 0) {
                 entityIdAtHit = *(const DWORD *)((const BYTE *)entity + 4);
                 levelCrcAtHit = BridgeEnemyDeathReadLevelCrc(entity);
                 BridgeEnemyHitRecord *record = &bridge_enemy_hit_records[(hitSequence - 1) % GZ_ENEMY_HIT_CAPACITY];
-                if (InterlockedCompareExchange(&record->sequence, 0, 0) == hitSequence)
+                if (InterlockedCompareExchange(&record->sequence, 0, 0) == hitSequence) {
                     sourceVtableRva = (DWORD)InterlockedCompareExchange(&record->sourceVtableRva, 0, 0);
+                    sourceIsPlayerType = InterlockedCompareExchange(&record->sourceIsPlayerType, 0, 0);
+                    sourceProjectileFiredByPlayer = InterlockedCompareExchange(
+                        &record->sourceProjectileFiredByPlayer, 0, 0);
+                }
             }
         }
         DWORD tlsIndex = bridge_enemy_hit_context_tls;
@@ -678,12 +989,38 @@ static DWORD __attribute__((noinline)) __fastcall BridgeObserveBeastOnHit(void *
         }
         LONG diagnosticIndex = InterlockedIncrement(&bridge_enemy_hit_diag_logs);
         if (hitSequence > 0 && diagnosticIndex <= 64) {
-            Log("enemy-hit trace #%ld entity=%p id=%08lX level=%08lX source=%08lX playerAtHit=%08lX sourceVtableRva=%08lX flags=%08lX sourcePointerMatch=%d healthBeforeValid=%d healthBefore=%.3f healthAfterValid=%d healthAfter=%.3f result=%08lX",
+            Log("enemy-hit trace #%ld entity=%p id=%08lX level=%08lX source=%08lX playerAtHit=%08lX sourceVtableRva=%08lX sourceFactoryKnown=%d sourceFactoryTypeId=%08lX sourceProjectileProfileRead=%d sourceProjectileTypeId=%08lX sourceProjectileDamage=%.3f sourceProjectileHitFlags=%08lX sourceIsPlayerType=%ld trackedPlayerProjectile=%ld flags=%08lX sourcePointerMatch=%d healthBeforeValid=%d healthBefore=%.3f healthAfterValid=%d healthAfter=%.3f result=%08lX",
                 (long)hitSequence, entity, (unsigned long)entityIdAtHit,
                 (unsigned long)levelCrcAtHit, (unsigned long)arg1,
-                (unsigned long)playerAtHit, (unsigned long)sourceVtableRva, (unsigned long)arg2,
+                (unsigned long)playerAtHit, (unsigned long)sourceVtableRva,
+                sourceFactoryKnown ? 1 : 0, (unsigned long)sourceFactoryTypeId,
+                sourceProjectileProfileRead ? 1 : 0, (unsigned long)sourceProjectileTypeId,
+                sourceProjectileDamage, (unsigned long)sourceProjectileHitFlags,
+                (long)sourceIsPlayerType, (long)sourceProjectileFiredByPlayer,
+                (unsigned long)arg2,
                 arg1 && arg1 == playerAtHit, haveHealthBefore ? 1 : 0, healthBefore,
                 haveHealthAfter ? 1 : 0, healthAfter, (unsigned long)result);
+        }
+        DWORD puscaHitType = BridgeEnemyIsPuscaProjectileType(sourceFactoryTypeId)
+            ? sourceFactoryTypeId : sourceProjectileTypeId;
+        if (BridgeEnemyIsPuscaProjectileType(puscaHitType)) {
+            LONG diagnostic = InterlockedIncrement(&bridge_enemy_pusca_hit_diag_logs);
+            if (diagnostic <= 64) {
+                Log("Pusca hit trace #%ld kind=%s hitSequence=%ld entity=%p entityId=%08lX level=%08lX source=%08lX playerAtHit=%08lX sourceVtableRva=%08lX factoryKnown=%d factoryType=%08lX typeProfileRead=%d liveType=%08lX launchMatch=%d launchType=%08lX damage=%.3f hitFlags=%08lX playerType=%ld trackedPlayerProjectile=%ld healthBeforeValid=%d healthBefore=%.3f healthAfterValid=%d healthAfter=%.3f result=%08lX",
+                    (long)diagnostic, BridgeEnemyPuscaProjectileName(puscaHitType),
+                    (long)hitSequence, entity, (unsigned long)entityIdAtHit,
+                    (unsigned long)levelCrcAtHit, (unsigned long)arg1,
+                    (unsigned long)playerAtHit, (unsigned long)sourceVtableRva,
+                    sourceFactoryKnown ? 1 : 0, (unsigned long)sourceFactoryTypeId,
+                    sourceProjectileProfileRead ? 1 : 0, (unsigned long)sourceProjectileTypeId,
+                    sourceLaunchMatch ? 1 : 0, (unsigned long)sourceLaunchTypeId,
+                    sourceProjectileDamage, (unsigned long)sourceProjectileHitFlags,
+                    (long)sourceIsPlayerType, (long)sourceProjectileFiredByPlayer,
+                    haveHealthBefore ? 1 : 0, healthBefore,
+                    haveHealthAfter ? 1 : 0, healthAfter, (unsigned long)result);
+            }
+            BridgeEnemyRememberPuscaFirstHit((DWORD)arg1, entity, levelCrcAtHit,
+                arg2, haveHealthBefore, healthBefore, haveHealthAfter, healthAfter, result);
         }
         return result;
     }
@@ -798,7 +1135,7 @@ static void __attribute__((noinline)) __fastcall BridgeObserveBeastSetDead(void 
     BYTE wasDead = *((volatile BYTE *)entity + GZ_ENEMY_DEAD_FLAG_OFFSET);
     original(entity);
     BYTE isDead = *((volatile BYTE *)entity + GZ_ENEMY_DEAD_FLAG_OFFSET);
-    if (wasDead || !isDead || !bridge_enemy_death_state) return;
+    if (wasDead || isDead != 1 || !bridge_enemy_death_state) return;
 
     DWORD entityId = *(const DWORD *)((const BYTE *)entity + 4);
     DWORD levelCrc = BridgeEnemyDeathReadLevelCrc(entity);

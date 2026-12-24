@@ -1,0 +1,1 @@
+Gizmo86 1.20.0-rc.189 acceptance — Open the Desktop folder and run Gizmo86.exe. Open PLAYTEST.html for one combined session. Use a disposable profile. Record helper errors before proceeding, keep times local and export the report after exit. Unverified gameplay and animated Ghost remain open until tested.

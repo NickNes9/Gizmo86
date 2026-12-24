@@ -6,7 +6,7 @@
 
 Inspected 2026-10-22 using the complete generated lookup at [asset-function-lookup-20261020](../artifacts/research/game-asset-lookup-20261020/asset-function-lookup.json), then spot-checked the camera and player call sites against their compiled disassemblies.
 
-The installed file is D:\Games\Pitfall - TLE\Game\data\scripts.arc, 1,452,829 bytes, SHA-256 CE331F516A50801187642072EB01D063FBD731EB8A5850014FB5E108200FFA61. It matches the script archive fingerprint in the lookup.
+The installed file is <local-path> - TLE\Game\data\scripts.arc, 1,452,829 bytes, SHA-256 CE331F516A50801187642072EB01D063FBD731EB8A5850014FB5E108200FFA61. It matches the script archive fingerprint in the lookup.
 
 The lookup contains 3,584 entries; all 3,584 decoded completely, with zero partial decodes. The function table resolved every call index. The corpus has 407 distinct call labels and 12,011 script-entry-to-call-label references. The lookup stores unique call labels per script, so repeated calls to the same function inside one script count once in that figure. Two opcode occurrences remain explicitly unclassified; the decoder leaves them visible rather than inventing meanings.
 
@@ -104,7 +104,7 @@ Evidence limits remain: the signatures come from a saved image rather than a fre
 
 Pitfall was not running during this follow-up, so no live bytes or call behavior were claimed. A reusable PowerShell probe is at scripts/research/probe-free-camera-site.ps1. While exactly one Pitfall process is running, it reads the main module base, reports the on-disk executable SHA-256, samples base+RVA 0x49B9A eight times at 250 ms intervals, compares the bytes with the archived E8 C1 49 2A 00 signature, and resolves the relative call target. It requests PROCESS_VM_READ only; it does not write memory, install a hook, start the game, or change settings.
 
-Run from a PowerShell terminal with: powershell -ExecutionPolicy Bypass -File D:\AI\Projects\Gizmo86\scripts\research\probe-free-camera-site.ps1
+Run from a PowerShell terminal with: powershell -ExecutionPolicy Bypass -File <local-path>
 
 A matching hash and call signature would only justify the next bounded in-process execution/frequency diagnostic. It would not by itself establish that the camera path is active or safe to hook.
 

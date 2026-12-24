@@ -107,33 +107,44 @@ internal static class LocalLevelMapRenderer
     }
 
     public static byte[] Render(ModelSurface surface, LocalMapSurfaceInfo info, float heightCut,
-        bool cropToPlayableArea, int edge, CancellationToken token)
+        bool cropToPlayableArea, int edge, CancellationToken token, Vector2? detailCenter = null,
+        float detailRadius = 0, bool flatMaterialColors = false)
     {
         ArgumentNullException.ThrowIfNull(surface);
         if (edge is < 64 or > 2048) throw new ArgumentOutOfRangeException(nameof(edge));
         LocalMapBounds viewBounds = cropToPlayableArea ? info.PlayableBounds : info.FullBounds;
-        Vector3 center = viewBounds.Center;
-        float radius = viewBounds.Radius;
-        ModelSurface clipped = ClipSurface(surface, center, radius, Math.Clamp(heightCut, info.MinimumZ, info.MaximumZ), token);
-        if (clipped.TriangleCount == 0)
+        Vector3 mapCenter = viewBounds.Center;
+        float mapRadius = viewBounds.Radius;
+        Vector3 center = detailCenter is { } point ? new(point, mapCenter.Z) : mapCenter;
+        float radius = detailCenter.HasValue ? detailRadius : mapRadius;
+        Vector2 halfMap = new(mapRadius);
+        Vector2 halfView = new(radius);
+        Vector2 mapXY = new(mapCenter.X, mapCenter.Y);
+        Vector2 viewXY = new(center.X, center.Y);
+        Vector2 minimum = Vector2.Max(mapXY - halfMap, viewXY - halfView);
+        Vector2 maximum = Vector2.Min(mapXY + halfMap, viewXY + halfView);
+        ModelSurface clipped = ClipSurface(surface, minimum, maximum,
+            Math.Clamp(heightCut, info.MinimumZ, info.MaximumZ), token);
+        if (flatMaterialColors)
+            clipped = clipped with { Parts = clipped.Parts.Select(part => part with { VertexColors = null }).ToArray() };
+        if (clipped.TriangleCount == 0 && detailCenter is null)
             throw new InvalidDataException("Nothing in the level is below the selected Z cut.");
 
-        if (!ModelSurfacePreviewVisibility.TryGetFramingSphere(clipped, null, false, false,
-            out Vector3 renderCenter, out float renderRadius))
-            throw new InvalidDataException("The selected map area has no renderable triangles.");
-        float zoom = Math.Clamp(renderRadius / radius, .1f, 10f);
+        ModelSurfacePreviewVisibility.TryGetFramingSphere(clipped, null, false, false,
+            out Vector3 renderCenter, out _);
         float offsetX = renderCenter.X - center.X;
         float offsetY = renderCenter.Y - center.Y;
         token.ThrowIfCancellationRequested();
-        return ModelSurfaceRasterizer.Render(clipped, edge, 0, MathF.PI / 2, offsetX, offsetY,
-            zoom, PreviewRenderMode.Textured, token);
+        return ModelSurfaceRasterizer.Render(clipped, edge, edge, 0, MathF.PI / 2, offsetX, offsetY,
+            1, PreviewRenderMode.Textured, false, false, false, !flatMaterialColors, token,
+            orthographicScale: edge / (2 * radius));
     }
 
-    static ModelSurface ClipSurface(ModelSurface surface, Vector3 center, float radius, float maximumZ,
+    static ModelSurface ClipSurface(ModelSurface surface, Vector2 minimum, Vector2 maximum, float maximumZ,
         CancellationToken token)
     {
-        float minimumX = center.X - radius, maximumX = center.X + radius;
-        float minimumY = center.Y - radius, maximumY = center.Y + radius;
+        float minimumX = minimum.X, maximumX = maximum.X;
+        float minimumY = minimum.Y, maximumY = maximum.Y;
         var parts = new List<SurfacePart>(surface.Parts.Length);
         int totalTriangles = 0;
         Span<ClipVertex> input = stackalloc ClipVertex[3];

@@ -6,6 +6,7 @@ sealed partial class Workspace
     void OpenParticleEditor()
     {
         pageHost.AutoScroll = false;
+        pageHost.Padding = Padding.Empty;
         string? archivePath = FindParticleArchivePath();
 
         var root = new TableLayoutPanel
@@ -14,43 +15,21 @@ sealed partial class Workspace
             ColumnCount = 1,
             RowCount = 3,
             BackColor = Surface,
-            Margin = new(0)
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
         };
         root.RowStyles.Add(new(SizeType.AutoSize));
         root.RowStyles.Add(new(SizeType.Percent, 100));
         root.RowStyles.Add(new(SizeType.AutoSize));
         pageHost.Controls.Add(root);
 
-        var heading = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            ColumnCount = 1,
-            RowCount = 2,
-            Margin = new(0, 0, 0, Dips(10))
-        };
-        heading.Controls.Add(new Label
-        {
-            Text = "Particle Editor",
-            AutoSize = true,
-            ForeColor = Ink,
-            Font = new("Segoe UI", 20, FontStyle.Bold),
-            Margin = new(0, 0, 0, Dips(3))
-        }, 0, 0);
-        heading.Controls.Add(new Label
-        {
-            Text = "Browse PC particle definitions, shader references, and links between effects.",
-            AutoSize = true,
-            ForeColor = Muted,
-            Margin = new(0)
-        }, 0, 1);
-        root.Controls.Add(heading, 0, 0);
-
         var split = new SplitContainer
         {
             Dock = DockStyle.Fill,
             SplitterWidth = Dips(6),
-            BackColor = PanelColor,
+            BackColor = Surface,
+            BorderStyle = BorderStyle.None,
+            Margin = Padding.Empty,
             FixedPanel = FixedPanel.Panel1,
             AccessibleName = "Particle definitions and selected definition"
         };
@@ -64,7 +43,7 @@ sealed partial class Workspace
         split.SizeChanged += SetInitialSplit;
         root.Controls.Add(split, 0, 1);
 
-        var search = new TextBox
+        var search = new V3TextBox
         {
             Dock = DockStyle.Top,
             PlaceholderText = "Search particle names",
@@ -122,12 +101,12 @@ sealed partial class Workspace
             ForeColor = Muted,
             Margin = new(Dips(4), Dips(8), 0, 0)
         });
-        var details = new RichTextBox
+        var details = new V3RichTextBox
         {
             Dock = DockStyle.Fill,
             ReadOnly = true,
             WordWrap = false,
-            BackColor = Color.FromArgb(17, 20, 19),
+            BackColor = V3UiTheme.Input,
             ForeColor = Ink,
             BorderStyle = BorderStyle.None,
             Font = new("Consolas", 10),

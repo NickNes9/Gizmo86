@@ -5,13 +5,13 @@ sealed class AssetThumbnailGrid : ScrollableControl
     const int ThumbnailEdge = 84;
     const int CacheCapacity = 384;
     const int PendingLimit = 32;
-    const int PaddingSize = 4;
+    const int PaddingSize = 2;
     int edge = ThumbnailEdge;
-    int CellWidth => edge + 12;
+    // Keep the image at the selected size with a four-pixel gap between cards. The
+    // column-fit calculation uses this exact painted width so the pane can show an
+    // additional column without shrinking the user's selected thumbnail size.
+    int CellWidth => edge + 4;
     int CellHeight => edge + 27;
-
-    public int ThumbnailColumnWidth => CellWidth;
-    public int ThumbnailGridInset => PaddingSize;
 
     public void SetThumbnailSize(int size)
     {
@@ -39,8 +39,8 @@ sealed class AssetThumbnailGrid : ScrollableControl
         this.loadThumbnail = loadThumbnail;
         AutoScroll = true;
         TabStop = true;
-        BackColor = Color.FromArgb(33, 37, 36);
-        ForeColor = Color.FromArgb(239, 240, 234);
+        BackColor = V3UiTheme.Panel;
+        ForeColor = V3UiTheme.Text;
         AccessibleName = "Asset thumbnails. Use arrow keys to move between assets.";
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
             ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
@@ -64,7 +64,7 @@ sealed class AssetThumbnailGrid : ScrollableControl
         int columns = Columns, top = -AutoScrollPosition.Y;
         int firstRow = Math.Max(0, (top - PaddingSize) / CellHeight);
         int lastRow = (top + ClientSize.Height) / CellHeight;
-        using var highlight = new SolidBrush(Color.FromArgb(64, 84, 85));
+        using var highlight = new SolidBrush(V3UiTheme.Hover);
 
         for (int row = firstRow; row <= lastRow; row++)
         for (int column = 0; column < columns; column++)
@@ -269,8 +269,8 @@ sealed class AssetThumbnailGrid : ScrollableControl
     {
         var bitmap = new Bitmap(ThumbnailEdge, ThumbnailEdge);
         using Graphics graphics = Graphics.FromImage(bitmap);
-        graphics.Clear(Color.FromArgb(48, 53, 51));
-        using var pen = new Pen(Color.FromArgb(105, 115, 109), 2);
+        graphics.Clear(V3UiTheme.Panel);
+        using var pen = new Pen(V3UiTheme.BorderStrong, 2);
         graphics.DrawRectangle(pen, 14, 14, ThumbnailEdge - 29, ThumbnailEdge - 29);
         graphics.DrawLine(pen, 14, 58, 37, 37);
         graphics.DrawLine(pen, 37, 37, 53, 51);

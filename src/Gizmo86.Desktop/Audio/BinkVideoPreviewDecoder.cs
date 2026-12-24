@@ -18,7 +18,7 @@ internal static class BinkVideoPreviewDecoder
     private const int MaxFrames = 1200;
     private const int MaxEdge = 480;
     private const int MaxOutputBytes = 64 * 1024 * 1024;
-    private const double PreviewFramesPerSecond = 15;
+    private const double PreviewFramesPerSecond = 30;
     private static readonly TimeSpan DecodeTimeout = TimeSpan.FromMinutes(2);
 
     public static Task<BinkVideoFrames> DecodeAsync(ReadOnlyMemory<byte> input, CancellationToken cancellationToken)

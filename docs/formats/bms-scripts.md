@@ -6,7 +6,7 @@ and `sims2_arc.bms` (790 bytes, 2019-09-25), alongside `quickbms.exe` 4.0 and fo
 `reimport*.bat` files dated 2018-09-15.
 
 Neither script was executed. Both were read as text. The claims below were then
-tested against the real containers in `D:\Games\Pitfall - TLE\Game\data`,
+tested against the real containers in `<local-path> - TLE\Game\data`,
 read-only.
 
 ## Why these two files matter more than their size suggests

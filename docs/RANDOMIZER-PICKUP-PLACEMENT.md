@@ -4,7 +4,7 @@ Updated 2026-11-06. This is a feasibility pass for placing pickupable items at s
 
 ## Gizmo placement workflow
 
-[G86-115](https://nicknes.atlassian.net/browse/G86-115) follows the playable PogoStilt. The current level is the placement target. Let the user choose an item or character and spawn it at Harry's current XYZ or enter XYZ manually. Persist each placement with its level ID, resource ID, coordinates, and stable placement ID. Restore the placements when their level loads.
+G86-115 follows the playable PogoStilt. The current level is the placement target. Let the user choose an item or character and spawn it at Harry's current XYZ or enter XYZ manually. Persist each placement with its level ID, resource ID, coordinates, and stable placement ID. Restore the placements when their level loads.
 
 Keep placement definitions separate from collection state. Record a collectible's stable ID when Pitfall confirms collection. Skip that placement on a revisit in the same session and when loading a save made after collection. A save made before collection retains its earlier state. This needs a verified save identity and a native collectible ID that cannot collide with an authored entity.
 
@@ -39,7 +39,7 @@ This refines the blocker: a zero ID explains why the dynamic entity is absent fr
 
 ## Deterministic custom-idol placement example — 2026-11-13
 
-A second preserved DaveUltra/PTLE source provides the missing ID assignment pattern that the CheatLab example did not show. In `artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Mods/PTLE_Mods/TreasureHunt/main.cpp`:
+A second preserved DaveUltra/PTLE source provides the missing ID assignment pattern that the CheatLab example did not show. In `local research archive (not included)`:
 
 - `HuntScenario::idolPlacement` is a map from level CRC to an ordered vector of XYZ placements (around lines 113–129). The example stores concrete positions for a Flooded Courtyard/Turtle Monument scenario; it is a code-defined placement list, not an editor or general item-spawn API.
 - `makeIdolIDForCurrentLevel(index)` hashes `{levelCRC::FLOODED_COURTYARD, idolIndex}` with `HashMemBuffer` (lines 240–244). The CRC is hard-coded to Flooded Courtyard even when the scenario places idols in Turtle Monument, Teleport, and White Valley. It therefore produces the same numeric ID for the same index across those separate level worlds. `spawnIdol` assigns the result to `idol->m_uniqueID` before initialization and world registration (lines 246–265). It then initializes the model at the supplied position, adds the idol and its particle emitter to the world, calls `ERLevel_SetupEntity`, and runs the idol initializer.

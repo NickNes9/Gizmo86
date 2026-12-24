@@ -27,13 +27,13 @@ This is static proof of a constructed projection path, not a live trace of every
 
 ## User-specified Wii reference
 
-Root: `C:/Users/Nick/Downloads/Sort/PITFALL/_PITFALL/_ISO/wii/`. Gameplay partition: **DATA/sys/main.dol**, not UPDATE/sys/main.dol (system-update content).
+Root: `<local-path>`. Gameplay partition: **DATA/sys/main.dol**, not UPDATE/sys/main.dol (system-update content).
 
 - Boot disc ID: RPFP52.
 - Gameplay DOL: 4,461,248 bytes, SHA-256 `bf3923e6ebcc94263047fdc028c5c0efab678c6bed5eb42d11916a811ef32f79`.
 - PowerPC, big endian, two populated text sections and eight data sections identified from the DOL header.
 - Reproducible inventory: `scripts/research/wii_runtime_inventory.py`; ignored outputs in `artifacts/research/runtime-wii-20261005/` and `runtime-wii-traced-20261005/`.
-- Installed LLVM-MinGW objdump does not include a PowerPC decoder. An isolated Capstone package was added only to `C:/Users/Nick/Documents/ChatGPT/Personal Projects/gizmo-runtime-tools`, not to the app dependencies. Decoder/version/mode are recorded in the traced manifest. Paired-single mode is needed for Gekko-style instructions; any unsupported words remain explicit .byte.
+- Installed LLVM-MinGW objdump does not include a PowerPC decoder. An isolated Capstone package was added only to `<local-path> Projects/gizmo-runtime-tools`, not to the app dependencies. Decoder/version/mode are recorded in the traced manifest. Paired-single mode is needed for Gekko-style instructions; any unsupported words remain explicit .byte.
 
 The user reports Wii widescreen support. This session did not launch/emulate it or verify visual behavior.
 

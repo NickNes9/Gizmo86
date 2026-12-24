@@ -11,13 +11,13 @@ namespace Gizmo86.Core.Tests;
 [SupportedOSPlatform("windows")]
 public sealed class GameSettingsWriterTests : IDisposable
 {
-    private const string TestKeyPath = @"Software\Gizmo86\Tests\GameSettingsWriter";
+    private readonly string TestKeyPath = $@"Software\Gizmo86\Tests\GameSettingsWriter-{Guid.NewGuid():N}";
 
     private readonly AspyrGameSettingsWriter _writer;
 
     public GameSettingsWriterTests()
     {
-        using var key = Registry.CurrentUser.CreateSubKey(TestKeyPath);
+        using var key = Registry.CurrentUser.CreateSubKey(TestKeyPath, writable: true, RegistryOptions.Volatile);
         key.SetValue("options", 50, RegistryValueKind.DWord);
         key.SetValue("resolution", 4, RegistryValueKind.DWord);
         key.SetValue("distance", 50, RegistryValueKind.DWord);
@@ -30,17 +30,17 @@ public sealed class GameSettingsWriterTests : IDisposable
 
     public void Dispose()
     {
-        Registry.CurrentUser.DeleteSubKeyTree(@"Software\Gizmo86\Tests", throwOnMissingSubKey: false);
+        Registry.CurrentUser.DeleteSubKey(TestKeyPath, throwOnMissingSubKey: false);
         GC.SuppressFinalize(this);
     }
 
-    private static void SetValue(string name, int value)
+    private void SetValue(string name, int value)
     {
         using var key = Registry.CurrentUser.OpenSubKey(TestKeyPath, writable: true)!;
         key.SetValue(name, value, RegistryValueKind.DWord);
     }
 
-    private static int GetValue(string name)
+    private int GetValue(string name)
     {
         using var key = Registry.CurrentUser.OpenSubKey(TestKeyPath)!;
         return (int)key.GetValue(name)!;

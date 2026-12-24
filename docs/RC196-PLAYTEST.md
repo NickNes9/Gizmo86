@@ -1,0 +1,17 @@
+# Gizmo86 1.20.0 RC196
+
+Final consolidated acceptance. Use a disposable game and save. Known optional gameplay failures remain experimental.
+
+1. **Fresh installation and helper** — Use a complete disposable PC game folder with KBhook.dll and no older Gizmo helper. Select it, enable the desired Display launch override and launch via Gizmo. Press Esc at the title. Confirm responsive menu, expected resolution, helper connection and a normal exit.
+2. **Upgrade an existing helper** — On your familiar disposable RC195 game install, launch with RC196. Confirm connection, existing resolution and working input. If prompted to restore an owned helper, note the message.
+3. **Save and settings recovery** — Use two disposable profiles with distinct saves and display settings. Launch one, exit through Gizmo, switch to the other, and confirm the correct save and resolution. Verify progress survives and an untouched profile remains separate.
+4. **Create and reopen a .croc** — In Editor > Mod Editor load a folder containing an edited compatible PNG and OBJ, set name/author, inspect the previews and targets, save .croc, reopen, replace one file and save again. Confirm the project ID and enabled/order preferences persist.
+5. **Mixed package launch and restoration** — Enable the newly created .croc with an independent previously verified portal or Harry mod. Confirm both changes apply together and exit through Gizmo. Disable mods and confirm vanilla assets on next launch. Use a disposable game/save.
+6. **Camera and gizmos** — Open a textured level, click a placed object and switch Q/W/E/R. Confirm handles are centered on its origin, visible above geometry, and camera orbit/pan updates scene and markers together without trails or duplicated dots.
+7. **Independent transforms and saved project** — Move an existing editable object, rotate a supported placement and scale two treasures separately. Save and reopen the same .croc. Confirm the transforms and selection remain correct. Check the edited objects once in game on a disposable copy.
+8. **Collision-purpose platform scale (experimental)** — If a supported platform exists, change XYZ scale via the inspector, save and reopen. Check actual appearance and collision together in a disposable game; preview is explicitly unchanged. Skip if no supported platform is available.
+9. **Supported event edit (experimental)** — Select an object with a native script, edit a supported condition stack slot or operand, save and reopen. Check the intended behavior on the disposable game, then revert. Unsupported edits should be rejected.
+10. **Model preview, LOD and bounds** — Use Harry or another multi-LOD model. Orbit and zoom, switch LOD without losing the camera, toggle thin mesh bounds, check smooth shading and texture sampling. Verify selecting a single-LOD model hides the LOD selector.
+11. **Physical controller remap** — If a controller is connected, check signed axes, remap an action and adjust capture/dead-zone settings. Confirm the expected behavior in game and restore the binding.
+12. **Speedrun online comparison** — Select a PC category/run, check reference time provenance and restart with the cached rival or clear offline status. Keep practice runs local.
+13. **Alternate character switching** — Try a non-Harry character using the updated character switching. Check ground contact, animations, control response and transition back to Harry; look for visual or movement glitches.

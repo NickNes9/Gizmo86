@@ -408,20 +408,18 @@ public sealed class CatalogViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task AStandaloneImageNodeIsLabelledByWhatItsOwnBytesAreAndStillCarriesTheNote()
+    public async Task AStandaloneImageNodeIsLabelledByItsBytesWithoutAnArchiveError()
     {
         using var vm = new CatalogViewModel();
         await vm.LoadDataDirectoryAsync(_root, TestContext.Current.CancellationToken);
 
         CatalogTreeNode node = Leaf(vm, "brush.arc");
 
-        // The summary a user reads first is the one that is true of the file: the catalog's note is
-        // an archive-format complaint, and brush.arc is a bitmap wearing an .arc name.
+        // The summary a user reads first is the one that is true of the file: brush.arc is a bitmap
+        // wearing an .arc name, and the catalog identifies it before attempting an ARC parse.
         Assert.StartsWith("BMP image", node.Summary, StringComparison.Ordinal);
         Assert.Contains("8x8", node.Summary, StringComparison.Ordinal);
-        // The note is still there, because the catalog produced it and hiding it would be a lie
-        // about what the catalog said.
-        Assert.NotNull(node.Note);
+        Assert.Null(node.Note);
     }
 
     // ---- the four preview states ---------------------------------------------------------------
@@ -1219,15 +1217,17 @@ public sealed class CatalogViewModelTests : IDisposable
         // vacuously. IImage is the wider net - it covers Bitmap, WriteableBitmap and anything else
         // drawable.
         //
-        // The rendering owners are excluded from the data-model sweep, then asserted below. The main
-        // window owns stone/carving background bitmaps for the game-textured UI; PreviewImage owns the
-        // catalog image; and ModelSurfacePreview owns its writeable render surface. PreviewImage draws
-        // IImage itself through a public read-only Drawable property, so the sweep can see it directly.
+        // Rendering owners are excluded from the data-model sweep, then asserted below. The main
+        // window and hint-art overlay own game-textured UI images; PreviewImage owns the catalog image;
+        // and ModelSurfacePreview owns its writeable render surface. PreviewImage draws IImage itself
+        // through a public read-only Drawable property, so the sweep can see it directly.
         Assembly app = typeof(CatalogViewModel).Assembly;
+        Type pitfallHintArt = app.GetType("Gizmo86.Desktop.PitfallHintArt", throwOnError: true)!;
         Type[] holders = [.. app.GetTypes()
             .Where(type => !type.IsNested)
             .Where(type => type != typeof(PreviewImage))
             .Where(type => type != typeof(ModelSurfacePreview))
+            .Where(type => type != pitfallHintArt)
             .Where(type => type != typeof(MainWindow))
             .Where(DeclaresAnImage)];
 
@@ -1240,9 +1240,10 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.False(IsImageType(typeof(byte[])));
 
         // The owners are asserted rather than assumed: the catalog image control, model surface,
-        // and window background each hold a drawable, and the data models do not.
+        // hint overlay, and window background each hold a drawable, and the data models do not.
         Assert.True(DeclaresAnImage(typeof(PreviewImage)));
         Assert.True(DeclaresAnImage(typeof(ModelSurfacePreview)));
+        Assert.True(DeclaresAnImage(pitfallHintArt));
         Assert.True(DeclaresAnImage(typeof(MainWindow)));
         Assert.False(DeclaresAnImage(typeof(CatalogViewModel)));
         Assert.False(DeclaresAnImage(typeof(CatalogEntryRow)));
@@ -1250,9 +1251,9 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.False(DeclaresAnImage(typeof(SeamOnlyHolder)));
 
         // The real invariant in one line, and it cannot pass vacuously because the assertions above
-        // have already established all three current rendering owners.
+        // have already established all current rendering owners.
         Assert.Equal(
-            new[] { typeof(MainWindow), typeof(ModelSurfacePreview), typeof(PreviewImage) }.OrderBy(t => t.Name).ToArray(),
+            new[] { typeof(MainWindow), typeof(ModelSurfacePreview), pitfallHintArt, typeof(PreviewImage) }.OrderBy(t => t.Name).ToArray(),
             app.GetTypes().Where(type => !type.IsNested && DeclaresAnImage(type))
                 .OrderBy(x => x.Name).ToArray());
 
@@ -1396,7 +1397,7 @@ public sealed class CatalogViewModelTests : IDisposable
     // ---- live, read-only -----------------------------------------------------------------------
 
     [GameFact]
-    public async Task TheInstalledDataFolderIsTwentyArchivesSixteenThousandEntriesAndFourNotes()
+    public async Task TheInstalledDataFolderHasSixteenArchivesAndFourBrowseableImages()
     {
         var fixture = GameFixture.Discover();
         using var vm = new CatalogViewModel();
@@ -1410,14 +1411,14 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.Equal(discovered.Count, leaves.Length);
         Assert.Equal(20, leaves.Length);
         Assert.Equal(16_322, vm.TotalEntryCount);
-        // Sixteen categories on this install, plus Images for the four files that are not archives.
-        // There is no Unreadable node: every null-category discovery here is one of the four.
+        // Sixteen archive categories plus one Images group. Valid images are not warnings.
         Assert.Equal(17, vm.Roots.Count);
-        Assert.Equal(4, leaves.Count(l => l.Note is not null));
+        Assert.All(leaves, leaf => Assert.Null(leaf.Note));
+        var images = Assert.Single(vm.Roots, r => r.Name == "Images");
         Assert.Equal(
             new[] { "Splash.arc", "brush.arc", "damp.arc", "fade.arc" },
-            leaves.Where(l => l.Note is not null).Select(l => l.Name).Order(StringComparer.Ordinal).ToArray());
-        Assert.Equal("Images", Assert.Single(vm.Roots, r => r.Children.Any(c => c.Note is not null)).Name);
+            images.Children.Select(leaf => leaf.Name).Order(StringComparer.Ordinal));
+        Assert.All(images.Children, leaf => Assert.Equal(CatalogNodeKind.StandaloneImage, leaf.Kind));
         Assert.Equal("0 entries", Assert.Single(leaves, l => l.Name == "movies.arc").Summary);
         Assert.Equal("1,703 entries", Assert.Single(leaves, l => l.Name == "textures.arc").Summary);
         Assert.Equal("3,584 entries", Assert.Single(leaves, l => l.Name == "scripts.arc").Summary);
@@ -1454,9 +1455,8 @@ public sealed class CatalogViewModelTests : IDisposable
         Assert.Equal(AssetKind.Image, node.Format?.Kind);
         Assert.Equal(formatName, node.Format?.Name);
         Assert.StartsWith(formatName, vm.Preview.Message, StringComparison.Ordinal);
-        // The note is still the catalog's own, and the pane shows it as grey text rather than as an
-        // error the user caused.
-        Assert.NotNull(node.Note);
+        Assert.Equal(CatalogNodeKind.StandaloneImage, node.Kind);
+        Assert.Null(node.Note);
     }
 
     [GameFact]

@@ -54,7 +54,7 @@ The other biped candidates have named source rigs. Their body joints map by name
 
 ## Disposable profile and rollback
 
-The profile lives at `D:\Games\Pitfall - TLE - disposable\Game\data\_Gizmo86-Humanoid-Retargeting`. It contains the pre-change payload for every candidate, the retargeted payloads, per-model CSV bone maps, a hash/offset manifest, and an apply/restore script. Applying it changed 23 of 24 model entries; Snow Gear already matched the known-answer target. The `models.arc` length stayed `236,917,119` bytes, and the archive table still parses with the original offsets and sizes.
+The profile lives at `<local-path> - TLE - disposable\Game\data\_Gizmo86-Humanoid-Retargeting`. It contains the pre-change payload for every candidate, the retargeted payloads, per-model CSV bone maps, a hash/offset manifest, and an apply/restore script. Applying it changed 23 of 24 model entries; Snow Gear already matched the known-answer target. The `models.arc` length stayed `236,917,119` bytes, and the archive table still parses with the original offsets and sizes.
 
 With Pitfall closed:
 
@@ -85,7 +85,7 @@ Some Native variants looked good, while some masked variants had larger issues; 
 
 ## Provenance
 
-- Source: `D:\Games\Pitfall - TLE - disposable\Game\data\models.arc` and `characte.arc`; the model entries were re-extracted from the current disposable archive before profile creation.
+- Source: `<local-path> - TLE - disposable\Game\data\models.arc` and `characte.arc`; the model entries were re-extracted from the current disposable archive before profile creation.
 - Rig findings and candidate inventory: [U09 humanoid rig compatibility](RUNTIME-U09-HUMANOID-RIG-COMPATIBILITY.md).
 - Implementation: `CharacterRigReader`, `ModelRigRetargeter`, and the `gizmo86 model retarget` CLI command.
 - Profile creation preserved exact current entry payloads as rollback data; the user-installed/main game copy was not changed.

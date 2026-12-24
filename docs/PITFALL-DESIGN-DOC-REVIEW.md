@@ -1,6 +1,6 @@
 # Creator design document review
 
-Reviewed 2026-10-21. Source: `C:\Users\Nick\Downloads\Sort\PITFALL\08-documentation\design-docs\pitfall.doc` (741 KB legacy OLE `.doc`), titled **PITFALL: Return to the Jungle**. The file describes planned development features (its introduction says so); treat it as design intent, not proof of behavior in the shipped PC build. Page references below are the printed page numbers from the document.
+Reviewed 2026-10-21. Source: `<local-path>` (741 KB legacy OLE `.doc`), titled **PITFALL: Return to the Jungle**. The file describes planned development features (its introduction says so); treat it as design intent, not proof of behavior in the shipped PC build. Page references below are the printed page numbers from the document.
 
 ## Findings for current Gizmo work
 

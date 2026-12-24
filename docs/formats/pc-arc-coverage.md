@@ -1,6 +1,6 @@
 # PC ARC asset read, preview and export coverage
 
-Updated 2026-11-16. Scope: the PC edition only. GameCube, PlayStation 2 and Wii
+Updated 2026-12-04. Scope: the PC edition only. GameCube, PlayStation 2 and Wii
 archives are out of scope for this pass.
 
 ## Install census
@@ -12,32 +12,44 @@ standalone BMP or greyscale Targa images, not ARC containers. The PC `index.ind`
 describes four movie entries that are absent from this install; the discrepancy
 is documented in [the index specification](index.md#the-movies-discrepancy-is-real).
 
-The table distinguishes a file being listable or copyable from it having a
-format-specific decoder. **Raw export** means the source payload is preserved as
-stored. A converted file is an additional convenience, not a replacement for
-the original.
+The matrix distinguishes a file being listed or copied from having a useful
+format-specific interpretation. **Identified** means the source entry and family
+are catalogued. **Decoded** means the payload has a bounded, format-aware
+interpretation; `Partial` means only a subset or structural fields are understood.
+**Previewable** means Gizmo shows the asset content as geometry, image, audio, or
+animation. A text/JSON diagnostic view alone does not count. **Usable export**
+means a verified converted or structured output beyond original raw bytes; it does
+not imply game-ready reimport. **Raw-only** calls out records without that useful
+converted/structured output. **Unresolved** names the remaining gap. `—` means
+not applicable or no known record in that family.
+
+Evidence levels are kept separate: corpus/source checks establish reader and
+export behavior; copied-asset acceptance below tests the RC164/RC165 packaged
+Core exporters; source builds do not prove packaged UI or live installed-game
+behavior.
 
 ## Per-family coverage
 
-| PC family | Entries | Read/preview today | Export today | Remaining gap |
-| --- | ---: | --- | --- | --- |
-| Textures | 1,705 | TXFL and Xbox XPR0 metadata with decoded texture preview | Raw, PNG, DDS where supported, JPEG | The 1,703 installed PC TXFL entries passed PNG export and manifest verification. Two Xbox memory-card XPR0 icons are embedded in `binaries.arc`; their visual rendering still needs acceptance. Material binding is a separate relationship. |
-| Models | 1,798 | Structured geometry and 3D preview for mesh-bearing entries; PS2 ICN icon preview | Raw, FBX with sidecar PNG textures; rig/weights when association checks pass; optional matching animation stacks | The 1,797 `models.arc` entries are joined by `binaries.arc/memory card icon_ps2.ICN`. A full installed-PC static-model export produced FBX for 1,722 entries; 75 compact 114–134-byte records did not produce FBX and remain available as raw payloads. Many model exports reported unresolved texture IDs, so material binding is not complete. Animation clips are decoded and baked one at a time, with FBX fragments spooled to temporary files. Per-clip limits leave source animations available for raw export. A real HarryPlayer animation FBX reached 1.00 GB and represented 357 of 404 matched resources, so large combined interchange files remain unwieldy. Import/render acceptance is still limited to representative models. |
-| Levels | 90 | Raw payload and bounded JBSP structural map, including a capped sample of unknown first-array words; Files can preview either the matching `models.arc` static mesh or empirically reconstructed JBSP spatial-partition polygons | Raw, `.json` structure map, `.txt` summary, optional exact `.jbsp` block and `.jbsp.obj` partition-mesh export when polygon geometry exists | The sampled words remain unlabeled. The partition view/OBJ is not the assembled rendered level or Havok collision geometry. Terrain/material references, entities and remaining JBSP fields are undecoded. |
-| Scripts | 3,584 | Compiled event-script disassembly and reference summaries | Raw; optional `.txt` disassembly | All 3,584 text reports exported and matched their manifests. This is not source code or an interpreter; two opcode occurrences remain unknown. |
-| Animations | 1,518 | Decoded channel/key text; playback when a compatible rig/model is available | Raw, optional `.txt` report; matching clips can be included in model FBX export | All 1,518 text reports exported and matched their manifests. Combined FBX export uses a 16 MiB source-payload limit and per-clip limits of 250,000 track keys and 250,000 bone-sample operations. Oversized or static clips are reported and remain individually raw-exportable; the 1 GB HarryPlayer result needs a more convenient split-export path. |
-| Character rigs | 268 | Bone names, hierarchy and rest-pose fields | Raw, optional `.txt` report, and skeleton-only FBX | All 268 rigs now export as FBX skeleton hierarchies as well as raw bytes; each keeps its bone names, parent links and rest transforms. The 127-byte matrix block per bone remains opaque. External DCC import/visual acceptance is still open. |
-| Shaders | 2,404 | Structured material/layer fields; used by model texture association where known | Raw and optional `.txt` report | All 2,404 text reports exported and matched their manifests. Numeric layer semantics remain partly inferred; this is not compiled GPU shader source. |
-| Particle types | 650 | Structured numeric record view | Raw and optional `.txt` report | All 650 text reports exported and matched their manifests. Most numeric fields have no confirmed game meaning. |
-| Sound cues | 1,813 | Cue definitions and ordered sample links | Raw; `.txt` view and JSON sidecar mapping sample identities to names and loose-file paths | All 1,813 text and JSON views exported, hash-verified, and the JSON parsed. These are not waveforms; cue parameters are not simulated. |
-| Samples | 2,084 | PC Xbox IMA ADPCM payloads and audio preview where available | Raw and WAV wrapper | Full PC sample corpus passed WAV wrapping and RIFF/format-tag/manifest checks. WAV preserves the compressed codec; it is not PCM. Exact parity against every loose reference WAV is not established. |
-| Audio streams | 68 | Four-byte resource metadata linked to external `.dee` files | Raw ARC metadata; `.txt` view and JSON sidecar record measured payload bytes and exact `.dee` identity/name | All 68 text and JSON views exported, hash-verified, and the JSON parsed. The ARC entry itself is not playable audio; stream timing and complete media pairing remain open. |
-| Datasets | 266 | Twelve measured section types; bounded traversal checked against all 266 bundles | Raw nested records, JSON section map and `.txt` report; selected bundle also exports embedded texture PNG, sample WAV and supported model FBX | All 266 text and JSON maps exported, hash-verified, and the JSON parsed. Other section payloads remain raw; GUI acceptance is separate. |
-| QuickDatas | 72 | Measured opening markers and bounded candidate-reference map; generic candidate strings | Raw; optional `.txt` preview/report and `.json` structural map | Application field meanings and individual references are not semantically decoded; the map is explicitly not a schema. |
-| Fonts | 2 | Fingerprint-gated metadata and atlas preview; texture linked by unique stored ID and matching dimensions | Raw, optional metadata JSON, and linked atlas PNG | Glyph-to-Unicode mapping, raster orientation, kerning interpretation, and installable TTF/OTF export remain unresolved. |
-| Binaries | 3 | `memory card icon_ps2.ICN` as an ICN model and two `xbox_memcard_icon*.xbx` entries as XPR0 textures | Raw; FBX/PNG for supported ICN, PNG/DDS for supported XPR texture payloads | The real-install census now pins all three entries by name and format. The model/texture previews and converted outputs still need visual acceptance. |
-| Movies | 0 in PC ARC | Empty archive is readable | Empty category yields no payload artifacts | `index.ind` lists four assets absent from the PC install. |
-| Standalone images | 4 files, not ARC entries | BMP and greyscale Targa preview | Raw, PNG and JPEG | Only the measured BMP and greyscale Targa layouts are decoded; no broader image format is implied. |
+| PC family | Entries | Identified | Decoded | Previewable in Gizmo | Usable export | Raw-only | Unresolved |
+| --- | ---: | --- | --- | --- | --- | --- | --- |
+| Textures | 1,705 | Yes | Yes for TXFL; XPR0 subset supported | Partial: TXFL; XPR0 appearance not accepted | Partial: all 1,703 TXFL PNGs verified; XPR0 conversion outputs hash-checked | None recorded | Visual acceptance of two XPR0 icons; material-to-texture rendering is separate. |
+| Models | 1,798 | Yes | Partial: 75 compact records remain opaque | Partial: mesh-bearing entries and ICN | Partial: static FBX for 1,722 entries plus sidecar PNGs verified | 75 compact 114–134-byte records | Compact record meaning; DCC appearance/import acceptance. Indexed base-texture relationships are mapped, but visual renderer parity is open. Combined HarryPlayer animation FBX is about 1 GB. |
+| Levels | 90 | Yes | Partial: bounded JBSP structure and measured partition fields | Partial: matching static mesh or partition polygons, not assembled terrain | Yes: raw, JSON/text, exact JBSP and partition OBJ where geometry exists | None recorded | Not a rendered full level or Havok collider; terrain/material/entity meanings remain open; two `a03b` polygon residuals are anomalous. |
+| Scripts | 3,584 | Yes | Partial: compiled event-script disassembly | No asset preview; text disassembly only | Yes: raw and text disassembly with references | No | Not source code or an interpreter; two opcode occurrences remain unknown. |
+| Animations | 1,518 | Yes | Yes: channels and keys | Partial: requires a compatible rig/model | Partial: matched clips can be included in FBX | Some: static/over-limit clips lack animation interchange output | Rig compatibility, practical split export, and representative visual acceptance. |
+| Character rigs | 268 | Yes | Yes: names, hierarchy and rest-pose fields | Partial: hierarchy/rest-pose inspection; external appearance not accepted | Yes: all 268 skeleton-only FBX files verified | No | The 127-byte per-bone matrix block is opaque; external DCC import/appearance acceptance remains open. |
+| Shaders | 2,404 | Yes | Partial: material/layer fields | No rendered shader preview | Yes: raw and text reports | No | Numeric layer semantics are partly inferred; not compiled GPU shader source. |
+| Particle types | 650 | Yes | Partial: bounded numeric records | No particle simulation preview | Yes: raw and text reports | No | Most numeric parameters have no confirmed meaning. |
+| Sound cues | 1,813 | Yes | Yes: cue definitions and ordered sample links | Partial: linked-sample playback; cue parameters are not simulated | Yes: raw, text and sample-link JSON | No | Visible player/waveform acceptance and cue behavior beyond linked sample playback. |
+| Samples | 2,084 | Yes | Partial: Xbox IMA ADPCM is wrapped, not converted to PCM | Yes: playback/waveform path | Yes: raw and WAV wrappers; full-corpus wrapper checks passed | No | WAV retains compressed IMA ADPCM; exact parity against every loose reference WAV is not established. |
+| Audio streams | 68 | Yes | Partial: ARC entry is metadata; `.dee` media is external | Partial: linked media path depends on local FFmpeg and pairing | Partial: metadata sidecars plus WAV from linked `.dee` when available | ARC entry itself has no audio payload | Complete stream pairing/timing and visible preview acceptance; FFmpeg is local, not bundled. |
+| Datasets | 266 | Yes | Partial: twelve measured section types | Partial: selected embedded media can be previewed | Yes: raw nested records, JSON/text, and supported embedded exports | Some nested section payloads | Remaining section schemas and packaged GUI acceptance. |
+| QuickDatas | 72 | Yes | No semantic schema; candidate references only | No content preview; bounded candidate map only | Partial: raw plus candidate text/JSON map | Semantic contents remain effectively raw | Field meanings and references are unconfirmed; map is not a schema. |
+| Fonts | 2 | Yes | Partial: fingerprint-gated metadata and atlas link | Yes: linked atlas preview | Yes: raw, metadata JSON and atlas PNG | No | Glyph-to-Unicode mapping, orientation, kerning and installable TTF/OTF remain unresolved. |
+| Binaries | 3 | Yes | Partial: ICN model and XPR0 texture formats | Partial: model/texture preview paths exist; appearance not accepted | Yes: supported FBX/PNG/DDS outputs were hash-verified | No | Visual acceptance of ICN/XPR0 previews and converted appearance. |
+| Movies | 0 in PC ARC | Yes: empty archive confirmed | — | — | — | — | `index.ind` lists four movie assets absent from this PC ARC install. Loose `.smo` is supplemental, outside the ARC count; see copied RC164/RC165 exports below. |
+| Loose Bink cinematics (.smo; outside ARC) | 6 in copied PC source | Yes | Partial: bounded Bink 1 header; all six converted outputs fully decoded | Files > Loose movies source route added; preview uses existing Bink path, not visually accepted | Yes: six RC164/RC165 Core conversions to verified MKV | None for these six files | `.dee` acceptance, packaged visual/playback acceptance, and game reimport. |
+| Standalone images | 4 files, not ARC entries | Yes | Yes: measured BMP and greyscale Targa layouts | Yes: four supported images are browseable | Yes: raw, PNG and JPEG outputs verified | No | No broader image formats are implied. |
 
 ## Evidence already collected
 
@@ -80,7 +92,7 @@ the original.
   Latest font, dataset and QuickData outputs are in
   `gizmo-pc-font-metadata-final-20261116`,
   `gizmo-pc-dataset-section-final-20261116` and
-  `gizmo-pc-quickdata-text-final-20261116` under the Personal Projects folder.
+  `gizmo-pc-quickdata-text-final-20261116` in the local research archive.
 - Both fingerprinted PC font resources now resolve their atlas texture through
   `AtlasTextureKey` → unique `textures.arc` `StoredCrc`, with the decoded TXFL
   dimensions required to match the font record. The Files preview uses the
@@ -88,7 +100,7 @@ the original.
   metadata files. The full font export wrote two raw files, two JSON maps and
   two PNG atlases: `systemfont` 512×256 and `pitfall_harry` 512×512. All six
   manifest hashes and sizes matched. Output:
-  `gizmo-pc-font-atlas-export-20261116` under Personal Projects. This exposes
+  `gizmo-pc-font-atlas-export-20261116` in the local research archive. This exposes
   the atlas pixels; it does not infer glyph Unicode, orientation or kerning.
 - A read-only census of all 72 PC QuickData entries found a common first
   little-endian word of `24`, a second word of `24` in 67 entries and `48` in
@@ -104,7 +116,7 @@ the original.
   matched the prior census by SHA-256; all 72 JSON maps parsed, all 72 text
   reports contained the bounded structure summary, and all 216 artifacts were
   recorded in the manifest. Output:
-  `gizmo-pc-quickdata-full-export-20261116` under the Personal Projects folder.
+  `gizmo-pc-quickdata-full-export-20261116` in the local research archive.
 - FBX writing streams UTF-8 to a sibling temporary file and commits only after
   completion. Animation inputs are now enumerated lazily; each matching clip is
   decoded, sampled, and written before the next is decoded. Animation objects
@@ -174,7 +186,7 @@ the original.
   slice in its raw level entry and began with `JBSP`. This confirms bounded
   structural reading and byte-preserving extraction, not record semantics or a
   rendered level mesh. Verification output:
-  `C:\Users\Nick\Documents\ChatGPT\Personal Projects\Gizmo86-test-copy\level-export`.
+  `<local-path> Projects\Gizmo86-test-copy\level-export`.
 - A separate empirical pass over those same 90 byte-matched level entries
   identifies a subset of JBSP fields used by the Files spatial-partition
   preview: partition descriptors divide polygon records, polygon owner IDs
@@ -221,7 +233,7 @@ the original.
 - The four standalone image files exported as four byte-identical raw copies,
   four PNGs (64×64, 128×128, 128×128 and 512×512), and four JPEGs. Output was
   written to a new folder outside the game install:
-  `C:\Users\Nick\Documents\ChatGPT\Personal Projects\gizmo-pc-standalone-image-export-20261116`.
+  `<local-path> Projects\gizmo-pc-standalone-image-export-20261116`.
 - The current installed PC `binaries.arc` has three separately detected entries:
   `memory card icon_ps2.ICN` is a PS2 ICN model, while
   `xbox_memcard_icon.xbx` and `xbox_memcard_icon_small.xbx` are Xbox XPR0
@@ -248,7 +260,7 @@ were not used as ARC layout evidence or applied to converters.
 
 ### PC model material audit - 2026-11-17
 
-A fresh lookup from the stock PC install indexed all 1,797 model entries. Across 7,417 model/material pairs (one per distinct material per model), 5,904 pairs use one of 1,718 material IDs with a unique base texture. The other 1,513 pairs use 111 IDs whose shaders have a single layer with texture key zero. There were no missing or ambiguous shader or nonzero base texture IDs in this audit. This is a link check, not a renderer or shader-equivalence check. The generated index is `gizmo-pc-material-census-20261117/asset-function-lookup.json` in Personal Projects; it includes archive fingerprints.
+A fresh lookup from the stock PC install indexed all 1,797 model entries. Across 7,417 model/material pairs (one per distinct material per model), 5,904 pairs use one of 1,718 material IDs with a unique base texture. The other 1,513 pairs use 111 IDs whose shaders have a single layer with texture key zero. There were no missing or ambiguous shader or nonzero base texture IDs in this audit. This is a link check, not a renderer or shader-equivalence check. The generated index is `gizmo-pc-material-census-20261117/asset-function-lookup.json` in local research archive; it includes archive fingerprints.
 
 The Files preview and FBX export now distinguish an explicit absence of a base texture from a missing link. The exact shader name `occluder` is hidden by default in the viewport and remains available through the helper view and in the export. The audit found this material on 27 models. Shader aliases sharing the same texture now share one decode per loaded model.
 
@@ -259,3 +271,68 @@ Both CLI and Desktop built without warnings or errors. The updated `a01` export 
 Compared Assimp mesh names with the written Geometry records in `a01`. Every one of the 110 omitted parts carried triangle indices and an empty UV array; no other part was omitted. Gizmo now leaves out both the UV layer and its layer declaration when there is no complete per-vertex UV array. It keeps the geometry, normals, materials and existing texture export.
 
 The rebuilt CLI exported `a01` and Assimp imported all 1,250 named meshes and 28,586 triangles, up from 1,140 meshes and 27,336 triangles. Every part's imported face count matched the FBX and the previously imported parts retained their counts. The raw model and 48 PNG sidecars matched the prior export byte for byte. This verifies the fix with one mixed textured and untextured PC model in Assimp. It does not verify Blender or the separate compact models that lack an FBX export.
+
+### Copied-PC Bink export acceptance - `001.smo` - 2026-12-04
+
+A single loose cinematic was accepted through the `BinkVideoExporter` Core DLL
+included in RC164, using local FFmpeg. The source was the disposable copy
+`artifacts/verification/RC159-playtest/Game/data/smo/001.smo`; it was copied into
+a one-file fixture before export. The source and fixture-copy SHA-256 both equal
+`93D3D0B40C69BF0F9FCE375803F0EFD49D152B7CEEB6051920658327551F5844`.
+
+The packaged exporter produced
+`artifacts/verification/g86-80-smo-001-rc164-20261204/output/smo/001.mkv`
+(10,258,019 bytes; SHA-256
+`ED35071B5404EC7B5C207C2BA24F92F5D0F17B94A5F3FED31F93A57AC481BC26`). Its
+manifest identifies Bink 1 to Matroska with FFV1 video and 32-bit float PCM
+when audio exists. Independent `ffprobe` reported 640×480, 29.97 fps, 323 frames,
+10.798 seconds, and 44.1 kHz stereo audio; a full independent FFmpeg decode
+completed without errors. The original copied PC asset and RC164 package were
+not changed.
+
+This is packaged-Core plus copied-asset evidence, not RC164 UI acceptance. At
+that point it covered one of six loose `.smo` files. The remaining five were
+checked separately with the RC165 Core exporter below. It does not change the PC
+ARC movie count (zero) or imply that the absent `index.ind` movie assets are
+present.
+
+### Copied-PC Bink export acceptance - remaining loose movies - 2026-12-04
+
+The remaining five files were copied from
+`artifacts/verification/RC159-playtest/Game/data/smo/` into a fresh one-file-tree
+fixture and converted with the `BinkVideoExporter` Core DLL shipped in RC165.
+The original copied assets were read-only inputs. All five conversions completed;
+the exporter fully decoded each generated MKV before publication. Independent
+`ffprobe` checks confirmed the video and audio streams below. Source and output
+SHA-256 values in the conversion manifests matched the original/fixture inputs
+and generated files; the verification output is under
+`artifacts/verification/g86-80-smo-002-006-rc165-20261204-run2/output/smo/`.
+
+| File | Bink frames | Output video | Duration | Audio | Input → output bytes |
+| --- | ---: | --- | ---: | --- | ---: |
+| `001b.smo` | 241 | 640×480, 24 fps | 10.058 s | 44.1 kHz stereo, float PCM | 2,940,440 → 10,411,694 |
+| `001c.smo` | 120 | 640×480, 24 fps | 5.007 s | 44.1 kHz stereo, float PCM | 1,663,472 → 6,927,054 |
+| `002.smo` | 641 | 512×448, 30 fps | 21.382 s | 44 kHz stereo, float PCM | 5,410,156 → 16,001,390 |
+| `003.smo` | 1,860 | 640×480, 30 fps | 62.007 s | 44 kHz stereo, float PCM | 24,209,496 → 227,752,734 |
+| `004.smo` | 901 | 512×448, 29.97 fps | 30.066 s | 44 kHz stereo, float PCM | 7,843,240 → 111,213,770 |
+
+Together with the separately accepted `001.smo`, this covers exports and full
+decode checks for all six loose `.smo` files in the copied PC source. This proves
+the RC164/RC165 Core conversion path and its output integrity; it does not prove
+that RC165 displays the new Files > Loose movies route, that the Bink preview is
+visually correct, that `.dee` streams are supported, or that these MKVs can be
+reimported by the game.
+
+### Loose-movie Files discovery - source acceptance - 2026-12-04
+
+The normal PC Files > Assets browser lists ARC categories and standalone images,
+so it did not expose top-level loose `.smo` files beside the empty `movies.arc`.
+The WinForms source now adds Files > Loose movies, rooted at the selected PC
+install's `Game/data` folder, and reuses the existing Bink preview and original
+byte-export actions. A bounded catalog identifies `.smo` as Bink 1 only when its
+header passes the existing dimensional checks; unrelated/unsupported files are
+not labeled as Bink. The feature compiled in an isolated WinForms source build.
+Its focused synthetic test project compiled, but the test runner was blocked
+before executing tests by a denied named-pipe access. RC165 itself was not
+modified or rebuilt, so packaged UI discovery, visual preview and export still
+need a later packaged acceptance.

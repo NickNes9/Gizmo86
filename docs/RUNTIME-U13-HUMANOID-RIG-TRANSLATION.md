@@ -102,7 +102,7 @@ Do not globally scale these meshes toward Harry. Preserve the target's own bone 
 
 ## Provenance
 
-- Read source: `D:\Games\Pitfall - TLE - disposable\Game\data\characte.arc`; model names and existing mesh maps were cross-checked against `models.arc` and `D:\Games\Pitfall - TLE - disposable\Game\data\_Gizmo86-Humanoid-Retargeting\manifest.json` / `maps\B6973A6F.csv`.
+- Read source: `<local-path> - TLE - disposable\Game\data\characte.arc`; model names and existing mesh maps were cross-checked against `models.arc` and `<local-path> - TLE - disposable\Game\data\_Gizmo86-Humanoid-Retargeting\manifest.json` / `maps\B6973A6F.csv`.
 - Rig records were read from a fresh extraction of the disposable archive. Parent/child lists and the first three floats of each 156-byte joint record were compared. No game archive, live process, or runtime memory was modified.
 - The existing `CharacterRigReader` records the first three floats as candidate reference-pose positions and skips the remaining 144 bytes. Those remaining values, skin weights, and the model's palette semantics were not decoded in this research pass.
 - Related findings: [U09 humanoid rig compatibility](RUNTIME-U09-HUMANOID-RIG-COMPATIBILITY.md), [U11 humanoid mesh retargeting](RUNTIME-U11-HUMANOID-MESH-RETARGETING.md), and [U12 skeleton preview](RUNTIME-U12-SKELETON-PREVIEW.md).

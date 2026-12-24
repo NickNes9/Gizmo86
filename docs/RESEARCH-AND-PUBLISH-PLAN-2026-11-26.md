@@ -29,7 +29,7 @@ For a next-week release, close the already reported live-feature failures first.
 - `RandomizerPreviewBuilder` deterministically shuffles all **62 named** level candidates; it does not filter by inventory, route reachability, or completion conditions. Its manifest explicitly says `GameplayRulesApplied: false` and `preview-only-no-game-mutation`.
 - The current item draft permutes the eight core inventory-table rewards. It is not location/spot shuffling: pickup objects remain where they are, and Gizmo has no complete stable ID/reward map for every item, ability, idol, explorer, and shaman spot.
 - Live item shuffle changes which supported core item a collected supported item grants. It does not move the pickup to a new spot.
-- `PcLevelRequirementGrantService` is a separate assist that can grant selected missing requirements on level entry. This must not be conflated with randomized spot rewards or progression protection; auto-granting requirements would bypass the new “earn the required item first” mode.
+- `PcLevelRequirementGrantService` grants selected missing requirements on observed level entry. The current live **Grant Items** choice opts into this assist alongside the seeded core-item shuffle, as requested; it is source-implemented but PC gameplay and community requirement logic remain unverified. This assist is distinct from randomized spot rewards. Before adding a **Progression-safe** mode, separate the assist from the reward policy, because auto-granting a requirement would bypass an “earn the required item first” rule.
 - The PC world model contains 90 archive entries, 62 named entries, and 205 source-separated route assertions (55 installed map pairs, 19 user-reported assertions, 131 archived community transitions). **Zero routes are runtime-eligible.** All 90 level loadability states are still `unverified`.
 - The objective catalog has community objectives for 62 areas; 28 levels have no community objective record. It contains 58 exact idol-ID joins, 15 singleton explorer joins, 18 singleton shaman joins, and 45 PC placements whose requirements are unknown. Static coordinates/IDs help map research but do not validate the community requirement attached to a spot.
 
@@ -37,7 +37,7 @@ For a next-week release, close the already reported live-feature failures first.
 
 ### Separate the controls
 
-Keep these choices independent in the Randomizer page:
+The current live Randomizer page couples the level-entry requirement assist to **Grant Items**. Keep these choices independent before expanding the page with progression-safe behavior:
 
 1. **Randomization target:** off / item identity shuffle / spot shuffle / later, route shuffle.
 2. **Reward policy:** grant randomized rewards / no inventory rewards.
@@ -112,7 +112,7 @@ The most recent candidate report still has open user-reported failures: player k
 
 ## Source and provenance notes
 
-- User attachment: `C:\Users\Nick\Downloads\THE_PIDALL_KNOWLEDGE.c`; read as a partial progression sketch.
+- User attachment: `<local-path>`; read as a partial progression sketch.
 - Local decoder evidence: [`docs/formats/scripts.md`](formats/scripts.md), [`docs/PC-POGOSTILT-RESEARCH.md`](PC-POGOSTILT-RESEARCH.md), and `artifacts/research/decoded-text-export-script-resource-keys-20261025/pc-scripts-and-shaders.txt`.
 - Local randomizer evidence: [`docs/RANDOMIZER-LEVEL-SELECT-RESEARCH.md`](RANDOMIZER-LEVEL-SELECT-RESEARCH.md), [`docs/RANDOMIZER-PICKUP-PLACEMENT.md`](RANDOMIZER-PICKUP-PLACEMENT.md), [`docs/RANDOMIZER-SEEDS.md`](RANDOMIZER-SEEDS.md), [`docs/data/pc-randomizer-world-model.json`](data/pc-randomizer-world-model.json), and [`docs/data/pc-level-requirements-research.json`](data/pc-level-requirements-research.json).
 - Local extension boundary: [`docs/GIZMO-EXTENSION-BOUNDARY-RESEARCH-2026-11-24.md`](GIZMO-EXTENSION-BOUNDARY-RESEARCH-2026-11-24.md).

@@ -22,12 +22,12 @@ public sealed class SpeedrunCsvExporterTests
         string csv = SpeedrunCsvExporter.Build(TimeSpan.FromSeconds(30).Ticks, visits, summaries);
         string[] rows = csv.TrimEnd('\r', '\n').Split("\r\n");
 
-        Assert.Equal("record_type,visit,level_name,level_crc,elapsed,elapsed_ms,frames,personal_best,personal_best_ms,personal_best_frames,latest,latest_ms,latest_frames,state", rows[0]);
-        Assert.Equal("run,,,,00:00:30:000,30000,,,,,,,,Global", rows[1]);
-        Assert.Equal("visit,001,\"Jungle, \"\"Outer\"\"\",0x11223344,00:00:12:345,12345,60,,,,,,,Saved", rows[2]);
-        Assert.Equal("visit,002,Crash Site,0xAABBCCDD,00:00:12:000,12000,,,,,,,,Saved", rows[3]);
-        Assert.Equal("summary,,Crash Site,0xAABBCCDD,,,,,,,00:00:12:000,12000,,Current", rows[4]);
-        Assert.Equal("summary,,\"Jungle, \"\"Outer\"\"\",0x11223344,,,,00:00:10:000,10000,,00:00:12:345,12345,,Latest", rows[5]);
+        Assert.Equal("record_type,visit,level_name,level_crc,elapsed,elapsed_ms,frames,personal_best,personal_best_ms,personal_best_frames,latest,latest_ms,latest_frames,state,total_frames", rows[0]);
+        Assert.Equal("run,,,,00:00:30:000,30000,,,,,,,,Global,", rows[1]);
+        Assert.Equal("visit,001,\"Jungle, \"\"Outer\"\"\",0x11223344,00:00:12:345,12345,60,,,,,,,Saved,", rows[2]);
+        Assert.Equal("visit,002,Crash Site,0xAABBCCDD,00:00:12:000,12000,,,,,,,,Saved,", rows[3]);
+        Assert.Equal("summary,,Crash Site,0xAABBCCDD,,,,,,,00:00:12:000,12000,,Current,", rows[4]);
+        Assert.Equal("summary,,\"Jungle, \"\"Outer\"\"\",0x11223344,,,,00:00:10:000,10000,,00:00:12:345,12345,,Latest,", rows[5]);
     }
 
     [Fact]
@@ -37,6 +37,6 @@ public sealed class SpeedrunCsvExporterTests
         string[] rows = csv.TrimEnd('\r', '\n').Split("\r\n");
 
         Assert.Equal(2, rows.Length);
-        Assert.Equal("run,,,,00:00:00:000,0,,,,,,,,Global", rows[1]);
+        Assert.Equal("run,,,,00:00:00:000,0,,,,,,,,Global,", rows[1]);
     }
 }

@@ -7,71 +7,263 @@ sealed partial class Workspace
     {
         var store = new AspyrGameSettingsStore();
         var result = store.Read();
-        Row(table, "Status");
-        if (result.Snapshot is not { } snapshot)
+        bool usingFallbackBindings = result.Snapshot is null;
+        var snapshot = result.Snapshot ?? new GameSettingsSnapshot(
+            ResolutionIndex: 0,
+            Resolution: GameSettingsVocabulary.Resolutions[0],
+            ResolutionIsKnown: false,
+            Options: 0,
+            Graphics: GameGraphicsOptions.FromBits(0),
+            UndecodedOptionBits: 0,
+            Distance: 0,
+            KeyboardBindings: GameInputBindings.KeyboardDefaults,
+            GamepadBindings: new int[GameSettingsVocabulary.BindingSlotCount]);
+        if (usingFallbackBindings)
         {
-            Set("Status", result.Reason);
-            return;
+            var note = new Label
+            {
+                Text = "Saved controls could not be read. This profile will use Gizmo defaults unless you change its draft.",
+                AutoSize = true,
+                ForeColor = Muted,
+                MaximumSize = new(Dips(760), 0),
+                Margin = new(0, 0, 0, Dips(10)),
+                AccessibleDescription = result.Reason
+            };
+            int row = table.RowCount++;
+            table.Controls.Add(note, 0, row);
+            table.SetColumnSpan(note, 2);
         }
-        var draft = snapshot.KeyboardBindings.ToArray();
-        var padDraft = snapshot.GamepadBindings.ToArray();
-        var directions = new Dictionary<int, string?>();
-        var padButtons = new Dictionary<int, Button>();
-        CancellationTokenSource? padCapture = null;
-        var controlsPage = pageHost;
-        controlsPage.VisibleChanged += (_, _) => { if (!controlsPage.Visible) padCapture?.Cancel(); };
-        int padSlot = -1;
-        string originalDevice = snapshot.GamepadDevice;
-        var devices = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(216),
-            DisplayMember = nameof(DirectInputGamepadDevice.Name), AccessibleName = "Gamepad device" };
-        var deadzone = new NumericUpDown { Minimum = 1, Maximum = 95, Value = 20, Width = Dips(70),
-            AccessibleName = "Detection deadzone percent" };
-        Button? find = null;
-
-        table.Disposed += (_, _) => padCapture?.Cancel();
-        devices.SelectedIndexChanged += (_, _) => padCapture?.Cancel();
-        _ = LoadDevicesAsync();
-
+        ProfileControlsDraft? storedDraft = ReadProfileSetting<ProfileControlsDraft>("controlsDraft");
+        bool storedDraftIsValid = IsValidProfileControlsDraft(storedDraft);
+        var draft = storedDraftIsValid ? storedDraft!.KeyboardBindings.ToArray() : snapshot.KeyboardBindings.ToArray();
+        var padDraft = storedDraftIsValid ? storedDraft!.GamepadBindings.ToArray() : snapshot.GamepadBindings.ToArray();
+        var directions = storedDraftIsValid
+            ? storedDraft!.AxisDirections!.Where(pair => pair.Key is >= 0 and < GameSettingsVocabulary.BindingSlotCount &&
+                    pair.Value is "Left" or "Right" or "Up" or "Down" or "Negative" or "Positive")
+                .ToDictionary(pair => pair.Key, pair => (string?)pair.Value)
+            : new Dictionary<int, string?>();
+        bool loadingDevices = false;
+        bool loadedDevices = false;
         var keyboard = new Dictionary<int, Button>();
         int capture = -1;
-        int row = table.RowCount++;
-        var tabs = new TabControl { Width = Dips(468), Height = Dips(496), Dock = DockStyle.Top };
-        var keyPage = new TabPage("Keyboard") { BackColor = Surface, ForeColor = Ink, AutoScroll = true };
-        var padPage = new TabPage("Gamepad") { BackColor = Surface, ForeColor = Ink, AutoScroll = true };
-        tabs.TabPages.AddRange([keyPage, padPage]);
-        var keyGrid = MakeGrid(keyPage);
-        var padGrid = MakeGrid(padPage);
-        int[] left = [0, 1, 2, 3, 4, 5, 6, 7, 18];
-        int[] right = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
-        int[] order = [..left, ..right];
-        var resetKeyboard = ButtonFor("Reset keyboard defaults", () =>
+        (string Label, int[] Slots)[] keyGroups = [
+            ("Movement", [0, 1, 2, 3]), ("Actions and camera", [8, 9, 10, 11, 12, 13, 14, 15]),
+            ("Inventory", [4, 5, 6, 7, 18]), ("Menus", [16, 17])];
+        int[] order = keyGroups.SelectMany(group => group.Slots).ToArray();
+        CancellationTokenSource? padCapture = null;
+        CancellationTokenSource? padPreview = null;
+        Task? padPreviewTask = null;
+        int previewGeneration = 0;
+        IReadOnlyList<DirectInputGamepadInput> previewLayout = [];
+        IReadOnlyList<DirectInputGamepadInputReading> previewReadings = [];
+        ControllerPreviewInput[] previewInputs = [];
+        string? selectedPreviewKey = null;
+        bool showGamepad = false;
+        ControllerInputDiagram previewDiagram = null!;
+        var rawInput = new ListBox { Width = Dips(400), Height = Dips(220), IntegralHeight = false,
+            BackColor = Surface, ForeColor = Ink, BorderStyle = BorderStyle.None,
+            AccessibleName = "All detected controller inputs", DisplayMember = nameof(ControllerPreviewInput.DisplayLabel) };
+        string[] rawInputKeys = [];
+        bool refreshingRawInput = false;
+        V3Slider previewDeadzone = null!;
+        var controlsPage = pageHost;
+        int padSlot = -1;
+        string originalDevice = storedDraftIsValid && !string.IsNullOrWhiteSpace(storedDraft!.GamepadDevice)
+            ? storedDraft.GamepadDevice : snapshot.GamepadDevice;
+        string? originalDeviceInstanceId = storedDraftIsValid ? storedDraft!.GamepadInstanceId : null;
+        var devices = new V3ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(216),
+            AccessibleName = "Gamepad device", FormattingEnabled = true,
+            DisplayMember = nameof(DirectInputGamepadDevice.Name) };
+        devices.Format += (_, e) =>
         {
+            if (e.ListItem is not DirectInputGamepadDevice item) return;
+            DirectInputGamepadDevice[] sameName = devices.Items.Cast<object>().OfType<DirectInputGamepadDevice>()
+                .Where(device => string.Equals(device.Name, item.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
+            e.Value = sameName.Length > 1 ? $"{item.Name} · {item.InstanceGuid.ToString("N")[..8]}" : item.Name;
+        };
+        var captureThreshold = new CenteredNumberControl { Minimum = 1, Maximum = 95,
+            Value = storedDraftIsValid ? storedDraft!.DetectionDeadzonePercent : 20, Width = Dips(120),
+            AccessibleName = "Capture threshold percent" };
+        captureThreshold.ValueChanged += (_, _) => PersistControlDraft();
+        previewDeadzone = new V3Slider { Minimum = 0, Maximum = 80,
+            Value = storedDraftIsValid ? storedDraft!.PreviewDeadzonePercent : 20,
+            Width = Dips(220), AccessibleName = "Preview dead zone percent" };
+        var previewDeadzoneLabel = new Label { Text = $"Preview dead zone: {previewDeadzone.Value}% (visualization only)", AutoSize = true, ForeColor = Muted };
+        var previewStatus = Note("No controller selected.");
+        var assignAction = new V3ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(174),
+            AccessibleName = "Game action", DisplayMember = nameof(KeyValuePair<int, string>.Value) };
+        assignAction.Items.AddRange(GameInputBindings.ActionLabelsFor(gamepad: true)
+            .Select((label, slot) => (label, slot))
+            .Where(item => item.label is not null && item.slot != 17)
+            .Select(item => (object)new KeyValuePair<int, string>(item.slot, ActionLabel(item.label!))).ToArray());
+        if (assignAction.Items.Count > 0) assignAction.SelectedIndex = 0;
+        var assignSelected = ButtonFor("Use selected input", null, Dips(148));
+        assignSelected.AccessibleName = "Assign selected controller input to selected game action";
+        assignSelected.Enabled = false;
+        var currentBinding = Note("Current binding: —");
+        currentBinding.AccessibleName = "Current gamepad binding";
+        var selectedInput = Note("No physical input selected.");
+        var captureAction = ButtonFor("Detect input", null, Dips(106));
+        var clearAction = ButtonFor("Clear binding", null, Dips(106));
+        Button? find = null;
+
+        table.Disposed += (_, _) => { padCapture?.Cancel(); padPreview?.Cancel(); };
+        devices.SelectedIndexChanged += (_, _) =>
+        {
+            padCapture?.Cancel();
+            if (loadingDevices) return;
+            if (devices.SelectedItem is DirectInputGamepadDevice selected)
+            {
+                originalDevice = selected.Name;
+                originalDeviceInstanceId = selected.InstanceGuid.ToString("D");
+            }
+            PersistControlDraft(markNativeOverride: true);
+            RestartPreview();
+        };
+
+        var keyGrid = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 2,
+            AccessibleName = "Keyboard bindings" };
+        keyGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        keyGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        TableLayoutPanel MakeKeyboardColumn(string name)
+        {
+            var column = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top,
+                ColumnCount = 2, AccessibleName = name, Margin = new(0, 0, Dips(12), 0) };
+            column.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            column.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            return column;
+        }
+        var keyboardColumns = new[] { MakeKeyboardColumn("Keyboard bindings, column one"),
+            MakeKeyboardColumn("Keyboard bindings, column two") };
+        keyGrid.Controls.Add(keyboardColumns[0], 0, 0);
+        keyGrid.Controls.Add(keyboardColumns[1], 1, 0);
+        keyGrid.RowCount = 1;
+        var padGrid = MakeStack("Gamepad bindings");
+        var keyMode = ButtonFor("Keyboard", null, Dips(106));
+        var padMode = ButtonFor("Gamepad", null, Dips(106));
+        AddWide(Inline(keyMode, padMode));
+        var keyboardContent = CreateV3SectionContent();
+        AddV3Section(table, "Keyboard", keyboardContent);
+        Control keyboardCard = table.Controls[table.Controls.Count - 1];
+        var controllerContent = CreateV3SectionContent();
+        AddV3Section(table, "Controller", controllerContent);
+        Control controllerCard = table.Controls[table.Controls.Count - 1];
+        keyMode.Click += (_, _) => SelectMode(false);
+        padMode.Click += (_, _) => SelectMode(true);
+        AddWideTo(keyboardContent, keyGrid);
+        AddWideTo(controllerContent, padGrid);
+
+        var resetKeyboard = ButtonFor("Reset keyboard defaults", async () =>
+        {
+            bool confirmed = await ConfirmInlineAsync(
+                "Replace this profile's keyboard draft with the requested Gizmo defaults? The change applies only when you launch Pitfall.",
+                "Reset keyboard");
+            if (!confirmed) { DismissInlineStatus(); return; }
             Array.Copy(GameInputBindings.KeyboardDefaults.ToArray(), draft, draft.Length);
             capture = -1;
             UpdateBindings();
-            Set("Status", "Keyboard defaults restored in the draft. Select Apply controls to save them.");
+            PersistControlDraft(markNativeOverride: true);
+            Set("Status", "Keyboard defaults restored for this profile's next launch.");
+            DismissInlineStatus();
         }, Dips(190));
-        keyGrid.Controls.Add(resetKeyboard, 0, 0);
-        keyGrid.SetColumnSpan(resetKeyboard, 4);
-        table.Controls.Add(tabs, 0, row);
-        table.SetColumnSpan(tabs, 2);
-        for (int column = 0; column < 4; column++)
+        AddKeyHeading(resetKeyboard);
+        find = ButtonFor("Refresh", () => _ = LoadDevicesAsync(), Dips(94));
+        Push(padGrid, Inline(devices, find));
+        Push(padGrid, previewStatus);
+        Push(padGrid, Heading("Map an action"));
+        Push(padGrid, assignAction);
+        Push(padGrid, currentBinding);
+        Push(padGrid, Inline(captureAction, clearAction));
+        previewDiagram = new ControllerInputDiagram { Dock = DockStyle.Top, Height = Dips(168),
+            Margin = new(0, Dips(4), 0, Dips(4)) };
+        Push(padGrid, previewDiagram);
+        Push(padGrid, Heading("Detected input list"));
+        Push(padGrid, rawInput);
+        Push(padGrid, selectedInput);
+        Push(padGrid, assignSelected);
+        Push(padGrid, Inline(Note("Capture threshold (%)"), captureThreshold));
+        Push(padGrid, previewDeadzoneLabel);
+        Push(padGrid, previewDeadzone);
+        controllerContent.SizeChanged += (_, _) =>
         {
-            keyGrid.ColumnStyles.Add(new(SizeType.AutoSize));
-            padGrid.ColumnStyles.Add(new(SizeType.AutoSize));
-        }
-        AddField(padGrid, "Controller", devices, 0);
-        AddField(padGrid, "Deadzone (%)", deadzone, 1);
-        find = ButtonFor("Find controllers", () => _ = LoadDevicesAsync(), Dips(142));
-        padGrid.Controls.Add(find, 2, 1);
-        padGrid.SetColumnSpan(find, 2);
-        tabs.SelectedIndexChanged += (_, _) => padCapture?.Cancel();
+            if (previewDiagram.IsDisposed) return;
+            int available = Math.Max(Dips(400), controllerContent.ClientSize.Width - Dips(16));
+            previewDiagram.Width = Math.Min(Dips(1600), available);
+            previewDiagram.Height = Math.Max(Dips(168), previewDiagram.Width * 168 / 400);
+        };
 
-        TableLayoutPanel MakeGrid(TabPage page)
+        previewDiagram.InputSelected += (_, key) => SelectPreviewInput(key);
+        rawInput.SelectedIndexChanged += (_, _) =>
         {
-            var grid = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 4 };
-            page.Controls.Add(grid);
-            return grid;
+            if (!refreshingRawInput && rawInput.SelectedItem is ControllerPreviewInput selected)
+                SelectPreviewInput(selected.Key);
+        };
+        assignAction.SelectedIndexChanged += (_, _) => UpdatePadBinding();
+        assignSelected.Click += (_, _) => AssignSelectedInput();
+        captureAction.Click += (_, _) =>
+        {
+            if (assignAction.SelectedItem is KeyValuePair<int, string> action) _ = CapturePad(action.Key, action.Value);
+        };
+        clearAction.Click += (_, _) =>
+        {
+            if (assignAction.SelectedItem is not KeyValuePair<int, string> action || padCapture is not null) return;
+            ApplyPadDraft(action.Key, GameInputBindings.GamepadNone, null);
+            Set("Status", $"{action.Value} cleared for this profile's next launch.");
+        };
+        previewDeadzone.ValueChanged += (_, _) =>
+        {
+            previewDeadzoneLabel.Text = $"Preview dead zone: {previewDeadzone.Value}% (visualization only)";
+            PersistControlDraft();
+            UpdatePreview();
+        };
+        controlsPage.VisibleChanged += (_, _) =>
+        {
+            if (table.IsDisposed || table.Disposing) return;
+            if (!controlsPage.Visible) padCapture?.Cancel();
+            RestartPreview();
+        };
+
+        void SelectMode(bool gamepad)
+        {
+            showGamepad = gamepad;
+            padCapture?.Cancel();
+            keyboardCard.Visible = !gamepad;
+            controllerCard.Visible = gamepad;
+            keyMode.BackColor = gamepad ? Surface : PanelColor;
+            padMode.BackColor = gamepad ? PanelColor : Surface;
+            Set("Status", gamepad ? "Choose an action, then detect or select its input." : "Choose a binding, then press a key.");
+            RestartPreview();
+            if (gamepad && !loadedDevices) _ = LoadDevicesAsync();
+        }
+
+        Label Note(string text) => new() { Text = text, AutoSize = true, ForeColor = Muted,
+            MaximumSize = new(Dips(370), 0), Margin = new(0, Dips(3), 0, Dips(5)) };
+        Label Heading(string text) => new() { Text = text, AutoSize = true, ForeColor = Ink, Font = Font,
+            Margin = new(0, Dips(12), 0, Dips(4)) };
+        static string ActionLabel(string label) => System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(label);
+        static TableLayoutPanel MakeStack(string name) => new() { AutoSize = true, Dock = DockStyle.Top,
+            ColumnCount = 1, AccessibleName = name, Margin = new Padding(0) };
+        static void Push(TableLayoutPanel panel, Control control) => panel.Controls.Add(control, 0, panel.RowCount++);
+        static FlowLayoutPanel Inline(params Control[] controls)
+        {
+            var panel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, WrapContents = true, Margin = new(0) };
+            panel.Controls.AddRange(controls);
+            return panel;
+        }
+        void AddWide(Control control)
+        {
+            table.Controls.Add(control, 0, table.RowCount++);
+            table.SetColumnSpan(control, 2);
+        }
+        static void AddWideTo(TableLayoutPanel target, Control control)
+        {
+            target.Controls.Add(control, 0, target.RowCount++);
+            target.SetColumnSpan(control, target.ColumnCount);
+        }
+        void AddKeyHeading(Control heading)
+        {
+            keyGrid.Controls.Add(heading, 0, keyGrid.RowCount++);
+            keyGrid.SetColumnSpan(heading, 2);
         }
 
         void UpdateBindings()
@@ -83,56 +275,264 @@ sealed partial class Workspace
             foreach (var (slot, control) in keyboard)
             {
                 control.Text = slot == capture ? "Press a key…" : GameInputBindings.KeyboardKeyName(draft[slot]);
-                control.ForeColor = conflicts.Contains(slot) ? Color.LightSalmon : Ink;
+                control.ForeColor = conflicts.Contains(slot) ? V3UiTheme.Error : Ink;
             }
-            var padConflicts = padButtons.Keys.Where(slot => padDraft[slot] >= GameInputBindings.GamepadButtonCodeFirst ||
-                    (padDraft[slot] >= GameInputBindings.GamepadAxisCodeFirst && directions.GetValueOrDefault(slot) is not null))
-                .GroupBy(slot => (padDraft[slot], directions.GetValueOrDefault(slot))).Where(group => group.Count() > 1)
-                .SelectMany(group => group).ToHashSet();
-            foreach (var (slot, control) in padButtons)
-            {
-                string input = GameInputBindings.GamepadInputName(padDraft[slot]);
-                control.Text = slot == padSlot ? "Detecting..." :
-                    directions.GetValueOrDefault(slot) is { Length: > 0 } direction ? $"{input} ({direction})" : input;
-                control.ForeColor = padConflicts.Contains(slot) ? Color.LightSalmon : Ink;
-            }
+            UpdatePadBinding();
         }
 
-        void AddField(TableLayoutPanel grid, string label, Control control, int line)
+        void UpdatePadBinding()
         {
-            grid.Controls.Add(new Label { Text = label, AutoSize = true, ForeColor = Muted,
-                Anchor = AnchorStyles.Left, Margin = new(0, 4, Dips(6), 4) }, 0, line);
-            grid.Controls.Add(control, 1, line);
-            if (line == 0) grid.SetColumnSpan(control, 3);
+            var boundActions = new Dictionary<int, List<string>>();
+            IReadOnlyList<string?> labels = GameInputBindings.ActionLabelsFor(gamepad: true);
+            for (int bindingSlot = 0; bindingSlot < Math.Min(labels.Count, padDraft.Length); bindingSlot++)
+            {
+                int bindingCode = padDraft[bindingSlot];
+                if (labels[bindingSlot] is { Length: > 0 } actionName &&
+                    bindingCode != GameInputBindings.GamepadNone)
+                {
+                    if (!boundActions.TryGetValue(bindingCode, out List<string>? actions))
+                        boundActions[bindingCode] = actions = [];
+                    string? bindingDirection = directions.GetValueOrDefault(bindingSlot);
+                    actions.Add(bindingDirection is null ? ActionLabel(actionName) :
+                        $"{bindingDirection}: {ActionLabel(actionName)}");
+                }
+            }
+            var actionNames = boundActions.ToDictionary(pair => pair.Key,
+                pair => string.Join(" / ", pair.Value.Distinct(StringComparer.OrdinalIgnoreCase)));
+            previewDiagram.SetActionNames(actionNames);
+            if (assignAction.SelectedItem is not KeyValuePair<int, string> action) return;
+            int slot = action.Key;
+            int code = padDraft[slot];
+            string? direction = directions.GetValueOrDefault(slot);
+            bool conflict = (code >= GameInputBindings.GamepadButtonCodeFirst ||
+                (code >= GameInputBindings.GamepadAxisCodeFirst && direction is not null)) &&
+                GameInputBindings.ActionLabelsFor(gamepad: true).Select((label, i) => (label, i))
+                    .Any(item => item.label is not null && item.i != slot && padDraft[item.i] == code &&
+                        directions.GetValueOrDefault(item.i) == direction);
+            string name = GameInputBindings.GamepadInputName(code);
+            currentBinding.Text = $"Current binding: {name}" + (direction is null ? "" : $" ({direction})") +
+                (conflict ? " · also assigned to another action" : "");
+            currentBinding.ForeColor = conflict ? V3UiTheme.Error : Muted;
+            captureAction.Enabled = devices.SelectedItem is DirectInputGamepadDevice;
+            captureAction.Text = padSlot >= 0 ? "Cancel" : "Detect input";
+            clearAction.Enabled = padCapture is null && code != GameInputBindings.GamepadNone;
+            assignAction.Enabled = padCapture is null;
+            UpdateAssignmentButton();
         }
 
         async Task LoadDevicesAsync()
         {
-            string previous = (devices.SelectedItem as DirectInputGamepadDevice)?.Name ?? originalDevice;
+            if (!devices.Enabled) return;
+            string previousName = (devices.SelectedItem as DirectInputGamepadDevice)?.Name ?? originalDevice;
+            string? previousId = (devices.SelectedItem as DirectInputGamepadDevice)?.InstanceGuid.ToString("D")
+                ?? originalDeviceInstanceId;
             devices.Enabled = false;
             if (find is not null) find.Enabled = false;
             try
             {
                 var found = await Task.Run(() => DirectInputGamepadDiscovery.EnumerateDevices());
                 if (devices.IsDisposed) return;
+                loadedDevices = true;
+                loadingDevices = true;
                 devices.BeginUpdate();
                 try
                 {
                     devices.Items.Clear();
                     devices.Items.AddRange(found.Cast<object>().ToArray());
-                devices.SelectedIndex = Enumerable.Range(0, devices.Items.Count)
-                    .FirstOrDefault(i => (devices.Items[i] as DirectInputGamepadDevice)?.Name == previous,
-                        devices.Items.Count == 1 ? 0 : -1);
+                    DirectInputGamepadDevice? match = ControllerInputPreview.ResolveDevice(found, previousId, previousName);
+                    devices.SelectedIndex = match is null ? -1 : Enumerable.Range(0, devices.Items.Count)
+                        .FirstOrDefault(i => (devices.Items[i] as DirectInputGamepadDevice)?.InstanceGuid == match.InstanceGuid, -1);
+                    if (match is not null)
+                    {
+                        originalDevice = match.Name;
+                        originalDeviceInstanceId = match.InstanceGuid.ToString("D");
+                        PersistControlDraft();
+                    }
                 }
-                finally { devices.EndUpdate(); }
+                finally
+                {
+                    devices.EndUpdate();
+                    loadingDevices = false;
+                }
             }
-            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException)
-            { if (!devices.IsDisposed) Set("Status", error.Message); }
+            catch (Exception error)
+            {
+                // DirectInput is an optional device-enumeration path. Driver and
+                // COM failures must stay local to this page instead of escaping
+                // an async event handler and taking down Gizmo.
+                LogPitfallEvent($"Gamepad discovery stopped safely · {error.GetType().Name} · {error.Message}");
+                if (!devices.IsDisposed)
+                    Set("Status", $"Controller discovery failed safely. No settings were changed. {error.Message}");
+            }
             finally
             {
                 if (!devices.IsDisposed) devices.Enabled = true;
                 if (find is { IsDisposed: false }) find.Enabled = true;
+                if (!devices.IsDisposed) RestartPreview();
             }
+        }
+
+        void SelectPreviewInput(string key)
+        {
+            selectedPreviewKey = key;
+            int index = Array.IndexOf(rawInputKeys, key);
+            if (index >= 0 && rawInput.SelectedIndex != index)
+            {
+                refreshingRawInput = true;
+                try { rawInput.SelectedIndex = index; }
+                finally { refreshingRawInput = false; }
+            }
+            previewDiagram.SetInputs(previewInputs, selectedPreviewKey);
+            UpdateAssignmentButton();
+        }
+
+        void AssignSelectedInput()
+        {
+            ControllerPreviewInput? selected = previewInputs.FirstOrDefault(input => input.Key == selectedPreviewKey);
+            if (!ControllerInputPreview.TryGetAssignment(selected, out int inputCode, out string? direction,
+                    out string reason))
+            {
+                Set("Status", reason);
+                return;
+            }
+            if (padCapture is not null || assignAction.SelectedItem is not KeyValuePair<int, string> action) return;
+            ApplyPadDraft(action.Key, inputCode, direction);
+            Set("Status", $"{action.Value} mapped for this profile's next launch.");
+        }
+
+        void ApplyPadDraft(int slot, int inputCode, string? direction)
+        {
+            padDraft[slot] = inputCode;
+            if (direction is null) directions.Remove(slot);
+            else directions[slot] = direction;
+            UpdatePadBinding();
+            PersistControlDraft(markNativeOverride: true);
+        }
+
+        void UpdateAssignmentButton()
+        {
+            ControllerPreviewInput? selected = previewInputs.FirstOrDefault(input => input.Key == selectedPreviewKey);
+            assignSelected.Enabled = padCapture is null && selected is not null &&
+                assignAction.SelectedItem is KeyValuePair<int, string> &&
+                ControllerInputPreview.TryGetAssignment(selected, out _, out _, out _);
+            string inputLabel = selected is null ? "Select a diagram control, or choose from all inputs below."
+                : $"Selected input: {selected.Name}" + (selected.DirectionLabel is { } direction ? $" ({direction})" : "");
+            if (selectedInput.Text != inputLabel) selectedInput.Text = inputLabel;
+        }
+
+        void UpdatePreview()
+        {
+            previewInputs = ControllerInputPreview.Reclassify(previewLayout, previewReadings, previewDeadzone.Value).ToArray();
+            string[] newKeys = previewInputs.Select(input => input.Key).ToArray();
+            if (!rawInputKeys.SequenceEqual(newKeys))
+            {
+                rawInputKeys = newKeys;
+                refreshingRawInput = true;
+                rawInput.BeginUpdate();
+                try
+                {
+                    rawInput.Items.Clear();
+                    rawInput.Items.AddRange(previewInputs.Cast<object>().ToArray());
+                    int index = Array.IndexOf(rawInputKeys, selectedPreviewKey);
+                    if (index < 0) selectedPreviewKey = null;
+                    rawInput.SelectedIndex = index;
+                }
+                finally { rawInput.EndUpdate(); refreshingRawInput = false; }
+            }
+            else
+            {
+                // The control layout stays fixed while its current readings change.
+                refreshingRawInput = true;
+                try
+                {
+                    for (int i = 0; i < previewInputs.Length; i++)
+                        if (!Equals(rawInput.Items[i], previewInputs[i]))
+                            rawInput.Items[i] = previewInputs[i];
+                }
+                finally { refreshingRawInput = false; }
+            }
+            rawInput.Enabled = rawInputKeys.Length > 0;
+            previewDiagram.SetInputs(previewInputs, selectedPreviewKey);
+            UpdateAssignmentButton();
+        }
+
+        void RestartPreview()
+        {
+            int generation = ++previewGeneration;
+            Task? previousTask = padPreviewTask;
+            padPreview?.Cancel();
+            previewLayout = [];
+            previewReadings = [];
+            UpdatePreview();
+            previewStatus.Text = devices.SelectedItem is DirectInputGamepadDevice selectedDevice
+                ? $"Connected: {selectedDevice.Name}"
+                : devices.Items.Count > 0 ? "Select a detected controller."
+                : "No DirectInput controller detected. Connect one or switch its adapter to DirectInput, then refresh.";
+            UpdatePadBinding();
+            if (!showGamepad || !controlsPage.Visible || padCapture is not null ||
+                devices.SelectedItem is not DirectInputGamepadDevice device)
+                return;
+            _ = StartPreviewAfterStopAsync(device, previousTask, generation);
+        }
+
+        async Task StartPreviewAfterStopAsync(DirectInputGamepadDevice device, Task? previousTask, int generation)
+        {
+            if (previousTask is not null)
+            {
+                try { await previousTask; }
+                catch { /* The monitor reports its own errors. */ }
+            }
+            if (generation != previewGeneration || table.IsDisposed || !showGamepad || !controlsPage.Visible || padCapture is not null ||
+                devices.SelectedItem is not DirectInputGamepadDevice selected || selected.InstanceGuid != device.InstanceGuid)
+                return;
+            var source = new CancellationTokenSource();
+            padPreview = source;
+            previewStatus.Text = $"Opening: {device.Name}";
+            padPreviewTask = RunPreviewAsync(device, source, generation);
+        }
+
+        async Task RunPreviewAsync(DirectInputGamepadDevice device, CancellationTokenSource source, int generation)
+        {
+            try
+            {
+                await Task.Run(() => DirectInputGamepadCapture.MonitorInputs(device.InstanceGuid, Handle,
+                    layout => PostPreview(generation, () =>
+                    {
+                        previewLayout = layout;
+                        previewStatus.Text = $"Live input: {device.Name}";
+                        UpdatePreview();
+                    }),
+                    readings => PostPreview(generation, () => { previewReadings = readings; UpdatePreview(); }),
+                    source.Token, deadzone: 0));
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                if (!source.IsCancellationRequested)
+                    PostPreview(generation, () =>
+                    {
+                        // A disconnected device must not leave its last pressed
+                        // inputs available for assignment.
+                        previewLayout = [];
+                        previewReadings = [];
+                        UpdatePreview();
+                        previewStatus.Text = "Input preview stopped. Reconnect the controller and refresh.";
+                        LogPitfallEvent($"Gamepad preview stopped safely · {error.GetType().Name} · {error.Message}");
+                    });
+            }
+            finally
+            {
+                if (ReferenceEquals(padPreview, source)) padPreview = null;
+                source.Dispose();
+            }
+        }
+
+        void PostPreview(int generation, Action update)
+        {
+            if (table.IsDisposed || IsDisposed || !IsHandleCreated) return;
+            try { BeginInvoke((Action)(() =>
+                { if (generation == previewGeneration && !table.IsDisposed && !IsDisposed) update(); })); }
+            catch (InvalidOperationException) { }
         }
 
         async Task CapturePad(int slot, string label)
@@ -150,42 +550,73 @@ sealed partial class Workspace
             using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(12));
             padCapture = cancellation;
             padSlot = slot;
-            UpdateBindings();
+            UpdatePadBinding();
+            padPreview?.Cancel();
+            if (padPreviewTask is not null)
+            {
+                try { await padPreviewTask; }
+                catch { /* Preview reports errors independently. */ }
+            }
             Set("Status", $"Release the controller, then press or move an input for {label}.");
             IntPtr windowHandle = Handle;
-            double threshold = (double)deadzone.Value / 100;
+            double threshold = (double)captureThreshold.Value / 100;
             try
             {
                 var inputs = await Task.Run(() => DirectInputGamepadCapture.CaptureGamepadInputs(
                     device.InstanceGuid, windowHandle, 1, _ => { }, (_, _) => { }, _ => { },
                     cancellation.Token, threshold), cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
                 if (table.IsDisposed) return;
                 var input = inputs[0];
-                padDraft[slot] = input.GamepadInputCode;
-                directions[slot] = input.DirectionLabel;
-                Set("Status", "Controller changes are ready to apply.");
+                ApplyPadDraft(slot, input.GamepadInputCode, ControllerInputPreview.RecognizeDirection(input.DirectionLabel));
+                Set("Status", $"{label} mapped for this profile's next launch.");
             }
             catch (OperationCanceledException)
             { if (!table.IsDisposed) Set("Status", "Controller capture ended."); }
-            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException or ArgumentException)
-            { if (!table.IsDisposed) Set("Status", error.Message); }
+            catch (Exception error)
+            {
+                // Bindings are staged only after CaptureGamepadInputs returns a
+                // complete reading. A failed DirectInput call therefore leaves
+                // the draft untouched and is reported without an unhandled task.
+                LogPitfallEvent($"Gamepad capture stopped safely · {error.GetType().Name} · {error.Message}");
+                if (!table.IsDisposed)
+                    Set("Status", $"Controller capture failed safely. No bindings were changed. {error.Message}");
+            }
             finally
             {
                 padCapture = null;
                 padSlot = -1;
-                if (!table.IsDisposed) UpdateBindings();
+                if (!table.IsDisposed) RestartPreview();
             }
         }
 
-        foreach (int slot in order)
+        for (int groupIndex = 0; groupIndex < keyGroups.Length; groupIndex++)
         {
-            int index = Array.IndexOf(left, slot);
-            int column = index >= 0 ? 0 : 2;
-            int line = index >= 0 ? index : Array.IndexOf(right, slot);
-            string label = System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(GameInputBindings.KeyboardActionLabels[slot]!);
-            Label BindingLabel() => new() { Text = label, AutoSize = true, Anchor = AnchorStyles.Left,
-                Margin = new(column == 2 ? Dips(12) : 0, 4, Dips(6), 4) };
-            keyGrid.Controls.Add(BindingLabel(), column, line + 1);
+            var (groupLabel, slots) = keyGroups[groupIndex];
+            TableLayoutPanel column = keyboardColumns[groupIndex % keyboardColumns.Length];
+            int groupRow = column.RowCount++;
+            column.Controls.Add(Heading(groupLabel), 0, groupRow);
+            column.SetColumnSpan(column.GetControlFromPosition(0, groupRow)!, 2);
+            foreach (int slot in slots) AddKeyBinding(column, slot);
+        }
+        int characterHotkeyRow = keyGrid.RowCount++;
+        keyGrid.Controls.Add(new Label { Text = "Change character", AutoSize = true,
+            Anchor = AnchorStyles.Left, ForeColor = Ink, Margin = new(0, 4, Dips(6), 4) }, 0, characterHotkeyRow);
+        keyGrid.Controls.Add(new Label { Text = "End", AutoSize = true, ForeColor = Accent,
+            Font = new Font(Font, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter,
+            MinimumSize = new(Dips(110), Dips(30)), Margin = new(0, 2, 0, 2),
+            AccessibleName = "Change character hotkey End" }, 1, characterHotkeyRow);
+        playerCharacterHotkeyStatus = Note(playerCharacterHotkeyRegistered
+            ? "End cycles characters while Pitfall is focused."
+            : "End character hotkey is unavailable in this session.");
+        AddKeyHeading(playerCharacterHotkeyStatus);
+
+        void AddKeyBinding(TableLayoutPanel column, int slot)
+        {
+            int line = column.RowCount++;
+            string label = ActionLabel(GameInputBindings.KeyboardActionLabels[slot]!);
+            column.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left,
+                ForeColor = Ink, Margin = new(0, 4, Dips(6), 4) }, 0, line);
             bool suppressSpaceActivation = false;
             var key = ButtonFor("", () =>
             {
@@ -200,7 +631,7 @@ sealed partial class Workspace
                 capture = slot;
                 UpdateBindings();
                 Set("Status", $"Press a key for {label}.");
-            }, Dips(110));
+            }, Dips(138));
             key.Height = Dips(30);
             key.AccessibleName = $"Change {label}";
             key.PreviewKeyDown += (_, e) => { if (capture == slot) e.IsInputKey = true; };
@@ -216,7 +647,8 @@ sealed partial class Workspace
                 draft[slot] = code;
                 capture = -1;
                 UpdateBindings();
-                Set("Status", "Keyboard changes are ready to apply.");
+                PersistControlDraft(markNativeOverride: true);
+                Set("Status", "Keyboard changes saved for the next launch.");
             };
             key.KeyUp += (_, e) =>
             {
@@ -236,16 +668,13 @@ sealed partial class Workspace
                 Set("Status", "Key capture cancelled.");
             };
             keyboard.Add(slot, key);
-            keyGrid.Controls.Add(key, column + 1, line + 1);
-            ClearMenu(key, () => { draft[slot] = GameInputBindings.Unbound; UpdateBindings(); });
-            if (slot == 17) continue;
-            var pad = ButtonFor("", () => _ = CapturePad(slot, label), Dips(126));
-            pad.Height = Dips(30);
-            pad.AccessibleName = $"Change gamepad {label}";
-            padButtons.Add(slot, pad);
-            padGrid.Controls.Add(BindingLabel(), column, line + 2);
-            padGrid.Controls.Add(pad, column + 1, line + 2);
-            ClearMenu(pad, () => { padDraft[slot] = GameInputBindings.GamepadNone; directions.Remove(slot); UpdateBindings(); });
+            column.Controls.Add(key, 1, line);
+            ClearMenu(key, () =>
+            {
+                draft[slot] = GameInputBindings.Unbound;
+                UpdateBindings();
+                PersistControlDraft(markNativeOverride: true);
+            });
         }
 
         void ClearMenu(Button target, Action reset)
@@ -256,26 +685,36 @@ sealed partial class Workspace
             target.Disposed += (_, _) => menu.Dispose();
         }
 
-        row = table.RowCount++;
-        table.Controls.Add(ButtonFor("Apply controls", () =>
-        {
-            if (padCapture is not null || preparingLaunch) return;
-            var running = System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(GameInstallLocation.ExecutableName));
-            bool active = running.Length > 0;
-            foreach (var game in running) game.Dispose();
-            if (active) { Set("Status", "Close Pitfall before applying."); return; }
-            var mode = new DisplayModeChoice("Current", 640, 480, "4:3", false);
-            Set("Status", GameSettingsApplication.ApplyControls(new AspyrGameSettingsWriter(store),
-                new GameSettingsDraft(snapshot.Graphics, snapshot.Distance, mode, VideoScalingMode.Fit,
-                    KeyboardBindings: draft.SequenceEqual(snapshot.KeyboardBindings) ? null : draft,
-                    GamepadBindings: padDraft.SequenceEqual(snapshot.GamepadBindings) ? null : padDraft,
-                    GamepadDevice: (devices.SelectedItem as DirectInputGamepadDevice)?.Name)).Message);
-        }, Dips(166)), 0, row);
-        table.SetColumnSpan(table.GetControlFromPosition(0, row)!, 2);
         UpdateBindings();
-        Set("Status", "Click a binding, then press the new input.");
+        SelectMode(false);
+
+        void PersistControlDraft(bool markNativeOverride = false)
+        {
+            if (activeProfile is null) return;
+            var axisDirections = directions.Where(pair => pair.Value is not null)
+                .ToDictionary(pair => pair.Key, pair => pair.Value!);
+            PersistProfileSetting("controlsDraft", new ProfileControlsDraft(
+                draft.ToArray(), padDraft.ToArray(),
+                (devices.SelectedItem as DirectInputGamepadDevice)?.Name ?? originalDevice,
+                (int)captureThreshold.Value, axisDirections,
+                (devices.SelectedItem as DirectInputGamepadDevice)?.InstanceGuid.ToString("D") ?? originalDeviceInstanceId,
+                previewDeadzone.Value));
+            if (markNativeOverride) MarkNativeLaunchOverride(controls: true);
+        }
     }
+
+    static bool IsValidProfileControlsDraft(ProfileControlsDraft? draft) =>
+        draft?.KeyboardBindings is { Length: GameSettingsVocabulary.BindingSlotCount } &&
+        draft.GamepadBindings is { Length: GameSettingsVocabulary.BindingSlotCount } &&
+        draft.AxisDirections is not null && draft.GamepadDevice is not null &&
+        draft.KeyboardBindings.All(GameInputBindings.IsSupportedKeyboardValue) &&
+        draft.GamepadBindings.All(GameInputBindings.IsSupportedGamepadValue) &&
+        draft.DetectionDeadzonePercent is >= 1 and <= 95 &&
+        draft.GamepadDevice.Length <= 256 &&
+        (draft.GamepadInstanceId is null || draft.GamepadInstanceId.Length <= 64) &&
+        draft.PreviewDeadzonePercent is >= 0 and <= 80;
 
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
     private static extern uint MapVirtualKey(uint key, uint type);
 }
+

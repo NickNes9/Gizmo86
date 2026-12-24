@@ -73,6 +73,6 @@ Source parses the joint positions, draws the optional orange skeleton overlay, a
 
 ## Provenance
 
-- PC archives and bounds: read-only inspection of `D:\Games\Pitfall - TLE - disposable\Game\data\characte.arc` and `models.arc`, using Gizmo's ARC and full-quality model readers.
+- PC archives and bounds: read-only inspection of `<local-path> - TLE - disposable\Game\data\characte.arc` and `models.arc`, using Gizmo's ARC and full-quality model readers.
 - Live-switch appearance: the user's paired screenshots from 2026-10-15 and `native/d3d9proxy/live_character.h`'s verified resource-refresh path.
 - Model symptom categories: the user's screenshots and labels from 2026-10-15.

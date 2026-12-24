@@ -6,26 +6,19 @@ sealed partial class Workspace
 
     Action AddInvincibilityControl(TableLayoutPanel table)
     {
-        var mode = new ComboBox
+        string[] names = ["Off", "Ignore hits", "Keep health"];
+        var mode = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Enabled = false };
+        Button[] options = names.Select(name =>
         {
-            AccessibleName = "Invincibility",
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = Dips(260),
-            BackColor = PanelColor,
-            ForeColor = Ink,
-            Enabled = false
-        };
-        mode.Items.AddRange(["Off", "Ignore hits", "Take hits without losing health"]);
-        mode.SelectedIndex = 0;
-        int row = table.RowCount++;
-        table.Controls.Add(new Label
-        {
-            Text = "Invincibility (experimental)",
-            ForeColor = Muted,
-            AutoSize = true,
-            Margin = new(0, 7, 9, 7)
-        }, 0, row);
-        table.Controls.Add(mode, 1, row);
+            var button = ButtonFor(name, null, Dips(50));
+            button.Padding = new Padding(Dips(5), 0, Dips(5), 0);
+            int width = Math.Max(Dips(42), TextRenderer.MeasureText(name, button.Font).Width + Dips(16));
+            button.MinimumSize = new(width, Dips(42));
+            button.Width = width;
+            return button;
+        }).ToArray();
+        mode.Controls.AddRange(options);
+        AddV3Field(table, "Invincibility", mode);
 
         int? mappedPid = null;
         MemoryMappedViewAccessor? view = null;
@@ -38,13 +31,19 @@ sealed partial class Workspace
         }
 
         mode.Disposed += (_, _) => Disconnect();
-        mode.SelectedIndexChanged += (_, _) =>
+        for (int i = 0; i < options.Length; i++)
         {
-            if (refreshing || view is null || mappedPid != processId || mode.SelectedIndex < 0) return;
-            view.Write(sizeof(int), mode.SelectedIndex);
-            LogPitfallEvent($"Invincibility requested · PID {mappedPid} · {mode.SelectedItem}");
-            Set("Edit status", mode.SelectedIndex == 0 ? "Invincibility off." : $"Invincibility: {mode.SelectedItem}.");
-        };
+            int index = i;
+            options[i].AccessibleName = $"Invincibility: {names[i]}";
+            V3UiTheme.ApplySubviewButtonState(options[i], i == 0);
+            options[i].Click += (_, _) =>
+            {
+                if (refreshing || view is null || mappedPid != processId || view.ReadInt32(0) != InvincibilityMagic) return;
+                view.Write(sizeof(int), index);
+                LogPitfallEvent($"Invincibility requested · PID {mappedPid} · {names[index]}");
+                Set("Edit status", $"Invincibility: {names[index]}.");
+            };
+        }
 
         return () =>
         {
@@ -72,7 +71,8 @@ sealed partial class Workspace
             {
                 mode.Enabled = view?.ReadInt32(0) == InvincibilityMagic;
                 int selected = mode.Enabled ? view!.ReadInt32(sizeof(int)) : 0;
-                mode.SelectedIndex = (uint)selected < (uint)mode.Items.Count ? selected : 0;
+                if ((uint)selected >= (uint)options.Length) selected = 0;
+                for (int i = 0; i < options.Length; i++) V3UiTheme.ApplySubviewButtonState(options[i], i == selected);
             }
             finally { refreshing = false; }
         };

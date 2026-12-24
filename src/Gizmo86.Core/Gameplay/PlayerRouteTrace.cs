@@ -13,7 +13,16 @@ public sealed record PlayerRouteTraceDocument(
     long StopwatchFrequency,
     string ExecutableFingerprint,
     int SampleCadenceMilliseconds,
-    IReadOnlyList<PlayerRouteTraceSample> Samples);
+    IReadOnlyList<PlayerRouteTraceSample> Samples,
+    PlayerRouteTraceMetadata? Metadata = null);
+
+/// <summary>Describes the payload actually present in a portable recording.</summary>
+public sealed record PlayerRouteTraceMetadata(
+    string CaptureKind = "position-route",
+    string PoseKind = "root-transform-only",
+    string? CharacterModelId = null,
+    string? RigId = null,
+    bool IsPracticeCopy = false);
 
 public sealed record PlayerRouteTraceSample(
     int Sequence,
@@ -29,4 +38,6 @@ public sealed record PlayerRouteTraceSample(
     float Z,
     float? RotationEulerX = null,
     float? RotationEulerY = null,
-    float? RotationEulerZ = null);
+    float? RotationEulerZ = null,
+    string? CharacterModelId = null,
+    string? RigId = null);

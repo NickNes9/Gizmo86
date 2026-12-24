@@ -23,20 +23,11 @@ sealed partial class Workspace
         MemoryMappedViewAccessor? view = null;
         int? attachedPid = null;
 
-        var icon = new PictureBox { Width = Dips(30), Height = Dips(30), SizeMode = PictureBoxSizeMode.Zoom,
-            AccessibleName = "Magic Crystal icon" };
-        using (Stream? data = typeof(Workspace).Assembly.GetManifestResourceStream("Gizmo86.Inventory.MagicCrystal"))
-        {
-            if (data is not null)
-            {
-                using var decoded = new Bitmap(data);
-                icon.Image = new Bitmap(decoded);
-            }
-        }
-
         unsafe void Send(int command)
         {
-            if (view is null || processId != attachedPid || view.ReadInt32(0) != Magic || view.ReadInt32(sizeof(int)) != Version) return;
+            if (CurrentInventorySessionAvailability != InventorySessionAvailability.Verified ||
+                view is null || processId != attachedPid || view.ReadInt32(0) != Magic ||
+                view.ReadInt32(sizeof(int)) != Version) return;
             byte* memory = null;
             view.SafeMemoryMappedViewHandle.AcquirePointer(ref memory);
             try
@@ -50,26 +41,20 @@ sealed partial class Workspace
             finally { view.SafeMemoryMappedViewHandle.ReleasePointer(); }
         }
 
-        var ownership = new CheckBox { Text = "Owned", AutoSize = true, AutoCheck = false, ThreeState = true,
-            ForeColor = Ink, AccessibleName = "Magic Crystal ownership" };
+        var ownership = new V3CheckBox { Text = string.Empty, AutoSize = true, AutoCheck = false, ThreeState = true,
+            ForeColor = Ink, BackColor = PanelColor, FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false, AccessibleName = "Magic Crystal ownership" };
         ownership.Click += (_, _) =>
         {
-            if (view is null) return;
+            if (CurrentInventorySessionAvailability != InventorySessionAvailability.Verified || view is null) return;
             Send(view.ReadInt32(Owned) == 1 ? Remove : Grant);
             refreshMagicCrystal?.Invoke();
         };
         var status = new Label { AutoSize = true, ForeColor = Muted, Margin = new(8, 8, 0, 0) };
         var controls = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-        controls.Controls.AddRange([icon, ownership, status]);
-        int row = table.RowCount++;
-        table.Controls.Add(new Label { Text = "Magic Crystal", ForeColor = Muted, AutoSize = true,
-            Margin = new(0, 7, 9, 7) }, 0, row);
-        table.Controls.Add(controls, 1, row);
-        controls.Disposed += (_, _) =>
-        {
-            view?.Dispose();
-            icon.Image?.Dispose();
-        };
+        controls.Controls.AddRange([ownership, status]);
+        AddModdedOwnership(table, "Magic Crystal", controls);
+        controls.Disposed += (_, _) => view?.Dispose();
 
         return () =>
         {
@@ -94,18 +79,26 @@ sealed partial class Workspace
                 }
             }
 
-            bool ready = view?.ReadInt32(0) == Magic && view.ReadInt32(sizeof(int)) == Version;
+            InventorySessionAvailability availability = CurrentInventorySessionAvailability;
+            bool ready = availability == InventorySessionAvailability.Verified &&
+                view?.ReadInt32(0) == Magic && view.ReadInt32(sizeof(int)) == Version;
             bool pending = ready && view!.ReadInt32(Sequence) != view.ReadInt32(Completed);
             bool owned = ready && view!.ReadInt32(Owned) == 1;
             bool equipped = owned && view!.ReadInt32(Equipped) == 1;
             int quickSlot = owned ? view!.ReadInt32(QuickSlot) : -1;
-            ownership.CheckState = !ready ? CheckState.Indeterminate : owned ? CheckState.Checked : CheckState.Unchecked;
-            ownership.Enabled = ready && !pending;
+            ownership.CheckState = !ready ? CheckState.Unchecked : owned ? CheckState.Checked : CheckState.Unchecked;
+            ownership.Text = string.Empty;
+            ownership.AccessibleDescription = !ready
+                ? "Ownership is unknown until a verified Pitfall session and helper channel are available."
+                : owned ? "Magic Crystal is owned. Activate to remove it." : "Magic Crystal is not owned. Activate to add it.";
+            ownership.Enabled = InventorySessionPresentation.CanEdit(availability, ready, pending || changingCheats, preparingLaunch);
             int flight = ready ? view!.ReadInt32(Status) : 0;
             int commandResult = ready ? view!.ReadInt32(Result) : 0;
             int throwResult = ready ? view!.ReadInt32(ThrowResult) : 0;
             bool aimPending = owned && view!.ReadInt32(ThrowSequence) != view.ReadInt32(CompletedThrowSequence);
-            status.Text = !ready ? processId is null ? "Launch Pitfall" : "Waiting for Pitfall helper…" :
+            string statusDetail = availability != InventorySessionAvailability.Verified
+                ? InventorySessionPresentation.UnavailableMessage(availability)
+                : !ready ? InventorySessionPresentation.HelperUnavailableMessage(availability) :
                 pending ? "Waiting for Pitfall…" :
                 aimPending ? "Aiming · waiting for Pitfall to release the projectile" :
                 flight == 3 ? "In flight" :
@@ -115,6 +108,7 @@ sealed partial class Workspace
                 owned && quickSlot >= 0 ? $"Assigned to wheel slot {quickSlot + 1}" :
                 owned && quickSlot == -1 ? "Owned · open Pitfall's item selector to assign a wheel slot" :
                 owned ? "Owned · waiting for gameplay state" : "Not owned";
+            SetInventoryStatus(status, statusDetail);
         };
     }
 }

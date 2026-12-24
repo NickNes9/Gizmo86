@@ -4,15 +4,23 @@ using System.Text.Json;
 using Gizmo86.Core.Gameplay;
 using Gizmo86.Core.GameProfiles;
 using Gizmo86.Core.GameSettings;
+using Gizmo86.Core.Mods;
 using Gizmo86.Desktop;
 using Gizmo86.Desktop.ViewModels;
+using Gizmo86.Next;
 
 static class Program
 {
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
     [STAThread]
     static void Main()
     {
+        // Give the desktop process a consistent taskbar identity before creating windows.
+        SetCurrentProcessExplicitAppUserModelID("Gizmo86.Desktop");
         ApplicationConfiguration.Initialize();
+        V3UiTheme.Initialize();
         Application.Run(new Workspace());
     }
 }
@@ -24,7 +32,7 @@ sealed partial class Workspace : Form
     const int WmKeyUp = 0x0101;
     const int WmSysKeyDown = 0x0104;
     const int WmSysKeyUp = 0x0105;
-    const uint VkN = 0x4E;
+    const uint VkEnd = 0x23;
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     struct LowLevelKeyboardData
@@ -56,39 +64,59 @@ sealed partial class Workspace : Form
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
-    static readonly Color Surface = Color.FromArgb(25, 28, 27);
-    static readonly Color PanelColor = Color.FromArgb(33, 37, 36);
-    static readonly Color Ink = Color.FromArgb(239, 240, 234);
-    static readonly Color Muted = Color.FromArgb(170, 183, 176);
-    static readonly Color Accent = Color.FromArgb(230, 192, 114);
-    readonly Panel top = new() { Dock = DockStyle.Fill, BackColor = PanelColor, Padding = new(12, 7, 10, 4) };
+    static readonly Color Surface = V3UiTheme.Surface;
+    static readonly Color PanelColor = V3UiTheme.Panel;
+    static readonly Color Ink = V3UiTheme.Text;
+    static readonly Color Muted = V3UiTheme.Muted;
+    static readonly Color Accent = V3UiTheme.Accent;
+    readonly Panel top = new() { Dock = DockStyle.Fill, BackColor = PanelColor, Margin = new(0), Padding = new(24, 0, 20, 0) };
     readonly FlowLayoutPanel topItems = new() { Dock = DockStyle.Left, FlowDirection = FlowDirection.LeftToRight,
         WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new(0), Padding = new(0) };
-    readonly FlowLayoutPanel side = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Margin = new(0), Padding = new(10) };
+    readonly FlowLayoutPanel side = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Margin = new(0), Padding = new(0, 32, 0, 16) };
     readonly BufferedPanel main = new() { Dock = DockStyle.Fill, BackColor = Surface };
     readonly Dictionary<string, BufferedPanel> pageCache = new(StringComparer.Ordinal);
     readonly Dictionary<string, Dictionary<string, Label>> pageValueCache = new(StringComparer.Ordinal);
     readonly Dictionary<string, CheckBox[]> pageDebugSwitchCache = new(StringComparer.Ordinal);
     readonly Dictionary<string, Button> navigation = new(StringComparer.Ordinal);
+    Action<bool>? updateProfileSessionAvailability;
     BufferedPanel pageHost = null!;
     BufferedPanel? activePage;
     readonly Dictionary<string, Label> values = new();
     readonly List<Button> workflows = new();
     static readonly Dictionary<string, string[]> Pages = new()
     {
-        ["Game"] = ["Overview", "Map", "Cheats", "Inventory", "Player abilities", "Randomizer", "Speedrun", "Statistics", "Ghost"],
+        ["Game"] = ["Overview", "Map", "Inventory", "Speedrun", "Ghost", "Randomizer", "Cheats", "Statistics", "Mods"],
+        ["Settings"] = [.. SettingsPageCatalog.Pages],
         ["Multiplayer"] = ["Host", "Join", "Session"],
-        ["Settings"] = ["Profiles", "Graphics", "Controls", "Watch", "Developer tools", "Game Log"],
-        ["Files"] = ["Install", "Assets", "Level Editor", "Particle Editor", "Atlases", "Credits & sources"]
+        ["Files"] = ["Install", "Assets", "Memory captures", "Session log", "Level entities", "Atlases", "Credits & sources"],
+        ["Editor"] = ["Mod Editor", "Save Editor", "Level Editor", "Particle Editor"]
     };
-    readonly TableLayoutPanel layout = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = new(0) };
-    readonly Button refreshButton;
-    readonly Button gameFolderButton;
-    readonly ToolTip gameFolderTooltip = new();
-    readonly Button pitfallButton;
-    readonly Label launchStatus = new() { AutoSize = true, ForeColor = Accent, Dock = DockStyle.Bottom, Padding = new(12, 2, 0, 3), Visible = false };
-    readonly Label refreshStatus = new() { AutoSize = true, ForeColor = Muted, Margin = new(8, 10, 0, 0) };
+    static string NavigationLabel(string key) => key switch
+    {
+        "Save Editor" or "Level Editor" or "Particle Editor" or "Atlases" => key + " · WIP",
+        _ => key
+    };
+    readonly TableLayoutPanel layout = new() { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Margin = new(0) };
+    readonly V3NavigationButton pitfallButton;
+    readonly ToolTip launchToolTip = V3UiTheme.CreateToolTip();
+    readonly TableLayoutPanel launchStatusPanel = new() { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1,
+        Margin = new(0), Padding = new(0), BackColor = PanelColor };
+    readonly Label versionStatus = new() { AutoSize = false, ForeColor = Muted, Dock = DockStyle.Fill,
+        Padding = new(10, 1, 4, 1), TextAlign = ContentAlignment.MiddleLeft };
+    readonly FlowLayoutPanel launchStatusActions = new() { AutoSize = true, Dock = DockStyle.Fill,
+        FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new(0), Padding = new(0, 2, 8, 2) };
+    TaskCompletionSource<bool>? inlineConfirmation;
+    readonly ToolTip launchStatusToolTip = V3UiTheme.CreateToolTip();
+    readonly Label refreshStatus = new() { AutoSize = false, ForeColor = Muted, Dock = DockStyle.Fill,
+        Padding = new(10, 1, 0, 1), TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+    readonly Label confirmationStatus = new() { AutoSize = false, ForeColor = Ink, Dock = DockStyle.Fill, Visible = false,
+        Padding = new(10, 1, 0, 1), TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false };
+    readonly HarryLoadingIndicator loadingIndicator = new() { Dock = DockStyle.Fill, Margin = new(2), Visible = false };
+    bool assetsBusy;
+    Control? focusBeforeConfirmation;
     PcLiveInventoryResult? inventorySnapshot;
+    InventorySessionAvailability inventorySessionAvailability = InventorySessionAvailability.Checking;
+    string? inventorySessionVerifiedPath;
     readonly Dictionary<string, bool> inventoryOwnershipOverrides = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, DateTimeOffset> inventoryOwnershipOverrideAt = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> inventoryOwnershipMismatchLogged = new(StringComparer.OrdinalIgnoreCase);
@@ -100,7 +128,7 @@ sealed partial class Workspace : Form
     PcLiveResourceAmounts? amountsSnapshot;
     string usage = "—";
     readonly List<CheckBox> graphicsSwitches = [];
-    TrackBar? cameraSmoothingSlider;
+    V3Slider? cameraSmoothingSlider;
     Label? cameraSmoothingValue;
     int? pendingCameraSmoothing;
     bool showingDebugState;
@@ -112,103 +140,198 @@ sealed partial class Workspace : Form
     readonly Stopwatch session = new();
     readonly WindowsGpuEngineUsageMonitor gpu = new();
     GameInstallLocation? install;
+    GameInstallLocation? sharedInstall;
     readonly GizmoProfileStore profileStore = new(ProfileDataRoot);
+    ProfileSettingsSession profileSettings = null!;
     GizmoProfileSummary? activeProfile;
     string PitfallExecutablePath => !string.IsNullOrWhiteSpace(activeProfile?.LauncherPath)
         ? activeProfile.LauncherPath
         : install?.IsPlausible == true ? Path.Combine(install.GameDirectory, GameInstallLocation.ExecutableName) : "";
+    string SharedPitfallExecutablePath => sharedInstall?.IsPlausible == true
+        ? Path.Combine(sharedInstall.GameDirectory, GameInstallLocation.ExecutableName) : "";
+    InventorySessionAvailability CurrentInventorySessionAvailability =>
+        InventorySessionPresentation.ForSelectedInstall(inventorySessionAvailability,
+            inventorySessionVerifiedPath, PitfallExecutablePath);
     string route = "";
     int? processId;
-    Process? trackedPitfallProcess;
+    PitfallExitWatch? trackedPitfallProcess;
+    string? lastVerifiedPitfallExit;
     bool reading;
     bool refreshAllQueued;
+    long lastLiveUiDisplayTimestamp;
+    long lastLiveDetailSampleTimestamp;
+    int? lastLiveDetailSamplePid;
+    string? lastLiveDetailSampleRoute;
     bool autosplitterLoadingReadInFlight;
     bool wasGameLoading;
+    int? helperStatusProcessId;
+    bool? lastHelperAttached;
+    string? helperIdentityError;
+    long helperCheckedAt;
     bool playerCharacterHotkeyRegistered;
     bool playerCharacterSwapKeyDown;
     IntPtr playerCharacterKeyboardHook;
     LowLevelKeyboardProc? playerCharacterKeyboardCallback;
 
-    static string Preference => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Gizmo86.Next", "game-install.txt");
-    static string ProfileDataRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Gizmo86.Next", "profiles");
+    static string Preference => GizmoUserDataPaths.NextFile("game-install.txt");
+    static string ProfileDataRoot => GizmoUserDataPaths.NextFile("profiles");
     static string WindowPreference => Path.Combine(Path.GetDirectoryName(Preference)!, "window-placement.json");
     sealed record WindowPlacement(int X, int Y, int Width, int Height, bool Maximized);
     bool wasMaximized;
 
     public Workspace()
     {
+        profileSettings = new ProfileSettingsSession(profileStore);
         string? version = typeof(Workspace).Assembly
             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), inherit: false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion;
         Text = version is null ? "Gizmo86" : $"Gizmo86 {version.Split('+', 2)[0]}";
         MinimumSize = new(740, 480);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = new("Segoe UI", 10);
+        Font = V3UiTheme.CreateFont(12.75f);
         BackColor = Surface;
         ForeColor = Ink;
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        layout.ColumnStyles.Add(new(SizeType.Absolute, 168));
+        using (Stream iconStream = typeof(Workspace).Assembly.GetManifestResourceStream("Gizmo86.WindowIcon")
+            ?? throw new InvalidOperationException("Gizmo86 window icon is missing."))
+        using (var icon = new Icon(iconStream))
+            Icon = (Icon)icon.Clone();
+        ShowIcon = true;
+        layout.ColumnStyles.Add(new(SizeType.Absolute, Dips(194)));
         layout.ColumnStyles.Add(new(SizeType.Percent, 100));
-        layout.RowStyles.Add(new(SizeType.Absolute, Dips(54)));
+        layout.RowStyles.Add(new(SizeType.Absolute, Dips(76)));
         layout.RowStyles.Add(new(SizeType.Percent, 100));
+        // The status strip owns a fixed footer row; long messages ellipsize and
+        // remain available through the tooltip instead of expanding over page content.
+        layout.RowStyles.Add(new(SizeType.Absolute, Dips(43)));
         side.BackColor = PanelColor;
         top.Controls.Add(topItems);
+        var brand = new PictureBox
+        {
+            Width = Dips(48), Height = Dips(48), SizeMode = PictureBoxSizeMode.Zoom,
+            Margin = new(0, Dips(14), Dips(12), 0), AccessibleName = "Gizmo86",
+            AccessibleDescription = "Gizmo86 application icon"
+        };
+        using (Stream? iconStream = typeof(Workspace).Assembly.GetManifestResourceStream("Gizmo86.BrandIcon"))
+        {
+            if (iconStream is not null)
+            {
+                using var iconImage = Image.FromStream(iconStream);
+                brand.Image = new Bitmap(iconImage);
+            }
+        }
+        topItems.Controls.Add(brand);
+        topItems.Controls.Add(new Label
+        {
+            Width = Dips(126), Height = Dips(76), AutoEllipsis = true, Text = "Gizmo86", ForeColor = Ink,
+            Font = V3UiTheme.CreateFont(16.5f), UseCompatibleTextRendering = true, TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new(0), AccessibleName = "Gizmo86 wordmark"
+        });
         foreach (var workflow in Pages.Keys)
         {
-            var button = ButtonFor(workflow, () => SelectWorkflow(workflow), 88);
+            var button = NavigationButtonFor(NavigationLabel(workflow), () => SelectWorkflow(workflow), topTab: true);
+            button.Tag = workflow;
             workflows.Add(button);
             topItems.Controls.Add(button);
         }
-        foreach (string page in Pages.Values.SelectMany(items => items).Distinct(StringComparer.Ordinal))
+        foreach (string page in SettingsPageCatalog.NavigationOrder(Pages.Values))
         {
-            var button = ButtonFor(page, () => Open(page));
+            var button = NavigationButtonFor(NavigationLabel(page), () => Open(page));
+            button.Tag = page;
             button.TextAlign = ContentAlignment.MiddleLeft;
             button.Visible = false;
+            button.TabIndex = side.Controls.Count;
             navigation.Add(page, button);
             side.Controls.Add(button);
         }
-        refreshButton = ButtonFor("Refresh", () =>
-        {
-            if (route == "Game Log") _ = RefreshGameLogAsync();
-            else _ = RefreshAndObserveAbilitiesAsync();
-        }, 96);
-        topItems.Controls.Add(refreshButton);
-        gameFolderButton = ButtonFor("Game folder…", ChooseInstall, 124);
-        topItems.Controls.Add(gameFolderButton);
-        pitfallButton = ButtonFor("Launch Pitfall", TogglePitfall, 142);
-        pitfallButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        pitfallButton = NavigationButtonFor("Launch Pitfall", TogglePitfall, topTab: true);
+        pitfallButton.EnableHoverAnimation("Gizmo86.Loading.HarryRun");
+        pitfallButton.AccessibleRole = AccessibleRole.PushButton;
+        pitfallButton.Dock = DockStyle.Right;
+        pitfallButton.Margin = new(0, Dips(5), 0, Dips(5));
         pitfallButton.AccessibleDescription = "Launch Pitfall, or request a normal close from the verified Pitfall window. Save in-game first.";
         top.Controls.Add(pitfallButton);
-        refreshStatus.Dock = DockStyle.Bottom;
-        refreshStatus.Padding = new(12, 2, 0, 3);
-        Controls.Add(launchStatus);
-        Controls.Add(refreshStatus);
-        Controls.Add(new Label { Text = version?.Split('+', 2)[0] ?? "Version unavailable",
-            AutoSize = true, Dock = DockStyle.Bottom, ForeColor = Muted, Padding = new(12, 2, 0, 3) });
+        foreach (Label label in new[] { refreshStatus, confirmationStatus, versionStatus })
+        {
+            label.Font = V3UiTheme.CreateFont(10);
+            label.UseCompatibleTextRendering = true;
+        }
+        refreshStatus.AccessibleName = "Application status and errors";
+        refreshStatus.AccessibleDescription = "Current status or the latest error. Hover to read the full message.";
+        confirmationStatus.AccessibleName = "Pending confirmation";
+        refreshStatus.TextChanged += (_, _) =>
+        {
+            launchStatusToolTip.SetToolTip(refreshStatus, refreshStatus.Text);
+            UpdateLoadingIndicator();
+        };
+        versionStatus.Text = version?.Split('+', 2)[0] ?? "Version unavailable";
+        versionStatus.AccessibleName = "Gizmo version";
+        launchStatusPanel.RowStyles.Add(new(SizeType.Percent, 100));
+        launchStatusPanel.ColumnStyles.Add(new(SizeType.Absolute, Dips(88)));
+        launchStatusPanel.ColumnStyles.Add(new(SizeType.Percent, 100));
+        launchStatusPanel.ColumnStyles.Add(new(SizeType.AutoSize));
+        launchStatusPanel.Controls.Add(versionStatus, 0, 0);
+        var statusMessages = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1,
+            Margin = Padding.Empty, Padding = Padding.Empty, BackColor = PanelColor };
+        statusMessages.ColumnStyles.Add(new(SizeType.Absolute, Dips(28)));
+        statusMessages.ColumnStyles.Add(new(SizeType.Percent, 100));
+        statusMessages.RowStyles.Add(new(SizeType.Percent, 100));
+        var statusText = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = PanelColor };
+        var statusDot = new Panel { Dock = DockStyle.Left, Width = Dips(20), AccessibleName = "Pitfall status" };
+        statusDot.Paint += (_, e) =>
+        {
+            bool busy = IsLoadingMessage(refreshStatus.Text);
+            bool connected = processId.HasValue;
+            statusDot.AccessibleDescription = busy ? "Loading" : connected ? "Connected" : "Idle";
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using var dot = new SolidBrush(busy ? Accent : connected ? V3UiTheme.Good : Muted);
+            int size = Dips(8);
+            e.Graphics.FillEllipse(dot, Dips(3), (statusDot.Height - size) / 2, size, size);
+        };
+        refreshStatus.TextChanged += (_, _) => statusDot.Invalidate();
+        statusText.Controls.Add(refreshStatus);
+        statusText.Controls.Add(confirmationStatus);
+        statusText.Controls.Add(statusDot);
+        statusMessages.Controls.Add(loadingIndicator, 0, 0);
+        statusMessages.Controls.Add(statusText, 1, 0);
+        launchStatusPanel.Controls.Add(statusMessages, 1, 0);
+        launchStatusPanel.Controls.Add(launchStatusActions, 2, 0);
         layout.Controls.Add(top, 0, 0);
         layout.SetColumnSpan(top, 2);
         layout.Controls.Add(side, 0, 1);
         layout.Controls.Add(main, 1, 1);
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
+            Margin = Padding.Empty, Padding = Padding.Empty, BackColor = PanelColor };
+        footer.ColumnStyles.Add(new(SizeType.Percent, 100));
+        footer.RowStyles.Add(new(SizeType.Absolute, Dips(1)));
+        footer.RowStyles.Add(new(SizeType.Percent, 100));
+        footer.Controls.Add(new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Surface,
+            AccessibleName = "Footer divider" }, 0, 0);
+        footer.Controls.Add(launchStatusPanel, 0, 1);
+        layout.Controls.Add(footer, 0, 2);
+        layout.SetColumnSpan(footer, 2);
         Controls.Add(layout);
+        main.Resize += (_, _) => UpdatePagePadding();
         try
         {
             if (File.Exists(Preference))
                 install = GameInstallLocation.FromRoot(File.ReadAllText(Preference).Trim());
-            if (install is null || !Directory.Exists(install.Root))
+            if ((install is null || !Directory.Exists(install.Root)) && !GizmoUserDataPaths.HasIsolatedOverride)
                 install = new AspyrGameSettingsStore().ReadInstallLocation();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { }
+        sharedInstall = install;
         string? initialExecutable = install?.IsPlausible == true
             ? Path.Combine(install.GameDirectory, GameInstallLocation.ExecutableName) : null;
         string? initialSave = initialExecutable is null ? null
             : Path.Combine(Path.GetDirectoryName(initialExecutable)!, "Save", "save.dat");
         activeProfile = profileStore.EnsureDefaultProfile(initialExecutable, initialSave);
-        if (!string.IsNullOrWhiteSpace(activeProfile.LauncherPath) && File.Exists(activeProfile.LauncherPath))
+        if (!string.IsNullOrWhiteSpace(activeProfile.LauncherPath))
             install = GameInstallLocation.FromRoot(Path.GetDirectoryName(activeProfile.LauncherPath)!);
-        RestoreActiveProfileGameSettings();
+        LoadActiveProfilePreferences();
+        LoadProfileRouteTrace();
         RecoverPendingProfileSave();
+        RecoverPendingProfileNativeSettings();
+        if (install?.IsPlausible == true) RecoverArcMods(PitfallExecutablePath);
         UpdateInstall();
         RestoreObservations();
         SelectWorkflow("Game");
@@ -219,18 +342,23 @@ sealed partial class Workspace : Form
                 wasMaximized = WindowState == FormWindowState.Maximized;
         };
         Shown += (_, _) => SizeNavigation();
+        FormClosing += (_, _) => CompleteInlineConfirmation(accepted: false);
         DpiChanged += (_, _) => BeginInvoke(SizeNavigation);
         pulse.Tick += async (_, _) =>
         {
             await RefreshLive(false);
+            if (trackedPitfallProcess is { QueuedAt: not null } closing && closing.ProcessId == processId)
+                return;
             QueueBackgroundAbilityObservation();
             QueueBackgroundInventoryOwnershipObservation();
             PublishLiveGhostControl();
         };
         pulse.Start();
+        overviewFramePulse.Tick += SampleOverviewFrames;
+        overviewFramePulse.Start();
         autosplitterLoadingPulse.Tick += async (_, _) =>
         {
-            if (autosplitterLoadingReadInFlight || !speedrun.HasEnabledTimers ||
+            if (autosplitterLoadingReadInFlight || speedrun.PrecisionMode || !speedrun.HasEnabledTimers ||
                 processId is not int target || install is null) return;
             string expectedPath = PitfallExecutablePath;
             autosplitterLoadingReadInFlight = true;
@@ -242,7 +370,7 @@ sealed partial class Workspace : Form
                     PcLaunchCheatService.CloseAutosplitterStateReader();
                     return;
                 }
-                if (processId != target || install is null ||
+                if (speedrun.PrecisionMode || processId != target || install is null ||
                     !string.Equals(expectedPath,
                         PitfallExecutablePath,
                         StringComparison.OrdinalIgnoreCase)) return;
@@ -258,24 +386,33 @@ sealed partial class Workspace : Form
         FormClosed += (_, _) =>
         {
             StopLiveGhostControl();
+            ClosePortalVisual();
+            StopOverview();
+            overviewFramePulse.Dispose();
+            overviewFrameReader.Dispose();
             SaveWindowPlacement();
+            launchStatusToolTip.Dispose();
             pulse.Dispose();
             autosplitterLoadingPulse.Dispose();
+            StopPrecisionSampler();
             PcLaunchCheatService.CloseAutosplitterStateReader();
             speedrunPulse.Dispose();
             if (processId is not null) SaveObservations();
             trackedPitfallProcess?.Dispose();
             trackedPitfallProcess = null;
             speedrun.Dispose();
+            nativeSpeedrun.Dispose();
             gpu.Dispose();
             messageOverlay.Dispose();
-            gameFolderTooltip.Dispose();
+            launchToolTip.Dispose();
+            DisposeModsWatcher();
         };
     }
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        V3UiTheme.ApplyWindowChrome(this);
         playerCharacterKeyboardCallback = HandlePlayerCharacterKeyboard;
         playerCharacterKeyboardHook = SetWindowsHookEx(WhKeyboardLl,
             playerCharacterKeyboardCallback, GetModuleHandle(null), 0);
@@ -298,7 +435,7 @@ sealed partial class Workspace : Form
 
     IntPtr HandlePlayerCharacterKeyboard(int code, IntPtr message, IntPtr data)
     {
-        if (code >= 0 && (uint)System.Runtime.InteropServices.Marshal.PtrToStructure<LowLevelKeyboardData>(data).VirtualKey == VkN)
+        if (code >= 0 && (uint)System.Runtime.InteropServices.Marshal.PtrToStructure<LowLevelKeyboardData>(data).VirtualKey == VkEnd)
         {
             int keyMessage = message.ToInt32();
             if ((keyMessage == WmKeyUp || keyMessage == WmSysKeyUp) && playerCharacterSwapKeyDown)
@@ -372,14 +509,39 @@ sealed partial class Workspace : Form
 
     Button ButtonFor(string text, Action? action, int width = 144)
     {
-        var button = new Button { Text = text, AutoEllipsis = false, UseMnemonic = false, Width = width,
-            Height = Math.Max(34, TextRenderer.MeasureText(text, Font).Height + 8),
-            MinimumSize = new(TextRenderer.MeasureText(text, Font).Width + 12, 0),
-            FlatStyle = FlatStyle.Flat, Padding = new(4, 0, 4, 0),
+        int standardHeight = Dips(42);
+        var font = V3UiTheme.CreateFont(10, clean: true);
+        var padding = new Padding(Dips(14), 0, Dips(14), 0);
+        int measuredWidth = TextRenderer.MeasureText(text, font, new Size(int.MaxValue, int.MaxValue),
+            TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + padding.Horizontal + Dips(16);
+        int buttonWidth = Math.Max(width, Math.Max(standardHeight, measuredWidth));
+        var button = new ContrastButton { Text = text, AutoEllipsis = false, UseMnemonic = false, Width = buttonWidth,
+            Height = standardHeight,
+            MinimumSize = new(buttonWidth, standardHeight),
+            FlatStyle = FlatStyle.Flat, Padding = padding,
+            Font = font,
             ForeColor = Ink, BackColor = PanelColor, TextAlign = ContentAlignment.MiddleCenter, UseVisualStyleBackColor = false };
+        button.FlatAppearance.BorderColor = V3UiTheme.Border;
         button.FlatAppearance.BorderSize = 0;
-        button.FlatAppearance.MouseOverBackColor = Color.FromArgb(47, 53, 50);
+        button.FlatAppearance.MouseOverBackColor = V3UiTheme.Hover;
         if (action is not null) button.Click += (_, _) => action();
+        return button;
+    }
+
+    V3NavigationButton NavigationButtonFor(string text, Action action, bool topTab = false)
+    {
+        var button = new V3NavigationButton
+        {
+            Text = text, AutoSize = false, UseMnemonic = false,
+            Width = Dips(topTab ? 88 : 144), Height = Dips(topTab ? 52 : 42),
+            MinimumSize = new(Dips(52), Dips(topTab ? 52 : 42)),
+            Font = V3UiTheme.CreateFont(12.75f),
+            ForeColor = Ink, BackColor = PanelColor,
+            TextAlign = topTab ? ContentAlignment.MiddleCenter : ContentAlignment.MiddleLeft,
+            IsTopTab = topTab, Margin = new(0)
+        };
+        button.AccessibleRole = AccessibleRole.PageTab;
+        button.Click += (_, _) => action();
         return button;
     }
 
@@ -388,39 +550,66 @@ sealed partial class Workspace : Form
     void SizeNavigation()
     {
         if (IsDisposed) return;
-        int rail = Math.Max(Dips(168), Pages.Values.SelectMany(items => items)
-            .Max(text => TextRenderer.MeasureText(text, Font).Width) + Dips(42));
+        float navPointSize = ClientSize.Width <= Dips(850) ? 11.25f : 12.75f;
+        using Font navFont = V3UiTheme.CreateFont(navPointSize);
+        int rail = ClientSize.Width <= Dips(1050) ? Dips(155) : Dips(194);
+        rail = Math.Max(rail, Pages.Values.SelectMany(items => items)
+            .Max(text => TextRenderer.MeasureText(text, navFont).Width) + Dips(30));
         layout.ColumnStyles[0].Width = rail;
         foreach (Button button in side.Controls)
         {
-            button.Width = rail - Dips(24);
-            button.Height = Math.Max(Dips(34), TextRenderer.MeasureText(button.Text, button.Font).Height + Dips(12));
+            button.Width = rail - side.Padding.Horizontal;
+            button.Height = Dips(42);
+            button.Margin = new(0, 0, 0, Dips(6));
+            if (button.Font.Size != navPointSize) button.Font = V3UiTheme.CreateFont(navPointSize);
         }
         foreach (var button in workflows)
         {
+            if (button.Font.Size != navPointSize) button.Font = V3UiTheme.CreateFont(navPointSize);
             var label = TextRenderer.MeasureText(button.Text, button.Font);
             button.Width = Math.Max(Dips(88), label.Width + Dips(22));
-            button.Height = Math.Max(Dips(34), label.Height + Dips(12));
+            button.Height = Dips(76);
         }
-        refreshButton.Width = Math.Max(Dips(96), TextRenderer.MeasureText(refreshButton.Text, refreshButton.Font).Width + Dips(22));
-        refreshButton.Height = Math.Max(Dips(34), TextRenderer.MeasureText(refreshButton.Text, refreshButton.Font).Height + Dips(12));
-        gameFolderButton.Width = Math.Max(Dips(124), TextRenderer.MeasureText(gameFolderButton.Text, gameFolderButton.Font).Width + Dips(22));
-        gameFolderButton.Height = refreshButton.Height;
-        pitfallButton.Width = Math.Max(Dips(142), TextRenderer.MeasureText(pitfallButton.Text, pitfallButton.Font).Width + Dips(22));
-        pitfallButton.Height = refreshButton.Height;
-        layout.RowStyles[0].Height = Dips(54);
+        pitfallButton.Width = Math.Max(Dips(190),
+            TextRenderer.MeasureText(pitfallButton.Text, pitfallButton.Font).Width + Dips(70));
+        pitfallButton.Height = Dips(40);
+        layout.RowStyles[0].Height = Dips(76);
         int headerItemsWidth = topItems.Controls.Cast<Control>().Sum(item => item.Width + item.Margin.Horizontal) + topItems.Padding.Horizontal;
         topItems.Width = headerItemsWidth;
-        pitfallButton.Location = new(Math.Max(top.Padding.Left + headerItemsWidth + Dips(8),
-            top.ClientSize.Width - top.Padding.Right - pitfallButton.Width),
-            Math.Max(0, (top.ClientSize.Height - pitfallButton.Height) / 2));
+        topItems.Margin = new Padding(top.Padding.Left, 0, Dips(8), 0);
         int headerWidth = headerItemsWidth + pitfallButton.Width + top.Padding.Horizontal + Dips(16);
         MinimumSize = new(Math.Max(Dips(740), headerWidth + Width - ClientSize.Width), Dips(480));
+        UpdatePagePadding();
+    }
+
+    System.Windows.Forms.Padding ResponsivePagePadding()
+    {
+        int pad = Math.Clamp((int)Math.Round(ClientSize.Width * .025), Dips(24), Dips(76));
+        return new System.Windows.Forms.Padding(pad);
+    }
+
+    static bool UsesFullPage(string page) => page is "Overview" or "Assets" or "Level Editor" or "Particle Editor" or "Mod Editor";
+
+    void UpdatePagePadding()
+    {
+        if (IsDisposed || pageHost is null || pageHost.IsDisposed) return;
+        System.Windows.Forms.Padding padding = ResponsivePagePadding();
+        foreach (var entry in pageCache)
+            entry.Value.Padding = UsesFullPage(entry.Key) ? Padding.Empty : padding;
+        pageHost.Padding = UsesFullPage(route) ? Padding.Empty : padding;
     }
 
     void SelectWorkflow(string workflow)
     {
-        foreach (var button in workflows) button.ForeColor = button.Text == workflow ? Accent : Ink;
+        foreach (var button in workflows)
+        {
+            bool selected = Equals(button.Tag, workflow);
+            if (button is V3NavigationButton nav && nav.IsSelected != selected)
+            {
+                nav.IsSelected = selected;
+                nav.Invalidate();
+            }
+        }
         string[] pages = Pages[workflow];
         side.SuspendLayout();
         try
@@ -435,8 +624,19 @@ sealed partial class Workspace : Form
 
     void Open(string page)
     {
+        // Keep the old route name usable for any existing caller while exposing
+        // inventory and move unlocks together as one page.
+        if (page == "Player abilities") page = "Inventory";
         route = page;
-        foreach (Button button in side.Controls) button.ForeColor = button.Text == page ? Accent : Ink;
+        foreach (Button button in side.Controls)
+        {
+            bool selected = Equals(button.Tag, page);
+            if (button is V3NavigationButton nav && nav.IsSelected != selected)
+            {
+                nav.IsSelected = selected;
+                nav.Invalidate();
+            }
+        }
         if (pageCache.TryGetValue(page, out var cachedPage))
         {
             pageHost = cachedPage;
@@ -446,84 +646,99 @@ sealed partial class Workspace : Form
             if (pageDebugSwitchCache.TryGetValue(page, out var cachedSwitches)) graphicsSwitches.AddRange(cachedSwitches);
             ShowPage(cachedPage);
             DisplayLive();
+            if (page == "Install") UpdateInstall();
+            // Map progress can change while its cached page is hidden (for example,
+            // an idol pickup is observed from the session pulse). Refresh the map's
+            // retained progress projection when the user returns to it so collected
+            // pins and area totals do not wait for another level or save event.
+            if (page == "Map") refreshMapProgressDisplay?.Invoke();
             // Statistics capture runs from the application-wide session pulse, but
             // the cached page's labels are otherwise only repainted by that pulse
             // while this page is visible. Refresh from the retained ledger on entry
             // so events captured while another page was open appear immediately.
             if (page == "Statistics") DisplayStatistics();
+            if (page == "Overview")
+            {
+                DisplayLive();
+                _ = RefreshLive(false);
+            }
             if (page is "Cheats" or "Inventory") _ = RefreshLive(false);
-            else if (page == "Player abilities") _ = RefreshAndObserveAbilitiesAsync();
-            if (page == "Game Log") _ = RefreshGameLogAsync();
+            if (page == "Inventory") _ = RefreshAndObserveAbilitiesAsync();
+
+            if (page == "Session log") _ = RefreshGameLogAsync();
+            if (page == "Level entities") _ = RefreshLive(true);
+            if (page == "Mods") RefreshModsCatalog();
+            if (page == "Mod Editor") refreshModEditor?.Invoke();
             return;
         }
 
         pageHost = new BufferedPanel { Dock = DockStyle.Fill, AutoScroll = true,
-            Padding = new(24, 18, 24, 18), BackColor = Surface, Bounds = main.ClientRectangle };
+            Padding = UsesFullPage(page) ? Padding.Empty : ResponsivePagePadding(), BackColor = Surface, Bounds = main.ClientRectangle };
         values.Clear();
         graphicsSwitches.Clear();
-        if (page is "Assets" or "Map" or "Game Log" or "Level Editor" or "Particle Editor" or "Host" or "Join" or "Session")
+        if (page == "Overview")
+        {
+            pageHost.Padding = Padding.Empty;
+            OpenOverview();
+            CacheAndShowPage(page);
+            DisplayLive();
+            _ = RefreshLive(false);
+            return;
+        }
+        if (page is "Assets" or "Mods" or "Mod Editor" or "Map" or "Level Editor" or "Particle Editor" or "Host" or "Join" or "Session")
         {
             if (page == "Map") OpenMap();
-            else if (page == "Game Log") OpenGameLog();
+            else if (page == "Mods") OpenMods();
+            else if (page == "Mod Editor") OpenModEditor();
             else if (page == "Level Editor") OpenLevelEditor();
             else if (page == "Particle Editor") OpenParticleEditor();
             else if (page is "Host" or "Join" or "Session") OpenMultiplayer(page);
             else OpenAssets();
             CacheAndShowPage(page);
             if (page == "Map") DisplayLive();
-            if (page == "Game Log") _ = RefreshGameLogAsync();
             return;
         }
         var table = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 1, Margin = new(0) };
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 0, Margin = new(0),
+            BackColor = V3UiTheme.Surface };
         table.ColumnStyles.Add(new(SizeType.AutoSize));
         table.ColumnStyles.Add(new(SizeType.Percent, 100));
         void ResizeTableWidth()
         {
+            if (page == "Speedrun") return;
             int width = Math.Max(400, pageHost.ClientSize.Width - pageHost.Padding.Horizontal -
                 (pageHost.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0));
-            table.MinimumSize = new Size(width, 0);
+            var pageSize = new Size(width, 0);
+            table.MinimumSize = pageSize;
+            table.MaximumSize = pageSize;
         }
         pageHost.SizeChanged += (_, _) => ResizeTableWidth();
         ResizeTableWidth();
-        var heading = new Label { Text = page, AutoSize = true, ForeColor = Ink, Font = new("Segoe UI", 20, FontStyle.Bold),
-            Margin = new(0, 0, 0, 14) };
-        table.Controls.Add(heading, 0, 0);
-        table.SetColumnSpan(heading, 2);
         pageHost.Controls.Add(table);
-        if (page == "Overview")
-        {
-            Row(table, "Pitfall");
-            Row(table, "Current level");
-            Row(table, "Health");
-            Row(table, "Canteen");
-            Row(table, "Idols");
-            Row(table, "Harry position");
-            Row(table, "System usage");
-            Row(table, "Connected time");
-            Row(table, "Speedrun time");
-            DisplayLive();
-            _ = RefreshLive(false);
-        }
-        else if (page == "Cheats")
+        if (page == "Cheats")
         {
             OpenCheats(table);
             _ = RefreshLive(false);
         }
-        else if (page is "Inventory" or "Player abilities")
+        else if (page == "Inventory")
         {
-            bool inventory = page == "Inventory";
-            Row(table, "Pitfall");
-            foreach (string label in inventory
-                ? PcLiveResourceAmountService.InventoryItems.Select(item => item.Name)
-                : PcLiveResourceAmountService.MoveUnlocks.Select(move => move.Name))
-                Row(table, label);
-            AddInventoryActions(table, inventory);
+            var inventoryTable = CreateV3SectionContent();
+            var moddedTable = CreateV3SectionContent();
+            AddInventoryActions(inventoryTable, inventory: true, moddedSection: moddedTable);
+            AddV3Section(table, "", inventoryTable);
+
+            var abilityTable = CreateV3SectionContent();
+            foreach (string label in PcLiveResourceAmountService.MoveUnlocks.Select(move => move.Name))
+                Row(abilityTable, label);
+            AddInventoryActions(abilityTable, inventory: false);
+            AddV3Section(table, "Abilities", abilityTable);
+            AddV3Section(table, "Modded items", moddedTable);
+            var classics = CreateV3SectionContent();
+            AddClassicGameControls(classics);
+            AddV3Section(table, "Classic games", classics);
             DisplayLive();
-            if (inventory && inventorySnapshot is null)
-                _ = RefreshLive(true);
-            else if (!inventory)
-                _ = RefreshAndObserveAbilitiesAsync();
+            if (inventorySnapshot is null) _ = RefreshLive(true);
+            _ = RefreshAndObserveAbilitiesAsync();
         }
         else if (page == "Speedrun")
         {
@@ -547,61 +762,174 @@ sealed partial class Workspace : Form
         {
             OpenControls(table);
         }
-        else if (page == "Graphics")
+        else if (page == SettingsPageCatalog.Display)
         {
             OpenDisplaySettings(table);
-            OpenGraphics(table);
-            OpenCompatibility(table);
-            _ = RefreshLive(false);
         }
-        else if (page == "Watch")
+        else if (page == SettingsPageCatalog.GameAndProfiles)
+        {
+            OpenProfiles(table);
+        }
+        else if (page == "Save Editor")
+        {
+            var state = new Label { AutoSize = true, ForeColor = Accent,
+                Font = V3UiTheme.CreateFont(11, FontStyle.Bold), Text = "WORK IN PROGRESS" };
+            table.Controls.Add(state, 0, table.RowCount++);
+            table.SetColumnSpan(state, 2);
+            var note = new Label { AutoSize = true, ForeColor = Muted,
+                Text = "Profile saves, imports and backups are in Settings → Game and profiles." };
+            table.Controls.Add(note, 0, table.RowCount++);
+            table.SetColumnSpan(note, 2);
+        }
+        else if (page == "Memory captures")
         {
             OpenMemoryWatch(table);
         }
-        else if (page == "Profiles")
+        else if (page == "Session log")
         {
-            OpenProfiles(table);
+            OpenGameLog(table);
+            _ = RefreshGameLogAsync();
+        }
+        else if (page == "Level entities")
+        {
+            Row(table, "Level entity list");
+            _ = RefreshLive(true);
+        }
+        else if (page == SettingsPageCatalog.Advanced)
+        {
+            OpenAdvancedSettings(table);
+            _ = RefreshLive(false);
         }
         else if (page == "Atlases")
         {
             OpenAtlases(table);
         }
-        else if (page == "Developer tools")
-        {
-            Row(table, "Pitfall");
-            Row(table, "Process ID");
-            Row(table, "Loading");
-            Row(table, "Current level");
-            Row(table, "Level ID");
-            Row(table, "Active character");
-            Row(table, "Player position");
-            Row(table, "Heading");
-            Row(table, "Player state");
-            Row(table, "Health");
-            Row(table, "Idols");
-            Row(table, "Current level objects");
-            DisplayLive();
-        }
         else if (page == "Credits & sources")
         {
-            LinkRow(table, "Gizmo86", "NickNes9", "https://github.com/NickNes9");
-            LinkRow(table, "PC research", "DaveUltra", "https://github.com/DaveUltra/ptle");
-            LinkRow(table, "Game tools", "Avasam", "https://github.com/Avasam/ptle-tools");
-            LinkRow(table, "PC transition research", "Avasam and creepy koala", "https://github.com/DaveUltra/ptle");
-            LinkRow(table, "Map research", "Blupee", "https://github.com/blupeecounter/pitfall-tracker");
-            LinkRow(table, "GPU preview", "OpenTK GLControl", "https://github.com/opentk/GLControl");
-            var note = new Label { AutoSize = true, ForeColor = Muted,
-                Text = "Pitfall: The Lost Expedition — Edge of Reality, Activision and Aspyr." };
-            int row = table.RowCount++;
-            table.Controls.Add(note, 0, row);
-            table.SetColumnSpan(note, 2);
+            AddCredit("Special thanks to Richard Ham, the entire Pitfall team, and David Crane, creator of Pitfall.");
+            AddCredit("Pitfall: The Lost Expedition · Edge of Reality, Activision and Aspyr");
+            AddLinkedCredit("Pitfall research and tools · DaveUltra, Avasam, creepy koala, Blupee and Gizmod",
+                ("DaveUltra", "https://github.com/DaveUltra/ptle"),
+                ("Avasam", "https://github.com/Avasam/ptle-tools"),
+                ("creepy koala", "https://github.com/DaveUltra/ptle"),
+                ("Blupee", "https://github.com/blupeecounter/pitfall-tracker"),
+                ("Gizmod", "https://github.com/DaveUltra/ptle/tree/master/Mods/PTLE_Mods"));
+            AddLinkedCredit("Asset tools · Helco and UltiNaruto",
+                ("Helco", "https://github.com/Helco/Pitfall"),
+                ("UltiNaruto", "https://github.com/UltiNaruto/PitfallARCTool"));
+            AddLinkedCredit("GPU preview · OpenTK GLControl",
+                ("OpenTK GLControl", "https://github.com/opentk/GLControl"));
+            LinkRow(table, "Community", "Pitfall Discord", "https://discord.gg/uvXSkZsEtV");
+            AddCredit("Created by NickNes9");
+
+            void AddLinkedCredit(string text, params (string Name, string Url)[] sources)
+            {
+                var credit = new LinkLabel { Text = text, AutoSize = true, ForeColor = Ink,
+                    LinkColor = Accent, ActiveLinkColor = Ink, VisitedLinkColor = Accent,
+                    LinkBehavior = LinkBehavior.HoverUnderline, MaximumSize = new Size(Dips(660), 0),
+                    Margin = new(0, Dips(6), 0, Dips(6)) };
+                credit.Links.Clear();
+                foreach (var (name, url) in sources)
+                {
+                    int start = text.IndexOf(name, StringComparison.Ordinal);
+                    if (start >= 0) credit.Links.Add(start, name.Length, url);
+                }
+                credit.LinkClicked += (_, e) =>
+                {
+                    if (e.Link?.LinkData is not string url) return;
+                    try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+                    catch (System.ComponentModel.Win32Exception) { refreshStatus.Text = "Could not open the link."; }
+                };
+                table.Controls.Add(credit, 0, table.RowCount++);
+                table.SetColumnSpan(credit, 2);
+            }
+
+            void AddCredit(string text)
+            {
+                var credit = new Label { Text = text, AutoSize = true, ForeColor = Ink,
+                    MaximumSize = new Size(Dips(660), 0), Margin = new(0, Dips(6), 0, Dips(6)) };
+                table.Controls.Add(credit, 0, table.RowCount++);
+                table.SetColumnSpan(credit, 2);
+            }
         }
         else if (page == "Install")
         {
-            Row(table, "Game folder");
-            Row(table, "Status");
-            Row(table, "Change source");
-            Set("Change source", "Use Game folder in the top bar.");
+            table.ColumnStyles.Clear();
+            table.ColumnCount = 2;
+            table.RowCount = 1;
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+
+            var installDetails = CreateV3SectionContent();
+            Row(installDetails, "Game folder in use");
+            Row(installDetails, "Default game folder");
+            Row(installDetails, "Game executable");
+            Row(installDetails, "Display helper");
+            Row(installDetails, "Install status");
+            var installActions = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                WrapContents = true,
+                Margin = new Padding(0, Dips(8), 0, 0),
+                Padding = Padding.Empty,
+                BackColor = V3UiTheme.Surface
+            };
+            var chooseDefaultFolder = ButtonFor("Choose game folder…", ChooseInstall, Dips(190));
+            chooseDefaultFolder.AccessibleDescription =
+                "Choose the shared Pitfall folder used for launch and Files assets. A profile with its own game folder keeps using that folder.";
+            installActions.Controls.Add(chooseDefaultFolder);
+            installDetails.Controls.Add(installActions, 0, installDetails.RowCount++);
+            installDetails.SetColumnSpan(installActions, 2);
+
+            var installColumn = CreateV3SectionContent();
+            AddV3Section(installColumn, "Pitfall install", installDetails);
+
+            var launchDetails = CreateV3SectionContent();
+            Row(launchDetails, "Active profile");
+            Row(launchDetails, "Profile game folder");
+            Row(launchDetails, "Launch settings");
+            var launchNote = new Label
+            {
+                AutoSize = true,
+                MaximumSize = new Size(Dips(420), 0),
+                ForeColor = Muted,
+                Font = V3UiTheme.CreateFont(10, clean: true),
+                Text = "Use Launch Pitfall in the top bar. Profile settings are applied only when the game starts.",
+                Margin = new Padding(0, Dips(8), 0, 0)
+            };
+            launchDetails.Controls.Add(launchNote, 0, launchDetails.RowCount++);
+            launchDetails.SetColumnSpan(launchNote, 2);
+            var launchColumn = CreateV3SectionContent();
+            AddV3Section(launchColumn, "Launch", launchDetails);
+
+            table.Controls.Add(installColumn, 0, 0);
+            table.Controls.Add(launchColumn, 1, 0);
+            void ResizeInstallGrid()
+            {
+                if (table.IsDisposed) return;
+                int contentWidth = pageHost.ClientSize.Width - pageHost.Padding.Horizontal -
+                    (pageHost.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0);
+                bool stack = contentWidth < Dips(790);
+                table.SuspendLayout();
+                table.SetColumn(launchColumn, stack ? 0 : 1);
+                table.SetRow(launchColumn, stack ? 1 : 0);
+                table.ColumnCount = stack ? 1 : 2;
+                table.RowCount = stack ? 2 : 1;
+                table.ColumnStyles.Clear();
+                if (stack) table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                else
+                {
+                    table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+                    table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+                }
+                table.RowStyles.Clear();
+                table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                if (stack) table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                table.ResumeLayout(true);
+            }
+            pageHost.SizeChanged += (_, _) => ResizeInstallGrid();
+            ResizeTableWidth();
+            ResizeInstallGrid();
             UpdateInstall();
         }
         else
@@ -617,10 +945,37 @@ sealed partial class Workspace : Form
 
     void CacheAndShowPage(string page)
     {
+        NormalizePageCheckboxes(pageHost);
+        V3UiTheme.ApplyPage(pageHost);
         pageCache[page] = pageHost;
         pageValueCache[page] = new Dictionary<string, Label>(values, StringComparer.Ordinal);
         pageDebugSwitchCache[page] = graphicsSwitches.ToArray();
         ShowPage(pageHost);
+    }
+
+    void NormalizePageCheckboxes(Control root)
+    {
+        foreach (Control child in root.Controls)
+        {
+            if (child is V3CheckBox modernCheckBox)
+            {
+                modernCheckBox.ForeColor = modernCheckBox.Enabled ? Ink : Muted;
+                modernCheckBox.BackColor = modernCheckBox.Parent?.BackColor ?? PanelColor;
+            }
+            else if (child is CheckBox checkBox && checkBox.Appearance == Appearance.Normal)
+            {
+                checkBox.FlatStyle = FlatStyle.Flat;
+                checkBox.UseVisualStyleBackColor = false;
+                checkBox.CheckAlign = ContentAlignment.MiddleLeft;
+                checkBox.TextAlign = ContentAlignment.MiddleLeft;
+                checkBox.Padding = new Padding(Dips(2), 0, Dips(3), 0);
+                checkBox.FlatAppearance.MouseOverBackColor = V3UiTheme.Hover;
+                checkBox.ForeColor = checkBox.Enabled ? Ink : Muted;
+                if (checkBox.BackColor == SystemColors.Control)
+                    checkBox.BackColor = checkBox.Parent?.BackColor ?? PanelColor;
+            }
+            if (child.HasChildren) NormalizePageCheckboxes(child);
+        }
     }
 
     void ShowPage(BufferedPanel next)
@@ -629,11 +984,13 @@ sealed partial class Workspace : Form
         try
         {
             var previous = activePage;
+            if (ReferenceEquals(previous, next)) return;
+            next.Visible = false;
             if (!main.Controls.Contains(next)) main.Controls.Add(next);
-            next.Visible = true;
             next.BringToFront();
             activePage = next;
-            if (previous is not null && !ReferenceEquals(previous, next)) previous.Visible = false;
+            if (previous is not null) previous.Visible = false;
+            next.Visible = true;
         }
         finally { main.ResumeLayout(true); }
     }
@@ -646,24 +1003,60 @@ sealed partial class Workspace : Form
         if (!ReferenceEquals(cached, activePage)) cached.Dispose();
     }
 
-    static int? FindGameProcess(string path)
+    static PitfallProcessLookup InspectGameProcess(string path)
     {
-        int? selected = null;
-        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path)))
+        string processName = Path.GetFileNameWithoutExtension(path);
+        Process[] processes;
+        try { processes = Process.GetProcessesByName(processName); }
+        catch (Exception error) when (IsProcessInspectionError(error))
+        {
+            return PitfallProcessLookup.Classify(path, [], error.Message);
+        }
+
+        var candidates = new List<PitfallProcessCandidate>(processes.Length);
+        foreach (Process process in processes)
         {
             using (process)
             {
-                if (selected is not null) continue;
+                int pid;
+                try { pid = process.Id; }
+                catch (Exception error) when (IsProcessInspectionError(error))
+                {
+                    candidates.Add(new(0, processName, null, null, false, error.Message));
+                    continue;
+                }
+
+                bool exited;
+                try { exited = process.HasExited; }
+                catch (Exception error) when (IsProcessInspectionError(error))
+                {
+                    candidates.Add(new(pid, processName, null, null, false, error.Message));
+                    continue;
+                }
+                if (exited) continue;
+
+                string? title = null;
+                try { title = process.MainWindowTitle; }
+                catch (Exception error) when (IsProcessInspectionError(error)) { }
+
                 try
                 {
-                    if (string.Equals(process.MainModule?.FileName, path, StringComparison.OrdinalIgnoreCase))
-                        selected = process.Id;
+                    string? executable = process.MainModule?.FileName;
+                    candidates.Add(new(pid, processName, executable, title, false,
+                        executable is null ? "Windows did not return the executable path" : null));
                 }
-                catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+                catch (Exception error) when (IsProcessInspectionError(error))
+                {
+                    candidates.Add(new(pid, processName, null, title, false, error.Message));
+                }
             }
         }
-        return selected;
+        return PitfallProcessLookup.Classify(path, candidates);
     }
+
+    static bool IsProcessInspectionError(Exception error) => error is
+        System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException or
+        NotSupportedException or IOException or ArgumentException or System.Security.SecurityException;
 
     void TogglePitfall()
     {
@@ -673,68 +1066,169 @@ sealed partial class Workspace : Form
             if (install is null) return;
             if (!install.IsPlausible)
             {
-                MessageBox.Show(this, "The selected folder is available in Files → Assets. Launch Pitfall requires a Windows PC installation in that folder.",
-                    "Windows game executable unavailable", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                refreshStatus.Text = "This folder is available in Files → Assets. Launch Pitfall needs a Windows PC installation.";
                 return;
             }
         }
-        if (install?.IsPlausible == true)
+        string path = PitfallExecutablePath;
+        PitfallProcessLookup lookup = FindLivePitfall(path);
+        if (lookup.State == PitfallProcessLookupState.Unknown)
         {
-            string path = PitfallExecutablePath;
-            if (FindGameProcess(path) is not null)
-            {
-                ExitPitfall();
-                return;
-            }
+            UpdatePitfallUnavailableUi(lookup.Message);
+            return;
         }
+        if (lookup.State == PitfallProcessLookupState.Running && lookup.ProcessId is int target)
+        {
+            if (processId != target) ResetLive(target);
+            ExitPitfall(target, path);
+            return;
+        }
+        lastVerifiedPitfallExit = null;
         LogPitfallEvent("Launch Pitfall requested.");
-        _ = ApplyDisplayAsync(launch: true);
+        _ = LaunchPitfallAsync();
     }
 
-    bool exitPitfallPending;
-
-    async void ExitPitfall()
+    PitfallProcessLookup FindLivePitfall(string path)
     {
-        if (install?.IsPlausible != true) return;
-        string path = PitfallExecutablePath;
-        int? pid = processId is int current && IsExpectedProcess(current, path)
-            ? current : FindGameProcess(path);
-        if (pid is not int target) return;
-        if (exitPitfallPending) return;
-        exitPitfallPending = true;
-        Process? game = null;
+        if (trackedPitfallProcess is { } watch && watch.Matches(path))
+        {
+            PitfallProcessObservation observation = watch.Observe();
+            if (observation.State == PitfallProcessState.Running)
+                return new(PitfallProcessLookupState.Running, watch.ProcessId,
+                    "The selected Pitfall executable is running.");
+            if (observation.State == PitfallProcessState.Unknown)
+                return PitfallProcessLookup.Classify(path, [],
+                    $"the retained process handle for PID {watch.ProcessId} could not confirm exit");
+        }
+        if (processId is int current && IsExpectedProcess(current, path))
+            return new(PitfallProcessLookupState.Running, current,
+                "The selected Pitfall executable is running.");
+        return InspectGameProcess(path);
+    }
+
+    void UpdatePitfallUnavailableUi(string message)
+    {
+        pitfallButton.Text = "Pitfall status unavailable";
+        pitfallButton.Enabled = false;
+        launchToolTip.SetToolTip(pitfallButton, message);
+        pitfallButton.AccessibleDescription = message;
+        refreshStatus.Text = message;
+        amountsSnapshot = null;
+        inventorySnapshot = null;
+        inventorySessionAvailability = InventorySessionAvailability.Unknown;
+        inventorySessionVerifiedPath = null;
+        abilitiesSnapshot = null;
+        telemetrySnapshot = null;
+        entityReport = null;
+        usage = "—";
+        SizeNavigation();
+        if (route is "Overview" or "Inventory" or "Level entities" or SettingsPageCatalog.Advanced) DisplayLive();
+    }
+
+    string? pitfallExitNotice;
+    long pitfallExitNoticeAt;
+
+    void ShowPitfallExitNotice(string message)
+    {
+        pitfallExitNotice = message;
+        pitfallExitNoticeAt = Stopwatch.GetTimestamp();
+        refreshStatus.Text = message;
+    }
+
+    void ExitPitfall(int target, string path)
+    {
         try
         {
-            game = Process.GetProcessById(target);
-            if (game.HasExited || game.MainModule?.FileName is not { } exe ||
-                !string.Equals(Path.GetFullPath(exe), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)) return;
-            // Ask the game's own window to close so its normal save/runtime cleanup
-            // can run. Never kill the process as a fallback: that would bypass the
-            // cleanup path and could discard progress. If Pitfall's close handler
-            // raises R6025, that is a game-side shutdown defect and needs a runtime
-            // trace; forcibly ending the process would only hide it.
-            refreshStatus.Text = "Close requested for Pitfall…";
-            bool closeAccepted = await Task.Run(game.CloseMainWindow);
-            LogPitfallEvent($"Exit Pitfall · PID {target} · graceful close request {(closeAccepted ? "accepted" : "not accepted")} for verified game executable");
-            if (!closeAccepted)
+            if (trackedPitfallProcess is null)
+                trackedPitfallProcess = PitfallExitWatch.TryOpen(target, path);
+            if (trackedPitfallProcess is not { } watch || watch.ProcessId != target || !watch.Matches(path))
             {
-                refreshStatus.Text = "Pitfall did not accept the close request. Save and close it in-game.";
-                game.Dispose();
-                game = null;
+                ShowPitfallExitNotice("Could not verify Pitfall. Save and close it in-game.");
                 return;
             }
-            trackedPitfallProcess?.Dispose();
-            trackedPitfallProcess = game;
-            game = null;
+            pitfallExitNotice = null;
+            PitfallExitReply reply = watch.RequestClose(Stopwatch.GetTimestamp(), () =>
+            {
+                using Process process = Process.GetProcessById(target);
+                return process.MainWindowHandle;
+            });
+            switch (reply.Action)
+            {
+                case PitfallExitAction.Posted:
+                    LogPitfallEvent($"Exit Pitfall · PID {target} · WM_CLOSE queued once for verified game window");
+                    break;
+                case PitfallExitAction.NoWindow:
+                    ShowPitfallExitNotice("No verified game window. Save and close Pitfall in-game.");
+                    LogPitfallEvent($"Exit Pitfall · PID {target} · no owned main window received a request");
+                    break;
+                case PitfallExitAction.WindowNotResponding:
+                    ShowPitfallExitNotice("Windows reports that Pitfall is not responding. No close request was sent.");
+                    LogPitfallEvent($"Exit Pitfall: PID {target} window is not responding; no request sent.");
+                    break;
+                case PitfallExitAction.ProcessUnavailable:
+                    ShowPitfallExitNotice("Could not verify that Pitfall is still running. No close request sent.");
+                    break;
+                case PitfallExitAction.PostFailed:
+                    ShowPitfallExitNotice("Could not request close. Save and close Pitfall in-game.");
+                    LogPitfallEvent($"Exit Pitfall · PID {target} · WM_CLOSE was not queued (Win32 error {reply.Error})");
+                    break;
+            }
+            UpdatePitfallCloseUi(target);
         }
-        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or
+            System.ComponentModel.Win32Exception or UnauthorizedAccessException or IOException)
         {
-            refreshStatus.Text = "Could not close Pitfall.";
-            LogPitfallEvent($"Exit Pitfall error · PID {target} · {error.Message}");
+            ShowPitfallExitNotice("Could not request close. Save and close Pitfall in-game.");
+            LogPitfallEvent($"Exit Pitfall · PID {target} · {error.Message}");
         }
-        finally { exitPitfallPending = false; game?.Dispose(); }
     }
 
+    bool UpdatePitfallCloseUi(int? pid)
+    {
+        long now = Stopwatch.GetTimestamp();
+        PitfallCloseProgress progress = trackedPitfallProcess is { } watch && watch.ProcessId == pid
+            ? watch.GetProgress(now) : PitfallCloseProgress.Idle;
+        launchToolTip.SetToolTip(pitfallButton, pid is null
+            ? "Launch the selected PC game installation."
+            : "Save in-game first. Exit asks Pitfall to close normally; if it remains open, close it in-game.");
+        pitfallButton.AccessibleDescription = pid is null
+            ? "Launch Pitfall from the selected game folder."
+            : "Save in-game first, then request a normal close from the verified Pitfall window.";
+        string label = progress switch
+        {
+            PitfallCloseProgress.Confirm => "Confirm exit",
+            PitfallCloseProgress.Queued or PitfallCloseProgress.StillRunning => "Closing Pitfall…",
+            _ => pid is null ? "Launch Pitfall" : "Exit Pitfall"
+        };
+        if (pitfallButton.Text != label)
+        {
+            pitfallButton.Text = label;
+            SizeNavigation();
+        }
+        pitfallButton.Enabled = !preparingLaunch && progress is not (PitfallCloseProgress.Queued or PitfallCloseProgress.StillRunning);
+        string? message = progress switch
+        {
+            PitfallCloseProgress.Confirm => "Save in Pitfall first. Click Confirm exit when ready, or press Esc to cancel.",
+            PitfallCloseProgress.Queued => "Pitfall is still running. Waiting for it to close.",
+            PitfallCloseProgress.StillRunning => "Pitfall is still open. Finish any quit prompt in-game. Gizmo won’t force it to close.",
+            _ => pitfallExitNoticeAt != 0 && Stopwatch.GetElapsedTime(pitfallExitNoticeAt, now) < TimeSpan.FromSeconds(8)
+                ? pitfallExitNotice : null
+        };
+        if (message is null) return false;
+        refreshStatus.Text = message;
+        return true;
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.Escape && trackedPitfallProcess?.CancelConfirmation(Stopwatch.GetTimestamp()) == true)
+        {
+            ShowPitfallExitNotice("Pitfall exit cancelled. The game was left running.");
+            UpdatePitfallCloseUi(processId);
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
     static bool IsExpectedProcess(int processId, string path)
     {
         try
@@ -747,6 +1241,83 @@ sealed partial class Workspace : Form
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or
             NotSupportedException or IOException or UnauthorizedAccessException)
         { return false; }
+    }
+
+    Task<bool> ConfirmInlineAsync(string message, string confirmLabel, string cancelLabel = "Cancel")
+    {
+        ClearInlineConfirmation();
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        inlineConfirmation = completion;
+        focusBeforeConfirmation = FindFocusedControl(this);
+        confirmationStatus.Text = message;
+        confirmationStatus.Visible = true;
+        refreshStatus.Visible = false;
+        // Action buttons use the shared 40-DIP control height. Keep the row
+        // fixed at that height while a confirmation is visible; never wrap it
+        // into a panel that can overlap or push over the page.
+        layout.RowStyles[2].Height = Dips(41);
+        launchStatusToolTip.SetToolTip(confirmationStatus, message);
+        launchStatusPanel.Visible = true;
+        Button cancel = ButtonFor(cancelLabel, () => CompleteInlineConfirmation(false), Dips(88));
+        launchStatusActions.Controls.AddRange([
+            ButtonFor(confirmLabel, () => CompleteInlineConfirmation(true), Dips(150)),
+            cancel
+        ]);
+        cancel.AccessibleDescription = message;
+        cancel.Focus();
+        return completion.Task;
+    }
+
+    static Control? FindFocusedControl(Control parent)
+    {
+        while (!parent.Focused)
+        {
+            Control? child = parent.Controls.Cast<Control>().FirstOrDefault(control => control.ContainsFocus);
+            if (child is null) return null;
+            parent = child;
+        }
+        return parent;
+    }
+
+    void DismissInlineStatus()
+    {
+        if (IsDisposed || Disposing || refreshStatus.IsDisposed || inlineConfirmation is not null) return;
+        refreshStatus.Text = "Ready.";
+        launchStatusToolTip.SetToolTip(refreshStatus, "");
+        launchStatusPanel.Visible = true;
+        layout.RowStyles[2].Height = Dips(43);
+    }
+
+    void ClearInlineConfirmation()
+    {
+        TaskCompletionSource<bool>? previous = inlineConfirmation;
+        inlineConfirmation = null;
+        ResetConfirmationFooter();
+        previous?.TrySetResult(false);
+    }
+
+    void CompleteInlineConfirmation(bool accepted)
+    {
+        TaskCompletionSource<bool>? completion = inlineConfirmation;
+        if (completion is null) return;
+        inlineConfirmation = null;
+        ResetConfirmationFooter();
+        refreshStatus.Text = accepted ? "Confirmed. Continuing…" : "Cancelled. No changes made.";
+        launchStatusToolTip.SetToolTip(refreshStatus, refreshStatus.Text);
+        launchStatusPanel.Visible = true;
+        completion.TrySetResult(accepted);
+    }
+
+    void ResetConfirmationFooter()
+    {
+        bool restoreFocus = launchStatusActions.ContainsFocus;
+        foreach (Control action in launchStatusActions.Controls.Cast<Control>().ToArray())
+            action.Dispose();
+        confirmationStatus.Visible = false;
+        refreshStatus.Visible = true;
+        layout.RowStyles[2].Height = Dips(43);
+        if (restoreFocus && focusBeforeConfirmation is { CanFocus: true } previous) previous.Focus();
+        focusBeforeConfirmation = null;
     }
 
     void LinkRow(TableLayoutPanel table, string label, string name, string url)
@@ -768,8 +1339,18 @@ sealed partial class Workspace : Form
     void Row(TableLayoutPanel table, string key)
     {
         int row = table.RowCount++;
-        var label = new Label { Text = key, ForeColor = Muted, AutoSize = true, Margin = new(0, 7, 8, 7) };
-        var value = new Label { Text = "—", ForeColor = Ink, AutoSize = true, Dock = DockStyle.Fill, Margin = new(0, 7, 0, 7) };
+        var label = new Label { Text = key, ForeColor = V3UiTheme.Muted, AutoSize = true,
+            Font = V3UiTheme.CreateFont(9.5f, clean: true), BackColor = table.BackColor,
+            Padding = new Padding(Dips(10), Dips(4), 0, Dips(4)), Margin = new Padding(0, 0, Dips(2), Dips(2)) };
+        var value = new Label { Text = "—", ForeColor = Ink, AutoSize = true, Dock = DockStyle.Fill,
+            Font = V3UiTheme.CreateFont(10, clean: true), BackColor = table.BackColor,
+            Padding = new Padding(Dips(10), Dips(4), Dips(10), Dips(4)), Margin = new Padding(0, 0, 0, Dips(2)),
+            AccessibleName = $"{key} value" };
+        if (key == "Continues")
+        {
+            value.AccessibleDescription = "Not read by Gizmo means the continue count has no verified live reader; it does not mean zero.";
+            launchStatusToolTip.SetToolTip(value, value.AccessibleDescription);
+        }
         table.Controls.Add(label, 0, row);
         table.Controls.Add(value, 1, row);
         values[key] = value;
@@ -778,32 +1359,59 @@ sealed partial class Workspace : Form
     void Set(string key, string text)
     {
         if (values.TryGetValue(key, out var label) && label.Text != text) label.Text = text;
+        else if (key is "Pitfall" or "Edit status" or "Message status" or "Status" or "Launch settings")
+            refreshStatus.Text = text;
+    }
+
+    static bool IsLoadingMessage(string? text)
+    {
+        string message = text?.TrimStart() ?? "";
+        return message.StartsWith("Loading", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("Reading", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("Exporting", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("Preparing export", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("Finding loose Bink", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("Checking clip and skin palettes", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("Launching", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("Applying display", StringComparison.OrdinalIgnoreCase);
+    }
+
+    void SetAssetLoading(bool isLoading)
+    {
+        assetsBusy = isLoading;
+        UpdateLoadingIndicator();
+    }
+
+    void UpdateLoadingIndicator()
+    {
+        if (loadingIndicator.IsDisposed) return;
+        loadingIndicator.Visible = assetsBusy || IsLoadingMessage(refreshStatus.Text);
     }
 
     void ChooseInstall()
     {
-        if (preparingLaunch) return;
-        using var picker = new FolderBrowserDialog { Description = "Choose a Pitfall game or prototype folder",
-            SelectedPath = install?.Root ?? "", UseDescriptionForTitle = true };
+        if (IsPitfallRunningForAnyProfile())
+        {
+            refreshStatus.Text = "Close Pitfall before changing the default game folder.";
+            return;
+        }
+        using var picker = new FolderBrowserDialog { Description = "Choose the default Pitfall game or source folder. Profiles with a custom folder keep using it.",
+            SelectedPath = sharedInstall?.Root ?? install?.Root ?? "", UseDescriptionForTitle = true };
         if (picker.ShowDialog(this) != DialogResult.OK) return;
         var chosen = GameInstallLocation.FromRoot(picker.SelectedPath);
-        if (string.Equals(chosen.Root, install?.Root, StringComparison.OrdinalIgnoreCase)) return;
+        if (string.Equals(chosen.Root, sharedInstall?.Root, StringComparison.OrdinalIgnoreCase)) return;
         ResetLive(null);
-        install = chosen;
-        if (activeProfile is not null)
-        {
-            string launcher = chosen.IsPlausible
-                ? Path.Combine(chosen.GameDirectory, GameInstallLocation.ExecutableName) : "";
-            profileStore.SetLauncherPath(activeProfile.Id, launcher);
-            activeProfile = profileStore.ActiveProfile;
-        }
+        lastVerifiedPitfallExit = null;
+        sharedInstall = chosen;
+        // The Files picker changes the shared default only. A profile's explicit
+        // custom executable is independent and must not be silently replaced.
+        if (string.IsNullOrWhiteSpace(activeProfile?.LauncherPath)) install = chosen;
         foreach (string page in pageCache.Keys.ToArray()) InvalidatePage(page);
         var previousPage = activePage;
         activePage = null;
         previousPage?.Dispose();
         displayDraft = null;
-        displayNotice = "";
-        launchStatus.Visible = false;
+        ClearInlineConfirmation();
         SelectWorkflow("Files");
         try
         {
@@ -813,19 +1421,49 @@ sealed partial class Workspace : Form
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             UpdateInstall();
-            MessageBox.Show(this, "Folder selected for this session. Gizmo could not save the preference.",
-                "Game folder", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            refreshStatus.Text = "Default folder selected for this session. Gizmo could not save the preference.";
             return;
         }
         UpdateInstall();
+        refreshStatus.Text = string.IsNullOrWhiteSpace(activeProfile?.LauncherPath)
+            ? "Default game folder updated."
+            : "Default game folder updated; the active profile keeps its custom install.";
     }
 
     void UpdateInstall()
     {
-        gameFolderTooltip.SetToolTip(gameFolderButton, install?.Root ?? "Choose the folder used for assets and launch.");
-        Set("Game folder", install?.Root ?? "Choose a folder");
-        Set("Status", install?.IsPlausible == true ? "Windows game and assets"
-            : install is not null ? "Browse source files in Files → Assets" : "No game selected");
+        if (inventorySessionAvailability == InventorySessionAvailability.Verified &&
+            !string.Equals(inventorySessionVerifiedPath, PitfallExecutablePath, StringComparison.OrdinalIgnoreCase))
+            inventorySessionAvailability = InventorySessionAvailability.Checking;
+        string? profileInstallRoot = !string.IsNullOrWhiteSpace(activeProfile?.LauncherPath)
+            ? Path.GetDirectoryName(activeProfile.LauncherPath)
+            : install?.Root;
+        Set("Game folder in use", profileInstallRoot ?? "Choose a folder");
+        Set("Default game folder", sharedInstall?.Root ?? "Choose a folder");
+        Set("Game executable", File.Exists(PitfallExecutablePath)
+            ? Path.GetFileName(PitfallExecutablePath)
+            : "Not found in selected folder");
+        DisplayShimStatus helper = DisplayShim.Inspect(Path.GetDirectoryName(PitfallExecutablePath) ?? "");
+        Set("Display helper", helper.State switch
+        {
+            DisplayShimState.Installed => "Helper and settings present",
+            DisplayShimState.NotInstalled => "Not installed",
+            DisplayShimState.Quarantined => "Helper missing; settings remain",
+            DisplayShimState.Incomplete => "Helper present; settings missing",
+            _ => "Game executable not found"
+        });
+        Set("Active profile", activeProfile?.Name ?? "Default profile");
+        bool customProfileInstall = !string.IsNullOrWhiteSpace(activeProfile?.LauncherPath);
+        Set("Profile game folder", customProfileInstall ? "Profile-specific install" : "Shared default install");
+        Set("Launch settings", "Applied when Pitfall starts");
+        string status = customProfileInstall
+            ? File.Exists(PitfallExecutablePath) && install?.IsPlausible == true
+                ? "Profile-specific game and assets"
+                : "Profile-specific game path unavailable"
+            : install?.IsPlausible == true ? "Windows game and assets"
+                : install is not null ? "Browse source files in Files → Assets" : "No game selected";
+        Set("Install status", status);
+        if (route == "Inventory") DisplayLive();
     }
 
     double previousCpuSeconds;
@@ -835,47 +1473,61 @@ sealed partial class Workspace : Form
     {
         if (processId is int previousPid && previousPid != pid)
             LogObservedPitfallExit(previousPid);
-        if (processId != pid)
+        if (processId != pid && trackedPitfallProcess?.ProcessId != pid)
         {
             trackedPitfallProcess?.Dispose();
             trackedPitfallProcess = null;
-            if (pid is int attachedPid)
+        }
+        if (processId != pid && pid is int attachedPid)
+        {
+            lastVerifiedPitfallExit = null;
+            try
             {
-                try
-                {
-                    var observed = Process.GetProcessById(attachedPid);
-                    string? executable = observed.MainModule?.FileName;
-                    string? expected = install?.IsPlausible == true
-                        ? PitfallExecutablePath : null;
-                    if (executable is not null && expected is not null &&
-                        string.Equals(Path.GetFullPath(executable), Path.GetFullPath(expected), StringComparison.OrdinalIgnoreCase))
-                        trackedPitfallProcess = observed;
-                    else observed.Dispose();
-                }
-                catch (Exception error) when (error is ArgumentException or InvalidOperationException or
-                    System.ComponentModel.Win32Exception or NotSupportedException or IOException or UnauthorizedAccessException) { }
+                if (trackedPitfallProcess is null && install?.IsPlausible == true)
+                    trackedPitfallProcess = PitfallExitWatch.TryOpen(attachedPid, PitfallExecutablePath);
             }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or
+                System.ComponentModel.Win32Exception or NotSupportedException or IOException or UnauthorizedAccessException) { }
         }
         if (processId != pid)
             PcLevelRequirementGrantService.Clear();
         if (processId != pid)
             LogPitfallEvent(pid is int attached ? $"Connected to Pitfall (PID {attached})." : $"Disconnected from Pitfall (PID {processId}).");
         if (processId != pid)
+        {
+            StopPrecisionSampler();
             PcLaunchCheatService.CloseAutosplitterStateReader();
+            int chosenFps = 0;
+            if (pid is not null && install is not null)
+            {
+                try { chosenFps = DisplayShim.ReadFrameLimitFps(install.GameDirectory); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    LogPitfallEvent($"Could not read the FPS limit for frame timing: {error.Message}");
+                }
+            }
+            speedrun.NominalFrameRate = chosenFps > 0 ? chosenFps : 60;
+        }
         if (processId is int ghostDetachPid && ghostDetachPid != pid && liveGhostConfigured)
             PublishLiveGhostControl(ghostDetachPid, false);
         ResetRun(pid);
         speedrun.UpdateSession(pid, null);
         processId = pid;
+        ResetPortalSession(pid);
+        helperCheckedAt = 0;
+        helperIdentityError = null;
+        helperStatusProcessId = null;
+        inventorySessionAvailability = pid is null
+            ? InventorySessionAvailability.Offline : InventorySessionAvailability.Checking;
+        inventorySessionVerifiedPath = null;
         if (pid is not null && liveGhostConfigured) PublishLiveGhostControl(pid);
-        pitfallButton.Text = pid is null ? "Launch Pitfall" : "Exit Pitfall";
-        gameFolderTooltip.SetToolTip(pitfallButton, pid is null
+        launchToolTip.SetToolTip(pitfallButton, pid is null
             ? "Launch the selected PC game installation."
             : "Save in-game first. Exit asks Pitfall to close normally; if it remains open, close it in-game.");
         pitfallButton.AccessibleDescription = pid is null
             ? "Launch Pitfall from the selected game folder."
             : "Save in-game first, then request a normal close from the verified Pitfall window.";
-        SizeNavigation();
+        UpdatePitfallCloseUi(pid);
         pulse.Interval = pid is null ? 750 : 100;
         session.Reset();
         if (pid is not null) session.Start();
@@ -903,45 +1555,44 @@ sealed partial class Workspace : Form
         amountsSnapshot = null;
         entityReport = null;
         usage = "—";
+        // Profile actions are gated by the same live-process state. Refresh them
+        // as soon as attachment changes, rather than waiting for the next page pulse.
+        updateProfileSessionAvailability?.Invoke(IsPitfallRunningForAnyProfile());
     }
 
     void LogObservedPitfallExit(int previousPid)
     {
-        string? expectedPath = install?.IsPlausible == true
-            ? PitfallExecutablePath : null;
-        Process? game = null;
-        bool ownsHandle = false;
+        if (trackedPitfallProcess is not { } watch || watch.ProcessId != previousPid)
+        {
+            LogPitfallEvent($"Pitfall exit not verified · PID {previousPid} · no retained process handle");
+            return;
+        }
+        PitfallProcessObservation observed = watch.Observe();
+        if (observed.State != PitfallProcessState.Exited) return;
+        RecoverArcMods(watch.ExecutablePath);
+        string exitSummary = observed.ExitCode is uint code ? $"Windows exit code 0x{code:X8}" : "Windows exit code unavailable";
+        lastVerifiedPitfallExit = observed.ExitCode == 0 ? "Pitfall closed." : $"Pitfall exited ({exitSummary}).";
+        LogPitfallEvent($"Pitfall process exited · PID {previousPid} · {exitSummary}");
+        if (watch.QueuedAt is long queued)
+            LogPitfallEvent($"Pitfall close response · PID {previousPid} · verified process exit after {Stopwatch.GetElapsedTime(queued).TotalMilliseconds.ToString("0.0", CultureInfo.InvariantCulture)} ms");
         try
         {
-            if (trackedPitfallProcess?.Id == previousPid) game = trackedPitfallProcess;
-            else
-            {
-                game = Process.GetProcessById(previousPid);
-                ownsHandle = true;
-            }
-            if (!game.HasExited || expectedPath is null) return;
-            if (!ReferenceEquals(game, trackedPitfallProcess) &&
-                (game.MainModule?.FileName is not { } executable ||
-                 !string.Equals(Path.GetFullPath(executable), Path.GetFullPath(expectedPath), StringComparison.OrdinalIgnoreCase))) return;
-            LogPitfallEvent($"Pitfall process exited · PID {previousPid} · Windows exit code 0x{unchecked((uint)game.ExitCode):X8}");
-            if (activeProfile is not null)
-            {
-                string? captured = profileStore.CaptureAfterExit(activeProfile.Id, GameSavePathFor(expectedPath));
-                if (captured is not null) LogPitfallEvent($"Profile save captured · {activeProfile.Name} · {captured}");
-            }
-        }
-        catch (ArgumentException)
-        {
-            LogPitfallEvent($"Pitfall process exited · PID {previousPid} · Windows exit code unavailable after process handle closed");
+            var settingsRestore = ProfileNativeSettingsTransaction.CompleteAfterConfirmedExit(
+                new AspyrGameSettingsWriter(),
+                Path.Combine(profileStore.RootDirectory, "native-settings-launch.json"),
+                watch.ExecutablePath, previousPid);
+            if (!settingsRestore.Success)
+                LogPitfallEvent($"Profile native settings restore pending · {settingsRestore.Message}");
+            else if (settingsRestore.TransactionId is not null)
+                LogPitfallEvent($"Profile native settings restored · {settingsRestore.Message}");
+            CapturePendingProfileSaveForExitedGame(watch.ExecutablePath);
         }
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or
             NotSupportedException or IOException or UnauthorizedAccessException)
         {
-            LogPitfallEvent($"Pitfall process exit details unavailable · PID {previousPid} · {error.Message}");
+            LogPitfallEvent($"Pitfall exit cleanup pending · PID {previousPid} · {error.Message}");
         }
-        finally { if (ownsHandle) game?.Dispose(); }
     }
-
     async Task RefreshLive(bool all)
     {
         if (reading || preparingLaunch)
@@ -960,35 +1611,80 @@ sealed partial class Workspace : Form
             if (install?.IsPlausible != true)
             {
                 if (processId is not null) ResetLive(null);
+                inventorySessionAvailability = InventorySessionAvailability.Unknown;
+                inventorySessionVerifiedPath = null;
                 refreshStatus.Text = install is null ? "Choose game folder" : "Asset browsing mode";
                 return;
             }
             string path = PitfallExecutablePath;
-            int? pid = processId is int currentPid && IsExpectedProcess(currentPid, path)
-                ? currentPid
-                : FindGameProcess(path);
+            PitfallProcessLookup lookup = FindLivePitfall(path);
+            if (lookup.State == PitfallProcessLookupState.Unknown)
+            {
+                UpdatePitfallUnavailableUi(lookup.Message);
+                return;
+            }
+            int? pid = lookup.ProcessId;
             if (processId != pid) ResetLive(pid);
             if (pid is not int target)
             {
-                refreshStatus.Text = "Game closed";
+                inventorySessionAvailability = InventorySessionAvailability.Offline;
+                inventorySessionVerifiedPath = null;
+                if (!UpdatePitfallCloseUi(null))
+                    refreshStatus.Text = lastVerifiedPitfallExit ?? "No running Pitfall detected.";
                 return;
             }
+            inventorySessionAvailability = InventorySessionAvailability.Checking;
+            inventorySessionVerifiedPath = null;
+            if (trackedPitfallProcess is { } activeWatch && activeWatch.ProcessId == target)
+            {
+                if (activeWatch.Observe().State == PitfallProcessState.Unknown)
+                {
+                    UpdatePitfallUnavailableUi(
+                        "Pitfall status is unavailable. Gizmo has not confirmed an exit and will not send a close request. Close Pitfall yourself, then refresh.");
+                    return;
+                }
+                if (activeWatch.QueuedAt is not null)
+                {
+                    UpdatePitfallCloseUi(target);
+                    return; // Recheck only exit state while the game is shutting down.
+                }
+            }
             long inventoryGenerationAtReadStart = Volatile.Read(ref inventoryMutationGeneration);
+            bool detailSampleDue = all || lastLiveDetailSamplePid != target ||
+                !string.Equals(lastLiveDetailSampleRoute, route, StringComparison.Ordinal) ||
+                lastLiveDetailSampleTimestamp == 0 ||
+                Stopwatch.GetElapsedTime(lastLiveDetailSampleTimestamp) >= TimeSpan.FromMilliseconds(750);
             var stateTask = PcLaunchCheatService.ReadRuntimeTelemetryAsync(target, path);
-            var amountTask = all || (recording is null && route is ("Overview" or "Cheats")) ? PcLiveResourceAmountService.ReadAsync(target, path) : null;
-            var inventoryTask = all || route == "Inventory"
+            var amountTask = all || (detailSampleDue && recording is null && route is ("Overview" or "Cheats"))
+                ? PcLiveResourceAmountService.ReadAsync(target, path) : null;
+            var inventoryTask = all || (detailSampleDue && route is "Inventory" or "Overview")
                 ? PcLiveResourceAmountService.ReadInventoryAsync(target, path) : null;
-            var entitiesTask = all && route == "Developer tools" ? PcLaunchCheatService.ReadLevelEntitiesAsync(target, path) : null;
+            if (amountTask is not null || inventoryTask is not null)
+            {
+                lastLiveDetailSampleTimestamp = Stopwatch.GetTimestamp();
+                lastLiveDetailSamplePid = target;
+                lastLiveDetailSampleRoute = route;
+            }
+            var entitiesTask = all && route == "Level entities" ? PcLaunchCheatService.ReadLevelEntitiesAsync(target, path) : null;
             await stateTask;
             if (amountTask is not null) await amountTask;
             if (inventoryTask is not null) await inventoryTask;
             if (entitiesTask is not null) await entitiesTask;
-            if (IsDisposed || !IsExpectedProcess(target, path) ||
-                !string.Equals(path, PitfallExecutablePath,
-                    StringComparison.OrdinalIgnoreCase)) return;
+            if (IsDisposed || (trackedPitfallProcess is { QueuedAt: not null } closingWatch &&
+                closingWatch.ProcessId == target)) return;
+            if (!IsExpectedProcess(target, path) ||
+                !string.Equals(path, PitfallExecutablePath, StringComparison.OrdinalIgnoreCase))
+            {
+                inventorySessionAvailability = InventorySessionAvailability.Unknown;
+                inventorySessionVerifiedPath = null;
+                return;
+            }
+            inventorySessionAvailability = InventorySessionAvailability.Verified;
+            inventorySessionVerifiedPath = path;
             telemetrySnapshot = stateTask.Result.Telemetry;
             if (stateTask.Result.IsLoading == true && !wasGameLoading)
             {
+                ResetLocalMapPathTrail();
                 lastLoggedLevel = 0;
                 ResetObservationBaseline();
                 ResetAbilityObservationBaseline();
@@ -1007,6 +1703,7 @@ sealed partial class Workspace : Form
             {
                 ResetObservationBaseline();
                 ResetAbilityObservationBaseline();
+                overviewArrival = Stopwatch.GetTimestamp();
                 lastLoggedLevel = enteredLevel;
                 LogPitfallEvent($"Gameplay level observed · {PcLevelNames.Resolve(enteredLevel)} · {enteredLevel:X8}");
             }
@@ -1015,7 +1712,11 @@ sealed partial class Workspace : Form
                 _ = PcLevelRequirementGrantService.ProcessLevelEntryAsync(target, path, ShimSource, activeRequirementLevel);
             mapFrontEnd = stateTask.Result.InFrontEnd;
             mapWorldCrc = stateTask.Result.MapWorldCrc;
+            PollPortalMods(target, path, stateTask.Result);
             if (amountTask is not null) amountsSnapshot = amountTask.Result.Amounts;
+            // Progress persistence retries belong to the app-wide session pulse,
+            // not to the Map page or a later pickup event.
+            RetryPendingMapProgressSaveIfDue();
             // Run observations belong to the Pitfall session, not the visible
             // page. An unavailable loading flag must not disable sampling when
             // telemetry still identifies a live gameplay level.
@@ -1028,6 +1729,13 @@ sealed partial class Workspace : Form
             // SpeedrunClock advances from the global session pulse even when its
             // page is closed; only a confirmed game loading state pauses it.
             speedrun.UpdateSession(target, telemetrySnapshot?.CurrentLevelCrc, stateTask.Result.IsLoading);
+            if (speedrun.PrecisionMode)
+            {
+                precisionSampler?.TraceRuntimeTelemetry(telemetrySnapshot?.CurrentLevelCrc, stateTask.Result.IsLoading);
+                var exit = precisionSampler?.ProcessId == target ? precisionSampler.LatestWorldExit : null;
+                nativeSpeedrun.ObserveMenu(target, mapFrontEnd, telemetrySnapshot?.CurrentLevelCrc,
+                    stateTask.Result.IsLoading, exit);
+            }
             if (inventoryTask is not null && !changingCheats &&
                 inventoryGenerationAtReadStart == Volatile.Read(ref inventoryMutationGeneration))
             {
@@ -1082,7 +1790,56 @@ sealed partial class Workspace : Form
                 }
             }
             if (entitiesTask is not null) entityReport = entitiesTask.Result.Message;
-            refreshStatus.Text = telemetrySnapshot is null ? "Waiting for gameplay" : "Connected";
+            bool helperAttached = false;
+            try
+            {
+                helperAttached = PcLiveDebug.TryRead(target, out _, out _, out _, out _);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                // A process handle alone is not evidence that the D3D helper attached.
+            }
+            // The debug channel can be live even when the command protocol is incompatible.
+            // Verify once per connection, off the UI thread. Command handlers still recheck.
+            if (!helperAttached)
+            {
+                helperCheckedAt = 0;
+                helperIdentityError = null;
+            }
+            else if (helperCheckedAt == 0 || (helperIdentityError != null &&
+                     Stopwatch.GetElapsedTime(helperCheckedAt).TotalSeconds >= 5))
+            {
+                string? issue = await Task.Run(() =>
+                {
+                    try
+                    {
+                        using var game = Process.GetProcessById(target);
+                        return PcLaunchCheatService.TryVerifyLiveCharacterHelper(game, path, ShimSource, out var reason)
+                            ? null : reason ?? "Could not verify the game helper.";
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                    {
+                        return ex.Message;
+                    }
+                });
+                if (IsDisposed || processId != target || !string.Equals(path, PitfallExecutablePath, StringComparison.OrdinalIgnoreCase)) return;
+                helperIdentityError = issue;
+                helperCheckedAt = Stopwatch.GetTimestamp();
+            }
+            helperAttached &= helperIdentityError == null;
+            if (helperStatusProcessId != target || lastHelperAttached != helperAttached)
+            {
+                LogPitfallEvent(helperAttached
+                    ? $"Live helper attached · PID {target}"
+                    : $"Pitfall running without a confirmed live helper · PID {target} · {helperIdentityError ?? "waiting for debug channel"}");
+                helperStatusProcessId = target;
+                lastHelperAttached = helperAttached;
+            }
+            if (!UpdatePitfallCloseUi(target)) refreshStatus.Text = GameWindowNotResponding(target)
+                ? "Pitfall is running, but its window is not responding to Windows."
+                : helperAttached
+                ? ""
+                : helperIdentityError ?? "Pitfall running · waiting for game helper";
             if (route == "Overview" && recording is null) SampleUsage(target);
         }
         finally
@@ -1090,13 +1847,38 @@ sealed partial class Workspace : Form
             reading = false;
             if (!IsDisposed)
             {
-                DisplayLive();
+                // Keep the global sampling pulse fast enough for run/statistics
+                // observations, but do not repaint every live page at 10 Hz.
+                // Readout text (especially animated player-state names) otherwise
+                // makes the whole WinForms surface appear to flicker in-game.
+                long now = Stopwatch.GetTimestamp();
+                if (processId is null || lastLiveUiDisplayTimestamp == 0 ||
+                    Stopwatch.GetElapsedTime(lastLiveUiDisplayTimestamp, now) >= TimeSpan.FromMilliseconds(250))
+                {
+                    lastLiveUiDisplayTimestamp = now;
+                    DisplayLive();
+                }
                 if (refreshAllQueued && !preparingLaunch)
                 {
                     refreshAllQueued = false;
                     _ = RefreshLive(true);
                 }
             }
+        }
+    }
+
+    bool GameWindowNotResponding(int pid)
+    {
+        if (trackedPitfallProcess is not { } watch || watch.ProcessId != pid) return false;
+        try
+        {
+            using Process process = Process.GetProcessById(pid);
+            return watch.IsWindowNotResponding(process.MainWindowHandle);
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or
+            System.ComponentModel.Win32Exception)
+        {
+            return false;
         }
     }
 
@@ -1130,7 +1912,7 @@ sealed partial class Workspace : Form
 
     void QueueBackgroundAbilityObservation(bool force = false)
     {
-        if (reading || preparingLaunch || abilityObservationInFlight ||
+        if (reading || preparingLaunch || changingCheats || abilityObservationInFlight ||
             processId is not int pid || install is not { IsPlausible: true } location ||
             telemetrySnapshot?.CurrentLevelCrc is not uint activeLevel || activeLevel == 0 || wasGameLoading) return;
 
@@ -1154,14 +1936,14 @@ sealed partial class Workspace : Form
             PcRuntimeTelemetryResult state = await PcLaunchCheatService.ReadRuntimeTelemetryAsync(pid, path);
             int? currentVisit = levelVisitByCrc.TryGetValue(levelCrc, out int currentKnownVisit)
                 ? currentKnownVisit : null;
-            if (IsDisposed || processId != pid || !ReferenceEquals(install, location) ||
+            if (IsDisposed || processId != pid || !ReferenceEquals(install, location) || changingCheats ||
                 generation != abilityObservationGeneration || wasGameLoading || state.IsLoading != false ||
                 state.Telemetry?.CurrentLevelCrc != levelCrc ||
                 telemetrySnapshot?.CurrentLevelCrc != levelCrc || currentVisit != levelVisit ||
                 !IsExpectedProcess(pid, path)) return;
             abilitiesSnapshot = sample;
             ObserveAbilityUnlocks(sample, levelCrc, levelVisit, generation);
-            if (route == "Player abilities") DisplayLive();
+            if (route == "Inventory") DisplayLive();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
             ArgumentException or System.ComponentModel.Win32Exception or System.Security.SecurityException)
@@ -1170,13 +1952,16 @@ sealed partial class Workspace : Form
         }
         finally
         {
-            abilityObservationInFlight = false;
+            // A newer observation may already be running after a character/level change
+            // or an explicit ability edit invalidated this request.
+            if (generation == abilityObservationGeneration) abilityObservationInFlight = false;
         }
     }
 
     void ResetAbilityObservationBaseline()
     {
         abilityObservationGeneration++;
+        abilityObservationInFlight = false;
         abilityObservationBaseline = null;
         abilityObservationPlayerAddress = null;
         abilityObservationLevelCrc = 0;
@@ -1266,27 +2051,32 @@ sealed partial class Workspace : Form
 
     void OpenGraphics(TableLayoutPanel table)
     {
-        Row(table, "Pitfall");
         string[] names = ["Wireframe", "Trigger volumes", "Collision geometry", "Free camera", "Built-in UFO camera (experimental)", "First-person camera"];
         for (int i = 0; i < names.Length; i++)
         {
             int index = i;
             int row = table.RowCount++;
             var option = new Panel { Dock = DockStyle.Fill, Height = Dips(38), MinimumSize = new(0, Dips(38)),
-                BackColor = PanelColor, Margin = new(0, Dips(3), 0, Dips(3)) };
-            var control = new CheckBox { Text = "", AutoSize = false, Width = Dips(36), Dock = DockStyle.Left,
-                Enabled = false, ForeColor = Ink, BackColor = PanelColor, FlatStyle = FlatStyle.Flat,
-                UseVisualStyleBackColor = false, CheckAlign = ContentAlignment.MiddleCenter, Margin = new(0),
+                BackColor = Surface, Margin = new(0, Dips(3), 0, Dips(3)) };
+            bool supported = i != 2;
+            var control = new V3CheckBox { Text = names[i], AutoSize = false,
+                Dock = DockStyle.Fill, Appearance = Appearance.Normal,
+                Enabled = false, ForeColor = Ink, BackColor = Surface, FlatStyle = FlatStyle.Flat,
+                UseVisualStyleBackColor = false, CheckAlign = ContentAlignment.MiddleLeft,
+                TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(Dips(5), 0, 0, 0),
+                Margin = new(0), Cursor = Cursors.Hand,
+                Tag = (Known: false, Supported: supported, ActionName: names[i]),
                 AccessibleName = names[i] };
+            RefreshGraphicsToggle(control);
             control.CheckedChanged += (_, _) =>
             {
+                RefreshGraphicsToggle(control);
                 if (showingDebugState || processId is not int pid) return;
                 try
                 {
                     if (PcLiveDebug.Request(pid, index, control.Checked))
                     {
                         LogPitfallEvent($"{names[index]} requested · PID {pid} · {(control.Checked ? "on" : "off")}");
-                        Set("Pitfall", "Applying…");
                     }
                     else ShowGraphicsState();
                 }
@@ -1295,11 +2085,6 @@ sealed partial class Workspace : Form
                     ShowGraphicsState();
                 }
             };
-            var label = new Label { Text = i == 2 ? "Collision geometry (not decoded yet)" : names[i],
-                AutoSize = false, Dock = DockStyle.Fill, ForeColor = Ink, BackColor = PanelColor,
-                TextAlign = ContentAlignment.MiddleLeft, Margin = new(0), Cursor = Cursors.Hand };
-            label.Click += (_, _) => { if (control.Enabled) control.Checked = !control.Checked; };
-            option.Controls.Add(label);
             option.Controls.Add(control);
             graphicsSwitches.Add(control);
             table.Controls.Add(option, 0, row);
@@ -1314,9 +2099,9 @@ sealed partial class Workspace : Form
         var smoothingControls = new FlowLayoutPanel { AutoSize = true, WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight, BackColor = Surface, Margin = new(0), Padding = new(0),
             MinimumSize = new(0, Dips(52)) };
-        cameraSmoothingSlider = new TrackBar { Minimum = 0, Maximum = 100,
+        cameraSmoothingSlider = new V3Slider { Minimum = 0, Maximum = 100,
             Value = Math.Clamp(pendingCameraSmoothing ?? 25, 0, 100),
-            TickFrequency = 10, SmallChange = 1, LargeChange = 5, Width = Dips(340), Height = Dips(48),
+            SmallChange = 1, LargeChange = 5, Width = Dips(340), Height = Dips(48),
             AutoSize = false, Enabled = true, BackColor = Surface,
             AccessibleName = "Camera smoothing, zero is locked and one hundred is smoothest",
             Margin = new(0, 0, Dips(10), 0) };
@@ -1343,17 +2128,6 @@ sealed partial class Workspace : Form
         smoothingControls.Controls.Add(cameraSmoothingValue);
         table.Controls.Add(smoothingControls, 0, smoothingRow);
         table.SetColumnSpan(smoothingControls, 2);
-        int smoothingHintRow = table.RowCount++;
-        var smoothingHint = new Label { Text = "Smoothing affects vertical head movement only    ·    0 = locked    ·    100 = smoothest    ·    default 25",
-            AutoSize = true, ForeColor = Muted, Margin = new(0, 0, 0, Dips(8)) };
-        table.Controls.Add(smoothingHint, 0, smoothingHintRow);
-        table.SetColumnSpan(smoothingHint, 2);
-        Row(table, "UFO controls");
-        Set("UFO controls", "For keyboard movement, use Free camera: I/J/K/L to move, O/U for height, Q/E to turn, R/F to tilt.");
-        Row(table, "First-person view");
-        Set("First-person view", "Mouse look is built in. Move the mouse to animate the active character's head and move the view with it; Pitfall's separate Look mode is not activated. The cursor is captured only while Pitfall is focused.");
-        Row(table, "Debug menu");
-        Set("Debug menu", "Unavailable: no working retail PC toggle route was found.");
     }
 
     void ShowGraphicsState()
@@ -1361,7 +2135,7 @@ sealed partial class Workspace : Form
         showingDebugState = true;
         try
         {
-            if (processId is int pid && PcLiveDebug.TryRead(pid, out var requested, out var applied,
+            if (processId is int pid && PcLiveDebug.TryRead(pid, out var requested, out _,
                     out _, out int cameraSmoothing))
             {
                 if (pendingCameraSmoothing is int pending && PcLiveDebug.SetCameraSmoothing(pid, pending))
@@ -1372,7 +2146,9 @@ sealed partial class Workspace : Form
                 for (int i = 0; i < graphicsSwitches.Count; i++)
                 {
                     graphicsSwitches[i].Enabled = i != 2;
+                    SetGraphicsToggleState(graphicsSwitches[i], known: true, supported: i != 2);
                     graphicsSwitches[i].Checked = i != 2 && requested[i] == 1;
+                    RefreshGraphicsToggle(graphicsSwitches[i]);
                 }
                 if (cameraSmoothingSlider is not null)
                 {
@@ -1382,78 +2158,106 @@ sealed partial class Workspace : Form
                 }
                 if (cameraSmoothingValue is not null)
                     cameraSmoothingValue.Text = $"{(pendingCameraSmoothing ?? cameraSmoothing).ToString(CultureInfo.InvariantCulture)}%";
-                Set("Pitfall", applied.Contains(-1) ? "One or more views are unavailable in this session."
-                    : requested.Where((_, index) => index != 2).SequenceEqual(applied.Where((_, index) => index != 2))
-                        ? "Live debug views ready · collision geometry is not decoded" : "Waiting for the game · collision geometry is not decoded");
-                Set("Debug menu", "Unavailable: no working retail PC toggle route was found.");
                 return;
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
         finally { showingDebugState = false; }
-        foreach (var control in graphicsSwitches) control.Enabled = false;
+        for (int i = 0; i < graphicsSwitches.Count; i++)
+        {
+            graphicsSwitches[i].Enabled = false;
+            SetGraphicsToggleState(graphicsSwitches[i], known: false, supported: i != 2);
+            graphicsSwitches[i].Checked = false;
+            RefreshGraphicsToggle(graphicsSwitches[i]);
+        }
         if (cameraSmoothingSlider is not null) cameraSmoothingSlider.Enabled = true;
-        Set("Pitfall", "Launch Pitfall with the current Gizmo helper for live controls.");
-        Set("Debug menu", "Unavailable: no working retail PC toggle route was found.");
+    }
+
+    static void RefreshGraphicsToggle(CheckBox control)
+    {
+        if (control.Tag is not ValueTuple<bool, bool, string> state) return;
+        bool known = state.Item1, supported = state.Item2;
+        control.Text = state.Item3;
+        control.BackColor = Surface;
+        control.ForeColor = supported && known ? Ink : Muted;
+        control.AccessibleDescription = !supported ? "Unavailable: collision geometry is not decoded."
+            : known ? $"Currently {(control.Checked ? "on" : "off")}. Click to change this live view."
+            : "State unknown until a supported live game read succeeds.";
+    }
+
+    static void SetGraphicsToggleState(CheckBox control, bool known, bool supported)
+    {
+        if (control.Tag is ValueTuple<bool, bool, string> state)
+            control.Tag = (known, supported, state.Item3);
+        else
+            control.Tag = (known, supported, control.AccessibleName ?? "Live view");
     }
 
     void DisplayLive()
     {
+        // Live telemetry keeps sampling on its normal cadence, but repainting a
+        // page while a native dropdown popup is open can dismiss the popup. Apply
+        // the latest labels on the next pulse after the user closes it.
+        if (V3ComboBox.IsAnyDropDownOpen) return;
+        // Inventory cards are live-bound to game memory. Do not repaint their
+        // state while the user is pressing or dragging a control; the next pulse
+        // applies the sample after the interaction and keeps the current scroll.
+        if (route == "Inventory" && Control.MouseButtons != MouseButtons.None) return;
+
+        var visiblePage = pageHost;
+        bool preserveInventoryScroll = route == "Inventory" && visiblePage.AutoScroll;
+        Point inventoryScroll = preserveInventoryScroll
+            ? new Point(Math.Max(0, -visiblePage.AutoScrollPosition.X), Math.Max(0, -visiblePage.AutoScrollPosition.Y))
+            : Point.Empty;
+        try
+        {
+            DisplayLiveCore();
+        }
+        finally
+        {
+            if (preserveInventoryScroll && !visiblePage.IsDisposed && ReferenceEquals(visiblePage, pageHost))
+                visiblePage.AutoScrollPosition = inventoryScroll;
+        }
+    }
+
+    void DisplayLiveCore()
+    {
+        if (route == SettingsPageCatalog.GameAndProfiles)
+        {
+            updateProfileSessionAvailability?.Invoke(IsPitfallRunningForAnyProfile());
+            return;
+        }
         if (route == "Map") { displayMap?.Invoke(); return; }
-        if (route == "Graphics") { ShowGraphicsState(); return; }
+        if (route == SettingsPageCatalog.Advanced)
+        {
+            ShowGraphicsState();
+            return;
+        }
+        if (route == "Level entities")
+        {
+            Set("Level entity list", entityReport ?? "No entity list captured.");
+            return;
+        }
         if (route == "Cheats") { displayCheats?.Invoke(); return; }
         if (route == "Statistics") { DisplayStatistics(); return; }
         if (route == "Ghost") { displayGhost?.Invoke(); return; }
-        if (route == "Developer tools")
-        {
-            Set("Pitfall", processId is null ? "Not running" : "Connected");
-            Set("Process ID", processId?.ToString(CultureInfo.InvariantCulture) ?? "—");
-            Set("Loading", wasGameLoading ? "Yes" : processId is null ? "—" : "No");
-            Set("Current level", telemetrySnapshot is { CurrentLevelCrc: not 0 } liveLevel
-                ? PcLevelNames.Resolve(liveLevel.CurrentLevelCrc) : "Waiting for gameplay");
-            Set("Level ID", telemetrySnapshot is { CurrentLevelCrc: not 0 } levelId
-                ? $"0x{levelId.CurrentLevelCrc:X8}" : "—");
-            Set("Active character", telemetrySnapshot?.ActiveCharacter ?? "—");
-            Set("Player position", telemetrySnapshot is { } position
-                ? $"X {position.HarryX:0.00} · Y {position.HarryY:0.00} · Z {position.HarryZ:0.00}" : "—");
-            Set("Heading", telemetrySnapshot?.HeadingRadians is float heading
-                ? $"{heading * (180d / Math.PI):0.0}°" : "—");
-            Set("Player state", telemetrySnapshot?.PlayerStateName is { } state
-                ? $"{state} ({telemetrySnapshot.PlayerStateIndex})" : "—");
-            Set("Health", telemetrySnapshot?.Health is { } health
-                ? $"{health.Current}/{health.Maximum}" : "—");
-            Set("Idols", telemetrySnapshot?.IdolCount?.ToString(CultureInfo.InvariantCulture) ?? "—");
-            Set("Current level objects", entityReport ?? "Use Refresh to list objects the game currently has loaded, including their IDs when available.");
-            return;
-        }
-        if (route is not ("Overview" or "Inventory" or "Player abilities")) return;
-        Set("Pitfall", processId is null ? refreshStatus.Text : "Connected");
+        if (route is not ("Overview" or "Inventory")) return;
         if (route == "Overview")
         {
-            var telemetry = telemetrySnapshot;
-            var amounts = amountsSnapshot;
-            Set("System usage", usage);
-            Set("Connected time", processId is null ? "—" : session.Elapsed.ToString(@"hh\:mm\:ss"));
-            Set("Speedrun time", speedrun.GlobalTimerEnabled ? speedrun.GlobalElapsedWithFramesText : "Off");
-            Set("Current level", telemetry is null ? "—" : PcLevelNames.Resolve(telemetry.CurrentLevelCrc));
-            Set("Health", telemetry?.Health is { } hp ? $"{hp.Current} / {hp.Maximum}" : "—");
-            Set("Canteen", amounts is null ? "—" : $"{amounts.CanteenCurrent} / {amounts.CanteenMaximum}");
-            Set("Idols", telemetry?.IdolCount?.ToString() ?? "—");
-            Set("Harry position", telemetry is null ? "—" : $"X {telemetry.HarryX:0.00}   Y {telemetry.HarryY:0.00}   Z {telemetry.HarryZ:0.00}");
+            UpdateOverview();
         }
         else if (route == "Inventory")
         {
             displayPogo?.Invoke();
             refreshMagicCrystal?.Invoke();
+            refreshPuscaAttacks?.Invoke();
             displayInventoryOwnership?.Invoke();
-            if (inventorySnapshot is { Success: false } failure) Set("Pitfall", failure.Message);
-        }
-        else
-        {
-            if (abilitiesSnapshot is { Success: false } failure) Set("Pitfall", failure.Message);
+            if (inventorySnapshot is { Success: false } inventoryFailure) Set("Pitfall", inventoryFailure.Message);
+            if (abilitiesSnapshot is { Success: false } abilityFailure) Set("Pitfall", abilityFailure.Message);
             foreach (var move in PcLiveResourceAmountService.MoveUnlocks)
                 Set(move.Name, abilitiesSnapshot?.UnlockedMoves?.TryGetValue(move.Id, out bool? unlocked) == true && unlocked.HasValue
-                    ? (unlocked.Value ? "Unlocked" : "Locked") : "—");
+                    ? (unlocked.Value ? "Unlocked" : "Locked") : "Unknown");
+            displayAbilityActions?.Invoke();
         }
     }
 }

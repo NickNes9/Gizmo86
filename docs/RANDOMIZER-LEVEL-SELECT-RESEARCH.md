@@ -68,7 +68,7 @@ Item shuffling stays downstream of the verified game-owned item grant path.
 
 ## Sources and evidence
 
-- `D:\Games\Pitfall - TLE\Start.exe`: local configuration-utility string inspection, 2026-10-21; not a complete behavioral audit.
+- `<local-path> - TLE\Start.exe`: local configuration-utility string inspection, 2026-10-21; not a complete behavioral audit.
 - `src/Gizmo86.Core/Scripts/ScriptTables.json`: embedded VM function-name/signature metadata.
 - `artifacts/research/game-asset-lookup-20261020/asset-function-lookup.json`: generated decoded script corpus and caller index; rebuild against the active game data if archive hashes differ.
 - [Helco/Pitfall](https://github.com/Helco/Pitfall): source of the embedded function table; see [script format provenance](formats/scripts.md).
@@ -91,7 +91,7 @@ The DMW-to-PC comparison is recorded separately in [DMW-to-PC telemetry crosswal
 
 ## 2026-10-25 — Archived community route crosswalk for the PC level graph
 
-An offline pass over the preserved `DaveUltra/ptle` transition file at `artifacts/workspace-archive/PersonalProjects-20261016/gizmo-runtime-tools/dave-ptle-source/Mods/PTLE_Mods/src/Randomizer/config/Randomizer/transition_infos.json` produced [machine-readable community candidates](data/pc-community-transition-candidates.json) and the [route-candidate schema](schemas/pc-community-transition-candidates.schema.json). The source file's `Randomizer/main.cpp` credits the original mod to Avasam and creepy koala (`@wossnameGitHub`). The export script is [Export-CommunityTransitionCandidates.ps1](../scripts/research/Export-CommunityTransitionCandidates.ps1).
+An offline pass over the preserved `DaveUltra/ptle` transition file at `local research archive (not included)` produced [machine-readable community candidates](data/pc-community-transition-candidates.json) and the [route-candidate schema](schemas/pc-community-transition-candidates.schema.json). The source file's `Randomizer/main.cpp` credits the original mod to Avasam and creepy koala (`@wossnameGitHub`). The export script is [Export-CommunityTransitionCandidates.ps1](../scripts/research/Export-CommunityTransitionCandidates.ps1).
 
 This archived snapshot has 62 areas and 131 directed exits. Every area and exit CRC resolves to one of the 62 PC entries in `PC-LEVEL-LIST.md` and matches the `PcLevelNames.cs` CRC/name table. Six source labels differ from Gizmo's current PC display label, including `Ruins of El Dorado (Jaguar)` versus `Ruins of El Dorado (Supai)` and `Plane Crash (CUTSCENE)` versus `Plane Cutscene`; the graph shows the PC label and keeps the source label in its record details. The earlier review of the separately supplied Avasam `ptle-tools` snapshot reported 132 exits. These archived versions differ by one record, so the map preserves the local file's 131 without inventing a missing route.
 

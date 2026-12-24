@@ -40,7 +40,7 @@ public static class PlayerRouteTraceJsonCodec
     private static void Validate(PlayerRouteTraceDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if (document.SchemaVersion is < 1 or > 3)
+        if (document.SchemaVersion is < 1 or > 4)
             throw new InvalidDataException($"Route schema {document.SchemaVersion} is not supported.");
         if (document.StartedAtUtc == default || document.StoppedAtUtc == default ||
             document.StoppedAtUtc < document.StartedAtUtc)
@@ -54,10 +54,17 @@ public static class PlayerRouteTraceJsonCodec
         if (document.Samples.Count > MaximumSamples)
             throw new InvalidDataException($"Route exceeds the {MaximumSamples:N0}-sample limit.");
 
+        if (document.Metadata is { } metadata &&
+            (metadata.CaptureKind != "position-route" ||
+             metadata.PoseKind is not ("none" or "root-transform-only") ||
+             metadata.CharacterModelId is { Length: > 256 } || metadata.RigId is { Length: > 256 }))
+            throw new InvalidDataException("This build accepts position-route data only; skeletal-pose files need a compatible rig-aware playback reader.");
+
         foreach (PlayerRouteTraceSample? sample in document.Samples)
         {
             if (sample is null || sample.Sequence <= 0 || sample.SampledAtUtc == default ||
                 sample.LevelName is null || sample.ActiveCharacter is null ||
+                sample.CharacterModelId is { Length: > 256 } || sample.RigId is { Length: > 256 } ||
                 sample.PresentedFrameCount is < 0 ||
                 !IsFiniteOrNull(sample.RotationEulerX) || !IsFiniteOrNull(sample.RotationEulerY) ||
                 !IsFiniteOrNull(sample.RotationEulerZ))

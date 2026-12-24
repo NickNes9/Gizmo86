@@ -5,23 +5,38 @@ sealed partial class Workspace
 {
     void OpenAtlases(TableLayoutPanel table)
     {
-        var scope = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(218),
+        pageHost.AutoScroll = false;
+        table.SuspendLayout();
+        table.AutoSize = false;
+        table.Dock = DockStyle.Fill;
+        table.RowStyles.Clear();
+        var workInProgress = new Label { Text = "Work in progress · static research catalog; it does not change game code.",
+            AutoSize = true, ForeColor = Muted, Margin = new(0, 0, 0, Dips(8)),
+            AccessibleName = "Atlases work in progress status" };
+        Add(workInProgress);
+        var scope = new V3ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(218),
             AccessibleName = "PC atlas source" };
         scope.Items.AddRange(["Curated research", "Complete PC function table"]);
         scope.SelectedIndex = 0;
-        var search = new TextBox { PlaceholderText = "Search PC script functions", Width = Dips(275),
+        var search = new V3TextBox { PlaceholderText = "Search PC script functions", Width = Dips(275),
             AccessibleName = "Search PC script functions" };
         var entries = new ListBox { Dock = DockStyle.Fill, BackColor = PanelColor, ForeColor = Ink,
             AccessibleName = "Matching functions", DisplayMember = nameof(GameFunctionAtlasEntry.Name), IntegralHeight = false };
-        var details = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, BackColor = PanelColor,
+        var details = new V3RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, BackColor = PanelColor,
             ForeColor = Ink, AccessibleName = "Function details" };
-        var pane = new SplitContainer { Dock = DockStyle.Top, Width = Dips(430), Height = Dips(335) };
+        var pane = new SplitContainer { Dock = DockStyle.Fill, Width = Dips(430), Height = Dips(335),
+            MinimumSize = Size.Empty, Margin = Padding.Empty, BackColor = Surface,
+            BorderStyle = BorderStyle.None };
         pane.SplitterDistance = Dips(190);
         pane.Panel1.Controls.Add(entries);
         pane.Panel2.Controls.Add(details);
         Add(scope);
         Add(search);
         Add(pane);
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         scope.SelectedIndexChanged += (_, _) => Search();
         search.TextChanged += (_, _) => Search();
         entries.SelectedIndexChanged += (_, _) =>
@@ -53,5 +68,6 @@ sealed partial class Workspace
             table.Controls.Add(control, 0, table.RowCount++);
             table.SetColumnSpan(control, 2);
         }
+        table.ResumeLayout(true);
     }
 }

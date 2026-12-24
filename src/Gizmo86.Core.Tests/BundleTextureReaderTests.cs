@@ -17,7 +17,7 @@ public class BundleTextureReaderTests
         return BundleTextureReader.Read(file, entry);
     }
 
-    [Fact]
+    [GameFact]
     public void ReadsTheTexturesInsideABundle()
     {
         IReadOnlyList<BundleTexture> textures = Read("datasets.arc", "HarryPlayer");
@@ -26,7 +26,7 @@ public class BundleTextureReaderTests
         Assert.Equal("harry_boots&pack", textures[0].Name);
     }
 
-    [Fact]
+    [GameFact]
     public void ReturnsNothingForAnEntryThatIsNotABundle()
     {
         // Same reader, an archive that holds no bundles. It must say nothing rather than throw or,

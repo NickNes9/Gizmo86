@@ -6,7 +6,7 @@ using Gizmo86.Core.Textures;
 
 namespace Gizmo86.Core.Tests.Previews;
 
-// The provider against the installed D:\Games\Pitfall - TLE, read only. The unit facts build their
+// The provider against the installed the test installation, read only. The unit facts build their
 // own files; these decode the bytes the game shipped, which is the only way to know that the
 // provider is handed something real and that its PNG carries that something's pixels.
 //

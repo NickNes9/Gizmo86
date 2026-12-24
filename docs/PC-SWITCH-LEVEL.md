@@ -103,7 +103,7 @@ the randomizer remains a preview rather than a live level router.
 
 ## Live selector trace from Gizmo86 1.0.2-rc.6
 
-The installed log at `D:\Games\Pitfall - TLE\Game\gizmo86-d3d9.log` confirms
+The installed log at `<local-path> - TLE\Game\gizmo86-d3d9.log` confirms
 that the observer was installed. The user's run report names Altar of Huitaca
 to Native Jungle; matching log records are:
 

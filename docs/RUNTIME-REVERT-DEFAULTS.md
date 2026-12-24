@@ -2,7 +2,7 @@
 
 2026-10-07. Method: captured `HKCU\Software\Aspyr Media\PITFALL The Lost Expedition\Settings`
 (t le-branch.reg / aspyr-branch.reg under `artifacts/verification/registry-baseline-20261007-124723/`),
-launched the real `Start.exe` (`D:\Games\Pitfall - TLE\Start.exe`), clicked the dialog's
+launched the real `Start.exe` (`<local-path> - TLE\Start.exe`), clicked the dialog's
 `Revert to Defaults` and `Save Settings and Quit` buttons via BM_CLICK, read the resulting
 registry, and restored the snapshot with `reg import` (verified: resolution=4, options=318,
 distance=100, k0_0=200, k0_17=4294967295 — matching the pre-probe baseline).

@@ -23,6 +23,18 @@ typedef struct {
     DWORD unlockHash;
 } BridgeCrystalNativeRow;
 
+/* Additional session-only projectile rows live beside the two existing custom
+ * inventory rows. Their implementation is in pusca_native_inventory.h. */
+static unsigned BridgePuscaOwnedCount(void);
+static BridgeCrystalNativeRow *BridgePuscaOwnedRowAt(unsigned index);
+static BridgeCrystalNativeRow *BridgePuscaRowForHash(DWORD hash);
+static void *BridgePuscaLookupObject(DWORD hash);
+static BridgeCrystalNativeRow *BridgePuscaLookupRow(DWORD hash);
+static void BridgePuscaMarkSelectorRowSeen(DWORD hash);
+static void BridgePuscaResetSelectorRows(void);
+static void BridgePuscaAppendSelectorRows(void *list);
+static void BridgePuscaInitializeRows(void);
+
 static const char bridge_crystal_native_name[] = "Magic Crystal";
 static BridgeCrystalNativeRow bridge_crystal_extra_row;
 static BridgeCrystalNativeRow bridge_pogo_item_row;
@@ -103,13 +115,17 @@ static volatile LONG bridge_selector_population_count;
 static volatile LONG bridge_selector_population_logs;
 static volatile LONG bridge_selector_menu_render_tick;
 static volatile LONG bridge_selector_page_change_logs;
-static volatile LONG bridge_selector_live_refresh_logs;
-static volatile LONG bridge_selector_live_mapping_owner;
-static volatile LONG bridge_selector_live_mapping_page = -1;
+static volatile LONG bridge_selector_notice_page = -1;
 static volatile LONG bridge_selector_prev_was_down;
 static volatile LONG bridge_selector_next_was_down;
 static volatile LONG bridge_selector_key_logs;
-static BridgeCrystalNativeRow bridge_selector_empty_row;
+/* Page artwork is painted over Pitfall's fixed nine-item selector, so native
+ * focus still asks for the retail slot hash. Publish the replacement row for
+ * each stock slot while a later page is active; the lookup hooks route that
+ * slot identity to the row the player actually sees. */
+static PVOID volatile bridge_selector_paged_rows[8];
+static volatile LONG bridge_selector_paged_rows_page = -1;
+static volatile LONG bridge_selector_paged_lookup_logs;
 static unsigned BridgeSelectorPageCount(void);
 static unsigned BridgeSelectorPage(void);
 static void BridgeSelectorNoteMenuRender(void);
@@ -150,7 +166,6 @@ static void BridgeSelectorTraceLookup(const char *kind, DWORD hash, void *row) {
 
 static void BridgeSelectorTraceMappingBegin(void *owner) {
     InterlockedExchange(&bridge_selector_mapping_trace_thread_id, (LONG)GetCurrentThreadId());
-    BridgeSelectorNoteMenuRender();
     LONG previous = InterlockedExchange(&bridge_selector_mapping_trace_owner, (LONG)(uintptr_t)owner);
     if ((void *)(uintptr_t)previous == owner ||
         InterlockedIncrement(&bridge_selector_mapping_trace_owner_logs) > 4 ||
@@ -190,7 +205,6 @@ static void BridgeSelectorTraceLookup(const char *kind, DWORD hash, void *row) {
 #endif
 
 #define BRIDGE_SELECTOR_PAGE_SIZE 8u
-#define BRIDGE_SELECTOR_CENTER_ROW 8u
 
 static unsigned BridgeSelectorItemCount(void) {
     return 8u + BridgeExtraInventoryOwnedCount();
@@ -215,9 +229,11 @@ static BridgeCrystalNativeRow *BridgeSelectorItemAt(unsigned index) {
         --index;
     }
     BridgeCrystalInventoryState *state = bridge_crystal_inventory_state;
-    if (state && InterlockedCompareExchange(&state->owned, 0, 0) && index == 0u)
-        return &bridge_crystal_extra_row;
-    return NULL;
+    if (state && InterlockedCompareExchange(&state->owned, 0, 0)) {
+        if (index == 0u) return &bridge_crystal_extra_row;
+        --index;
+    }
+    return BridgePuscaOwnedRowAt(index);
 }
 
 static unsigned BridgeSelectorPageCount(void) {
@@ -245,6 +261,36 @@ static unsigned BridgeSelectorPage(void) {
 static BOOL BridgeSelectorMenuRecentlyRendered(void) {
     DWORD tick = (DWORD)InterlockedCompareExchange(&bridge_selector_menu_render_tick, 0, 0);
     return tick && (DWORD)(GetTickCount() - tick) <= 250u;
+}
+
+static void BridgeSelectorInvalidatePagedRows(void) {
+    InterlockedExchange(&bridge_selector_paged_rows_page, -1);
+}
+
+static void BridgeSelectorPublishPagedRows(unsigned page,
+    BridgeCrystalNativeRow *const rows[BRIDGE_SELECTOR_PAGE_SIZE]) {
+    BridgeSelectorInvalidatePagedRows();
+    for (unsigned index = 0; index < BRIDGE_SELECTOR_PAGE_SIZE; ++index)
+        InterlockedExchangePointer(&bridge_selector_paged_rows[index],
+            rows ? (PVOID)rows[index] : NULL);
+    if (page > 0)
+        InterlockedExchange(&bridge_selector_paged_rows_page, (LONG)page);
+}
+
+/* TRUE means this is an active later-page slot lookup. A null row is a
+ * deliberate blank cell (or the center Hand), so the native first-page item
+ * must not be allowed to fall through. */
+static BOOL BridgeSelectorResolvePagedRow(DWORD hash, BridgeCrystalNativeRow **rowOut) {
+    if (rowOut) *rowOut = NULL;
+    int index = BridgeInventoryIndex(hash);
+    unsigned page = BridgeSelectorPage();
+    if (index < 0 || index > 8 || page == 0 || !BridgeSelectorMenuRecentlyRendered() ||
+        InterlockedCompareExchange(&bridge_selector_paged_rows_page, 0, 0) != (LONG)page)
+        return FALSE;
+    if (index < 8 && rowOut)
+        *rowOut = (BridgeCrystalNativeRow *)InterlockedCompareExchangePointer(
+            &bridge_selector_paged_rows[index], NULL, NULL);
+    return TRUE;
 }
 
 static void BridgeSelectorWritePageNotice(unsigned page, unsigned pages) {
@@ -279,9 +325,14 @@ static void BridgeSelectorWritePageNotice(unsigned page, unsigned pages) {
 
 static void BridgeSelectorNoteMenuRender(void) {
     DWORD now = GetTickCount();
-    DWORD previous = (DWORD)InterlockedExchange(&bridge_selector_menu_render_tick, (LONG)now);
-    if ((!previous || (DWORD)(now - previous) > 250u) && BridgeSelectorPageCount() > 1)
-        BridgeSelectorWritePageNotice(BridgeSelectorPage(), BridgeSelectorPageCount());
+    InterlockedExchange(&bridge_selector_menu_render_tick, (LONG)now);
+    unsigned pages = BridgeSelectorPageCount();
+    unsigned page = BridgeSelectorPage();
+    if (pages <= 1) return;
+    LONG previousNotice = InterlockedCompareExchange(&bridge_selector_notice_page, -1, -1);
+    if (previousNotice != (LONG)page &&
+        InterlockedCompareExchange(&bridge_selector_notice_page, (LONG)page, previousNotice) == previousNotice)
+        BridgeSelectorWritePageNotice(page, pages);
 }
 
 static BOOL BridgeSelectorSetPage(int direction) {
@@ -293,6 +344,8 @@ static BOOL BridgeSelectorSetPage(int direction) {
     if ((unsigned)next >= pages) next = 0;
     if (next == current) return FALSE;
     InterlockedExchange(&bridge_selector_page_index, next);
+    BridgeSelectorInvalidatePagedRows();
+    InterlockedExchange(&bridge_selector_notice_page, next);
     BridgeSelectorWritePageNotice((unsigned)next, pages);
     LONG sample = InterlockedIncrement(&bridge_selector_page_change_logs);
     if (sample <= 16) {
@@ -302,22 +355,16 @@ static BOOL BridgeSelectorSetPage(int direction) {
     return TRUE;
 }
 
-/* Poll Windows' virtual-key state while Pitfall is foregrounded. Menu rendering
- * can be cached, so tying input to a recent render callback lets paging silently
- * stop while the chooser remains open. Pitfall's DirectInput buffers may also
- * omit keys that it does not bind. */
+/* Pitfall's DirectInput buffers can omit unbound bracket keys. */
 static void BridgeSelectorPollPageKeys(void) {
-    /* A cached selector may remain visible without calling its renderer every
-     * frame. Keep input sampling tied to the foreground game, not the last draw;
-     * opening the chooser resets its page and row remapping still happens only
-     * inside the chooser render hook. */
-    if (BridgeBackground(bridge_window) || BridgeSelectorPageCount() <= 1) {
+    if (BridgeBackground(bridge_window) || BridgeSelectorPageCount() <= 1 ||
+        !BridgeSelectorMenuRecentlyRendered()) {
         InterlockedExchange(&bridge_selector_prev_was_down, 0);
         InterlockedExchange(&bridge_selector_next_was_down, 0);
         return;
     }
-    BOOL previousDown = (GetAsyncKeyState(VK_PRIOR) & 0x8000) != 0;
-    BOOL nextDown = (GetAsyncKeyState(VK_NEXT) & 0x8000) != 0;
+    BOOL previousDown = (GetAsyncKeyState(VK_OEM_4) & 0x8000) != 0;
+    BOOL nextDown = (GetAsyncKeyState(VK_OEM_6) & 0x8000) != 0;
     BOOL previousEdge = previousDown && !InterlockedExchange(&bridge_selector_prev_was_down, previousDown ? 1 : 0);
     BOOL nextEdge = nextDown && !InterlockedExchange(&bridge_selector_next_was_down, nextDown ? 1 : 0);
     if (!previousDown) InterlockedExchange(&bridge_selector_prev_was_down, 0);
@@ -327,7 +374,7 @@ static void BridgeSelectorPollPageKeys(void) {
         LONG sample = InterlockedIncrement(&bridge_selector_key_logs);
         if (sample <= 8)
             Log("item chooser key observed: %s page=%u/%u",
-                previousEdge ? "PageUp" : "PageDown", BridgeSelectorPage() + 1, pages);
+                previousEdge ? "previous" : "next", BridgeSelectorPage() + 1, pages);
         BridgeSelectorSetPage(previousEdge ? -1 : 1);
     }
 }
@@ -345,145 +392,6 @@ static BOOL BridgeSelectorHashVisibleOnPage(DWORD hash) {
         if (item && item->hash == hash)
             return index / BRIDGE_SELECTOR_PAGE_SIZE == BridgeSelectorPage();
     }
-    return TRUE;
-}
-
-static BOOL BridgeSelectorSetRowVisual(void *row, BridgeCrystalNativeRow *item, BOOL *changedOut) {
-    if (!row || !BridgeRange(row, 0x114, TRUE)) return FALSE;
-    DWORD **vtable = (DWORD **)row;
-    if (!BridgeRange(vtable, sizeof(*vtable), FALSE) ||
-        (DWORD)(uintptr_t)*vtable != 0x89e988u) return FALSE;
-
-    BridgeCrystalNativeRow *target = item ? item : &bridge_selector_empty_row;
-    const char *name = target->name ? target->name : "";
-    if (!BridgeRange(name, 1, FALSE)) name = "";
-
-    BOOL changed = FALSE;
-    DWORD *descriptorSlot = (DWORD *)((BYTE *)row + 0x110);
-    DWORD targetAddress = (DWORD)(uintptr_t)target;
-    if (*descriptorSlot != targetAddress) {
-        *descriptorSlot = targetAddress;
-        typedef void (__thiscall *SetNameFn)(void *, const char *);
-        SetNameFn setName = (SetNameFn)(uintptr_t)(*vtable)[0xe4 / sizeof(DWORD)];
-        if (setName) setName(row, name);
-        changed = TRUE;
-    }
-
-    /* Empty tail positions are genuine blanks. Recreate the common row mark
-     * when a later page reuses one of those slots. */
-    typedef void (__thiscall *SetRowMarkFn)(void *, DWORD);
-    DWORD child = *(DWORD *)((BYTE *)row + 0xe4);
-    if (item && !child) {
-        ((SetRowMarkFn)(uintptr_t)0x63eb00)(row, 0x87764092u);
-        changed = TRUE;
-    } else if (!item && child) {
-        ((SetRowMarkFn)(uintptr_t)0x63eb00)(row, 0);
-        changed = TRUE;
-    }
-    if (changedOut) *changedOut = changed;
-    return TRUE;
-}
-
-static BOOL BridgeSelectorIsKnownDescriptor(DWORD descriptor, BYTE *base) {
-    if (!descriptor || !base) return FALSE;
-    uintptr_t value = (uintptr_t)descriptor;
-    uintptr_t first = (uintptr_t)(base + 0x4eeb90);
-    uintptr_t end = first + 9u * BRIDGE_CRYSTAL_NATIVE_ROW_BYTES;
-    if (value >= first && value < end &&
-        (value - first) % BRIDGE_CRYSTAL_NATIVE_ROW_BYTES == 0) return TRUE;
-    return value == (uintptr_t)&bridge_pogo_item_row ||
-           value == (uintptr_t)&bridge_crystal_extra_row ||
-           value == (uintptr_t)&bridge_selector_empty_row;
-}
-
-/* Refresh the nine reusable item rows after PageUp/PageDown or an ownership
- * change. The mapping dialog may keep the same owner and page while a native
- * inventory refresh replaces its row contents, so validate the row descriptors
- * on each draw. The setter below is idempotent and only calls the game's text/
- * icon update path when a row actually changes. The four fixed
- * quick-slot rows have a null descriptor and are left alone. Row +0x110 is
- * the exact descriptor consumed by EUIHudInventoryMapping's selection event;
- * the adjacent native text setter keeps the displayed choice in sync. */
-static BOOL BridgeSelectorRefreshMappingRows(void *owner) {
-    if (!owner || !BridgeRange((BYTE *)owner + 0x2cc, 8, FALSE)) return FALSE;
-    BYTE *base = (BYTE *)GetModuleHandleW(NULL);
-    if ((uintptr_t)base != 0x400000 || !BridgeFingerprint()) return FALSE;
-    DWORD node = *(DWORD *)((BYTE *)owner + 0x2cc);
-    void *rows[BRIDGE_SELECTOR_PAGE_SIZE + 1u] = { 0 };
-    unsigned rowCount = 0;
-    unsigned visited = 0;
-    while (node && visited++ < 32u) {
-        if (!BridgeRange((void *)(uintptr_t)node, 0x0c, FALSE)) return FALSE;
-        DWORD rowAddress = *(DWORD *)(uintptr_t)node;
-        DWORD next = *(DWORD *)(uintptr_t)(node + 8u);
-        node = next;
-        if (!rowAddress || !BridgeRange((void *)(uintptr_t)rowAddress, 0x114, TRUE)) continue;
-        void *row = (void *)(uintptr_t)rowAddress;
-        if (*(DWORD *)row != 0x89e988u) continue;
-        DWORD descriptor = *(DWORD *)((BYTE *)row + 0x110);
-        if (!BridgeSelectorIsKnownDescriptor(descriptor, base)) continue;
-        if (rowCount >= sizeof(rows) / sizeof(rows[0])) return FALSE;
-        rows[rowCount++] = row;
-    }
-    if (node || rowCount == 0) return FALSE;
-
-    DWORD currentOwner = (DWORD)(uintptr_t)owner;
-    DWORD priorOwner = (DWORD)InterlockedCompareExchange(&bridge_selector_live_mapping_owner, 0, 0);
-    unsigned page = BridgeSelectorPage();
-    LONG priorPage = InterlockedCompareExchange(&bridge_selector_live_mapping_page, -1, -1);
-    BOOL ownerChanged = priorOwner != currentOwner;
-    BOOL pageChanged = ownerChanged || priorPage != (LONG)page;
-    if (ownerChanged && page == 0u) {
-        InterlockedExchange(&bridge_selector_live_mapping_owner, (LONG)currentOwner);
-        InterlockedExchange(&bridge_selector_live_mapping_page, 0);
-        return TRUE; /* Native construction already supplied the stock page. */
-    }
-
-    DWORD focusedBefore = BridgeRange((BYTE *)owner + 0xb0, sizeof(DWORD), FALSE)
-        ? *(DWORD *)((BYTE *)owner + 0xb0) : 0;
-    DWORD firstActiveRow = 0;
-    BOOL focusedRowBecameEmpty = FALSE;
-    BOOL changed = FALSE;
-    for (unsigned itemRow = 0; itemRow < rowCount; ++itemRow) {
-        void *row = rows[itemRow];
-        DWORD rowAddress = (DWORD)(uintptr_t)row;
-        BridgeCrystalNativeRow *target = NULL;
-        if (itemRow < BRIDGE_SELECTOR_PAGE_SIZE) {
-            unsigned absoluteIndex = page * BRIDGE_SELECTOR_PAGE_SIZE + itemRow;
-            target = BridgeSelectorItemAt(absoluteIndex);
-        } else if (itemRow == BRIDGE_SELECTOR_CENTER_ROW) {
-            if (page == 0u) {
-                BYTE *stink = base + 0x4eeb90 + 8u * BRIDGE_CRYSTAL_NATIVE_ROW_BYTES;
-                if (BridgeRange(stink, BRIDGE_CRYSTAL_NATIVE_ROW_BYTES, FALSE) &&
-                    *(DWORD *)(stink + 0x0c) == 0x55a51dabu)
-                    target = (BridgeCrystalNativeRow *)stink;
-            } else {
-                /* Keep the center slot's native visual and bind it to hash 0,
-                 * which Pitfall treats as the empty Hand selection. */
-                target = &bridge_selector_empty_row;
-            }
-        }
-        if (itemRow < BRIDGE_SELECTOR_PAGE_SIZE && target && !firstActiveRow)
-            firstActiveRow = rowAddress;
-        if (pageChanged && itemRow < BRIDGE_SELECTOR_PAGE_SIZE && rowAddress == focusedBefore && !target)
-            focusedRowBecameEmpty = TRUE;
-        BOOL rowChanged = FALSE;
-        if (!BridgeSelectorSetRowVisual(row, target, &rowChanged)) return FALSE;
-        changed |= rowChanged;
-    }
-
-    if (focusedRowBecameEmpty && firstActiveRow &&
-        BridgeRange((BYTE *)owner + 0xb0, sizeof(DWORD), TRUE))
-        *(DWORD *)((BYTE *)owner + 0xb0) = firstActiveRow;
-    InterlockedExchange(&bridge_selector_live_mapping_owner, (LONG)currentOwner);
-    InterlockedExchange(&bridge_selector_live_mapping_page, (LONG)page);
-    if (changed || pageChanged) {
-        LONG sample = InterlockedIncrement(&bridge_selector_live_refresh_logs);
-        if (sample <= 16)
-            Log("item chooser live page refresh applied: page=%u/%u itemRows=%u owner=%p changed=%d",
-                page + 1u, BridgeSelectorPageCount(), rowCount, owner, changed ? 1 : 0);
-    }
-    if (pageChanged) BridgeSelectorWritePageNotice(page, BridgeSelectorPageCount());
     return TRUE;
 }
 
@@ -529,6 +437,18 @@ static BOOL BridgeCrystalInstallEntryHook(BYTE *site, const BYTE *expected, SIZE
 }
 
 static void *__cdecl BridgeCrystalLookupObject(DWORD hash) {
+    if ((DWORD)InterlockedCompareExchange(&bridge_crystal_selector_thread_id, 0, 0) != GetCurrentThreadId()) {
+        BridgeCrystalNativeRow *pageRow = NULL;
+        if (BridgeSelectorResolvePagedRow(hash, &pageRow)) {
+            void *item = pageRow ? BridgeCrystalLookupObject(pageRow->hash) : NULL;
+            LONG sample = InterlockedIncrement(&bridge_selector_paged_lookup_logs);
+            if (sample <= 32)
+                Log("item chooser selection object routed: page=%u slot=%d stock=%08lX row=%08lX object=%p",
+                    BridgeSelectorPage() + 1, BridgeInventoryIndex(hash), (unsigned long)hash,
+                    (unsigned long)(pageRow ? pageRow->hash : 0), item);
+            return item;
+        }
+    }
     if (hash == BRIDGE_POGO_ITEM_KEY) {
         void *item = BridgePogoLookupItem();
         BridgeSelectorTraceLookup("object", hash, item);
@@ -554,6 +474,11 @@ static void *__cdecl BridgeCrystalLookupObject(DWORD hash) {
         BridgeSelectorTraceLookup("object", hash, item);
         return item;
     }
+    if (BridgePuscaRowForHash(hash)) {
+        void *item = BridgePuscaLookupObject(hash);
+        BridgeSelectorTraceLookup("pusca-object", hash, item);
+        return item;
+    }
     void *item = bridge_crystal_original_object_lookup
         ? bridge_crystal_original_object_lookup(hash) : NULL;
     BridgeSelectorTraceLookup("object", hash, item);
@@ -565,6 +490,17 @@ static void *__cdecl BridgeCrystalLookupRow(DWORD hash) {
         !BridgeSelectorHashVisibleOnPage(hash)) {
         BridgeSelectorTraceLookup("filtered-row", hash, NULL);
         return NULL;
+    }
+    if ((DWORD)InterlockedCompareExchange(&bridge_crystal_selector_thread_id, 0, 0) != GetCurrentThreadId()) {
+        BridgeCrystalNativeRow *pageRow = NULL;
+        if (BridgeSelectorResolvePagedRow(hash, &pageRow)) {
+            LONG sample = InterlockedIncrement(&bridge_selector_paged_lookup_logs);
+            if (sample <= 32)
+                Log("item chooser selection row routed: page=%u slot=%d stock=%08lX row=%08lX",
+                    BridgeSelectorPage() + 1, BridgeInventoryIndex(hash), (unsigned long)hash,
+                    (unsigned long)(pageRow ? pageRow->hash : 0));
+            return pageRow;
+        }
     }
     if (hash == BRIDGE_POGO_ITEM_KEY) {
         void *row = BridgePogoLookupRow();
@@ -582,6 +518,13 @@ static void *__cdecl BridgeCrystalLookupRow(DWORD hash) {
         BridgeSelectorTraceLookup("row", hash, row);
         return row;
     }
+    if (BridgePuscaRowForHash(hash)) {
+        BridgeCrystalNativeRow *row = BridgePuscaLookupRow(hash);
+        if (row && (DWORD)InterlockedCompareExchange(&bridge_crystal_selector_thread_id, 0, 0) == GetCurrentThreadId())
+            BridgePuscaMarkSelectorRowSeen(hash);
+        BridgeSelectorTraceLookup("pusca-row", hash, row);
+        return row;
+    }
     void *row = bridge_crystal_original_row_lookup
         ? bridge_crystal_original_row_lookup(hash) : NULL;
     BridgeSelectorTraceLookup("row", hash, row);
@@ -596,6 +539,7 @@ static void __fastcall BridgeCrystalPopulateSelector(void *inventory, void *unus
     DWORD threadId = GetCurrentThreadId();
     InterlockedExchange(&bridge_crystal_selector_pogo_row_seen, 0);
     InterlockedExchange(&bridge_crystal_selector_crystal_row_seen, 0);
+    BridgePuscaResetSelectorRows();
     InterlockedExchange(&bridge_crystal_selector_thread_id, (LONG)threadId);
     ((BridgeCrystalSelectorPopulateFn)(uintptr_t)BRIDGE_CRYSTAL_NATIVE_SELECTOR_POPULATE)(inventory, list);
     InterlockedExchange(&bridge_crystal_selector_thread_id, 0);
@@ -615,27 +559,28 @@ static void __fastcall BridgeCrystalPopulateSelector(void *inventory, void *unus
         }
     }
     BridgeCrystalInventoryState *state = bridge_crystal_inventory_state;
-    if (!list || !state || !InterlockedCompareExchange(&state->owned, 0, 0)) return;
-    bridge_crystal_extra_row.owned = 1;
-    if (!BridgeCrystalNativePrepareFactory(&bridge_crystal_extra_row)) return;
-    if (InterlockedCompareExchange(&bridge_crystal_selector_crystal_row_seen, 0, 0)) return;
-    if (!BridgeSelectorHashVisibleOnPage(BRIDGE_CRYSTAL_ITEM_KEY)) return;
-    void *appended = ((BridgeCrystalAppendFn)(uintptr_t)BRIDGE_CRYSTAL_NATIVE_APPEND)(
-        list, &bridge_crystal_extra_row);
-    LONG sample = InterlockedIncrement(&bridge_crystal_selector_append_count);
-    if (sample <= 8)
-        Log("Magic Crystal selector append: sample=%ld list=%p row=%p object=%p result=%p",
-            sample, list, &bridge_crystal_extra_row,
-            (void *)(uintptr_t)bridge_crystal_extra_row.object, appended);
+    if (list && state && InterlockedCompareExchange(&state->owned, 0, 0)) {
+        bridge_crystal_extra_row.owned = 1;
+        if (BridgeCrystalNativePrepareFactory(&bridge_crystal_extra_row) &&
+            !InterlockedCompareExchange(&bridge_crystal_selector_crystal_row_seen, 0, 0) &&
+            BridgeSelectorHashVisibleOnPage(BRIDGE_CRYSTAL_ITEM_KEY)) {
+            void *appended = ((BridgeCrystalAppendFn)(uintptr_t)BRIDGE_CRYSTAL_NATIVE_APPEND)(
+                list, &bridge_crystal_extra_row);
+            LONG sample = InterlockedIncrement(&bridge_crystal_selector_append_count);
+            if (sample <= 8)
+                Log("Magic Crystal selector append: sample=%ld list=%p row=%p object=%p result=%p",
+                    (long)sample, list, &bridge_crystal_extra_row,
+                    (void *)(uintptr_t)bridge_crystal_extra_row.object, appended);
+        }
+    }
+    BridgePuscaAppendSelectorRows(list);
 }
 
-/* A newly opened chooser always starts with the stock page, which guarantees
- * that Pitfall constructs the full eight reusable item slots before paging is
- * possible. The open dialog can then swap its rows in place. */
+/* The legacy population path still starts on the stock page. */
 static void __fastcall BridgeCrystalPopulateMappingSelector(void *inventory, void *unused, void *list) {
     InterlockedExchange(&bridge_selector_page_index, 0);
-    InterlockedExchange(&bridge_selector_live_mapping_owner, 0);
-    InterlockedExchange(&bridge_selector_live_mapping_page, -1);
+    InterlockedExchange(&bridge_selector_notice_page, -1);
+    InterlockedExchange(&bridge_selector_menu_render_tick, 0);
     BridgeCrystalPopulateSelector(inventory, unused, list);
 }
 
@@ -723,6 +668,7 @@ static BOOL BridgeInstallCrystalNativeRegistry(void) {
     bridge_pogo_item_row.name = "pogostilt";
     bridge_pogo_item_row.hash = BRIDGE_POGO_ITEM_KEY;
     bridge_pogo_item_row.unlockHash = BRIDGE_POGO_OWNERSHIP_KEY;
+    BridgePuscaInitializeRows();
 
     BYTE *objectSite = (BYTE *)(uintptr_t)BRIDGE_CRYSTAL_NATIVE_LOOKUP_OBJECT;
     BYTE *rowSite = (BYTE *)(uintptr_t)BRIDGE_CRYSTAL_NATIVE_LOOKUP_ROW;

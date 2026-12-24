@@ -18,6 +18,9 @@ public sealed class SpeedrunLevelSplit(int visitNumber, uint levelCrc, string le
     public long ElapsedTicks => _elapsedTicks;
     public long? FramesInSecond => _framesInSecond;
     public long? TotalFrames => _totalFrames;
+    internal string? TimingBasis { get; set; }
+    internal long? PriorBestTicks { get; set; }
+    internal bool? CompletedVisit { get; set; }
     public string ElapsedText => Format(_elapsedTicks);
     public string FramesInSecondText => FormatFrames(_framesInSecond);
     public string ElapsedWithFramesText => $"{ElapsedText} {FramesInSecondText}";

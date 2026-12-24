@@ -5,7 +5,7 @@ The active stage order and stop rules are in [ROADMAP.md](ROADMAP.md). This pres
 # Gizmo 86 — Pitfall PC modding roadmap
 
 **Status:** Implementation started. This roadmap tracks the staged work; completed features are listed in the project README. Gizmo 86 mod packages use the `.TNT` extension.
-**Scope:** The Windows PC *game edition* installed at `D:\Games\Pitfall - TLE`, managed by a desktop app targeting Windows, macOS, and Linux. Console editions are outside this plan.
+**Scope:** The Windows PC *game edition* installed at `<local-path> - TLE`, managed by a desktop app targeting Windows, macOS, and Linux. Console editions are outside this plan.
 **Source research:** [README.md](README.md) in the same research folder; community references: [Helco/Pitfall](https://github.com/Helco/Pitfall), [DaveUltra/ptle](https://github.com/DaveUltra/ptle), [Avasam/ptle-tools](https://github.com/Avasam/ptle-tools).
 
 ## 1. Product goal

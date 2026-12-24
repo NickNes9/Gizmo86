@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Gizmo86.Core.Archives;
 using Gizmo86.Core.Catalog;
+using Gizmo86.Core.Images;
 
 namespace Gizmo86.Core.Tests.Catalog;
 
@@ -78,6 +79,45 @@ public sealed class GameDataCatalogTests : IDisposable
         Assert.Empty(skipped.Entries);
         Assert.NotNull(skipped.Note);
         Assert.Contains("bedrock.bmp.arc", skipped.Note);
+    }
+
+    [Fact]
+    public void DiscoversTheFourKnownStandaloneImagesOnlyAfterCodecValidation()
+    {
+        byte[] bmp = BmpWriter.Write24(BmpImage.Create(1, 1, [0x12, 0x34, 0x56, 0xFF]));
+        byte[] tga = GreyscaleWriter.Write(GreyscaleImage.Create(1, 1, [0x7F]));
+        File.WriteAllBytes(Path.Combine(_data, "brush.arc"), bmp);
+        File.WriteAllBytes(Path.Combine(_data, "Splash.arc"), bmp);
+        File.WriteAllBytes(Path.Combine(_data, "damp.arc"), tga);
+        File.WriteAllBytes(Path.Combine(_data, "fade.arc"), tga);
+
+        var images = GameDataCatalog.Discover(_data)
+            .Where(discovery => discovery.IsStandaloneImage)
+            .OrderBy(discovery => discovery.Archive, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        Assert.Equal(["brush.arc", "damp.arc", "fade.arc", "Splash.arc"], images.Select(image => image.Archive).ToArray());
+        Assert.All(images, image =>
+        {
+            Assert.Equal(AssetCategory.ImagesCategory, image.Category);
+            Assert.Empty(image.Entries); // standalone files do not invent an ARC entry table
+            Assert.Null(image.Note);
+        });
+    }
+
+    [Fact]
+    public void CorruptKnownStandaloneImageFailsClearlyAndIsNotCataloguedAsReadable()
+    {
+        File.WriteAllBytes(Path.Combine(_data, "Splash.arc"), [0x42, 0x4D, 0x01, 0x02]);
+
+        var splash = GameDataCatalog.Discover(_data).Single(discovery => discovery.Archive == "Splash.arc");
+
+        Assert.False(splash.IsStandaloneImage);
+        Assert.Null(splash.Category);
+        Assert.Empty(splash.Entries);
+        Assert.Contains("Splash.arc", splash.Note, StringComparison.Ordinal);
+        Assert.Contains("corrupt or unsupported", splash.Note, StringComparison.Ordinal);
+        Assert.Contains("malformed standalone BMP", splash.Note, StringComparison.Ordinal);
     }
 
     [Fact]

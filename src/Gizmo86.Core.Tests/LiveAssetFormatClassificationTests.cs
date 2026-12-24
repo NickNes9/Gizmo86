@@ -36,7 +36,7 @@ public class LiveAssetFormatClassificationTests
     }
 
     // The two bitmaps the game keeps behind .arc names, probed from the installed
-    // D:\Games\Pitfall - TLE on 2026-09-30. Both declare a 40-byte BITMAPINFOHEADER at offset 14,
+    // the test installation on 2026-09-30. Both declare a 40-byte BITMAPINFOHEADER at offset 14,
     // 24 bits a pixel and BI_RGB, and their geometry closes on their own lengths:
     // 14 + 40 + 64*192 = 12,342 and 14 + 40 + 512*1536 = 786,486. The unit tests build their
     // headers by hand, so this is the side that cannot be the detector agreeing with itself.

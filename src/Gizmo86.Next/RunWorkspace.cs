@@ -11,6 +11,10 @@ sealed partial class Workspace
 {
     const int RouteInterval = 100;
     const int FallbackDeathCorrelationWindowMs = 10_000;
+    const uint HarryTntProjectileType = 0xBBCAC492;
+    const uint StClairTntProjectileType = 0x2304CA96;
+    const uint SlingRockProjectileType = 0x90D2CD5D;
+    const uint SuperSlingRockProjectileType = 0x3255C06F;
     readonly HealthChangeTracker healthChanges = new();
     readonly IdolBalanceChangeTracker idolBalanceChanges = new();
     readonly PlayerStateEventTracker playerStateChanges = new();
@@ -18,8 +22,14 @@ sealed partial class Workspace
     readonly Dictionary<string, bool> enemyDeathBaseline = new(StringComparer.Ordinal);
     readonly Dictionary<string, int> enemyDeathGenerations = new(StringComparer.Ordinal);
     readonly HashSet<string> nativeEnemyDeathLifetimes = new(StringComparer.Ordinal);
+    readonly HashSet<long> reportedPuscaImpactLaunches = [];
     readonly Dictionary<string, List<FallbackEnemyDeath>> pendingFallbackEnemyDeaths = new(StringComparer.Ordinal);
     readonly Dictionary<uint, int> levelVisitByCrc = [];
+    readonly List<Vector2> localMapPathTrail = [];
+    uint localMapPathTrailLevel;
+    int localMapPathTrailProcessId;
+    long localMapPathTrailLastTick;
+    Vector2? localMapPathTrailLastPoint;
     IReadOnlyDictionary<string, bool?>? abilityObservationBaseline;
     IReadOnlyDictionary<string, bool>? inventoryOwnershipObservationBaseline;
     uint inventoryOwnershipObservationLevelCrc;
@@ -70,10 +80,18 @@ sealed partial class Workspace
     bool nativeEnemyDeathChannelWaitingLogged;
     RouteRecording? recording;
     PlayerRouteTraceDocument? savedRoute;
+    PlayerRouteTracePlayback? savedRoutePlayback;
+    PlayerRouteTraceVisit? selectedRouteVisit;
+    long selectedRouteElapsedTicks;
+    int selectedRouteOffsetMilliseconds;
+    bool routePlaybackManuallyControlled;
+    string routeProfileStatus = "Profile route storage is ready.";
     Action? displayGhost;
     string observationStorageWarning = "";
-    static string ObservationPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gizmo86.Next", "last-statistics.json");
+    static string LegacyObservationPath => GizmoUserDataPaths.NextFile("last-statistics.json");
+    string ObservationPath => activeProfile is { } profile
+        ? profileStore.GetGameplayStatisticsPath(profile.Id, profile.SelectedSaveId)
+        : LegacyObservationPath;
 
     sealed record RouteRecording(int Pid, string Fingerprint, long Start, DateTimeOffset StartUtc,
         List<PlayerRouteTraceSample> Samples);
@@ -83,6 +101,14 @@ sealed partial class Workspace
     {
         if (recording is not null && recording.Pid != pid) StopRoute();
         if (processId is not null && processId != pid) SaveObservations();
+        if (localMapPathTrailProcessId != pid)
+        {
+            localMapPathTrail.Clear();
+            localMapPathTrailProcessId = pid ?? 0;
+            localMapPathTrailLevel = 0;
+            localMapPathTrailLastTick = 0;
+            localMapPathTrailLastPoint = null;
+        }
         ResetObservationBaseline();
         ResetAbilityObservationBaseline();
         shamanRewardLogProcessId = 0;
@@ -92,7 +118,6 @@ sealed partial class Workspace
         lastShamanRewardLogReadTimestamp = 0;
         shamanRewardLineBytes.Clear();
         shamanRewardLineOverflow = false;
-        shamanRewardAvailable = false;
         activeLevel = null;
         visit = 0;
         lastEnemyDeathScanTimestamp = 0;
@@ -118,12 +143,16 @@ sealed partial class Workspace
         pendingFallbackEnemyDeaths.Clear();
         if (pid is null) return;
         latestNativeKillCredit = "No native death observed this session.";
-        runLedger = new();
-        runId = Guid.NewGuid();
-        runStart = DateTimeOffset.UtcNow;
+        if (runId == Guid.Empty)
+        {
+            runLedger = new();
+            runId = Guid.NewGuid();
+            runStart = DateTimeOffset.UtcNow;
+            healthAvailable = idolBalanceAvailable = playerStateAvailable = enemyDeathAvailable = enemyKillAvailable =
+                projectileLaunchAvailable = abilityUnlockAvailable = movementStatsAvailable = inventoryOwnershipAvailable =
+                shamanRewardAvailable = false;
+        }
         runStartTickCount = Environment.TickCount64;
-        healthAvailable = idolBalanceAvailable = playerStateAvailable = enemyDeathAvailable = enemyKillAvailable =
-            projectileLaunchAvailable = abilityUnlockAvailable = movementStatsAvailable = inventoryOwnershipAvailable = false;
     }
 
     void SaveObservations()
@@ -145,7 +174,12 @@ sealed partial class Workspace
     {
         try
         {
-            if (!File.Exists(ObservationPath)) return;
+            if (!File.Exists(ObservationPath))
+            {
+                if (File.Exists(LegacyObservationPath))
+                    observationStorageWarning = "Older statistics have no profile/save owner and were left separate.";
+                return;
+            }
             var retained = GameplayEventRunStore.Load(ObservationPath);
             runId = retained.RunId;
             runStart = retained.StartedAtUtc;
@@ -170,15 +204,54 @@ sealed partial class Workspace
                 kinds.Contains(GameplayEventKind.HarryDeath);
             movementStatsAvailable = kinds.Contains(GameplayEventKind.AirborneDuration) ||
                 kinds.Contains(GameplayEventKind.FallDistance) || kinds.Contains(GameplayEventKind.DistanceTravelled);
-            enemyDeathAvailable = kinds.Contains(GameplayEventKind.EnemyDefeated);
+            enemyDeathAvailable = kinds.Contains(GameplayEventKind.EnemyDefeated) ||
+                kinds.Contains(GameplayEventKind.KillAllEnemyDefeated) ||
+                kinds.Contains(GameplayEventKind.KillAllCommandCompleted);
             enemyKillAvailable = kinds.Contains(GameplayEventKind.EnemyKilledByPlayer);
-            projectileLaunchAvailable = kinds.Contains(GameplayEventKind.ProjectileLaunched);
+            projectileLaunchAvailable = kinds.Contains(GameplayEventKind.ProjectileLaunched) ||
+                kinds.Contains(GameplayEventKind.SlingShotFired) || kinds.Contains(GameplayEventKind.TntThrown) ||
+                kinds.Contains(GameplayEventKind.MagicCrystalThrown);
             abilityUnlockAvailable = kinds.Contains(GameplayEventKind.AbilityUnlocked);
             inventoryOwnershipAvailable = kinds.Contains(GameplayEventKind.ItemAcquired) ||
                 kinds.Contains(GameplayEventKind.ItemRemoved);
             shamanRewardAvailable = kinds.Contains(GameplayEventKind.ShamanRewardObserved);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        { observationStorageWarning = error.Message; }
+    }
+
+    void ReloadProfileObservationScope()
+    {
+        runLedger = new();
+        runId = Guid.Empty;
+        runStart = default;
+        runStartTickCount = 0;
+        activeLevel = null;
+        visit = 0;
+        healthAvailable = idolBalanceAvailable = playerStateAvailable = enemyDeathAvailable = enemyKillAvailable =
+            projectileLaunchAvailable = abilityUnlockAvailable = movementStatsAvailable = inventoryOwnershipAvailable =
+            shamanRewardAvailable = false;
+        latestNativeKillCredit = "No native death observed this session.";
+        ResetObservationBaseline();
+        ResetAbilityObservationBaseline();
+        observationStorageWarning = "";
+        RestoreObservations();
+        if (route == "Statistics") DisplayStatistics();
+    }
+
+    void CarryProfileObservationsForward(string profileId, string? previousSaveId, string? nextSaveId)
+    {
+        if (string.Equals(previousSaveId, nextSaveId, StringComparison.Ordinal)) return;
+        try
+        {
+            string previousPath = profileStore.GetGameplayStatisticsPath(profileId, previousSaveId);
+            if (!File.Exists(previousPath)) return;
+            GameplayEventRun retained = GameplayEventRunStore.Load(previousPath);
+            string nextPath = profileStore.GetGameplayStatisticsPath(profileId, nextSaveId);
+            GameplayEventRunStore.Save(nextPath, retained.RunId, retained.StartedAtUtc, retained.Ledger);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
+            System.Text.Json.JsonException or InvalidOperationException)
         { observationStorageWarning = error.Message; }
     }
 
@@ -258,12 +331,19 @@ sealed partial class Workspace
     {
         if (current is null || current.CurrentLevelCrc == 0)
         {
+            ResetLocalMapPathTrail();
+            ResetMapPickupPosition();
             ResetObservationBaseline();
             return;
         }
         if (activeLevel != current.CurrentLevelCrc)
         {
+            ResetMapPickupPosition();
             activeLevel = current.CurrentLevelCrc;
+            localMapPathTrail.Clear();
+            localMapPathTrailLevel = current.CurrentLevelCrc;
+            localMapPathTrailLastTick = 0;
+            localMapPathTrailLastPoint = null;
             visit++;
             levelVisitByCrc[current.CurrentLevelCrc] = visit;
             enemyDeathBaseline.Clear();
@@ -273,6 +353,9 @@ sealed partial class Workspace
             RecordMapLevelEntry(current.CurrentLevelCrc);
         }
         DateTimeOffset now = DateTimeOffset.UtcNow;
+        long monotonicNow = Stopwatch.GetTimestamp();
+        if (mapFrontEnd) ResetLocalMapPathTrail();
+        else CaptureLocalMapPathPoint(current, monotonicNow);
         if (recording is { } capture && capture.Pid == processId &&
             float.IsFinite(current.HarryX) && float.IsFinite(current.HarryY) && float.IsFinite(current.HarryZ))
         {
@@ -284,6 +367,8 @@ sealed partial class Workspace
         }
         if (changingCheats)
         {
+            RememberMapPickupPosition(current.CurrentLevelCrc,
+                new Vector3(current.HarryX, current.HarryY, current.HarryZ), monotonicNow);
             ResetObservationBaseline();
             return;
         }
@@ -305,7 +390,7 @@ sealed partial class Workspace
                 LogPitfallEvent($"Idol balance {direction} by {idolChange.Quantity} · cause unknown · level {current.CurrentLevelCrc:X8}");
                 if (idolChange.SubjectId == "increase")
                     RecordMapIdolGain(current.CurrentLevelCrc, idolChange.Quantity ?? 0,
-                        new Vector3(current.HarryX, current.HarryY, current.HarryZ));
+                        new Vector3(current.HarryX, current.HarryY, current.HarryZ), monotonicNow);
             }
         }
         else idolBalanceChanges.ResetBaseline();
@@ -329,10 +414,56 @@ sealed partial class Workspace
         }
         else playerMovementChanges.ResetBaseline();
 
+        RememberMapPickupPosition(current.CurrentLevelCrc,
+            new Vector3(current.HarryX, current.HarryY, current.HarryZ), monotonicNow);
+
         // Keep sampled counters visible while the Statistics page is open. Native
         // deaths refresh this page on their own event path; health and player-state
         // observations otherwise only changed the ledger behind a stale display.
         if (route == "Statistics") DisplayStatistics();
+    }
+
+    IReadOnlyList<Vector2> LocalMapPathTrail(uint levelCrc) =>
+        levelCrc != 0 && localMapPathTrailLevel == levelCrc ? localMapPathTrail : [];
+
+    void ResetLocalMapPathTrail()
+    {
+        localMapPathTrail.Clear();
+        localMapPathTrailLevel = 0;
+        localMapPathTrailLastTick = 0;
+        localMapPathTrailLastPoint = null;
+    }
+
+    void CaptureLocalMapPathPoint(PcRuntimeTelemetrySnapshot current, long monotonicNow)
+    {
+        if (processId is not int pid || current.CurrentLevelCrc == 0 ||
+            !float.IsFinite(current.HarryX) || !float.IsFinite(current.HarryY) ||
+            MathF.Abs(current.HarryX) > 1_000_000 || MathF.Abs(current.HarryY) > 1_000_000) return;
+        if (localMapPathTrailProcessId != pid || localMapPathTrailLevel != current.CurrentLevelCrc)
+        {
+            localMapPathTrail.Clear();
+            localMapPathTrailProcessId = pid;
+            localMapPathTrailLevel = current.CurrentLevelCrc;
+            localMapPathTrailLastTick = 0;
+            localMapPathTrailLastPoint = null;
+        }
+
+        Vector2 point = new(current.HarryX, current.HarryY);
+        if (localMapPathTrailLastPoint is { } previous)
+        {
+            float distanceSquared = Vector2.DistanceSquared(previous, point);
+            double elapsed = localMapPathTrailLastTick == 0 ? 0 :
+                Stopwatch.GetElapsedTime(localMapPathTrailLastTick, monotonicNow).TotalSeconds;
+            // Capture meaningful movement, plus sparse slow movement. A later map
+            // render treats large jumps as a segment break rather than drawing a
+            // misleading line across the level after a teleport.
+            if (distanceSquared < 0.35f * 0.35f && (elapsed < 0.5 || distanceSquared < 0.03f * 0.03f)) return;
+        }
+
+        localMapPathTrail.Add(point);
+        if (localMapPathTrail.Count > 2048) localMapPathTrail.RemoveRange(0, 512);
+        localMapPathTrailLastPoint = point;
+        localMapPathTrailLastTick = monotonicNow;
     }
 
     void StartEnemyDeathSample(int pid, string executablePath, uint levelCrc)
@@ -364,6 +495,7 @@ sealed partial class Workspace
             lastNativeProjectileLaunchSequence = 0;
             nativeProjectileLaunchEpoch = 0;
             nativeProjectileLaunchEventsOverwritten = 0;
+            reportedPuscaImpactLaunches.Clear();
         }
         bool projectileChannelRead = PcLaunchCheatService.TryReadNativeProjectileLaunches(pid,
             lastNativeProjectileLaunchSequence, out long projectileTotalSequence,
@@ -384,26 +516,72 @@ sealed partial class Workspace
                 DateTimeOffset launchObservedAt = DateTimeOffset.UtcNow;
                 foreach (PcNativeProjectileLaunch launch in projectileLaunches)
                 {
-                    if (!OccurredDuringRun(launch.TickMs, runStartTickCount)) continue;
-                    uint eventLevel = launch.LevelCrc != 0 ? launch.LevelCrc : levelCrc;
-                    int? eventVisit = levelVisitByCrc.TryGetValue(eventLevel, out int knownVisit)
-                        ? knownVisit
-                        : eventLevel == levelCrc ? visit : null;
-                    string typeInfoEvidence = launch.TypeInfoResourceCrcCandidate == 0
-                        ? "type-info CRC unavailable"
-                        : $"candidate type-info resource CRC 0x{launch.TypeInfoResourceCrcCandidate:X8}; classification pending";
-                    runLedger.TryRecord(new(
-                        ObservationId: $"projectile-launched:{runId:N}:{nativeProjectileLaunchEpoch}:{launch.Sequence}",
-                        Kind: GameplayEventKind.ProjectileLaunched,
-                        LevelArchiveId: PcLevelNames.Resolve(eventLevel),
-                        LevelVisit: eventVisit,
-                        ObservedAtUtc: launchObservedAt,
-                        GameFrame: null,
-                        SubjectId: $"unclassified-vtable-{launch.ProjectileVtableRva:X8}",
-                        Details: $"Player-owned projectile launch observed; item type is not yet classified (vtable RVA 0x{launch.ProjectileVtableRva:X8}; {typeInfoEvidence})."));
-                    LogPitfallEvent($"Player projectile launched · unclassified · vtable RVA 0x{launch.ProjectileVtableRva:X8} · {typeInfoEvidence} · level {eventLevel:X8}");
+                    if (launch.Sequence > lastNativeProjectileLaunchSequence &&
+                        OccurredDuringRun(launch.TickMs, runStartTickCount))
+                    {
+                        uint eventLevel = launch.LevelCrc != 0 ? launch.LevelCrc : levelCrc;
+                        int? eventVisit = levelVisitByCrc.TryGetValue(eventLevel, out int knownVisit)
+                            ? knownVisit
+                            : eventLevel == levelCrc ? visit : null;
+                        string typeInfoEvidence = launch.ProjectileTypeIdCandidate == 0
+                            ? "type-info projectile ID unavailable"
+                            : launch.FactoryTypeId == 0
+                                ? $"candidate type-info projectile ID 0x{launch.ProjectileTypeIdCandidate:X8}; diagnostic only"
+                                : launch.ProjectileTypeIdCandidate == launch.FactoryTypeId
+                                    ? $"type-info projectile ID 0x{launch.ProjectileTypeIdCandidate:X8} matches factory argument"
+                                    : $"type-info projectile ID candidate 0x{launch.ProjectileTypeIdCandidate:X8} differs from factory argument 0x{launch.FactoryTypeId:X8}; diagnostic only";
+                        (GameplayEventKind launchKind, string launchLabel, string subjectId) = launch.IsMagicCrystal
+                            ? (GameplayEventKind.MagicCrystalThrown, "Magic Crystal", "magic-crystal")
+                            : launch.FactoryTypeId switch
+                            {
+                                HarryTntProjectileType or StClairTntProjectileType =>
+                                    (GameplayEventKind.TntThrown, "TNT", "tnt"),
+                                SlingRockProjectileType or SuperSlingRockProjectileType =>
+                                    (GameplayEventKind.SlingShotFired, "Sling", "sling"),
+                                _ when PuscaAttackCatalog.FindByProjectileType(launch.FactoryTypeId) is { } attack =>
+                                    (GameplayEventKind.ProjectileLaunched, $"{attack.DisplayName} profile", attack.Id),
+                                _ => (GameplayEventKind.ProjectileLaunched, "unclassified projectile",
+                                    $"unclassified-vtable-{launch.ProjectileVtableRva:X8}")
+                            };
+                        string factoryEvidence = launch.FactoryTypeId == 0
+                            ? "factory type unavailable"
+                            : $"verified factory argument 0x{launch.FactoryTypeId:X8}";
+                        string projectileClassEvidence = launch.ProjectileVtableRva == 0
+                            ? "projectile class unavailable"
+                            : $"projectile 0x{launch.ProjectileAddress:X8}, vtable RVA 0x{launch.ProjectileVtableRva:X8}";
+                        string profileEvidence = launch.LaunchProfileRead
+                            ? $"launch damage={launch.LaunchDamage:0.###}, hit flags=0x{launch.LaunchHitFlags:X8}"
+                            : "launch damage profile unavailable";
+                        string details = $"Player-owned {launchLabel} launch observed ({factoryEvidence}; {typeInfoEvidence}; {projectileClassEvidence}; {profileEvidence}).";
+                        runLedger.TryRecord(new(
+                            ObservationId: $"projectile-launched:{runId:N}:{nativeProjectileLaunchEpoch}:{launch.Sequence}",
+                            Kind: launchKind,
+                            LevelArchiveId: PcLevelNames.Resolve(eventLevel),
+                            LevelVisit: eventVisit,
+                            ObservedAtUtc: launchObservedAt,
+                            GameFrame: null,
+                            SubjectId: subjectId,
+                            Details: details));
+                        LogPitfallEvent($"Player projectile launched · {launchLabel} · {factoryEvidence} · {typeInfoEvidence} · {projectileClassEvidence} · {profileEvidence} · level {eventLevel:X8}");
+                    }
+
+                    if (launch.FirstHitState == 2 &&
+                        PuscaAttackCatalog.FindByProjectileType(launch.FactoryTypeId) is { } hitAttack &&
+                        reportedPuscaImpactLaunches.Add(launch.Sequence))
+                    {
+                        string health = launch.FirstHitHealthBeforeValid && launch.FirstHitHealthAfterValid
+                            ? $"health {launch.FirstHitHealthBefore:0.###} → {launch.FirstHitHealthAfter:0.###}"
+                            : "target health unavailable";
+                        uint impactLevel = launch.FirstHitLevelCrc != 0 ? launch.FirstHitLevelCrc : launch.LevelCrc;
+                        LogPitfallEvent($"Pusca first-hit trace · {hitAttack.DisplayName} · target 0x{launch.FirstHitTargetAddress:X8} id 0x{launch.FirstHitTargetId:X8} · {health} · hit flags 0x{launch.FirstHitFlags:X8} · result 0x{launch.FirstHitResult:X8} · level {impactLevel:X8}");
+                    }
                 }
                 lastNativeProjectileLaunchSequence = projectileConsumedThrough;
+                if (reportedPuscaImpactLaunches.Count > 256)
+                {
+                    long oldestRetained = Math.Max(0, projectileTotalSequence - 128);
+                    reportedPuscaImpactLaunches.RemoveWhere(sequence => sequence < oldestRetained);
+                }
             }
         }
         // The native ring is named per Pitfall PID and starts its sequence at
@@ -652,6 +830,38 @@ sealed partial class Workspace
             Details: details));
     }
 
+    void QueueKillAllCommandObservation(Guid expectedRun, Guid commandId, uint levelCrc,
+        int? levelVisit, int affected)
+    {
+        if (affected <= 0 || expectedRun == Guid.Empty || IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke((Action)(() =>
+            {
+                if (IsDisposed || runId != expectedRun) return;
+                bool recorded = runLedger.TryRecord(new(
+                    ObservationId: $"kill-all-command:{expectedRun:N}:{commandId:N}:{levelCrc:X8}",
+                    Kind: GameplayEventKind.KillAllCommandCompleted,
+                    LevelArchiveId: PcLevelNames.Resolve(levelCrc),
+                    LevelVisit: levelVisit,
+                    ObservedAtUtc: DateTimeOffset.UtcNow,
+                    GameFrame: null,
+                    SubjectId: "kill-all",
+                    Quantity: affected,
+                    Details: "Pitfall's Kill All command reported this many enemies confirmed dead."));
+                if (!recorded) return;
+                enemyDeathAvailable = true;
+                SaveObservations();
+                LogPitfallEvent($"Kill All confirmed by command result · {affected:N0} enemies · level {levelCrc:X8}");
+                DisplayStatistics();
+            }));
+        }
+        catch (InvalidOperationException)
+        {
+            // The form may close between the worker-thread result and UI dispatch.
+        }
+    }
+
     async Task CompleteEnemyDeathSampleAsync(int pid, string executablePath, uint requestedLevelCrc,
         Guid requestedRunId, int requestedVisit)
     {
@@ -677,7 +887,11 @@ sealed partial class Workspace
             foreach (PcEnemyDeathObservation enemy in snapshot.Enemies)
             {
                 string key = $"{snapshot.LevelCrc:X8}:{enemy.EntityId:X8}";
-                bool deathStarted = enemy.IsDead || enemy.IsDying;
+                // IsDying also covers non-terminal hit reactions on enemies
+                // that need multiple hits. Only the terminal dead flag is a
+                // valid fallback defeat signal; the native SetDead observer
+                // remains the preferred source when it is available.
+                bool deathStarted = enemy.IsDead;
                 if (enemyDeathBaseline.TryGetValue(key, out bool wasDeathStarted))
                 {
                     if (!wasDeathStarted && deathStarted)
@@ -694,7 +908,7 @@ sealed partial class Workspace
                         pending.Add(new(requestedVisit, generation, Stopwatch.GetTimestamp()));
                         RecordEnemyDeath(snapshot.LevelCrc, requestedVisit, enemy.EntityId,
                             enemy.EnemyType, generation, DateTimeOffset.UtcNow,
-                            $"Snapshot observed the first dying/dead state transition (fallback event {deathSequence}).");
+                            $"Snapshot observed the terminal dead-state transition (fallback event {deathSequence}).");
                     }
                     else if (wasDeathStarted && !deathStarted)
                     {
@@ -956,68 +1170,165 @@ sealed partial class Workspace
         return elapsed >= 0;
     }
 
+    void SettingsSection(TableLayoutPanel table, string title)
+    {
+        var header = CreateV3SectionHeader(title);
+        header.AccessibleName = title;
+        header.Margin = new Padding(0, Dips(18), 0, Dips(9));
+        int row = table.RowCount++;
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        table.Controls.Add(header, 0, row);
+        table.SetColumnSpan(header, 2);
+    }
     void OpenStatistics(TableLayoutPanel table)
     {
-        Row(table, "Capture");
-        Row(table, "Jumps observed");
-        Row(table, "Double jumps observed");
-        Row(table, "Jump state entries observed");
-        Row(table, "Airtime (sampled)");
-        Row(table, "Longest fall (sampled)");
-        Row(table, "Distance travelled (estimated XY)");
-        Row(table, "Committed attacks (sampled)");
-        Row(table, "Punch / strike sequences");
-        Row(table, "Strike state entries observed");
-        Row(table, "Landed hits");
-        Row(table, "Missed attacks");
-        Row(table, "Damage dealt");
-        Row(table, "Hits taken (observed reactions)");
-        Row(table, "Harry death-sequence entries observed");
-        Row(table, "Player-attributed kills");
-        Row(table, "Kill All defeats (included above; not player kills)");
-        Row(table, "Player projectile launches (unclassified)");
-        Row(table, "Sling shots fired");
-        Row(table, "TNT throws");
-        Row(table, "Ability unlocks observed");
-        Row(table, "Shaman reward / idol-debit pairs");
-        Row(table, "Inventory items acquired (source unknown)");
-        Row(table, "Inventory items removed (source unknown)");
-        Row(table, "Known enemy defeats (all causes)");
-        Row(table, "Unclassified beast deaths (not included)");
-        Row(table, "Enemy signal");
-        Row(table, "Latest native enemy death");
-        Row(table, "Health lost (sampled)");
-        Row(table, "Damage taken (sampled)");
-        Row(table, "Health restored (sampled)");
-        Row(table, "Healing points gained (sampled)");
-        Row(table, "Idol balance increases (sampled)");
-        Row(table, "Idol balance decreases (sampled)");
-        Row(table, "Export status");
-        if (observationStorageWarning.Length > 0) Set("Export status", observationStorageWarning);
+        // This page is rebuilt on navigation. Defer the outer layout until all
+        // sections and their value labels have been attached, avoiding a full
+        // table measurement after every individual row.
+        table.SuspendLayout();
+
+        var grid = new TableLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2, RowCount = 1, Dock = DockStyle.Top,
+            BackColor = V3UiTheme.Surface, Margin = new Padding(0, Dips(4), 0, 0),
+            AccessibleName = "Gameplay statistics"
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        var movement = CreateStatisticsCard("Movement", ["Jumps", "Double jumps", "Jump types", "Airtime", "Longest fall", "Distance travelled · XY estimate"]);
+        var combat = CreateStatisticsCard("Combat", ["Attacks committed", "Strike types", "Landed hits", "Missed attacks", "Damage dealt", "Hits taken (observed reactions)", "Harry death-sequence entries observed", "Player-attributed kills", "Kill All confirmed defeats (command result)", "Kill All enemy events observed (not player kills)", "Player projectile launches (observed)", "Sling shots fired", "TNT throws", "Magic Crystal throws", "Unclassified projectile launches", "Known enemy defeats (all causes)", "Unclassified beast deaths (not included)", "Enemy signal", "Latest native enemy death"]);
+        var survival = CreateStatisticsCard("Survival", ["Health lost (sampled)", "Damage taken (sampled)", "Health restored (sampled)", "Healing points gained (sampled)"]);
+        var progression = CreateStatisticsCard("Items", ["Idol balance increases (sampled)", "Idol balance decreases (sampled)", "Ability unlocks observed", "Shaman reward / idol-debit pairs", "Inventory items acquired (source unknown)", "Inventory items removed (source unknown)"]);
+        var sections = new[] { movement, combat, survival, progression };
+        grid.SuspendLayout();
+        foreach (Panel section in sections) grid.Controls.Add(section);
+        void ArrangeStats()
+        {
+            bool compact = table.ClientSize.Width < Dips(660);
+            int columns = compact ? 1 : 2;
+            int rows = compact ? sections.Length : 2;
+            if (grid.ColumnCount == columns && grid.RowCount == rows) return;
+            grid.SuspendLayout();
+            grid.ColumnStyles.Clear();
+            grid.RowStyles.Clear();
+            grid.ColumnCount = columns;
+            grid.RowCount = rows;
+            for (int column = 0; column < columns; column++)
+                grid.ColumnStyles.Add(new(SizeType.Percent, 100f / columns));
+            for (int row = 0; row < rows; row++)
+                grid.RowStyles.Add(new(SizeType.AutoSize));
+            for (int index = 0; index < sections.Length; index++)
+            {
+                int column = compact ? 0 : index % 2;
+                int row = compact ? index : index / 2;
+                grid.SetCellPosition(sections[index], new TableLayoutPanelCellPosition(column, row));
+            }
+            grid.ResumeLayout(true);
+        }
+        table.SizeChanged += (_, _) => ArrangeStats();
+        ArrangeStats();
+        table.Controls.Add(grid, 0, table.RowCount++);
+        table.SetColumnSpan(grid, 2);
+        if (observationStorageWarning.Length > 0) Set("Status", observationStorageWarning);
         var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Top };
         actions.Controls.Add(ButtonFor("Export CSV", () =>
         {
-            if (runId == Guid.Empty) { Set("Export status", "No session to export."); return; }
+            if (runId == Guid.Empty) { Set("Status", "No session to export."); return; }
             using var picker = new SaveFileDialog { Filter = "CSV (*.csv)|*.csv", FileName = "Gizmo86-observations.csv" };
             if (picker.ShowDialog(this) != DialogResult.OK) return;
             try
             {
                 File.WriteAllText(picker.FileName, GameplayEventCsvExporter.Build(
                     new GameplayEventRun(runId, runStart, DateTimeOffset.UtcNow, runLedger)));
-                Set("Export status", "Observations exported.");
+                Set("Status", "Observations exported.");
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            { Set("Export status", error.Message); }
+            { Set("Status", error.Message); }
         }, Dips(135)));
-        actions.Controls.Add(ButtonFor("Clear statistics", () =>
+        actions.Controls.Add(ButtonFor("Clear statistics", async () =>
         {
-            if (MessageBox.Show(this, "Clear the captured statistics for this Gizmo session?", "Statistics",
-                    MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) == DialogResult.OK)
+            if (await ConfirmInlineAsync("Clear captured statistics for this profile and selected save?", "Clear statistics"))
                 ClearGameplayStatistics();
+            DismissInlineStatus();
         }, Dips(150)));
         table.Controls.Add(actions, 0, table.RowCount++);
         table.SetColumnSpan(actions, 2);
         DisplayStatistics();
+        grid.ResumeLayout(true);
+        table.ResumeLayout(true);
+
+        Panel CreateStatisticsCard(string title, string[] keys)
+        {
+            var card = new Panel
+            {
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Top, BackColor = Surface, Margin = new Padding(Dips(5)), Padding = new Padding(Dips(4)),
+                AccessibleRole = AccessibleRole.Grouping, AccessibleName = title
+            };
+            card.SuspendLayout();
+            var content = new TableLayoutPanel
+            {
+                AutoSize = false, Height = keys.Length * Dips(37),
+                Dock = DockStyle.Top, ColumnCount = 2, RowCount = 0,
+                BackColor = Surface, Margin = Padding.Empty
+            };
+            content.SuspendLayout();
+            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+            var heading = CreateV3SectionHeader(title, DockStyle.Top);
+            card.Controls.Add(content);
+            card.Controls.Add(heading);
+            foreach (string key in keys)
+            {
+                int row = content.RowCount++;
+                content.RowStyles.Add(new RowStyle(SizeType.Absolute, Dips(37)));
+                string displayName = key switch
+                {
+                    "Distance travelled · XY estimate" => "Distance travelled",
+                    "Health lost (sampled)" => "Health lost",
+                    "Damage taken (sampled)" => "Damage taken",
+                    "Health restored (sampled)" => "Health restored",
+                    "Healing points gained (sampled)" => "Healing points gained",
+                    "Hits taken (observed reactions)" => "Hits taken",
+                    "Harry death-sequence entries observed" => "Deaths observed",
+                    "Kill All confirmed defeats (command result)" => "Kill All defeats",
+                    "Kill All enemy events observed (not player kills)" => "Kill All events",
+                    "Player projectile launches (observed)" => "Projectile launches",
+                    "Unclassified projectile launches" => "Other projectiles",
+                    "Known enemy defeats (all causes)" => "Enemy defeats",
+                    "Unclassified beast deaths (not included)" => "Unknown beast deaths",
+                    "Enemy signal" => "Enemy observer",
+                    "Latest native enemy death" => "Latest enemy death",
+                    "Idol balance increases (sampled)" => "Idols gained",
+                    "Idol balance decreases (sampled)" => "Idols spent",
+                    "Ability unlocks observed" => "Abilities unlocked",
+                    "Shaman reward / idol-debit pairs" => "Shaman rewards",
+                    "Inventory items acquired (source unknown)" => "Items acquired",
+                    "Inventory items removed (source unknown)" => "Items removed",
+                    _ => key
+                };
+                var name = new Label
+                {
+                    Text = displayName, ForeColor = Ink, TextAlign = ContentAlignment.MiddleLeft, AutoSize = false, AutoEllipsis = true, Dock = DockStyle.Fill,
+                    Font = V3UiTheme.CreateFont(10.5f, clean: true), Margin = new Padding(0, Dips(4), Dips(8), Dips(4)),
+                    AccessibleName = key,
+                    AccessibleDescription = key
+                };
+                var value = new Label
+                {
+                    Text = "—", ForeColor = Accent, TextAlign = ContentAlignment.MiddleRight, AutoSize = false, AutoEllipsis = true, Dock = DockStyle.Fill,
+                    Font = V3UiTheme.CreateFont(12, clean: true), Margin = new Padding(0, Dips(4), 0, Dips(4)),
+                    AccessibleName = $"{key} value"
+                };
+                content.Controls.Add(name, 0, row);
+                content.Controls.Add(value, 1, row);
+                values[key] = value;
+            }
+            content.ResumeLayout(false);
+            card.ResumeLayout(false);
+            return card;
+        }
     }
 
     void ClearGameplayStatistics()
@@ -1051,54 +1362,74 @@ sealed partial class Workspace
             { observationStorageWarning = error.Message; }
         }
         DisplayStatistics();
-        Set("Export status", observationStorageWarning.Length == 0 ? "Statistics cleared." : observationStorageWarning);
+        Set("Status", observationStorageWarning.Length == 0 ? "Statistics cleared." : observationStorageWarning);
     }
 
     void DisplayStatistics()
     {
         var counters = runLedger.SnapshotCounters().ToDictionary(counter => counter.Kind);
-        Set("Capture", processId is null ? runId == Guid.Empty ? "Waiting for Pitfall." : "Last connected session." :
+        SetStatisticsValue("Capture", processId is null ? runId == Guid.Empty ? "Waiting for Pitfall." : "Saved profile/save observations." :
             "Sampling player actions, health, idol balance, inventory ownership, enemy defeats, and ability changes.");
-        Set("Jumps observed", ShowCount(playerStateAvailable, GameplayEventKind.JumpTakeoff));
-        Set("Double jumps observed", ShowCount(playerStateAvailable, GameplayEventKind.DoubleJumpTakeoff));
-        Set("Jump state entries observed", ShowStateBreakdown(GameplayEventKind.JumpTakeoff, "jump-state-entry:"));
-        Set("Airtime (sampled)", ShowDuration(GameplayEventKind.AirborneDuration));
-        Set("Longest fall (sampled)", ShowLongestFall());
-        Set("Distance travelled (estimated XY)", ShowDistanceTravelled());
-        Set("Committed attacks (sampled)", ShowCount(playerStateAvailable, GameplayEventKind.PunchCommitted));
-        Set("Punch / strike sequences", ShowCount(playerStateAvailable, GameplayEventKind.PunchCommitted));
-        Set("Strike state entries observed", ShowStateBreakdown(GameplayEventKind.PunchCommitted, "strike-state-entry:"));
-        Set("Landed hits", "Unavailable · no reliable all-hit signal is exposed yet");
-        Set("Missed attacks", "Unavailable · attack-to-hit correlation is not reliable yet");
-        Set("Damage dealt", "Unavailable · enemy health deltas are not exposed as a complete signal yet");
-        Set("Hits taken (observed reactions)", ShowCount(playerStateAvailable, GameplayEventKind.PlayerHitReaction));
-        Set("Harry death-sequence entries observed", ShowCount(playerStateAvailable, GameplayEventKind.HarryDeath));
-        Set("Player-attributed kills", ShowCount(enemyKillAvailable, GameplayEventKind.EnemyKilledByPlayer));
-        Set("Kill All defeats (included above; not player kills)", ShowCount(enemyDeathAvailable, GameplayEventKind.KillAllEnemyDefeated));
+        SetStatisticsValue("Jumps", ShowCount(playerStateAvailable, GameplayEventKind.JumpTakeoff));
+        SetStatisticsValue("Double jumps", ShowCount(playerStateAvailable, GameplayEventKind.DoubleJumpTakeoff));
+        SetStatisticsValue("Jump types", ShowStateBreakdown(GameplayEventKind.JumpTakeoff, "jump-state-entry:"));
+        SetStatisticsValue("Airtime", ShowDuration(GameplayEventKind.AirborneDuration));
+        SetStatisticsValue("Longest fall", ShowLongestFall());
+        SetStatisticsValue("Distance travelled · XY estimate", ShowDistanceTravelled());
+        SetStatisticsValue("Attacks committed", ShowCount(playerStateAvailable, GameplayEventKind.PunchCommitted));
+        SetStatisticsValue("Strike types", ShowStateBreakdown(GameplayEventKind.PunchCommitted, "strike-state-entry:"));
+        SetStatisticsValue("Landed hits", "Unavailable · no reliable all-hit signal is exposed yet");
+        SetStatisticsValue("Missed attacks", "Unavailable · attack-to-hit correlation is not reliable yet");
+        SetStatisticsValue("Damage dealt", "Unavailable · enemy health deltas are not exposed as a complete signal yet");
+        SetStatisticsValue("Hits taken (observed reactions)", ShowCount(playerStateAvailable, GameplayEventKind.PlayerHitReaction));
+        SetStatisticsValue("Harry death-sequence entries observed", ShowCount(playerStateAvailable, GameplayEventKind.HarryDeath));
+        SetStatisticsValue("Player-attributed kills", ShowCount(enemyKillAvailable, GameplayEventKind.EnemyKilledByPlayer));
+        SetStatisticsValue("Kill All confirmed defeats (command result)",
+            $"{counters.GetValueOrDefault(GameplayEventKind.KillAllCommandCompleted)?.QuantityTotal ?? 0:N0}");
+        SetStatisticsValue("Kill All enemy events observed (not player kills)",
+            ShowCount(enemyDeathAvailable, GameplayEventKind.KillAllEnemyDefeated));
+        long slingShots = counters.GetValueOrDefault(GameplayEventKind.SlingShotFired)?.Total ?? 0;
+        long tntThrows = counters.GetValueOrDefault(GameplayEventKind.TntThrown)?.Total ?? 0;
+        long crystalThrows = counters.GetValueOrDefault(GameplayEventKind.MagicCrystalThrown)?.Total ?? 0;
+        long unknownProjectiles = counters.GetValueOrDefault(GameplayEventKind.ProjectileLaunched)?.Total ?? 0;
+        SetStatisticsValue("Player projectile launches (observed)", projectileLaunchAvailable
+            ? (slingShots + tntThrows + crystalThrows + unknownProjectiles).ToString("N0", CultureInfo.InvariantCulture)
+            : "Waiting for native launch signal.");
+        SetStatisticsValue("Sling shots fired", ShowCount(projectileLaunchAvailable, GameplayEventKind.SlingShotFired));
+        SetStatisticsValue("TNT throws", ShowCount(projectileLaunchAvailable, GameplayEventKind.TntThrown));
+        SetStatisticsValue("Magic Crystal throws", ShowCount(projectileLaunchAvailable, GameplayEventKind.MagicCrystalThrown));
         string projectileCount = ShowCount(projectileLaunchAvailable, GameplayEventKind.ProjectileLaunched);
         if (projectileLaunchAvailable && nativeProjectileLaunchEventsOverwritten > 0)
-            projectileCount += $" · {nativeProjectileLaunchEventsOverwritten:N0} projectile events overwritten";
-        Set("Player projectile launches (unclassified)", projectileCount);
-        Set("Sling shots fired", "Not classified yet · shown in unclassified projectile launches");
-        Set("TNT throws", "Not classified yet · shown in unclassified projectile launches");
-        Set("Ability unlocks observed", ShowCount(abilityUnlockAvailable, GameplayEventKind.AbilityUnlocked));
-        Set("Shaman reward / idol-debit pairs", ShowShamanRewardSummary());
-        Set("Inventory items acquired (source unknown)", ShowCount(inventoryOwnershipAvailable, GameplayEventKind.ItemAcquired));
-        Set("Inventory items removed (source unknown)", ShowCount(inventoryOwnershipAvailable, GameplayEventKind.ItemRemoved));
+            projectileCount += $" · {nativeProjectileLaunchEventsOverwritten:N0} events overwritten";
+        SetStatisticsValue("Unclassified projectile launches", projectileCount);
+        SetStatisticsValue("Ability unlocks observed", ShowCount(abilityUnlockAvailable, GameplayEventKind.AbilityUnlocked));
+        SetStatisticsValue("Shaman reward / idol-debit pairs", ShowShamanRewardSummary());
+        SetStatisticsValue("Inventory items acquired (source unknown)", ShowCount(inventoryOwnershipAvailable, GameplayEventKind.ItemAcquired));
+        SetStatisticsValue("Inventory items removed (source unknown)", ShowCount(inventoryOwnershipAvailable, GameplayEventKind.ItemRemoved));
         string enemyCount = ShowCount(enemyDeathAvailable, GameplayEventKind.EnemyDefeated);
         if (enemyDeathAvailable && nativeEnemyDeathEventsOverwritten > 0)
             enemyCount += $" · {nativeEnemyDeathEventsOverwritten:N0} native events overwritten";
-        Set("Known enemy defeats (all causes)", enemyCount);
-        Set("Unclassified beast deaths (not included)", ShowCount(enemyDeathAvailable,
+        SetStatisticsValue("Known enemy defeats (all causes)", enemyCount);
+        SetStatisticsValue("Unclassified beast deaths (not included)", ShowCount(enemyDeathAvailable,
             GameplayEventKind.UnmappedBeastDeathObserved));
-        Set("Enemy signal", processId is null ? "Pitfall is disconnected." : enemyDeathSourceStatus);
-        Set("Latest native enemy death", latestNativeKillCredit);
-        Set("Health lost (sampled)", ShowQuantity(healthAvailable, GameplayEventKind.HealthLost));
-        Set("Damage taken (sampled)", ShowQuantity(healthAvailable, GameplayEventKind.HealthLost));
-        Set("Health restored (sampled)", ShowQuantity(healthAvailable, GameplayEventKind.HealthRestored));
-        Set("Healing points gained (sampled)", ShowQuantity(healthAvailable, GameplayEventKind.HealthRestored));
-        Set("Idol balance increases (sampled)", ShowIdolBalance("increase"));
-        Set("Idol balance decreases (sampled)", ShowIdolBalance("decrease"));
+        SetStatisticsValue("Enemy signal", processId is null ? "Pitfall is disconnected." : enemyDeathSourceStatus);
+        SetStatisticsValue("Latest native enemy death", latestNativeKillCredit);
+        SetStatisticsValue("Health lost (sampled)", ShowQuantity(healthAvailable, GameplayEventKind.HealthLost));
+        SetStatisticsValue("Damage taken (sampled)", ShowQuantity(healthAvailable, GameplayEventKind.HealthLost));
+        SetStatisticsValue("Health restored (sampled)", ShowQuantity(healthAvailable, GameplayEventKind.HealthRestored));
+        SetStatisticsValue("Healing points gained (sampled)", ShowQuantity(healthAvailable, GameplayEventKind.HealthRestored));
+        SetStatisticsValue("Idol balance increases (sampled)", ShowIdolBalance("increase"));
+        SetStatisticsValue("Idol balance decreases (sampled)", ShowIdolBalance("decrease"));
+
+        void SetStatisticsValue(string key, string text)
+        {
+            if (!values.TryGetValue(key, out var label)) return;
+            bool waiting = processId is null && text.StartsWith("Waiting", StringComparison.Ordinal);
+            bool unavailable = processId is null && text.StartsWith("Unavailable", StringComparison.Ordinal);
+            string visibleText = waiting || unavailable ? "—" : text;
+            if (label.Text != visibleText) label.Text = visibleText;
+            label.AccessibleDescription = waiting || unavailable ? text : "";
+        }
         string ShowCount(bool available, GameplayEventKind kind)
         {
             if (!available) return "Waiting for a valid sample";
@@ -1121,9 +1452,7 @@ sealed partial class Workspace
         string ShowLongestFall()
         {
             if (!movementStatsAvailable) return "Waiting for valid player position and state samples";
-            long? max = runLedger.SnapshotObservations().Where(item => item.Kind == GameplayEventKind.FallDistance)
-                .Select(item => item.Quantity).Where(quantity => quantity.HasValue).Select(quantity => quantity!.Value)
-                .DefaultIfEmpty().Max();
+            long? max = runLedger.LongestFallDistance;
             return max is null or <= 0 ? "No completed falling segment yet" : $"{max.Value / 1000d:0.00} game units";
         }
         string ShowDistanceTravelled()
@@ -1186,9 +1515,68 @@ sealed partial class Workspace
         recording = null;
         pulse.Interval = processId is null ? 750 : RouteInterval;
         if (capture.Samples.Count > 0)
-            savedRoute = new(3, capture.StartUtc, DateTimeOffset.UtcNow, Stopwatch.Frequency,
-                capture.Fingerprint, RouteInterval, capture.Samples.ToArray());
+        {
+            savedRoute = new(4, capture.StartUtc, DateTimeOffset.UtcNow, Stopwatch.Frequency,
+                capture.Fingerprint, RouteInterval, capture.Samples.ToArray(),
+                new PlayerRouteTraceMetadata("position-route", "root-transform-only"));
+            savedRoutePlayback = new PlayerRouteTracePlayback(savedRoute);
+            selectedRouteVisit = savedRoutePlayback.Visits.FirstOrDefault();
+            selectedRouteElapsedTicks = 0;
+            routePlaybackManuallyControlled = false;
+            SaveProfileRouteTrace();
+        }
         displayGhost?.Invoke();
+        displayMap?.Invoke();
+    }
+
+    void LoadProfileRouteTrace()
+    {
+        if (activeProfile is null)
+        {
+            savedRoute = null;
+            savedRoutePlayback = null;
+            selectedRouteVisit = null;
+            routePlaybackManuallyControlled = false;
+            routeProfileStatus = "No active profile.";
+            displayGhost?.Invoke();
+            displayMap?.Invoke();
+            return;
+        }
+        try
+        {
+            savedRoute = PlayerRouteTraceProfileStore.Load(ProfileDataRoot, activeProfile.Id);
+            savedRoutePlayback = savedRoute is null ? null : new PlayerRouteTracePlayback(savedRoute);
+            selectedRouteVisit = savedRoutePlayback?.Visits.FirstOrDefault();
+            selectedRouteElapsedTicks = 0;
+            routePlaybackManuallyControlled = false;
+            routeProfileStatus = savedRoute is null
+                ? "No route recording is saved for this profile."
+                : $"Loaded {savedRoute.Samples.Count:N0} route samples for profile {activeProfile.Name}.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            savedRoute = null;
+            savedRoutePlayback = null;
+            selectedRouteVisit = null;
+            routePlaybackManuallyControlled = false;
+            routeProfileStatus = $"Profile route could not be loaded: {error.Message}";
+        }
+        displayGhost?.Invoke();
+        displayMap?.Invoke();
+    }
+
+    void SaveProfileRouteTrace()
+    {
+        if (activeProfile is null || savedRoute is null) return;
+        try
+        {
+            PlayerRouteTraceProfileStore.Save(ProfileDataRoot, activeProfile.Id, savedRoute);
+            routeProfileStatus = $"Saved route to profile {activeProfile.Name}.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            routeProfileStatus = $"Profile route could not be saved: {error.Message}";
+        }
     }
 
     void PublishLiveGhostControl(int? processOverride = null, bool? enabledOverride = null)
@@ -1222,8 +1610,8 @@ sealed partial class Workspace
     string LiveGhostStatus()
     {
         double delaySeconds = liveGhostDelayTenths / 10.0;
-        if (!liveGhostEnabled) return "Off";
         if (liveGhostControlWarning.Length > 0) return $"Could not send live control: {liveGhostControlWarning}";
+        if (!liveGhostEnabled) return "Off";
         if (processId is not int pid || install?.IsPlausible != true)
             return $"Enabled · waiting for Pitfall · {delaySeconds:0.0} s delay";
         string path = Path.Combine(install.GameDirectory, $"gizmo86-live-ghost-{pid}.status");
@@ -1236,8 +1624,13 @@ sealed partial class Workspace
             return lines[1] switch
             {
                 "WAITING" => $"Waiting for the player model in gameplay · {delaySeconds:0.0} s delay",
+                "WAITING_DRAW" => "Waiting for a matching player model draw.",
+                "WAITING_POSE" => "Player draw found, but its pose could not be captured.",
                 "BUFFERING" => $"Recording the first {delaySeconds:0.0} seconds of poses",
-                "LIVE" => $"Following the player {delaySeconds:0.0} seconds behind · clone transparency is incomplete",
+                "LIVE" => "Older helper selected a delayed pose · draw and visibility unconfirmed.",
+                "MODEL_ONLY" => "Delayed model draw called, but no immediate D3D primitives were observed.",
+                "PRIMITIVES" => $"Ghost D3D primitives observed · {delaySeconds:0.0} s delay · visibility unconfirmed",
+                "TRANSPARENT" => "Clone transparency is 100% · no second draw submitted.",
                 "HOOK_REFUSED" => "The game helper refused the verified model-draw hook. See the game log.",
                 "BLEND_HOOK_REFUSED" => "Could not enable clone transparency on this D3D device. See the game log.",
                 "MEMORY_LIMIT" => "Could not allocate the bounded pose history.",
@@ -1252,35 +1645,24 @@ sealed partial class Workspace
     }
     void OpenGhost(TableLayoutPanel table)
     {
-        Row(table, "Position-only trace");
-        Row(table, "File status");
-        var traceNote = new Label
+        // Ghost is a control and telemetry workspace, so keep its key/value columns
+        // inside the page width instead of sizing the first column to the longest label.
+        table.ColumnStyles[0].SizeType = SizeType.Percent;
+        table.ColumnStyles[0].Width = 36;
+        table.ColumnStyles[1].SizeType = SizeType.Percent;
+        table.ColumnStyles[1].Width = 64;
+        var liveGhostToggle = new V3CheckBox
         {
-            Text = "This legacy capture stores sampled positions only. It cannot recreate a portable, animated character run.",
-            ForeColor = Muted, AutoSize = true, MaximumSize = new Size(Dips(760), 0), Margin = new(0, 2, 8, 8)
-        };
-        table.Controls.Add(traceNote, 0, table.RowCount++);
-        table.SetColumnSpan(traceNote, 2);
-        var liveGhostToggle = new CheckBox
-        {
-            Text = "Show a delayed copy of the character in Pitfall",
+            Text = "Show the delayed character in Pitfall",
             AutoSize = true, Checked = liveGhostEnabled, Enabled = processId is not null,
-            ForeColor = Ink, Margin = new(0, 8, 0, 8), AccessibleName = "Live delayed character ghost"
+            ForeColor = Ink, BackColor = Surface, FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false, Margin = new(0, 8, 0, 8),
+            AccessibleName = "In-game delayed character ghost"
         };
-        Wide(liveGhostToggle);
-        Row(table, "Live character");
-        Row(table, "Delay");
-        int delayRow = table.RowCount - 1;
-        if (values.TryGetValue("Delay", out var delayPlaceholder))
-        {
-            table.Controls.Remove(delayPlaceholder);
-            delayPlaceholder.Dispose();
-            values.Remove("Delay");
-        }
-        var liveGhostDelay = new TrackBar
+        var liveGhostDelay = new V3Slider
         {
             Minimum = 5, Maximum = 80, Value = Math.Clamp(liveGhostDelayTenths, 5, 80),
-            TickStyle = TickStyle.None, AutoSize = false, Height = Dips(28), Width = Dips(245),
+            AutoSize = false, Height = Dips(28), Width = Dips(245),
             AccessibleName = "Live character delay in tenths of a second"
         };
         var liveGhostDelayValue = new Label
@@ -1294,46 +1676,58 @@ sealed partial class Workspace
         };
         delayCell.Controls.Add(liveGhostDelay);
         delayCell.Controls.Add(liveGhostDelayValue);
-        table.Controls.Add(delayCell, 1, delayRow);
-        var visits = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(252), AccessibleName = "Level visit" };
-        var seek = new TrackBar { Minimum = 0, Maximum = 1000, TickStyle = TickStyle.None,
+        SettingsSection(table, "Map Replay · position route");
+        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Top,
+            Margin = new Padding(0, 0, 0, Dips(6)), AccessibleName = "Position trace recording and playback controls" };
+        Wide(actions);
+        Row(table, "Position-only trace");
+        if (values.TryGetValue("Position-only trace", out var traceSummary))
+            traceSummary.AccessibleDescription = "Portable recordings contain XY position samples and observed character names/root facing when available. They do not contain skeletal animation; unknown model or rig identities remain route-only.";
+        Row(table, "File status");
+        var visits = new V3ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(252), AccessibleName = "Level visit" };
+        var seek = new V3Slider { Minimum = 0, Maximum = 1000,
             Width = Dips(280), AccessibleName = "Position trace sample" };
-        var ghostTransparencySlider = new TrackBar
-        {
-            Minimum = 0, Maximum = 100, Value = liveGhostTransparencyPercent, Enabled = false,
-            TickStyle = TickStyle.None, AutoSize = false, Height = Dips(28), Width = Dips(245),
-            AccessibleName = "In-game character clone transparency (incomplete)",
-            AccessibleDescription = "Controls transparency of the live in-game character clone. Zero is opaque; one hundred is invisible."
-        };
-        var ghostTransparencyValue = new Label
-        {
-            Text = liveGhostTransparencyPercent.ToString() + "%", ForeColor = Ink, AutoSize = true,
-            Margin = new(4, 7, 0, 0)
-        };
-        var transparencyRow = table.RowCount++;
-        var transparencyLabel = new Label
-        {
-            Text = "Clone transparency · incomplete", ForeColor = Muted, AutoSize = true, Margin = new(0, 7, 8, 7)
-        };
-        var transparencyCell = new FlowLayoutPanel
-        {
-            AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new(0)
-        };
-        transparencyCell.Controls.Add(ghostTransparencySlider);
-        transparencyCell.Controls.Add(ghostTransparencyValue);
-        table.Controls.Add(transparencyLabel, 0, transparencyRow);
-        table.Controls.Add(transparencyCell, 1, transparencyRow);
-        Row(table, "Ghost limitation");
-        Set("Ghost limitation", "A character change resets pose capture; persistent mixed-character ghost playback is incomplete.");
+        var offset = new V3Slider { Minimum = -60_000, Maximum = 60_000,
+            SmallChange = 100, LargeChange = 1_000, Value = Math.Clamp(selectedRouteOffsetMilliseconds, -60_000, 60_000),
+            Width = Dips(280), Height = Dips(34), AccessibleName = "Signed route playback offset in milliseconds" };
+        var offsetValue = new Label { AutoSize = false, Width = Dips(78), Height = Dips(34),
+            Text = $"{selectedRouteOffsetMilliseconds / 1000d:0.0} s", ForeColor = Ink,
+            TextAlign = ContentAlignment.MiddleRight, Margin = new Padding(Dips(8), 0, 0, 0) };
+        var offsetCell = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new(0) };
+        offsetCell.Controls.Add(offset);
+        offsetCell.Controls.Add(offsetValue);
         var player = new System.Windows.Forms.Timer { Interval = 33 };
         var clock = new Stopwatch();
-        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Dock = DockStyle.Top };
+        var playbackTime = new Label
+        {
+            AutoSize = false, Width = Dips(150), Height = Dips(40),
+            MinimumSize = new Size(Dips(150), Dips(40)), Text = "— / —", ForeColor = Ink,
+            Font = V3UiTheme.CreateFont(12, clean: true),
+            TextAlign = ContentAlignment.MiddleCenter,
+            Margin = new Padding(Dips(6), 0, Dips(4), 0),
+            AccessibleName = "Route playback elapsed time and duration"
+        };
+        var routePreview = new GhostRoutePreviewCanvas
+        {
+            Dock = DockStyle.Top,
+            AutoSize = false,
+            Height = Dips(250),
+            MinimumSize = new Size(0, Dips(190)),
+            Margin = new Padding(0, Dips(8), 0, Dips(8)),
+            Font = Font
+        };
         PlayerRouteTraceDocument? showed = null;
         PlayerRouteTracePlayback? playback = null;
         PlayerRouteTraceVisit? selectedVisit = null;
+        LocalMapRouteTrack[] routeTracks = [];
+        MapData? mapCatalog = null;
+        try { mapCatalog = MapData.Read(); }
+        catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException or
+            ArgumentException or InvalidOperationException) { }
         double playStart = 0;
         bool preparingRecord = false;
-        var record = ButtonFor("Record positions", async () =>
+        Button play = null!;
+        var record = ButtonFor("Record route", async () =>
         {
             if (recording is not null || preparingRecord) return;
             if (install?.IsPlausible != true || processId is not int pid)
@@ -1348,7 +1742,7 @@ sealed partial class Workspace
                     return Convert.ToHexString(SHA256.HashData(stream));
                 });
                 if (table.IsDisposed || processId != pid) return;
-                player.Stop();
+                StopRoutePlayback();
                 recording = new(pid, hash, Stopwatch.GetTimestamp(), DateTimeOffset.UtcNow, []);
                 pulse.Interval = RouteInterval;
                 displayGhost?.Invoke();
@@ -1356,9 +1750,9 @@ sealed partial class Workspace
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             { if (!table.IsDisposed) Set("File status", error.Message); }
             finally { preparingRecord = false; }
-        }, Dips(90));
+        }, Dips(142));
         var stop = ButtonFor("Stop", StopRoute, Dips(82));
-        var save = ButtonFor("Save position trace", async () =>
+        var save = ButtonFor("Save route", async () =>
         {
             if (savedRoute is not { } document) return;
             using var picker = new SaveFileDialog { Filter = "Gizmo86 position trace (*.json)|*.json", FileName = "Gizmo86-position-trace.json" };
@@ -1371,8 +1765,8 @@ sealed partial class Workspace
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             { Set("File status", error.Message); }
-        }, Dips(82));
-        var load = ButtonFor("Load position trace", async () =>
+        }, Dips(150));
+        var load = ButtonFor("Open route", async () =>
         {
             using var picker = new OpenFileDialog { Filter = "Gizmo86 position trace (*.json)|*.json" };
             if (picker.ShowDialog(this) != DialogResult.OK) return;
@@ -1386,27 +1780,164 @@ sealed partial class Workspace
                 });
                 if (recording is not null) return;
                 savedRoute = document;
+                savedRoutePlayback = new PlayerRouteTracePlayback(document);
+                selectedRouteVisit = savedRoutePlayback.Visits.FirstOrDefault();
+                selectedRouteElapsedTicks = 0;
+                routePlaybackManuallyControlled = false;
+                SaveProfileRouteTrace();
                 displayGhost?.Invoke();
+                displayMap?.Invoke();
                 if (!table.IsDisposed) Set("File status", "Position trace loaded.");
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
             { if (!table.IsDisposed) Set("File status", error.Message); }
-        }, Dips(82));
-        var play = ButtonFor("Play / pause", () =>
+        }, Dips(150));
+        play = ButtonFor("▶ Play", () =>
         {
-            if (player.Enabled) { player.Stop(); return; }
             if (selectedVisit is not { DurationStopwatchTicks: > 0 }) return;
+            routePlaybackManuallyControlled = true;
+            if (player.Enabled)
+            {
+                StopRoutePlayback();
+                UpdatePose();
+                return;
+            }
             if (seek.Value == seek.Maximum) seek.Value = 0;
             playStart = seek.Value;
             clock.Restart();
             player.Start();
+            play.Text = "Ⅱ Pause";
+            play.AccessibleName = "Pause route";
+            UpdatePose();
         }, Dips(125));
-        actions.Controls.AddRange([record, stop, save, load, play]);
-        Wide(actions);
+        void StopRoutePlayback()
+        {
+            player.Stop();
+            play.Text = "▶ Play";
+            play.AccessibleName = "Play route";
+        }
+        record.Text = "●  Record";
+        stop.Text = "■  Stop";
+        save.Text = "Save copy";
+        load.Text = "Open recording";
+        foreach (Button control in new[] { record, stop, save, load, play })
+        {
+            control.AccessibleName = control.Text.TrimStart('●', '■', ' ');
+            control.AutoEllipsis = false;
+            control.MinimumSize = new Size(Dips(86), Dips(40));
+            int labelWidth = TextRenderer.MeasureText(control.Text, control.Font).Width;
+            if (ReferenceEquals(control, play))
+                labelWidth = Math.Max(labelWidth, TextRenderer.MeasureText("Ⅱ  Pause", control.Font).Width);
+            control.Width = Math.Max(Dips(86), labelWidth + Dips(40));
+        }
+        play.AccessibleName = "Play route";
+        actions.Controls.AddRange([record, load, play, stop, save, playbackTime]);
         Wide(visits);
+        Wide(routePreview);
         Wide(seek);
+        Row(table, "Signed offset");
+        table.Controls.Add(offsetCell, 1, table.RowCount - 1);
+        SettingsSection(table, "Practice copy");
+        var practiceMode = new V3ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Dips(235),
+            AccessibleName = "Practice copy edit mode" };
+        practiceMode.Items.AddRange(["Replace selected visit", "Append compatible take"]);
+        practiceMode.SelectedIndex = 0;
+        Row(table, "Practice edit mode");
+        table.Controls.Add(practiceMode, 1, table.RowCount - 1);
+        Row(table, "Practice edit");
+        var practiceEdit = ButtonFor("Replace visit in a practice copy…", async () =>
+        {
+            if (showed is null || selectedVisit is null)
+            { Set("File status", "Load a route and choose the visit to replace first."); return; }
+            using var sourcePicker = new OpenFileDialog { Filter = "Gizmo86 position route (*.json)|*.json", Title = "Choose a compatible route take" };
+            if (sourcePicker.ShowDialog(this) != DialogResult.OK) return;
+            try
+            {
+                PlayerRouteTraceDocument replacement = await Task.Run(() =>
+                {
+                    var info = new FileInfo(sourcePicker.FileName);
+                    if (info.Length > PlayerRouteTraceJsonCodec.MaximumDocumentBytes)
+                        throw new InvalidDataException("Replacement route exceeds the size limit.");
+                    return PlayerRouteTraceJsonCodec.Deserialize(File.ReadAllBytes(sourcePicker.FileName));
+                });
+                PlayerRouteTraceVisit? replacementVisit = new PlayerRouteTracePlayback(replacement).Visits
+                    .FirstOrDefault(candidate => candidate.LevelCrc == selectedVisit.LevelCrc);
+                if (replacementVisit is null)
+                { Set("File status", "The selected file has no visit for this level; the original was left unchanged."); return; }
+                PlayerRouteTraceDocument edited = practiceMode.SelectedIndex == 1
+                    ? PlayerRouteTracePracticeEditor.AppendCompatibleVisit(showed, selectedVisit.LevelCrc,
+                        selectedVisit.VisitNumber, replacement, replacementVisit.VisitNumber)
+                    : PlayerRouteTracePracticeEditor.ReplaceVisit(showed, selectedVisit.LevelCrc,
+                        selectedVisit.VisitNumber, replacement, replacementVisit.VisitNumber);
+                using var destination = new SaveFileDialog
+                {
+                    Filter = "Gizmo86 practice route (*.json)|*.json",
+                    FileName = "Gizmo86-practice-route-edited.json",
+                    OverwritePrompt = false,
+                    Title = "Save a new edited practice copy"
+                };
+                if (destination.ShowDialog(this) != DialogResult.OK) return;
+                byte[] bytes = await Task.Run(() => PlayerRouteTraceJsonCodec.Serialize(edited));
+                await using (var stream = new FileStream(destination.FileName, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    await stream.WriteAsync(bytes);
+                string profileCopy = activeProfile is { } profile
+                    ? PlayerRouteTraceProfileStore.SavePracticeCopy(ProfileDataRoot, profile.Id, edited)
+                    : "No active profile; only the selected shareable file was saved.";
+                Set("File status", $"Edited practice copy saved. Sources unchanged. Profile copy: {profileCopy}");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or
+                InvalidOperationException or ArgumentException or System.Text.Json.JsonException)
+            { if (!table.IsDisposed) Set("File status", error.Message); }
+        }, Dips(225));
+        table.Controls.Add(practiceEdit, 1, table.RowCount - 1);
+        Wide(new AnimatedGhostRecordingsPanel());
+        SettingsSection(table, "In-game Ghost · delayed character");
+        Wide(liveGhostToggle);
+        Row(table, "Live character");
+        Row(table, "Delay");
+        int delayRow = table.RowCount - 1;
+        if (values.TryGetValue("Delay", out var delayPlaceholder))
+        {
+            table.Controls.Remove(delayPlaceholder);
+            delayPlaceholder.Dispose();
+            values.Remove("Delay");
+        }
+        table.Controls.Add(delayCell, 1, delayRow);
+        Row(table, "Clone transparency");
+        Set("Clone transparency", $"{liveGhostTransparencyPercent}% requested · depends on the game draw path");
+        bool changingLiveGhostToggle = false;
         liveGhostToggle.CheckedChanged += (_, _) =>
         {
+            if (changingLiveGhostToggle) return;
+            if (liveGhostToggle.Checked)
+            {
+                string? helperError = null;
+                try
+                {
+                    if (processId is not int pid || install?.IsPlausible != true)
+                        helperError = "Pitfall is not connected.";
+                    else
+                    {
+                        using var game = Process.GetProcessById(pid);
+                        if (!PcLaunchCheatService.TryVerifyLiveCharacterHelper(game, PitfallExecutablePath,
+                                ShimSource, out helperError))
+                            helperError ??= "The game helper could not be verified.";
+                    }
+                }
+                catch (Exception error) when (error is ArgumentException or InvalidOperationException or
+                    System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+                { helperError = error.Message; }
+                if (helperError is not null)
+                {
+                    liveGhostControlWarning = helperError;
+                    changingLiveGhostToggle = true;
+                    try { liveGhostToggle.Checked = false; }
+                    finally { changingLiveGhostToggle = false; }
+                    Set("Live character", LiveGhostStatus());
+                    return;
+                }
+            }
+            liveGhostControlWarning = "";
             liveGhostEnabled = liveGhostToggle.Checked;
             liveGhostConfigured = true;
             PublishLiveGhostControl();
@@ -1420,31 +1951,47 @@ sealed partial class Workspace
             PublishLiveGhostControl();
             Set("Live character", LiveGhostStatus());
         };
+        offset.ValueChanged += (_, _) =>
+        {
+            selectedRouteOffsetMilliseconds = offset.Value;
+            offsetValue.Text = $"{selectedRouteOffsetMilliseconds / 1000d:0.0} s";
+            UpdatePose();
+        };
         Row(table, "Playback");
         Row(table, "Live position");
         player.Tick += (_, _) =>
         {
             if (selectedVisit is not { DurationStopwatchTicks: > 0 } track || showed is null)
-            { player.Stop(); return; }
+            { StopRoutePlayback(); return; }
             double elapsed = clock.Elapsed.TotalSeconds * showed.StopwatchFrequency / track.DurationStopwatchTicks;
             seek.Value = Math.Clamp((int)(playStart + elapsed * seek.Maximum), 0, seek.Maximum);
-            if (seek.Value == seek.Maximum) player.Stop();
+            if (seek.Value == seek.Maximum) StopRoutePlayback();
         };
-        seek.Scroll += (_, _) => player.Stop();
+        seek.Scroll += (_, _) =>
+        {
+            routePlaybackManuallyControlled = true;
+            StopRoutePlayback();
+            UpdatePose();
+        };
         seek.ValueChanged += (_, _) => UpdatePose();
+        visits.SelectionChangeCommitted += (_, _) =>
+        {
+            routePlaybackManuallyControlled = true;
+            UpdatePose();
+        };
         visits.SelectedIndexChanged += (_, _) =>
         {
-            player.Stop();
+            StopRoutePlayback();
             selectedVisit = visits.SelectedIndex < 0 ? null : playback?.Visits[visits.SelectedIndex];
+            selectedRouteVisit = selectedVisit;
             seek.Value = 0;
+            play.Enabled = seek.Enabled = selectedVisit is { DurationStopwatchTicks: > 0 };
             UpdatePose();
             UpdateLivePosition();
         };
         displayGhost = () =>
         {
             liveGhostToggle.Enabled = processId is not null;
-            ghostTransparencySlider.Enabled = false;
-            ghostTransparencyValue.Text = "Not working";
             Set("Live character", LiveGhostStatus());
             record.Enabled = recording is null && processId is not null;
             stop.Enabled = recording is not null;
@@ -1454,16 +2001,24 @@ sealed partial class Workspace
             {
                 showed = savedRoute;
                 playback = showed is null ? null : new(showed);
+                routeTracks = showed is null ? [] : LocalMapRouteTrack.FromTrace(showed);
+                savedRoutePlayback = playback;
+                selectedRouteVisit = playback?.Visits.FirstOrDefault();
+                selectedRouteElapsedTicks = 0;
+                routePlaybackManuallyControlled = false;
                 visits.Items.Clear();
                 if (playback is not null)
                     visits.Items.AddRange(playback.Visits.Select(track => (object)$"{track.LevelName} - visit {track.VisitNumber}").ToArray());
                 if (visits.Items.Count > 0) visits.SelectedIndex = 0;
             }
+            visits.Enabled = visits.Items.Count != 0;
+            play.Enabled = seek.Enabled = selectedVisit is { DurationStopwatchTicks: > 0 };
+            practiceEdit.Enabled = savedRoute is not null && recording is null && selectedVisit is not null;
             Set("Position-only trace", recording is { } live ? $"Recording: {live.Samples.Count:N0} position samples" :
                 showed is { } document
                     ? $"{document.Samples.Count:N0} position samples across {playback?.Visits.Count ?? 0} level visits"
                     : "Record or load a position trace.");
-            Set("File status", savedRoute is null ? "No position trace loaded." : "Position trace is available.");
+            Set("File status", routeProfileStatus);
             UpdateLivePosition();
         };
         table.Disposed += (_, _) => { player.Dispose(); displayGhost = null; };
@@ -1477,9 +2032,28 @@ sealed partial class Workspace
         bool TryPose(out PlayerRouteGhostPose pose)
         {
             pose = default;
-            return selectedVisit is { } track && playback is not null &&
-                playback.TrySample(track.LevelCrc, track.VisitNumber,
-                    (long)(track.DurationStopwatchTicks * ((double)seek.Value / seek.Maximum)), out pose);
+            if (selectedVisit is not { } track || playback is null || showed is null) return false;
+            long baseTicks = (long)(track.DurationStopwatchTicks * ((double)seek.Value / seek.Maximum));
+            long offsetTicks = (long)Math.Round(selectedRouteOffsetMilliseconds * (double)showed.StopwatchFrequency / 1000d);
+            long elapsed = offsetTicks < 0 && baseTicks < -offsetTicks ? -1 : baseTicks + offsetTicks;
+            selectedRouteElapsedTicks = elapsed;
+            return elapsed >= 0 && playback.TrySample(track.LevelCrc, track.VisitNumber, elapsed, out pose);
+        }
+        void UpdateRoutePreview()
+        {
+            if (showed is null || selectedVisit is not { } visit)
+            {
+                routePreview.SetRoute("No route loaded", 0, [], null,
+                    "Recorded X/Y route only · terrain and animated playback are not shown here.");
+                return;
+            }
+            LocalMapRouteTrack? track = routeTracks.FirstOrDefault(candidate =>
+                candidate.LevelCrc == visit.LevelCrc && candidate.VisitNumber == visit.VisitNumber);
+            string levelName = mapCatalog?.Nodes.FirstOrDefault(node => node.IsLevel && node.Crc == visit.LevelCrc)?.Name
+                ?? visit.LevelName;
+            Vector2? position = TryPose(out var pose) ? new Vector2(pose.X, pose.Y) : null;
+            routePreview.SetRoute(levelName, visit.VisitNumber, track?.Path ?? [], position,
+                "Recorded X/Y route only · terrain and animated playback are not shown here.");
         }
         bool TryLivePosition(out PcRuntimeTelemetrySnapshot live)
         {
@@ -1500,8 +2074,128 @@ sealed partial class Workspace
         void UpdatePose()
         {
             if (TryPose(out var pose) && showed is not null)
-                Set("Playback", $"{TimeSpan.FromSeconds((double)pose.VisitElapsedStopwatchTicks / showed.StopwatchFrequency):hh\\:mm\\:ss\\.fff}   X {pose.X:0.00}   Y {pose.Y:0.00}   Z {pose.Z:0.00}");
-            else Set("Playback", "-");
+            {
+                selectedRouteVisit = selectedVisit;
+                TimeSpan elapsed = TimeSpan.FromSeconds((double)pose.VisitElapsedStopwatchTicks / showed.StopwatchFrequency);
+                TimeSpan duration = TimeSpan.FromSeconds((double)selectedVisit!.DurationStopwatchTicks / showed.StopwatchFrequency);
+                playbackTime.Text = $"{FormatPlaybackTime(elapsed)} / {FormatPlaybackTime(duration)}";
+                Set("Playback", $"{elapsed:hh\\:mm\\:ss\\.fff} / {duration:hh\\:mm\\:ss\\.fff}   X {pose.X:0.00}   Y {pose.Y:0.00}   Z {pose.Z:0.00}");
+            }
+            else
+            {
+                selectedRouteVisit = selectedVisit;
+                playbackTime.Text = selectedVisit is { DurationStopwatchTicks: > 0 } track && showed is { } document
+                    ? $"00:00.000 / {FormatPlaybackTime(TimeSpan.FromSeconds((double)track.DurationStopwatchTicks / document.StopwatchFrequency))}"
+                    : "— / —";
+                Set("Playback", "-");
+            }
+            UpdateRoutePreview();
+            displayMap?.Invoke();
         }
+
+        static string FormatPlaybackTime(TimeSpan value) => value.TotalHours >= 1
+            ? value.ToString(@"h\:mm\:ss\.fff")
+            : value.ToString(@"mm\:ss\.fff");
+    }
+}
+
+/// <summary>Route-only schematic for a position trace; it deliberately contains no terrain or character rendering.</summary>
+sealed class GhostRoutePreviewCanvas : Control
+{
+    string levelName = "No route loaded";
+    string routeNote = "Recorded X/Y route only · terrain and animated playback are not shown here.";
+    int visitNumber;
+    IReadOnlyList<Vector2> points = [];
+    Vector2? position;
+
+    public GhostRoutePreviewCanvas()
+    {
+        BackColor = V3UiTheme.Input;
+        ForeColor = V3UiTheme.Text;
+        AccessibleName = "Route-only position trace preview";
+        AccessibleDescription = "Schematic XY positions from the selected visit. It does not show level terrain or animated character playback.";
+        SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
+            ControlStyles.AllPaintingInWmPaint, true);
+    }
+
+    internal void SetRoute(string name, int visit, IReadOnlyList<Vector2> route, Vector2? current,
+        string note)
+    {
+        levelName = string.IsNullOrWhiteSpace(name) ? "Unknown level" : name;
+        visitNumber = visit;
+        points = route;
+        position = current is { } point && float.IsFinite(point.X) && float.IsFinite(point.Y) ? point : null;
+        routeNote = note;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        V3UiTheme.DrawMapDots(this, e);
+        Graphics g = e.Graphics;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        using var border = new Pen(V3UiTheme.Border, 1);
+        using var titleBrush = new SolidBrush(V3UiTheme.Text);
+        using var mutedBrush = new SolidBrush(V3UiTheme.Muted);
+        using var routePen = new Pen(V3UiTheme.AccentWarm, 3)
+        {
+            StartCap = System.Drawing.Drawing2D.LineCap.Round,
+            EndCap = System.Drawing.Drawing2D.LineCap.Round,
+            LineJoin = System.Drawing.Drawing2D.LineJoin.Round
+        };
+        using var markerBrush = new SolidBrush(V3UiTheme.AccentWarm);
+        using var markerOutline = new Pen(V3UiTheme.White, 2);
+        g.DrawRectangle(border, 0, 0, Math.Max(0, Width - 1), Math.Max(0, Height - 1));
+
+        using var titleFont = new Font(Font.FontFamily, Math.Max(14, Font.Size + 2), FontStyle.Bold, GraphicsUnit.Point);
+        using var noteFont = new Font(Font.FontFamily, Math.Max(8, Font.Size - 1), FontStyle.Regular, GraphicsUnit.Point);
+        g.DrawString(visitNumber > 0 ? $"{levelName} · Visit {visitNumber}" : levelName,
+            titleFont, titleBrush, new RectangleF(16, 12, Math.Max(1, Width - 32), 30));
+        g.DrawString(routeNote, noteFont, mutedBrush,
+            new RectangleF(16, 43, Math.Max(1, Width - 32), 28));
+
+        RectangleF area = new(20, 78, Math.Max(1, Width - 40), Math.Max(1, Height - 96));
+        Vector2[] valid = points.Where(point => float.IsFinite(point.X) && float.IsFinite(point.Y)).ToArray();
+        if (valid.Length == 0)
+        {
+            string message = visitNumber > 0 ? "No usable X/Y samples for this visit." : "Open a position trace to preview its route.";
+            g.DrawString(message, noteFont, mutedBrush, area.Left + 8, area.Top + 8);
+            return;
+        }
+
+        float minX = valid.Min(point => point.X), maxX = valid.Max(point => point.X);
+        float minY = valid.Min(point => point.Y), maxY = valid.Max(point => point.Y);
+        float spanX = Math.Max(1, maxX - minX), spanY = Math.Max(1, maxY - minY);
+        float scale = Math.Min(area.Width / spanX, area.Height / spanY);
+        float centerX = area.Left + area.Width / 2;
+        float centerY = area.Top + area.Height / 2;
+        Vector2 center = new((minX + maxX) / 2, (minY + maxY) / 2);
+        PointF Project(Vector2 point) => new(centerX + (point.X - center.X) * scale,
+            centerY - (point.Y - center.Y) * scale);
+
+        System.Drawing.Drawing2D.GraphicsState saved = g.Save();
+        g.SetClip(area);
+        PointF? previous = null;
+        foreach (Vector2 point in points)
+        {
+            if (!float.IsFinite(point.X) || !float.IsFinite(point.Y))
+            { previous = null; continue; }
+            PointF projected = Project(point);
+            if (previous is { } prior) g.DrawLine(routePen, prior, projected);
+            previous = projected;
+        }
+        PointF start = Project(valid[0]);
+        g.FillEllipse(markerBrush, start.X - 4, start.Y - 4, 8, 8);
+        if (position is { } current)
+        {
+            PointF marker = Project(current);
+            using var markerHalo = new SolidBrush(Color.FromArgb(30, V3UiTheme.AccentWarm));
+            g.FillEllipse(markerHalo, marker.X - 11, marker.Y - 11, 22, 22);
+            g.FillEllipse(markerBrush, marker.X - 6, marker.Y - 6, 12, 12);
+            g.DrawEllipse(markerOutline, marker.X - 6, marker.Y - 6, 12, 12);
+        }
+        g.Restore(saved);
     }
 }

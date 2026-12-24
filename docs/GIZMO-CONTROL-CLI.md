@@ -21,7 +21,7 @@ Example `gizmo-settings.json`:
 
 ```json
 {
-  "installRoot": "D:\\Games\\Pitfall - TLE - disposable",
+  "installRoot": "C:\\Games\\Pitfall-Test",
   "settings": {
     "resolution": "1280x720",
     "videoScaling": "Stretch",
@@ -66,7 +66,7 @@ the same captured settings transaction and rollback used by the Controls page.
 
 ```json
 {
-  "installRoot": "D:\\Games\\Pitfall - TLE - disposable",
+  "installRoot": "C:\\Games\\Pitfall-Test",
   "settings": {
     "keyboardBindings": {
       "0": 18,
@@ -169,7 +169,7 @@ The duration is optional (default 6 seconds; accepted range 1–30). Messages ar
 The CLI can build and search the reusable script, shader, model, and texture index:
 
 ~~~powershell
-dotnet run --project .\src\Gizmo86.Cli -- lookup build 'D:\Games\Pitfall - TLE\Game\data' --out '.\artifacts\research\game-asset-lookup\asset-function-lookup.json'
+dotnet run --project .\src\Gizmo86.Cli -- lookup build '<local-path> - TLE\Game\data' --out '.\artifacts\research\game-asset-lookup\asset-function-lookup.json'
 dotnet run --project .\src\Gizmo86.Cli -- lookup search '.\artifacts\research\game-asset-lookup\asset-function-lookup.json' shadow
 dotnet run --project .\src\Gizmo86.Cli -- lookup search '.\artifacts\research\game-asset-lookup\asset-function-lookup.json' SetBeastShadowRadius scripts
 ~~~

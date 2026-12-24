@@ -6,12 +6,15 @@ sealed partial class Workspace
 
     Action AddEnderPearlControl(TableLayoutPanel table)
     {
-        var enabled = new CheckBox
+        var enabled = new V3CheckBox
         {
             Text = "Teleport (Harry moves to where his TNT lands)",
             AccessibleName = "Teleport: move Harry to the point where his TNT hits",
             AutoSize = true,
             ForeColor = Ink,
+            BackColor = PanelColor,
+            FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false,
             Enabled = false,
             Margin = new Padding(0, 6, 4, 6)
         };

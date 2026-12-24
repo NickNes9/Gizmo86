@@ -16,10 +16,10 @@ reserved for layout, appearance and real UI interaction) and
 - Publish: `scripts/publish.ps1 -Target Desktop` →
   `artifacts/archive/legacy-publish-20261020/Desktop/win-x64/Gizmo86.Desktop.exe`, **97.19 MB**,
   self-contained, win-x64, 2 symbol files pruned, 0 stray files.
-- Source read-only throughout: `D:\Games\Pitfall - TLE`, opened `FileAccess.Read`
+- Source read-only throughout: `<local-path> - TLE`, opened `FileAccess.Read`
   with `FileShare.Read` by the app; nothing under `Game\data` written. Harness
   scripts and screenshots live uncommitted under
-  `C:\Users\Nick\AppData\Local\Temp\opencode\probe\` (`accept06`, `geom01`,
+  `<local-path>` (`accept06`, `geom01`,
   `rows01`, `picker02`).
 - **Display: 3200x2000 physical, `GetDpiForWindow` = 168 (1.75x scale).**
   Everything below is measured in physical pixels at native resolution.
@@ -37,11 +37,11 @@ the Preview pane with the caption `256 × 256`. Evidence:
 **2. The native folder picker completes.** Launched with **no** game argument, so
 the picker is the only way in. `Open folder…` opens a genuine native dialog —
 window class **`#32770`**, title **`Choose a folder to browse`**, 50 automation
-elements. Navigating the address bar to `D:\Games\Pitfall - TLE` and pressing
+elements. Navigating the address bar to `<local-path> - TLE` and pressing
 **Select Folder** closes the dialog and the app loads the folder:
 
 ```
-path text:  D:\Games\Pitfall - TLE\
+path text:  <local-path> - TLE\
 status:     20 .arc file(s) • 16,322 entries • 4 standalone images • 0 unreadable files.
 ```
 

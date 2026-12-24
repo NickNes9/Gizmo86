@@ -5,7 +5,7 @@ namespace Gizmo86.Core.Tests.Images;
 public class LiveGreyscaleRoundTripTests
 {
     // The acceptance criterion for this codec: decode a real game file and re-encode it to the
-    // same bytes. Read from the installed D:\Games\Pitfall - TLE on 2026-09-30, damp.arc and
+    // same bytes. Read from the installed the test installation on 2026-09-30, damp.arc and
     // fade.arc are each exactly 16,428 bytes laid out as:
     //
     //   0..17       18-byte header: 00 00 03 00 00 00 00 00 00 00 00 00 80 00 80 00 08 08
