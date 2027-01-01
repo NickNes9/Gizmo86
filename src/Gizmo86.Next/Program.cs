@@ -814,6 +814,8 @@ sealed partial class Workspace : Form
                 ("creepy koala", "https://github.com/DaveUltra/ptle"),
                 ("Blupee", "https://github.com/blupeecounter/pitfall-tracker"),
                 ("Gizmod", "https://github.com/DaveUltra/ptle/tree/master/Mods/PTLE_Mods"));
+            AddLinkedCredit("Research reference · Wilster / ProdigyWill (PTLE Multiplayer)",
+                ("Wilster / ProdigyWill", "https://github.com/ProdigyWill/ptle-multiplayer"));
             AddLinkedCredit("Asset tools · Helco and UltiNaruto",
                 ("Helco", "https://github.com/Helco/Pitfall"),
                 ("UltiNaruto", "https://github.com/UltiNaruto/PitfallARCTool"));

@@ -71,4 +71,4 @@ SOFTWARE.
 
 ## Research references
 
-- [ProdigyWill / PTLE Multiplayer](https://github.com/ProdigyWill/ptle-multiplayer) — independent multiplayer and custom-skin research reference. No code from this project was incorporated in this package.
+- [Wilster / ProdigyWill — PTLE Multiplayer](https://github.com/ProdigyWill/ptle-multiplayer) — independent multiplayer and custom-skin research reference. No code from this project was incorporated in this package.

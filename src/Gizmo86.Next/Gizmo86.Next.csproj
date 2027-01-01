@@ -3,8 +3,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>Gizmo86.Desktop</AssemblyName>
-    <Version>1.25.0</Version>
-    <InformationalVersion>1.25.0</InformationalVersion>
+    <Version>1.25.1</Version>
+    <InformationalVersion>1.25.1</InformationalVersion>
     <Product>Gizmo86</Product>
     <UseWindowsForms>true</UseWindowsForms>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

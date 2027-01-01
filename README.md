@@ -1,4 +1,4 @@
-# Gizmo86 1.25.0
+# Gizmo86 1.25.1
 
 Windows companion toolkit for the PC edition of Pitfall: The Lost Expedition.
 The game is not included. Select a legitimately installed copy in Gizmo86.
@@ -8,7 +8,7 @@ The game is not included. Select a legitimately installed copy in Gizmo86.
 Install the .NET SDK pinned in global.json and LLVM-MinGW with x86 and x64
 toolchains. On Windows, run:
 
-    .\scripts\publish-v1.ps1 -Version 1.25.0 -Archive
+    .\scripts\publish-v1.ps1 -Version 1.25.1 -Archive
 
 The script writes the self-contained Windows x64 package under artifacts/releases.
 The application requires the full Desktop folder and its Data directory.

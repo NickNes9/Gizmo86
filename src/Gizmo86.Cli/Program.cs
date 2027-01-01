@@ -8,6 +8,7 @@ using Gizmo86.Core.Catalog;
 using Gizmo86.Core.Export;
 using Gizmo86.Core.Fonts;
 using Gizmo86.Core.Gameplay;
+using Gizmo86.Core.GameRuntime;
 using Gizmo86.Core.Images;
 using Gizmo86.Core.Indexing;
 using Gizmo86.Core.Models;
@@ -15,6 +16,26 @@ using Gizmo86.Core.Media;
 using Gizmo86.Core.Packages;
 using Gizmo86.Core.Textures;
 using Gizmo86.Core.Textures.Encoding;
+
+if (args is ["runtime", "find-health", var executablePath])
+{
+    try
+    {
+        using FileStream input = File.OpenRead(executablePath);
+        var candidates = PcHealthCandidateFinder.Inspect(input);
+        input.Position = 0;
+        Console.WriteLine($"SHA-256 {Convert.ToHexString(SHA256.HashData(input))}");
+        foreach (var c in candidates)
+            Console.WriteLine($"Vtable RVA 0x{c.VtableRva:X8}  Get 0x{c.GetterRva:X8}  Set 0x{c.SetterRva:X8}  Max 0x{c.MaxGetterRva:X8}  Fields +0x{c.CurrentOffset:X}/+0x{c.MaximumOffset:X}");
+        Console.WriteLine($"{candidates.Count} candidate(s). Static hints only. No live access was enabled.");
+        return 0;
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or BadImageFormatException or ArgumentException)
+    {
+        Console.Error.WriteLine(error.Message);
+        return 2;
+    }
+}
 
 if (args is ["arc", "checkout" or "replace" or "delta" or "compose" or "overlay" or "placements" or "move" or "portal" or "pack", ..]) return ArcEditCommand.Run(args);
 
@@ -208,6 +229,7 @@ if (args.Length == 4 && string.Equals(args[0], "verify", StringComparison.Ordina
     return VerifyPreservation(args[1], args[3]);
 
 Console.Error.WriteLine("Usage:");
+Console.Error.WriteLine("  gizmo86 runtime find-health <image.exe>");
 Console.Error.WriteLine("  gizmo86 memory watch [--exe <Pitfall.exe>] [--wait] [--table <file.CT>] [--out <session-root>] [--interval-ms <n>] [--show-noisy]");
 Console.Error.WriteLine("  gizmo86 pe inspect <image.exe> [--va <hex-address> | --rva <hex-address> | --file-offset <hex-offset>]");
 Console.Error.WriteLine("  gizmo86 scan <PC game folder>");

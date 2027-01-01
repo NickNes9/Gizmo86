@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
 using Gizmo86.Core.Control;
 using Gizmo86.Core.GameSettings;
+using Gizmo86.Core.GameRuntime;
 
 namespace Gizmo86.Desktop.ViewModels;
 
@@ -460,7 +461,7 @@ internal static class PcLiveResourceAmountService
         if (!OperatingSystem.IsWindows())
             return new(false, "Live health and canteen controls are supported only on Windows.");
         if (!TryOpenVerifiedGame(processId, expectedExecutablePath, out Process? process,
-                out SafeProcessHandle? handle, out IntPtr moduleBase, out string error))
+                out SafeProcessHandle? handle, out IntPtr moduleBase, out string error, out PcLiveAmountProfile? profile))
             return new(false, error);
 
         Process game = process!;
@@ -468,9 +469,9 @@ internal static class PcLiveResourceAmountService
         using (game)
         using (memory)
         {
-            if (!WaitForInitializedState(game, memory, moduleBase, TimeSpan.FromSeconds(3)))
+            if (!WaitForInitializedState(game, memory, moduleBase, TimeSpan.FromSeconds(3), profile))
                 return new(false, game.HasExited ? "Pitfall has exited." : "Pitfall is not ready to read gameplay amounts yet.");
-            if (!TryReadAmounts(memory, moduleBase, out PcLiveResourceAmounts? amounts,
+            if (!TryReadAmounts(memory, moduleBase, profile!, out PcLiveResourceAmounts? amounts,
                     out _, out _, out _, out _, out error))
                 return new(false, error);
             return amounts is null
@@ -487,7 +488,7 @@ internal static class PcLiveResourceAmountService
         if (!requested.IsValid)
             return new(false, "Health maximum must be 1–10, canteen maximum 1–10, and current values must be no greater than their maximums.");
         if (!TryOpenVerifiedGame(processId, expectedExecutablePath, out Process? process,
-                out SafeProcessHandle? handle, out IntPtr moduleBase, out string error))
+                out SafeProcessHandle? handle, out IntPtr moduleBase, out string error, out PcLiveAmountProfile? profile))
             return new(false, error);
 
         Process game = process!;
@@ -495,12 +496,12 @@ internal static class PcLiveResourceAmountService
         using (game)
         using (memory)
         {
-            if (!PcLaunchCheatService.TryVerifyLiveCharacterHelper(game, expectedExecutablePath,
+            if (profile!.SupportsHudRefresh && !PcLaunchCheatService.TryVerifyLiveCharacterHelper(game, expectedExecutablePath,
                     expectedShimPath, out string? helperError))
                 return new(false, $"No amounts were changed because the matching Gizmo helper is unavailable: {helperError}");
-            if (!WaitForInitializedState(game, memory, moduleBase, TimeSpan.FromSeconds(3)))
+            if (!WaitForInitializedState(game, memory, moduleBase, TimeSpan.FromSeconds(3), profile))
                 return new(false, game.HasExited ? "Pitfall has exited; no amounts were changed." : "Pitfall is not ready; no amounts were changed.");
-            if (!TryReadAmounts(memory, moduleBase, out PcLiveResourceAmounts? before,
+            if (!TryReadAmounts(memory, moduleBase, profile!, out PcLiveResourceAmounts? before,
                     out IntPtr healthCurrent, out IntPtr healthMaximum,
                     out IntPtr canteenCurrent, out IntPtr canteenMaximum, out error))
                 return new(false, $"No amounts were changed. {error}");
@@ -511,18 +512,21 @@ internal static class PcLiveResourceAmountService
                 (uint)before.CanteenCurrent, requested.CanteenCurrent, requested.CanteenMaximum);
             if (!healthWritten || !canteenWritten)
             {
-                bool restored = TryRestorePreviousAmounts(memory, moduleBase, healthCurrent, healthMaximum,
+                bool restored = TryRestorePreviousAmounts(memory, moduleBase, profile!, healthCurrent, healthMaximum,
                     canteenCurrent, canteenMaximum, before);
                 return new(false, restored
                     ? "Gizmo could not complete the amount write and restored the previous values."
                     : "Gizmo could not complete the amount write. The player changed during the write, so it did not write back to possibly stale pointers.");
             }
 
-            if (!TryReadAmounts(memory, moduleBase, out PcLiveResourceAmounts? verified,
+            if (!TryReadAmounts(memory, moduleBase, profile!, out PcLiveResourceAmounts? verified,
                     out _, out _, out _, out _, out error) || verified is null)
                 return new(false, $"Gizmo attempted the amount write, but could not verify the live player afterward. No further writes were made: {error}");
 
-            string hudRefreshResult = RequestHudRefresh(game, expectedExecutablePath, out string diagnosticError);
+            string diagnosticError = "";
+            string hudRefreshResult = profile!.SupportsHudRefresh
+                ? RequestHudRefresh(game, expectedExecutablePath, out diagnosticError)
+                : "REFRESH_UNAVAILABLE";
             string valueResult = verified == requested
                 ? "Health and canteen amounts applied and read back."
                 : $"Pitfall adjusted values; it now reads health {verified.HealthCurrent}/{verified.HealthMaximum} and canteen {verified.CanteenCurrent}/{verified.CanteenMaximum}.";
@@ -543,10 +547,23 @@ internal static class PcLiveResourceAmountService
 
     private static bool TryOpenVerifiedGame(int processId, string expectedExecutablePath,
         out Process? process, out SafeProcessHandle? handle, out IntPtr moduleBase, out string error)
+        => TryOpenVerifiedGame(processId, expectedExecutablePath, out process, out handle, out moduleBase,
+            out error, false, out _);
+
+    private static bool TryOpenVerifiedGame(int processId, string expectedExecutablePath,
+        out Process? process, out SafeProcessHandle? handle, out IntPtr moduleBase, out string error,
+        out PcLiveAmountProfile? profile)
+        => TryOpenVerifiedGame(processId, expectedExecutablePath, out process, out handle, out moduleBase,
+            out error, true, out profile);
+
+    private static bool TryOpenVerifiedGame(int processId, string expectedExecutablePath,
+        out Process? process, out SafeProcessHandle? handle, out IntPtr moduleBase, out string error,
+        bool allowAmountProfiles, out PcLiveAmountProfile? profile)
     {
         process = null;
         handle = null;
         moduleBase = IntPtr.Zero;
+        profile = null;
         error = "";
         Process target;
         try
@@ -582,14 +599,16 @@ internal static class PcLiveResourceAmountService
         {
             target.Dispose(); error = $"Gizmo could not verify the running game build: {exception.Message}"; return false;
         }
-        if (!PcLaunchCheatService.IsConfirmedExecutableHash(hash))
+        if (allowAmountProfiles)
+            PcLiveAmountProfiles.TryResolve(hash, out profile);
+        if (allowAmountProfiles ? profile is null : !PcLaunchCheatService.IsConfirmedExecutableHash(hash))
         {
-            target.Dispose(); error = "No live player values were changed because this executable build has not been verified."; return false;
+            target.Dispose(); error = $"No live player values were changed because this executable build has not been verified. SHA-256: {hash}. Select a supported PC installation or report this hash for review."; return false;
         }
 
-        uint largestRva = Math.Max(IdolCountRootPointerRva + sizeof(uint), Math.Max(HealthObjectPointerRva + HealthCurrentOffset,
-            CanteenObjectPointerRva + sizeof(uint)));
-        if (module.ModuleMemorySize <= largestRva)
+        ulong requiredSize = profile?.RequiredImageSize ?? Math.Max(IdolCountRootPointerRva + sizeof(uint),
+            Math.Max(HealthObjectPointerRva + HealthCurrentOffset, CanteenObjectPointerRva + sizeof(uint)));
+        if (module.ModuleMemorySize <= 0 || (ulong)module.ModuleMemorySize < requiredSize)
         {
             target.Dispose(); error = "No live player values were changed because the running game's memory layout did not match the verified build."; return false;
         }
@@ -602,9 +621,31 @@ internal static class PcLiveResourceAmountService
             error = $"Windows denied live player-state access (error {win32Error}); no values were changed.";
             return false;
         }
+        if (profile is not null &&
+            ((profile.RequiredImageBase is uint requiredBase && module.BaseAddress.ToInt64() != requiredBase) ||
+             !HasAmountSignatures(opened, module.BaseAddress, profile)))
+        {
+            opened.Dispose(); target.Dispose();
+            error = "No live player values were changed because the running amount-control code did not match the reviewed build.";
+            return false;
+        }
         process = target;
         handle = opened;
         moduleBase = module.BaseAddress;
+        return true;
+    }
+
+    // Check the loaded code against the selected capability profile, including when the
+    // executable on disk has the expected hash. No pattern scanning or guessed offsets.
+    private static bool HasAmountSignatures(SafeProcessHandle handle, IntPtr moduleBase, PcLiveAmountProfile profile)
+    {
+        foreach (PcRuntimeSignature signature in profile.RuntimeSignatures)
+        {
+            byte[] expected = Convert.FromHexString(signature.Hex);
+            byte[] actual = new byte[expected.Length];
+            if (!ReadProcessMemory(handle, AddRva(moduleBase, signature.Rva), actual, new UIntPtr((uint)actual.Length), out UIntPtr read) ||
+                read.ToUInt64() != (ulong)actual.Length || !actual.AsSpan().SequenceEqual(expected)) return false;
+        }
         return true;
     }
 
@@ -673,31 +714,33 @@ internal static class PcLiveResourceAmountService
         address = new IntPtr((long)sum);
         return true;
     }
-    private static bool TryReadAmounts(SafeProcessHandle handle, IntPtr moduleBase,
+    private static bool TryReadAmounts(SafeProcessHandle handle, IntPtr moduleBase, PcLiveAmountProfile profile,
         out PcLiveResourceAmounts? amounts, out IntPtr healthCurrent, out IntPtr healthMaximum,
         out IntPtr canteenCurrent, out IntPtr canteenMaximum, out string error)
     {
         amounts = null;
         healthCurrent = healthMaximum = canteenCurrent = canteenMaximum = IntPtr.Zero;
         error = "The health or canteen pointer did not match the verified gameplay fields.";
-        if (!TryReadUInt32(handle, AddRva(moduleBase, HealthObjectPointerRva), out uint healthObject) || healthObject < 0x10000 ||
+        if (!TryReadUInt32(handle, AddRva(moduleBase, profile.PlayerPointerRva), out uint healthObject) || healthObject < 0x10000 ||
             !TryReadUInt32(handle, new IntPtr((long)healthObject), out uint healthVtable) ||
-            healthVtable != unchecked((uint)(moduleBase.ToInt64() + HealthObjectVtableRva))) return false;
-        if (!TryReadUInt32(handle, AddAddress(new IntPtr((long)healthObject), HealthCurrentOffset), out uint healthNow) ||
-            !TryReadUInt32(handle, AddAddress(new IntPtr((long)healthObject), HealthMaximumOffset), out uint healthMax)) return false;
-        if (!TryReadUInt32(handle, AddRva(moduleBase, CanteenObjectPointerRva), out uint canteenObject) || canteenObject < 0x10000 ||
-            !TryReadUInt32(handle, AddAddress(new IntPtr((long)canteenObject), CanteenCurrentOffset), out uint canteenNow) ||
-            !TryReadUInt32(handle, AddAddress(new IntPtr((long)canteenObject), CanteenMaximumOffset), out uint canteenMax)) return false;
+            healthVtable != unchecked((uint)(moduleBase.ToInt64() + profile.PlayerVtableRva))) return false;
+        if (!TryReadUInt32(handle, AddAddress(new IntPtr((long)healthObject), profile.HealthCurrentOffset), out uint healthNow) ||
+            !TryReadUInt32(handle, AddAddress(new IntPtr((long)healthObject), profile.HealthMaximumOffset), out uint healthMax)) return false;
+        if (!TryReadUInt32(handle, AddRva(moduleBase, profile.CanteenPointerRva), out uint canteenObject) || canteenObject < 0x10000 ||
+            !TryReadUInt32(handle, new IntPtr((long)canteenObject), out uint canteenVtable) ||
+            canteenVtable != unchecked((uint)(moduleBase.ToInt64() + profile.CanteenVtableRva)) ||
+            !TryReadUInt32(handle, AddAddress(new IntPtr((long)canteenObject), profile.CanteenCurrentOffset), out uint canteenNow) ||
+            !TryReadUInt32(handle, AddAddress(new IntPtr((long)canteenObject), profile.CanteenMaximumOffset), out uint canteenMax)) return false;
 
         if (!IsValidHealthPair(healthNow, healthMax) || !IsValidCanteenPair(canteenNow, canteenMax))
         {
             error = "The live health or canteen values are outside their verified ranges, or the pointer chain is not in gameplay.";
             return false;
         }
-        healthCurrent = AddAddress(new IntPtr((long)healthObject), HealthCurrentOffset);
-        healthMaximum = AddAddress(new IntPtr((long)healthObject), HealthMaximumOffset);
-        canteenCurrent = AddAddress(new IntPtr((long)canteenObject), CanteenCurrentOffset);
-        canteenMaximum = AddAddress(new IntPtr((long)canteenObject), CanteenMaximumOffset);
+        healthCurrent = AddAddress(new IntPtr((long)healthObject), profile.HealthCurrentOffset);
+        healthMaximum = AddAddress(new IntPtr((long)healthObject), profile.HealthMaximumOffset);
+        canteenCurrent = AddAddress(new IntPtr((long)canteenObject), profile.CanteenCurrentOffset);
+        canteenMaximum = AddAddress(new IntPtr((long)canteenObject), profile.CanteenMaximumOffset);
         amounts = new((int)healthNow, (int)healthMax, (int)canteenNow, (int)canteenMax);
         error = "";
         return true;
@@ -716,11 +759,11 @@ internal static class PcLiveResourceAmountService
         return TryWriteUInt32(handle, maximumAddress, (uint)maximum) && TryWriteUInt32(handle, currentAddress, (uint)current);
     }
 
-    private static bool TryRestorePreviousAmounts(SafeProcessHandle handle, IntPtr moduleBase,
+    private static bool TryRestorePreviousAmounts(SafeProcessHandle handle, IntPtr moduleBase, PcLiveAmountProfile profile,
         IntPtr healthCurrent, IntPtr healthMaximum, IntPtr canteenCurrent, IntPtr canteenMaximum,
         PcLiveResourceAmounts previous)
     {
-        if (!TryReadAmounts(handle, moduleBase, out PcLiveResourceAmounts? current,
+        if (!TryReadAmounts(handle, moduleBase, profile, out PcLiveResourceAmounts? current,
                 out IntPtr liveHealthCurrent, out IntPtr liveHealthMaximum,
                 out IntPtr liveCanteenCurrent, out IntPtr liveCanteenMaximum, out _) || current is null ||
             liveHealthCurrent != healthCurrent || liveHealthMaximum != healthMaximum ||
@@ -731,7 +774,7 @@ internal static class PcLiveResourceAmountService
                 previous.HealthCurrent, previous.HealthMaximum) &&
             WritePair(handle, canteenCurrent, canteenMaximum, (uint)current.CanteenCurrent,
                 previous.CanteenCurrent, previous.CanteenMaximum);
-        return restored && TryReadAmounts(handle, moduleBase, out PcLiveResourceAmounts? verified,
+        return restored && TryReadAmounts(handle, moduleBase, profile, out PcLiveResourceAmounts? verified,
             out _, out _, out _, out _, out _) && verified == previous;
     }
 
@@ -795,14 +838,15 @@ internal static class PcLiveResourceAmountService
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
     }
 
-    private static bool WaitForInitializedState(Process process, SafeProcessHandle handle, IntPtr moduleBase, TimeSpan timeout)
+    private static bool WaitForInitializedState(Process process, SafeProcessHandle handle, IntPtr moduleBase, TimeSpan timeout,
+        PcLiveAmountProfile? profile = null)
     {
         DateTime deadline = DateTime.UtcNow.Add(timeout);
         int stableSamples = 0;
         while (DateTime.UtcNow < deadline && !process.HasExited)
         {
-            bool initialized = TryReadUInt32(handle, AddRva(moduleBase, CurrentLifecycleStateRva), out uint current) &&
-                TryReadUInt32(handle, AddRva(moduleBase, RequestedLifecycleStateRva), out uint requested) &&
+            bool initialized = TryReadUInt32(handle, AddRva(moduleBase, profile?.CurrentStateRva ?? CurrentLifecycleStateRva), out uint current) &&
+                TryReadUInt32(handle, AddRva(moduleBase, profile?.RequestedStateRva ?? RequestedLifecycleStateRva), out uint requested) &&
                 current == InitializedLifecycleState && requested == InitializedLifecycleState;
             stableSamples = initialized ? stableSamples + 1 : 0;
             if (stableSamples >= 3) return true;
